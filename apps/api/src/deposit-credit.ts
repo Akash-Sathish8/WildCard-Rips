@@ -1,7 +1,8 @@
 import type { FastifyBaseLogger } from 'fastify';
-import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { ACCOUNT_DELETED_REASON, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Cents, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Alert, type Cents, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { forgetReminders, reminderDue, SENDING_MS, sendAlertSafely } from './reminders';
 
 /**
  * A processor reports `paymentId` paid `amountCents` (USD) for a deposit: credit it exactly once.
@@ -207,9 +208,53 @@ export async function isOwnRefund(ctx: CoreContext, provider: string, ids: Array
 }
 
 /**
+ * A second payment that was refunded, with ops still to be told. Nothing else brings that alert
+ * back: the refund is recorded, so the payment is quiet from then on. The row is there from before
+ * the send until it is delivered. Its told_at is the claim of whoever is sending; FREE when nobody is.
+ */
+const paidTwicePrefix = (provider: string) => `deposit_paid_twice_retry:${provider}:`;
+const paidTwiceKey = (provider: string, p: { depositId: string; paymentId: string }) => `${paidTwicePrefix(provider)}${p.depositId}:${p.paymentId}`;
+const FREE = new Date(0);
+/** Owed alerts retried per tick. */
+const OWED_PER_TICK = 10;
+
+/** Send an owed alert claimed at `at`: forgotten once delivered, free for the next tick when not. Never throws. */
+async function sendOwed(ctx: CoreContext, log: FastifyBaseLogger, key: string, at: Date, alert: Alert): Promise<boolean> {
+  const delivered = await sendAlertSafely(ctx.alerts, alert, (err) => log.error({ err, ...alert.data }, 'could not send deposit-paid-twice alert'));
+  const settle = delivered
+    ? forgetReminders(ctx.db, [key], at)
+    : ctx.db.insert(schema.alertReminders).values({ key, toldAt: FREE }).onConflictDoUpdate({ target: schema.alertReminders.key, set: { toldAt: FREE }, setWhere: eq(schema.alertReminders.toldAt, at) });
+  await settle.catch((err: unknown) => log.error({ err, ...alert.data }, 'could not update the deposit-paid-twice alert still to tell'));
+  return delivered;
+}
+
+/** Tell ops of refunded second payments whose alert never went out. Only tells: no payment is looked at or refunded again. */
+export async function retryPaidTwiceAlerts(ctx: CoreContext, provider: string, log: FastifyBaseLogger): Promise<void> {
+  const prefix = paidTwicePrefix(provider);
+  const free = () => lte(schema.alertReminders.toldAt, new Date(ctx.now().getTime() - SENDING_MS));
+  const owed = await ctx.db
+    .select({ key: schema.alertReminders.key })
+    .from(schema.alertReminders)
+    .where(and(like(schema.alertReminders.key, `${prefix}%`), free()))
+    .orderBy(asc(schema.alertReminders.toldAt), asc(schema.alertReminders.key))
+    .limit(OWED_PER_TICK);
+  for (const { key } of owed) {
+    const at = ctx.now();
+    // Claimed by updating, never inserting: one another tick just delivered is gone and stays gone.
+    const claimed = await ctx.db.update(schema.alertReminders).set({ toldAt: at }).where(and(eq(schema.alertReminders.key, key), free())).returning({ key: schema.alertReminders.key });
+    if (!claimed.length) continue;
+    const [depositId, ...rest] = key.slice(prefix.length).split(':');
+    const paymentId = rest.join(':');
+    // The first failure ends it: an email outage must not hold the tick up once per alert.
+    if (!(await sendOwed(ctx, log, key, at, { severity: 'critical', code: 'DEPOSIT_PAID_TWICE', message: 'A second payment arrived for one deposit; refunded', data: { depositId, paymentId, refunded: true } }))) return;
+  }
+}
+
+/**
  * Refund a payment we won't credit, once: a payment already in deposit_refunds is not sent again
  * (a webhook retry), and every refund or void sent is recorded there with the processor's id.
- * Alerts unless `quietIfRefunded` and the refund went through.
+ * Alerts unless `quietIfRefunded` and the refund went through. A refunded second payment's alert is
+ * owed until delivered (retryPaidTwiceAlerts), whoever refunded it: the webhook, the watch or ops.
  */
 export async function refundOrAlert(
   ctx: CoreContext,
@@ -219,6 +264,9 @@ export async function refundOrAlert(
 ): Promise<void> {
   let refunded = false;
   let repeat = false;
+  /** When this run claimed the owed alert; null when another run is sending it. */
+  let owedAt: Date | null = null;
+  const owedKey = p.code === 'DEPOSIT_PAID_TWICE' && !p.quietIfRefunded ? paidTwiceKey(payments.name, p) : null;
   try {
     const [done] = await ctx.db
       .select({ id: schema.depositRefunds.id })
@@ -232,6 +280,11 @@ export async function refundOrAlert(
       if (!payments.refundPayment) throw new Error(`${payments.name} cannot refund`);
       const outcome = await payments.refundPayment(p.paymentId, p.depositId);
       refunded = true;
+      // Before the refund is recorded: from then on every retry is quiet, so a run that stops in between must leave the alert owed.
+      if (owedKey) {
+        const at = ctx.now();
+        if (await reminderDue(ctx.db, owedKey, at, SENDING_MS, (err) => log.error({ err, paymentId: p.paymentId, depositId: p.depositId }, 'could not record the deposit-paid-twice alert as still to tell; sending it anyway'))) owedAt = at;
+      }
       if (outcome) {
         const [dep] = await ctx.db.select({ amountCents: schema.deposits.amountCents }).from(schema.deposits).where(eq(schema.deposits.id, p.depositId));
         await ctx.db
@@ -253,12 +306,17 @@ export async function refundOrAlert(
   }
   // The first delivery already alerted; a retry of a refunded payment is quiet.
   if (refunded && (p.quietIfRefunded || repeat)) return;
-  await ctx.alerts.send({
+  const alert: Alert = {
     severity: 'critical',
     code: p.code,
     message: `${p.message}; ${refunded ? 'refunded' : `REFUND FAILED: refund it in the ${payments.name} dashboard`}`,
     data: { depositId: p.depositId, paymentId: p.paymentId, refunded },
-  });
+  };
+  if (refunded && owedKey) {
+    if (owedAt) await sendOwed(ctx, log, owedKey, owedAt, alert);
+    return;
+  }
+  await ctx.alerts.send(alert);
 }
 
 /**

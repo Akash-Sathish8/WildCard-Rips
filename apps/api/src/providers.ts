@@ -383,7 +383,10 @@ const ALERT_TURN_WAIT_MS = 20_000;
 const ALERT_EMAIL_TIMEOUT_MS = 10_000;
 
 export interface DeliverableAlertSink extends AlertSink {
-  /** Send an alert and report whether its email actually went out (false on Resend failure or hourly cap). */
+  /**
+   * Send an alert and report whether delivery succeeded or was intentionally skipped/throttled
+   * (false only on provider refusal/error or send-pacer exhaustion).
+   */
   sendDelivered(alert: Parameters<AlertSink['send']>[0]): Promise<boolean>;
 }
 
@@ -431,16 +434,25 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     const sameCode = textedAt.filter((x) => x.code === alert.code).length;
     if (sameCode >= ALERT_TEXTS_PER_CODE_PER_HOUR) return;
     let body = `${alert.code}: ${alert.message}`;
-    if (sameCode > 0 && textedAt.length >= ALERT_TEXTS_PER_HOUR) {
+    const pausing = sameCode > 0 && textedAt.length >= ALERT_TEXTS_PER_HOUR;
+    const prevPausedAt = textsPausedAt;
+    if (pausing) {
       if (t - textsPausedAt < 60 * 60_000) return;
       textsPausedAt = t;
       body = `ALERT TEXTS PAUSED for the hour (over ${ALERT_TEXTS_PER_HOUR}). Check the alert email. Latest: ${alert.code}`;
     }
-    textedAt.push({ at: t, code: alert.code });
+    // Reserve the hourly SMS slot synchronously so parallel sends cannot bypass the cap; release on failure.
+    const smsSlot = { at: t, code: alert.code };
+    textedAt.push(smsSlot);
     // Carriers cut a text at about 160 characters, subject included.
-    await deliver(`ALERT TEXT NOT SENT (${alert.code})`, { to: [opts.smsTo], subject: 'Wildcard', text: body.slice(0, 140) });
+    const ok = await deliver(`ALERT TEXT NOT SENT (${alert.code})`, { to: [opts.smsTo], subject: 'Wildcard', text: body.slice(0, 140) });
+    if (!ok) {
+      if (pausing && textsPausedAt === t) textsPausedAt = prevPausedAt;
+      const idx = textedAt.indexOf(smsSlot);
+      if (idx !== -1) textedAt.splice(idx, 1);
+    }
   };
-  let sentAt: number[] = [];
+  let sentAt: { at: number }[] = [];
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
   const sendDelivered = async (alert: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
@@ -449,36 +461,46 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return true;
     // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
     const t = now();
-    sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
+    sentAt = sentAt.filter((s) => t - s.at < 60 * 60_000);
     // Critical alerts, money warnings, provider refusals and bottles to ship always go out. Only
     // routine ones count against the cap, so a burst of money alerts can't silence the routine ones.
     const routine = (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') || (alert.severity === 'warning' && !ALWAYS_EMAILED.test(alert.code));
     if (routine && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
       suppressed++;
-      if (t - suppressionNoticeAt < 60 * 60_000) return false;
+      // Intentionally throttled (not a delivery failure): callers keep their reminder state.
+      if (t - suppressionNoticeAt < 60 * 60_000) return true;
+      const prevNoticeAt = suppressionNoticeAt;
       suppressionNoticeAt = t;
-      alert = {
-        severity: 'critical',
+      const notice = {
+        severity: 'critical' as const,
         code: 'ALERTS_SUPPRESSED',
         message: `More than ${ALERT_EMAILS_PER_HOUR} alerts in an hour: further alert emails are paused for the hour (still in the API logs). Latest: ${alert.code}: ${alert.message}`,
         data: { suppressedSoFar: suppressed },
       };
-      await deliver(`ALERT EMAIL NOT SENT (${alert.code})`, {
+      const noticeSent = await deliver(`ALERT EMAIL NOT SENT (${notice.code})`, {
         to: [to],
-        subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
-        text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
+        subject: `[Wildcard ${notice.severity}] ${notice.code}: ${notice.message}`.slice(0, 200),
+        text: `${notice.message}\n\n${JSON.stringify(notice.data, null, 2)}`,
       });
-      return false;
+      if (!noticeSent && suppressionNoticeAt === t) suppressionNoticeAt = prevNoticeAt;
+      return true;
     }
-    if (routine) sentAt.push(t);
+    // Reserve the hourly email slot synchronously so parallel sends cannot bypass the cap; release on failure.
+    const emailSlot = routine ? { at: t } : null;
+    if (emailSlot) sentAt.push(emailSlot);
     // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
     // a log line: every money alert depends on this. Now it is retried once and, if it still
     // fails, logged loudly with Resend's answer (the alert itself is in the log above).
-    return deliver(`ALERT EMAIL NOT SENT (${alert.code})`, {
+    const ok = await deliver(`ALERT EMAIL NOT SENT (${alert.code})`, {
       to: [to],
       subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
       text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
     });
+    if (emailSlot && !ok) {
+      const idx = sentAt.indexOf(emailSlot);
+      if (idx !== -1) sentAt.splice(idx, 1);
+    }
+    return ok;
   };
   return {
     sendDelivered,

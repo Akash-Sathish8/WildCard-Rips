@@ -17,7 +17,7 @@ import { fakePayouts, manualPayouts, retryWithdrawalPayouts } from './payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopErrorAlerts, whopPayments, whopPayouts } from './whop';
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
-import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
+import { createJobStepRunner, runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { buyFrom } from './buy-from';
 import { loadCatalogs, productKeysBySku, supplierSkus } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
@@ -139,27 +139,8 @@ const app = await buildApp({
     : undefined,
 });
 
-/**
- * One part of the jobs tick. Its failure doesn't stop the rest, and is logged; failing three ticks
- * running (15 minutes) tells ops, and again hourly while it keeps failing. These parts are what
- * notice money that hasn't moved: one quietly failing would leave that unnoticed too.
- */
-const stepFailures = new Map<string, number>();
 const watchDeclines = declineWatch();
-async function step(name: string, run: () => Promise<unknown>): Promise<void> {
-  try {
-    await run();
-    stepFailures.delete(name);
-  } catch (err) {
-    const n = (stepFailures.get(name) ?? 0) + 1;
-    stepFailures.set(name, n);
-    app.log.error({ err, step: name, failures: n }, 'job tick step failed');
-    if (n === 3 || (n > 3 && (n - 3) % 12 === 0)) {
-      const message = err instanceof Error ? err.message : String(err);
-      await Promise.resolve(ctx.alerts.send({ severity: 'critical', code: 'JOBS_FAILING', message: `The jobs tick's ${name} has failed ${n} times in a row (every 5 minutes): ${message.slice(0, 300)}`, data: { step: name, failures: n } })).catch(() => undefined);
-    }
-  }
-}
+const step = createJobStepRunner(ctx.alerts, app.log);
 
 const shutdown = async () => {
   await app.close();

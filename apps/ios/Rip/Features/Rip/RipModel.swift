@@ -41,6 +41,8 @@ final class RipModel {
 
     /// The odds the player was shown for this level; the server refuses with ODDS_CHANGED if they moved.
     var oddsVersion: String? { pack.volatilities?.first { $0.id == volatility }?.oddsVersion }
+    /// The price, odds and item values shown for this level; refused the same way if any of them moved.
+    var offerVersion: String? { pack.volatilities?.first { $0.id == volatility }?.offerVersion }
 
     init(pack: PackSummary, volatility: Volatility = .classic, api: APIClient, onBalance: @escaping (Cents) -> Void, onHoldingsChanged: @escaping () -> Void) {
         self.volatility = volatility
@@ -83,7 +85,7 @@ final class RipModel {
 
     private func performPurchase() async {
         do {
-            let res = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: purchaseKey, volatility: volatility, expectedOddsVersion: oddsVersion)
+            let res = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: purchaseKey, volatility: volatility, expectedOddsVersion: oddsVersion, expectedOfferVersion: offerVersion)
             purchase = .bought(res.pull)
             onBalance(res.balanceCents)
         } catch let e as APIError {

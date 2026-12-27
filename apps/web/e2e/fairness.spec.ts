@@ -157,14 +157,88 @@ test('after a rotate, the proof opened from the Collection is all green', async 
   const proof = page.getByRole('dialog', { name: 'Pull proof' });
   await expect(proof).toBeVisible();
   // Every check passed, none failed or left unchecked.
-  await expect(proof.getByText(/^Passed: \S/)).toHaveCount(3);
+  await expect(proof.getByText(/^Passed: \S/)).toHaveCount(5);
   await expect(proof.getByText(/^Passed: Seed matches the hash shown before purchase$/)).toBeVisible();
   await expect(proof.getByText(/^Passed: Draw recomputed: \d+ of \d+$/)).toBeVisible();
   await expect(proof.getByText(/^Passed: This draw picks this item from \d+ in the pool$/)).toBeVisible();
+  // This pull recorded its award and the odds shown: both are checked, and it is not labelled an older pull.
+  await expect(proof.getByText(/^Passed: The item you got is the product drawn$/)).toBeVisible();
+  await expect(proof.getByText(/^Passed: Drawn from the odds shown for this pull \(revision \d+\)$/)).toBeVisible();
+  await expect(proof.getByText(/^Older pull:/)).toHaveCount(0);
   await expect(proof.getByText(/^(Failed|Not checked):/)).toHaveCount(0);
   await expect(proof.getByText('Checking…')).toHaveCount(0);
   // The seed it was checked against is the one just revealed.
   await expect(proof.getByText(revealed.serverSeed, { exact: true })).toBeVisible();
+});
+
+/**
+ * Finding 10: the proof sheet says what each proof covers. The API's single-pull response is
+ * rewritten on the way to the browser (the server's own record is untouched) to show a pull as an
+ * older one, with a different unit awarded, and with a different odds version.
+ */
+test('the proof sheet checks the award and the odds shown, each on its own, and labels older pulls', async ({ page, context }) => {
+  const user = createUser({ tag: 'fair-prov' });
+  await deposit(user, 200);
+  const pulled = await ripPack(user, 'designer-edit');
+  await signIn(context, user);
+
+  type Proof = { awardedItemId?: string; scope?: string; provenance?: { display: { revisionOddsVersion: string | null } } | null };
+  let rewrite: (f: Proof) => void = () => {};
+  // The Provable Odds list (GET /pulls) and the single pull (GET /pulls/:id) both carry the proof.
+  await page.route(
+    (url) => /^\/pulls(\/[0-9a-f-]{36})?$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const res = await route.fetch();
+      const body = (await res.json()) as { pulls?: { fairness: Proof }[]; fairness?: Proof };
+      for (const f of body.pulls ? body.pulls.map((p) => p.fairness) : [body.fairness!]) {
+        expect(f.scope).toBe('award-and-odds');
+        expect(f.provenance).toBeTruthy();
+        rewrite(f);
+      }
+      await route.fulfill({ response: res, json: body });
+    },
+  );
+
+  await page.goto('/');
+  await expectPacks(page);
+  await openTab(page, 'Profile');
+  await page.getByRole('link', { name: 'Provable Odds' }).click();
+  await page.getByRole('button', { name: 'Reveal seed and start a new one' }).click();
+  const recent = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Recent pulls', exact: true }) }).getByRole('button');
+  const proof = page.getByRole('dialog', { name: 'Pull proof' });
+  const draw = [/^Passed: Seed matches the hash shown before purchase$/, /^Passed: Draw recomputed: \d+ of \d+$/, /^Passed: This draw picks this item from \d+ in the pool$/];
+  const openWith = async (fn: (f: Proof) => void) => {
+    rewrite = fn;
+    await page.reload();
+    await expect(recent.filter({ hasText: pulled.title }).first()).toBeVisible();
+    await recent.filter({ hasText: pulled.title }).first().click();
+    await expect(proof).toBeVisible();
+    await expect(proof.getByText('Checking…')).toHaveCount(0);
+    for (const row of draw) await expect(proof.getByText(row)).toBeVisible();
+  };
+
+  // A different unit awarded: only the award check fails.
+  await openWith((f) => (f.awardedItemId = '00000000-0000-4000-8000-000000000000'));
+  await expect(proof.getByText(/^Failed: The item you got is the product drawn$/)).toBeVisible();
+  await expect(proof.getByText(/^Passed: Drawn from the odds shown for this pull/)).toBeVisible();
+  await expect(proof.getByText(/^Failed:/)).toHaveCount(1);
+
+  // A different odds revision: only the odds check fails.
+  await openWith((f) => (f.provenance!.display.revisionOddsVersion = '0'.repeat(64)));
+  await expect(proof.getByText(/^Passed: The item you got is the product drawn$/)).toBeVisible();
+  await expect(proof.getByText(/^Failed: Drawn from the odds shown for this pull/)).toBeVisible();
+  await expect(proof.getByText(/^Failed:/)).toHaveCount(1);
+
+  // An older pull (no provenance): the three draw checks pass and the sheet says that is all it covers.
+  await openWith((f) => {
+    delete f.awardedItemId;
+    delete f.scope;
+    delete f.provenance;
+  });
+  await expect(proof.getByText(/^Passed: \S/)).toHaveCount(3);
+  await expect(proof.getByText(/^(Failed|Not checked):/)).toHaveCount(0);
+  await expect(proof.getByText('Older pull: this proof covers the draw only. It did not record the item handed over or the odds shown.')).toBeVisible();
 });
 
 function escape(s: string): string {

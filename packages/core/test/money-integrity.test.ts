@@ -12,6 +12,8 @@ import {
   cheapestRip,
   checkLedgerInvariants,
   collectReceivable,
+  credit,
+  debit,
   deletionPreview,
   forfeitHoldings,
   getUserCashBalance,
@@ -23,6 +25,7 @@ import {
   markShipmentShipped,
   markWithdrawalPaid,
   pausePack,
+  postTransaction,
   postWithdrawalRequested,
   purchasePack,
   rejectWithdrawal,
@@ -186,7 +189,7 @@ describe('restoring a reversed deposit (M9: a dispute won)', () => {
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
 
     env.alerts.length = 0;
-    const r = await restoreDeposit(env.ctx, env.admin, depositId, 'dispute won');
+    const r = await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won');
     expect(r).toMatchObject({ amountCents: 2_500n, toCashCents: 500n, forgivenCents: 2_000n });
     expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(500n);
@@ -196,7 +199,7 @@ describe('restoring a reversed deposit (M9: a dispute won)', () => {
     const [u] = await env.ctx.db.select().from(schema.users).where(eq(schema.users.id, user));
     expect(u!.paymentsHoldAt).not.toBeNull();
     // Again: nothing left to restore.
-    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'again'), 'INVALID_STATE');
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'again'), 'INVALID_STATE');
     await expectInvariants();
 
     // The same dispute event again is still a replay; a new one (lost this time) reverses it again.
@@ -208,10 +211,295 @@ describe('restoring a reversed deposit (M9: a dispute won)', () => {
 
   it('a deposit never reversed, or not credited, has nothing to restore', async () => {
     const user = await createUser(env, 1_000n);
-    await expectCode(restoreDeposit(env.ctx, env.admin, await depositOf(user), 'x'), 'INVALID_STATE');
+    await expectCode(restoreDeposit(env.ctx, env.admin, await depositOf(user), 'dp_1', 'x'), 'NOT_FOUND');
     const [pending] = await env.ctx.db.insert(schema.deposits).values({ userId: user, provider: 'test', amountCents: 1_000n, idempotencyKey: idem() }).returning();
-    await expectCode(restoreDeposit(env.ctx, env.admin, pending!.id, 'x'), 'INVALID_STATE');
+    await expectCode(restoreDeposit(env.ctx, env.admin, pending!.id, 'dp_1', 'x'), 'INVALID_STATE');
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(1_000n);
+  });
+});
+
+describe('restoring one reversal of a deposit, not the whole deposit (review 2026-12-26 #1)', () => {
+  const restores = async (depositId: string) =>
+    rawAll<{ n: string; total: string }>(
+      env.ctx.db,
+      sql`SELECT COUNT(*)::text AS n, COALESCE(SUM((metadata->>'amountCents')::bigint), 0)::text AS total FROM ledger_transactions WHERE kind = 'deposit_restored' AND metadata->>'depositId' = ${depositId}`,
+    ).then((r) => ({ n: Number(r[0]!.n), total: BigInt(r[0]!.total) }));
+  const reversalTx = async (depositId: string, eventKey?: string) => {
+    const key = eventKey ? `deposit:${depositId}:reversed:${eventKey}` : `deposit:${depositId}:reversed`;
+    const [t] = await env.ctx.db.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, key));
+    return t!.id;
+  };
+  const heldAt = async (user: string) => (await env.ctx.db.select().from(schema.users).where(eq(schema.users.id, user)))[0]!.paymentsHoldAt;
+
+  /** $100 deposited, $20 played, $30 refunded (rf_1), then the remaining $70 disputed (dp_1): $50 from cash, $20 owed. */
+  async function refundedThenDisputed() {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    const items = await createItems(env, [500n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 2_000n });
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    const refund = await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 3_000n, eventKey: 'rf_1' });
+    expect(refund).toMatchObject({ amountCents: 3_000n, fromCashCents: 3_000n, owedCents: 0n });
+    const dispute = await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { eventKey: 'dp_1' });
+    expect(dispute).toMatchObject({ amountCents: 7_000n, fromCashCents: 5_000n, owedCents: 2_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
+    return { user, depositId };
+  }
+
+  it('credit, partial refund, dispute, dispute won: only the dispute comes back; the refund and the hold stay', async () => {
+    const { user, depositId } = await refundedThenDisputed();
+    const unplayedBefore = await unplayed(user);
+    env.alerts.length = 0;
+
+    const r = await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won');
+    expect(r).toMatchObject({ amountCents: 7_000n, toCashCents: 5_000n, forgivenCents: 2_000n, reversalTransactionId: await reversalTx(depositId, 'dp_1') });
+    // The $30 refund the cardholder really got is not handed back a second time.
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    expect(await unplayed(user)).toBe(unplayedBefore + 7_000n);
+    expect(await restores(depositId)).toEqual({ n: 1, total: 7_000n });
+    expect(await heldAt(user)).not.toBeNull();
+    expect(env.alerts.map((a) => a.code)).toEqual(['DEPOSIT_RESTORED']);
+    await expectInvariants();
+
+    // Again, by its id or by its ledger transaction: refused, nothing more moves.
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'again'), 'INVALID_STATE');
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, await reversalTx(depositId, 'dp_1'), 'again'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);
+    expect(await restores(depositId)).toEqual({ n: 1, total: 7_000n });
+    expect(env.alerts.map((a) => a.code)).toEqual(['DEPOSIT_RESTORED']);
+
+    // The refund is still taken back: a new chargeback can take at most the $70 that is credited.
+    const next = await reverseDeposit(env.ctx, env.admin, depositId, 'second chargeback', { eventKey: 'dp_2' });
+    expect(next).toMatchObject({ replayed: false, amountCents: 7_000n });
+    await expectInvariants();
+  });
+
+  it('distinct reversals are restored one by one, each once (the refund too, if it never went through)', async () => {
+    const { user, depositId } = await refundedThenDisputed();
+    const refund = await restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'refund never went through');
+    // $20 is owed from the dispute: the restored refund pays that down first.
+    expect(refund).toMatchObject({ amountCents: 3_000n, forgivenCents: 2_000n, toCashCents: 1_000n });
+    const dispute = await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won');
+    expect(dispute).toMatchObject({ amountCents: 7_000n, forgivenCents: 0n, toCashCents: 7_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(8_000n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    expect(await restores(depositId)).toEqual({ n: 2, total: 10_000n });
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'again'), 'INVALID_STATE');
+    await expectInvariants();
+  });
+
+  it('two restores of the same reversal at once: one wins; two different reversals at once: both land once', async () => {
+    const { user, depositId } = await refundedThenDisputed();
+    const same = await Promise.allSettled(Array.from({ length: 4 }, () => restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')));
+    expect(same.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    for (const r of same) if (r.status === 'rejected') expect(isDomainError(r.reason) ? r.reason.code : r.reason).toBe('INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    expect(await restores(depositId)).toEqual({ n: 1, total: 7_000n });
+    await expectInvariants();
+
+    const b = await refundedThenDisputed();
+    const both = await Promise.allSettled([
+      restoreDeposit(env.ctx, env.admin, b.depositId, 'dp_1', 'dispute won'),
+      restoreDeposit(env.ctx, env.admin, b.depositId, 'rf_1', 'refund never went through'),
+      restoreDeposit(env.ctx, env.admin, b.depositId, 'dp_1', 'dispute won'),
+      restoreDeposit(env.ctx, env.admin, b.depositId, 'rf_1', 'refund never went through'),
+    ]);
+    expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+    expect(await getUserCashBalance(env.ctx.db, b.user)).toBe(8_000n);
+    expect(await getUserReceivable(env.ctx.db, b.user)).toBe(0n);
+    expect(await restores(b.depositId)).toEqual({ n: 2, total: 10_000n });
+    await expectInvariants();
+  });
+
+  it('a failure after the posting rolls all of it back, and the retry restores once', async () => {
+    const { user, depositId } = await refundedThenDisputed();
+    const unplayedBefore = await unplayed(user);
+    env.alerts.length = 0;
+    // The audit row is written after the ledger posting; an actor that is no user fails it.
+    const ghost = { type: 'admin', userId: '00000000-0000-4000-8000-000000000000' } as const;
+    await expect(restoreDeposit(env.ctx, ghost, depositId, 'dp_1', 'dispute won')).rejects.toThrow();
+    expect(await restores(depositId)).toEqual({ n: 0, total: 0n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
+    expect(await unplayed(user)).toBe(unplayedBefore);
+    expect(env.alerts).toEqual([]);
+    await expectInvariants();
+
+    const r = await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won');
+    expect(r).toMatchObject({ amountCents: 7_000n, toCashCents: 5_000n, forgivenCents: 2_000n });
+    expect(await restores(depositId)).toEqual({ n: 1, total: 7_000n });
+    await expectInvariants();
+  });
+
+  it('refuses a reversal it cannot name exactly: unknown, not a reversal, or another deposit\'s', async () => {
+    const { user, depositId } = await refundedThenDisputed();
+    const other = await createUser(env, 4_000n);
+    const otherDeposit = await depositOf(other);
+    await reverseDeposit(env.ctx, env.admin, otherDeposit, 'found by hand');
+
+    const unknown = await restoreDeposit(env.ctx, env.admin, depositId, 'dp_nope', 'x').then(() => null, (e: unknown) => e);
+    expect(isDomainError(unknown) && unknown.code).toBe('NOT_FOUND');
+    // Ops are shown what can be named.
+    expect((unknown as Error).message).toContain('rf_1 ($30.00');
+    expect((unknown as Error).message).toContain('dp_1 ($70.00');
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, '', 'x'), 'VALIDATION');
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, '00000000-0000-4000-8000-000000000000', 'x'), 'NOT_FOUND');
+    // The deposit's own credit is a ledger transaction, but not a reversal.
+    const [credit] = await env.ctx.db.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, `deposit:${depositId}`));
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, credit!.id, 'x'), 'VALIDATION');
+    // Another deposit's reversal, named by its ledger transaction or by its event id.
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, await reversalTx(otherDeposit), 'x'), 'VALIDATION');
+    await expectCode(restoreDeposit(env.ctx, env.admin, otherDeposit, 'dp_1', 'x'), 'NOT_FOUND');
+    expect(await restores(depositId)).toEqual({ n: 0, total: 0n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+
+    // A reversal made by hand has no event id: its ledger transaction names it.
+    const byHand = await restoreDeposit(env.ctx, env.admin, otherDeposit, await reversalTx(otherDeposit), 'reversed by mistake');
+    expect(byHand).toMatchObject({ amountCents: 4_000n, toCashCents: 4_000n, forgivenCents: 0n });
+    expect(await getUserCashBalance(env.ctx.db, other)).toBe(4_000n);
+    await expectInvariants();
+  });
+
+  it('a dispute of the whole deposit, then a late refund of part, dispute won: the refunded part stays taken back', async () => {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    const dispute = await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 10_000n, eventKey: 'dp_1' });
+    expect(dispute).toMatchObject({ amountCents: 10_000n, fromCashCents: 10_000n });
+    // The refund finds nothing left to take; it still stands. Delivered twice, it counts once.
+    for (let i = 0; i < 2; i++) {
+      const refund = await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 3_000n, eventKey: 'rf_late' });
+      expect(refund).toMatchObject({ amountCents: 0n, replayed: true });
+    }
+    await Promise.all(Array.from({ length: 3 }, () => reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 3_000n, eventKey: 'rf_late' })));
+
+    const r = await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won');
+    expect(r).toMatchObject({ amountCents: 7_000n, toCashCents: 7_000n, forgivenCents: 0n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(7_000n);
+    expect(await restores(depositId)).toEqual({ n: 1, total: 7_000n });
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'again'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(7_000n);
+    // The refund delivered again after the restore: it is the $30 still taken back, not $30 more.
+    const again = await Promise.all(Array.from({ length: 3 }, () => reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 3_000n, eventKey: 'rf_late' })));
+    for (const r2 of again) expect(r2).toMatchObject({ amountCents: 0n, replayed: true });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(7_000n);
+    // $30 is still taken back: a new chargeback can take the other $70 only.
+    const next = await reverseDeposit(env.ctx, env.admin, depositId, 'second chargeback', { eventKey: 'dp_2' });
+    expect(next).toMatchObject({ replayed: false, amountCents: 7_000n });
+    await expectInvariants();
+  });
+
+  it('a refund of part, then a dispute of the whole deposit: the dispute covers the refund too while it stands', async () => {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 3_000n, eventKey: 'rf_1' });
+    const dispute = await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 10_000n, eventKey: 'dp_1' });
+    expect(dispute).toMatchObject({ amountCents: 7_000n });
+    // The dispute is for all $100: undoing the refund while it stands gives nothing back.
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'refund never went through'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    // The dispute won gives back the $70 it took; then the refund can be undone.
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')).toMatchObject({ amountCents: 7_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(7_000n);
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'refund never went through')).toMatchObject({ amountCents: 3_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+    expect(await restores(depositId)).toEqual({ n: 2, total: 10_000n });
+    await expectInvariants();
+  });
+
+  it('two overlapping disputes of part: winning one leaves what the other is for taken back', async () => {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 8_000n, eventKey: 'dp_1' });
+    // $50 more is disputed, but only $20 of the deposit is left to take.
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 5_000n, eventKey: 'rf_1' })).toMatchObject({ amountCents: 2_000n });
+    // dp_1 won: the refund is for $50, so $50 stays taken back and $50 comes back.
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')).toMatchObject({ amountCents: 5_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);
+    // The refund undone too: all $50 it was for comes back, not only the $20 it took at the time.
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'refund never went through')).toMatchObject({ amountCents: 5_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+    expect(await restores(depositId)).toEqual({ n: 2, total: 10_000n });
+    await expectInvariants();
+  });
+
+  it('two overlapping reversals restored in the other order give back the same in all', async () => {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 8_000n, eventKey: 'dp_1' });
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 5_000n, eventKey: 'rf_1' });
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'refund never went through')).toMatchObject({ amountCents: 2_000n });
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')).toMatchObject({ amountCents: 8_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+    await expectInvariants();
+  });
+
+  it('a dispute that took nothing (all refunded first) and is won stops standing, so the refund can be undone later', async () => {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 10_000n, eventKey: 'rf_1' });
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 10_000n, eventKey: 'dp_1' })).toMatchObject({ amountCents: 0n });
+    // Both stand: the refund cannot be undone while the dispute covers the deposit.
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'refund never went through'), 'INVALID_STATE');
+    // The dispute won: no money moves (the refund stands), once.
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')).toMatchObject({ amountCents: 0n, toCashCents: 0n, reversalTransactionId: 'covered:dp_1' });
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'again'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    expect(await restores(depositId)).toEqual({ n: 0, total: 0n });
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'refund never went through')).toMatchObject({ amountCents: 10_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+    // The won dispute delivered again takes nothing.
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 10_000n, eventKey: 'dp_1' })).toMatchObject({ amountCents: 0n, replayed: true });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+    await expectInvariants();
+  });
+
+  it('a late refund that took nothing can be undone after the dispute is won: its part comes back once, races included', async () => {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 10_000n, eventKey: 'dp_1' });
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 3_000n, eventKey: 'rf_late' });
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')).toMatchObject({ amountCents: 7_000n });
+    const tries = await Promise.allSettled(Array.from({ length: 4 }, () => restoreDeposit(env.ctx, env.admin, depositId, 'rf_late', 'refund never went through')));
+    expect(tries.filter((t) => t.status === 'fulfilled')).toHaveLength(1);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+    expect(await restores(depositId)).toEqual({ n: 2, total: 10_000n });
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'rf_late', 'again'), 'INVALID_STATE');
+    // A wrong name lists the reversal that took nothing too.
+    await expect(restoreDeposit(env.ctx, env.admin, depositId, 'nope', 'x')).rejects.toThrow(/rf_late \(took nothing/);
+    await expectInvariants();
+  });
+
+  it('a whole-deposit restore from before this fix is not paid again; a reversal after it restores normally', async () => {
+    const { user, depositId } = await refundedThenDisputed();
+    // What restoreDeposit posted until 2026-12-27: everything reversed, naming no reversal.
+    await inTransaction(env.ctx.db, (tx) =>
+      postTransaction(tx, {
+        kind: 'deposit_restored',
+        idempotencyKey: `deposit:${depositId}:restored:11111111-1111-4111-8111-111111111111`,
+        description: 'Deposit restored',
+        metadata: { depositId, reason: 'dispute won', amountCents: '10000', toCashCents: '8000', forgivenCents: '2000' },
+        lines: [
+          debit('system:processor_clearing', 10_000n),
+          credit(`user:${user}:cash`, 8_000n),
+          credit(`user:${user}:receivable`, 2_000n),
+        ],
+      }),
+    );
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(8_000n);
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'x'), 'INVALID_STATE');
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'x'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(8_000n);
+
+    const again = await reverseDeposit(env.ctx, env.admin, depositId, 'second chargeback', { amountCents: 6_000n, eventKey: 'dp_2' });
+    expect(again).toMatchObject({ replayed: false, amountCents: 6_000n, fromCashCents: 6_000n });
+    const r = await restoreDeposit(env.ctx, env.admin, depositId, 'dp_2', 'dispute won');
+    expect(r).toMatchObject({ amountCents: 6_000n, toCashCents: 6_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(8_000n);
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'dp_2', 'again'), 'INVALID_STATE');
+    await expectInvariants();
   });
 });
 
@@ -456,6 +744,8 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
       .sort();
   const statusOf = async (depositId: string) => (await env.ctx.db.select({ status: schema.deposits.status }).from(schema.deposits).where(eq(schema.deposits.id, depositId)))[0]!.status;
   const net = (depositId: string, refunds: Array<{ id: string; amountCents: bigint }>) => settleDepositNetOfRefunds(env.ctx, env.admin, depositId, { reason: 'refund before the credit', refunds });
+  const reversalIdOf = async (depositId: string, eventKey: string) =>
+    (await env.ctx.db.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, `deposit:${depositId}:reversed:${eventKey}`)))[0]!.id;
 
   it('credits the deposit and takes each refund back in one go: the player holds exactly what is left', async () => {
     const { user, depositId } = await pendingDeposit(10_000n);
@@ -475,6 +765,41 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     const [u] = await env.ctx.db.select().from(schema.users).where(eq(schema.users.id, user));
     expect(u!.paymentsHoldAt).not.toBeNull();
     expect(env.alerts.filter((a) => a.code === 'DEPOSIT_REVERSED')).toHaveLength(2);
+    await expectInvariants();
+  });
+
+  it('credited net of a partial refund, then disputed, the dispute won: the restore does not hand back the earlier refund', async () => {
+    const { user, depositId } = await pendingDeposit(10_000n);
+    await net(depositId, [{ id: 'rf_a', amountCents: 3_000n }]);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(7_000n);
+    // The dispute is for the whole charge; $70 of the deposit is left to take.
+    const dispute = await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 10_000n, eventKey: 'dp_1' });
+    expect(dispute).toMatchObject({ amountCents: 7_000n, replayed: false });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+
+    const tries = await Promise.allSettled(Array.from({ length: 4 }, () => restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')));
+    expect(tries.filter((t) => t.status === 'fulfilled')).toHaveLength(1);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(7_000n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    expect(await unplayed(user)).toBe(7_000n);
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'again'), 'INVALID_STATE');
+    // The credit run again and the refund's own webhook after the restore take nothing more.
+    expect((await net(depositId, [{ id: 'rf_a', amountCents: 3_000n }])).reversals).toEqual([expect.objectContaining({ amountCents: 3_000n, replayed: true })]);
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 3_000n, eventKey: 'rf_a' })).toMatchObject({ replayed: true });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(7_000n);
+    expect(await postings(depositId)).toEqual(['deposit deposit:D', 'deposit_restored deposit:D:restored:' + (await reversalIdOf(depositId, 'dp_1')), 'deposit_reversed deposit:D:reversed:dp_1', 'deposit_reversed deposit:D:reversed:rf_a']);
+    await expectInvariants();
+  });
+
+  it('credited net of a refund that covers what a later dispute is for: the dispute won gives back only its own part', async () => {
+    const { user, depositId } = await pendingDeposit(10_000n);
+    // Two refunds before the credit take the whole deposit back.
+    await net(depositId, [{ id: 'rf_a', amountCents: 3_000n }, { id: 'rf_b', amountCents: 7_000n }]);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    // The whole deposit is taken back already: the dispute takes nothing and is on record.
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)', { amountCents: 10_000n, eventKey: 'dp_1' })).toMatchObject({ amountCents: 0n, replayed: true });
+    expect(await restoreDeposit(env.ctx, env.admin, depositId, 'dp_1', 'dispute won')).toMatchObject({ amountCents: 0n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
     await expectInvariants();
   });
 

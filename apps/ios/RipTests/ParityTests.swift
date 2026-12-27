@@ -88,6 +88,99 @@ import Testing
     }
 }
 
+/// Parity with @rip/fairness verifyPull (apps/web/src/features/fairness/verify.test.ts): a pull
+/// that recorded provenance also proves the awarded item and the odds shown, each as its own
+/// claim; a pull without it verifies on the draw alone, as before.
+@Suite struct ProvenanceProofTests {
+    private let seed = String(repeating: "0f", count: 32)
+    private let pool = (0..<6).map { PoolEntry(itemId: "item-\($0)", weight: $0 + 1) }
+
+    private func legacy() throws -> FairnessProof {
+        let d = try #require(FairnessVerifier.draw(serverSeed: seed, clientSeed: "abc", nonce: 2, pool: pool))
+        return FairnessProof(serverSeedHash: FairnessVerifier.sha256Hex(seed), clientSeed: "abc", nonce: 2, hmacHex: d.hmacHex,
+                             roll: String(d.roll), totalWeight: String(d.totalWeight), selectedIndex: d.selectedIndex,
+                             serverSeed: seed, poolSize: pool.count, poolSnapshot: FairnessVerifier.canonical(pool), selectedItemId: d.selectedItemId)
+    }
+
+    private func provenance(source: String, award: String = "copy-1", awardHash: String = "aa",
+                            revisionOdds: String?? = nil, acceptedOdds: String?? = nil) -> PullProvenance {
+        let odds = FairnessVerifier.oddsVersion(pool)
+        let product = PullProvenance.Product(categoryId: "fragrances", productKey: "sku-1", title: "Bottle", hash: "aa")
+        return PullProvenance(
+            v: 1,
+            source: .init(entryId: "entry-1", itemId: source, product: product),
+            award: .init(itemId: award, product: .init(categoryId: "fragrances", productKey: "sku-1", title: "Bottle", hash: awardHash)),
+            display: .init(revisionId: "rev-1", revision: 3, oddsVersion: odds, offerVersion: "offer",
+                           acceptedOddsVersion: acceptedOdds ?? odds, acceptedOfferVersion: "offer", revisionOddsVersion: revisionOdds ?? odds))
+    }
+
+    private func proven(_ p: PullProvenance, awarded: String? = "copy-1") throws -> FairnessProof {
+        var proof = try legacy()
+        proof.awardedItemId = awarded
+        proof.scope = "award-and-odds"
+        proof.provenance = p
+        return proof
+    }
+
+    @Test func legacyProofStillVerifiesAtDrawScope() throws {
+        let report = FairnessVerifier.verify(try legacy(), serverSeed: seed)
+        #expect(report.isValid && !report.isFailed)
+        #expect(!report.coversAwardAndOdds)
+        #expect(report.awardMatches == nil && report.oddsShownMatch == nil)
+    }
+
+    @Test func validProvenanceProvesAwardAndOdds() throws {
+        let base = try legacy()
+        let report = FairnessVerifier.verify(try proven(provenance(source: base.selectedItemId)), serverSeed: seed)
+        #expect(report.isValid && report.coversAwardAndOdds)
+        #expect(report.winnerMatches == true && report.awardMatches == true && report.oddsShownMatch == true)
+    }
+
+    @Test func wrongAwardFailsOnlyTheAwardClaim() throws {
+        let base = try legacy()
+        let cases = [
+            try proven(provenance(source: base.selectedItemId), awarded: "copy-other"),
+            try proven(provenance(source: base.selectedItemId), awarded: nil),
+            try proven(provenance(source: base.selectedItemId, awardHash: "bb")),
+            try proven(provenance(source: "item-not-drawn")),
+        ]
+        for proof in cases {
+            let report = FairnessVerifier.verify(proof, serverSeed: seed)
+            #expect(report.commitmentMatches && report.hmacMatches == true && report.rollMatches == true && report.winnerMatches == true)
+            #expect(report.awardMatches == false && report.oddsShownMatch == true)
+            #expect(report.isFailed && !report.isValid)
+        }
+    }
+
+    @Test func wrongOddsVersionFailsOnlyTheOddsClaim() throws {
+        let base = try legacy()
+        let cases = [
+            try proven(provenance(source: base.selectedItemId, revisionOdds: .some("00"))),
+            try proven(provenance(source: base.selectedItemId, revisionOdds: .some(nil))),
+            try proven(provenance(source: base.selectedItemId, acceptedOdds: .some("00"))),
+        ]
+        for proof in cases {
+            let report = FairnessVerifier.verify(proof, serverSeed: seed)
+            #expect(report.commitmentMatches && report.hmacMatches == true && report.rollMatches == true && report.winnerMatches == true)
+            #expect(report.awardMatches == true && report.oddsShownMatch == false)
+            #expect(report.isFailed && !report.isValid)
+        }
+        // A purchase that sent no versions records nil: the claim rests on the stored revision.
+        let none = FairnessVerifier.verify(try proven(provenance(source: base.selectedItemId, acceptedOdds: .some(nil))), serverSeed: seed)
+        #expect(none.isValid && none.oddsShownMatch == true)
+    }
+
+    @Test func decodesProofsWithAndWithoutProvenance() throws {
+        let old = #"{"serverSeedHash":"h","clientSeed":"c","nonce":1,"hmacHex":"m","roll":"1","totalWeight":"2","selectedIndex":0,"serverSeed":null,"poolSize":2,"selectedItemId":"a"}"#
+        let a = try JSONDecoder().decode(FairnessProof.self, from: Data(old.utf8))
+        #expect(a.provenance == nil && a.awardedItemId == nil && a.scope == nil)
+        let new = #"{"serverSeedHash":"h","clientSeed":"c","nonce":1,"hmacHex":"m","roll":"1","totalWeight":"2","selectedIndex":0,"serverSeed":null,"poolSize":2,"selectedItemId":"a","awardedItemId":"b","scope":"award-and-odds","provenance":{"v":1,"source":{"entryId":"e","itemId":"a","product":{"categoryId":"x","productKey":null,"title":"T","hash":"aa"}},"award":{"itemId":"b","product":{"categoryId":"x","productKey":null,"title":"T","hash":"aa"}},"display":{"revisionId":"r","revision":2,"oddsVersion":"o","offerVersion":"f","acceptedOddsVersion":null,"acceptedOfferVersion":null,"revisionOddsVersion":"o"}}}"#
+        let b = try JSONDecoder().decode(FairnessProof.self, from: Data(new.utf8))
+        #expect(b.awardedItemId == "b" && b.scope == "award-and-odds")
+        #expect(b.provenance?.display.revision == 2 && b.provenance?.award.itemId == "b")
+    }
+}
+
 @MainActor
 @Suite struct CollectionSortTests {
     private func pulls() async throws -> [PullView] {

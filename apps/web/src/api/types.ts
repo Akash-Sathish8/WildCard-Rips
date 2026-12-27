@@ -3,6 +3,9 @@
  * then this file. Money stays a string here ("2500"); convert with `cents()` where it's used.
  */
 
+import type { PullProofScope, PullProvenanceProof } from '@rip/fairness';
+
+export type { PullProofScope, PullProvenanceProof };
 export type CentsString = string;
 export type IsoDate = string;
 
@@ -133,7 +136,13 @@ export interface FairnessProof {
    * failed check: fetch `api.pull(id)` before verifying (PullFairnessSheet does).
    */
   poolSnapshot?: PoolEntry[];
+  /** The pool unit the draw picked; the buyer gets a new unit of the same product (`awardedItemId`). */
   selectedItemId: string;
+  /** The unit the buyer received. Absent from an API that predates it. */
+  awardedItemId?: string;
+  /** `draw` (or absent) on pulls made before provenance was recorded: the proof covers the draw only. */
+  scope?: PullProofScope;
+  provenance?: PullProvenanceProof | null;
 }
 
 export type PullStatus = 'revealed' | 'vaulted' | 'sold' | 'ship_requested' | 'shipped';
@@ -167,6 +176,8 @@ export interface VolatilityOption {
   chanceAtLeastPricePpm: number;
   /** Hash of this level's odds; send it back with a purchase. Null when not offered, absent from older servers. */
   oddsVersion?: string | null;
+  /** Hash of the price and this level's odds and item values as shown; send it back with a purchase. Null when not offered, absent from older servers. */
+  offerVersion?: string | null;
 }
 
 export type PackStatus = 'active' | 'paused';

@@ -80,7 +80,36 @@ interface FairnessProof {
   // The pool entry the draw landed on (poolSnapshot[selectedIndex].itemId). Packs draw with
   // replacement, so the pull's own item is a new unit of it with a different id.
   selectedItemId: string;
+  // The unit the buyer received (the pull's item).
+  awardedItemId: string;
+  // 'award-and-odds' when the pull recorded `provenance`. 'draw' for pulls made before that:
+  // their proof shows the draw was fair and which pool unit it picked, and nothing more.
+  scope: 'draw' | 'award-and-odds';
+  // Written once, in the purchase transaction, and never changed. Null on older pulls. The
+  // verifier adds two checks from it, each on its own: the unit awarded is the product drawn
+  // (source.itemId is the recomputed winner, award.itemId is awardedItemId, and the two product
+  // hashes are equal), and the pool drawn from is the odds revision shown (sha256 of the pool's
+  // itemId:weight lines equals display.oddsVersion and display.revisionOddsVersion, and the
+  // versions the app sent with the purchase, when it sent any, equal the ones recorded).
+  provenance: {
+    v: 1;
+    source: { entryId: string; itemId: string; product: ProvenanceProduct };
+    award: { itemId: string; product: ProvenanceProduct };
+    display: {
+      revisionId: string;          // the pack's odds revision in force at the pull
+      revision: number;
+      oddsVersion: string;         // of the level drawn, worked out by the server at the draw
+      offerVersion: string;
+      acceptedOddsVersion: string | null;   // what the app sent with the purchase; null if none
+      acceptedOfferVersion: string | null;
+      revisionOddsVersion: string | null;   // read from the stored revision for the level drawn
+    };
+  } | null;
 }
+
+// product.hash = sha256_hex("product-v1\n" + JSON of { attributes, categoryId, productKey, title }
+// with object keys sorted). Two units with the same hash are the same product.
+interface ProvenanceProduct { categoryId: string; productKey: string | null; title: string; hash: string }
 
 type PullStatus = 'revealed' | 'vaulted' | 'sold' | 'ship_requested' | 'shipped';
 
@@ -160,6 +189,7 @@ interface PackSummary {
     id: Volatility; label: string; available: boolean;   // available false until that level is solved for the pool
     evRatioBps: number; chanceAtLeastPricePpm: number;
     oddsVersion: string | null;  // sha256 hex of the level's `itemId:weight\n` lines in ascending itemId order; null when not offered
+    offerVersion: string | null; // sha256 hex of `offer-v1\nprice:<priceCents>\n` then the level's `itemId:weight:fmvCents\n` lines in the same order (empty value when unpriced): everything shown, not only the odds; null when not offered
   }[];
 }
 
@@ -252,7 +282,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/categories` | none | `{ categories: CategoryManifest[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
-| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and odds version; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`) when the price or that level's odds moved since the app showed them) | `{ pull: PullView, balanceCents, replayed: boolean }` |
+| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion?, expectedOfferVersion? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and versions; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`, `details.offerVersion`) when the price, that level's odds, or an item value shown beside them moved since the app showed them, with nothing charged; each expected field is checked only when sent, so apps that send none still buy) | `{ pull: PullView, balanceCents, replayed: boolean }` |
 | GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
 | GET | `/pulls/:id` | none | `PullView` |
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |

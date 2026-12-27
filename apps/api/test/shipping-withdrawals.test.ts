@@ -1530,6 +1530,14 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       expect(await balanceOf(wBounce.token)).toBe(balBefore + 1000n);
       expect((await rowOf(wBounce.id)).status).toBe('returned');
       expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+
+      // The failed WITHDRAWAL_RETURNED alert is retried on the next watchSentPayouts tick even though the withdrawal is already closed, and only sent once.
+      delivered.length = 0;
+      resendFail = false;
+      await Promise.all([watchSentPayouts(payoutCtx(41), payouts, quiet, { all: true }), watchSentPayouts(payoutCtx(41), payouts, quiet, { all: true })]);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
+      await watchSentPayouts(payoutCtx(46), payouts, quiet, { all: true });
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
     } finally {
       console.error = origErr;
       console.warn = origWarn;

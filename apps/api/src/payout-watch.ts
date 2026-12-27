@@ -84,6 +84,8 @@ const lateKey = (withdrawalId: string) => `withdrawal_late:${withdrawalId}`;
  */
 const mismatchKey = (withdrawalId: string, reference: string) => `withdrawal_payout_mismatch:${withdrawalId}:${reference}`;
 const unknownStatusKey = (withdrawalId: string, status: string) => `withdrawal_payout_status_unknown:${withdrawalId}:${status}`;
+const RETURNED_RETRY_PREFIX = 'withdrawal_returned_retry:';
+const returnedRetryKey = (withdrawalId: string) => `${RETURNED_RETRY_PREFIX}${withdrawalId}`;
 /** A bounced payout whose money isn't back from the sub-account yet tells ops again this often. */
 const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
 const returnStuckKey = (withdrawalId: string) => `withdrawal_return_stuck:${withdrawalId}`;
@@ -217,42 +219,7 @@ export async function applyPayoutState(
     await record();
     // The money moved back once whoever got here (reversePaidWithdrawal and rejectWithdrawal lock the
     // withdrawal); only the first to finish says so.
-    const returnedAt = ctx.now();
-    const returnedReminder = returnedToldKey(w.id);
-    if (!(await reminderDue(ctx.db, returnedReminder, returnedAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) return 'ignored';
-    // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
-    // Deletion waits for payouts on their way, so this is one that came back after arriving.
-    const [owner] = await ctx.db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, w.userId));
-    if (owner?.deletedAt) {
-      await sendReminderAlert(
-        ctx.db,
-        ctx.alerts,
-        [returnedReminder],
-        returnedAt,
-        {
-          severity: 'critical',
-          code: 'WITHDRAWAL_RETURNED_TO_REVENUE',
-          message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} came back (${provider} payout ${state.reference}, ${state.status}${state.failure ? `: ${state.failure}` : ''}), but the player deleted their account: the money was booked to revenue. It is still theirs: find them through the payout at ${provider} and pay it back by hand.`,
-          data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
-        },
-        (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-returned-to-revenue alert'),
-      );
-      return 'bounced';
-    }
-    await sendReminderAlert(
-      ctx.db,
-      ctx.alerts,
-      [returnedReminder],
-      returnedAt,
-      {
-        severity: 'warning',
-        code: 'WITHDRAWAL_RETURNED',
-        message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} did not reach the bank (${state.status}${state.failure ? `: ${state.failure}` : ''}); the money is back in the player's balance`,
-        data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
-      },
-      (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-returned alert'),
-    );
-    return 'bounced';
+    return (await sendReturnedWithdrawalAlert(ctx, provider, w, { reference: state.reference, status: state.status, failure: state.failure }, log)) ? 'bounced' : 'ignored';
   }
 
   // Not recorded as sent yet (the sender is mid-flight, or died before recording it): the retry
@@ -344,6 +311,7 @@ export interface PayoutWatchReport {
 export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger, opts: { all?: boolean } = {}): Promise<PayoutWatchReport> {
   const report: PayoutWatchReport = { asked: 0, arrived: 0, bounced: 0, late: 0, failed: 0 };
   if (!payouts.payoutState) return report;
+  await retryPendingReturnAlerts(ctx, payouts.name, log);
   const now = ctx.now();
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const sent = and(eq(schema.withdrawals.status, 'paid'), inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]), isNotNull(schema.withdrawals.reference));
@@ -499,6 +467,83 @@ async function tellOpsAboutLatePayouts(
     message: late.length === 1 ? `A sent withdrawal has not arrived: ${line(late[0]!)}. Check it at ${provider}.` : `${late.length} sent withdrawals have not arrived. ${late.map(line).join('. ')}. Check them at ${provider}.`,
     data: { withdrawals: late.map(({ w, state }) => ({ withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, expectedAt: (state.expectedAt ?? w.payoutExpectedAt)?.toISOString() ?? null, expectedBy: (state.expectedBy ?? w.payoutExpectedBy)?.toISOString() ?? null, traceCode: state.traceCode })) },
   });
+}
+
+/** Tell ops a withdrawal came back; if delivery fails, queue a retry marker so watchSentPayouts retries it on the next tick. */
+async function sendReturnedWithdrawalAlert(
+  ctx: CoreContext,
+  provider: string,
+  w: Pick<WithdrawalRow, 'id' | 'userId' | 'amountCents'>,
+  info: { reference: string; status: string; failure: string | null },
+  log: FastifyBaseLogger,
+): Promise<boolean> {
+  const returnedAt = ctx.now();
+  const returnedReminder = returnedToldKey(w.id);
+  const retryKey = returnedRetryKey(w.id);
+  if (!(await reminderDue(ctx.db, returnedReminder, returnedAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) {
+    await forgetReminders(ctx.db, [retryKey]).catch(() => undefined);
+    return false;
+  }
+  // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
+  // Deletion waits for payouts on their way, so this is one that came back after arriving.
+  const [owner] = await ctx.db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, w.userId));
+  const delivered = owner?.deletedAt
+    ? await sendReminderAlert(
+        ctx.db,
+        ctx.alerts,
+        [returnedReminder],
+        returnedAt,
+        {
+          severity: 'critical',
+          code: 'WITHDRAWAL_RETURNED_TO_REVENUE',
+          message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} came back (${provider} payout ${info.reference}, ${info.status}${info.failure ? `: ${info.failure}` : ''}), but the player deleted their account: the money was booked to revenue. It is still theirs: find them through the payout at ${provider} and pay it back by hand.`,
+          data: { withdrawalId: w.id, userId: w.userId, payoutId: info.reference, status: info.status, failure: info.failure },
+        },
+        (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-returned-to-revenue alert'),
+      )
+    : await sendReminderAlert(
+        ctx.db,
+        ctx.alerts,
+        [returnedReminder],
+        returnedAt,
+        {
+          severity: 'warning',
+          code: 'WITHDRAWAL_RETURNED',
+          message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} did not reach the bank (${info.status}${info.failure ? `: ${info.failure}` : ''}); the money is back in the player's balance`,
+          data: { withdrawalId: w.id, userId: w.userId, payoutId: info.reference, status: info.status, failure: info.failure },
+        },
+        (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-returned alert'),
+      );
+  if (delivered) {
+    await forgetReminders(ctx.db, [retryKey]).catch(() => undefined);
+  } else {
+    await ctx.db.insert(schema.alertReminders).values({ key: retryKey, toldAt: returnedAt }).onConflictDoNothing().catch(() => undefined);
+  }
+  return true;
+}
+
+/** Retry any return alerts whose initial delivery failed after the withdrawal had already closed. */
+async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log: FastifyBaseLogger): Promise<void> {
+  const pending = await ctx.db
+    .select({ key: schema.alertReminders.key })
+    .from(schema.alertReminders)
+    .where(like(schema.alertReminders.key, `${RETURNED_RETRY_PREFIX}%`))
+    .limit(50);
+  for (const row of pending) {
+    const withdrawalId = row.key.slice(RETURNED_RETRY_PREFIX.length);
+    const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
+    if (!w) {
+      await forgetReminders(ctx.db, [row.key]).catch(() => undefined);
+      continue;
+    }
+    await sendReturnedWithdrawalAlert(
+      ctx,
+      provider,
+      w,
+      { reference: w.reference ?? 'unknown', status: w.payoutStatus ?? w.status, failure: w.failureReason ?? null },
+      log,
+    );
+  }
 }
 
 /** Tests: forget what ops were told about the watch itself (per-withdrawal reminders are per withdrawal). */

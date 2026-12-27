@@ -9,6 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
+import { BeforeYouPay } from '../trust/BeforeYouPay';
 import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { amountsFor } from './depositAmounts';
 import { useApp } from '../../app/model';
@@ -495,6 +496,7 @@ function DepositBody({
             {DEPOSIT_RULE}
           </p>
         )}
+        {!locked && <BeforeYouPay className="trust-link" />}
         {!locked && <OpenInBrowser paying />}
         <div className="sheet-cta">
           {paidAwaitingCredit ? (

@@ -25,6 +25,7 @@ import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
+import { BeforeYouPay } from '../trust/BeforeYouPay';
 import { cannotChoose, packKind } from './choices';
 import { InsideLoading, InsidePack, PackFacts, PackLine, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
@@ -358,6 +359,7 @@ function PackContent({
       <div className="pk-col pk-col-pool">
         {detail ? <InsidePack detail={detail} /> : <InsideLoading />}
         {newcomer && <PackSteps detail={pack} />}
+        {newcomer && <BeforeYouPay />}
         {detail && (
           <>
             <OddsPanel detail={detail} />

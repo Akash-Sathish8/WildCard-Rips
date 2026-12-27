@@ -13,9 +13,17 @@ async function rip(page: Page): Promise<{ stage: Locator; vault: Locator; cue: L
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
   const vault = stage.locator('.vault-stage');
-  await expect(vault).toBeVisible();
-  const door = (await stage.locator('.vault-door').boundingBox())!;
-  return { stage, vault, cue: stage.locator('.vault-cue .on'), middle: { x: door.x + door.width / 2, y: door.y + door.height / 2 } };
+  // One trip to the page, not three: left alone for four seconds the door opens by itself, and on a
+  // busy machine the checks used those up before the press.
+  const middle = await page.evaluate(async () => {
+    for (;;) {
+      const door = document.querySelector('.vault-stage .vault-door')?.getBoundingClientRect();
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (door?.width && (still || document.querySelector('.vault-cue .on')?.textContent === 'Hold')) return { x: door.x + door.width / 2, y: door.y + door.height / 2 };
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  return { stage, vault, cue: stage.locator('.vault-cue .on'), middle };
 }
 const lit = (stage: Locator) => stage.getByRole('img', { name: /^Vault open\./ });
 const offered = (stage: Locator) => stage.getByRole('button', { name: /^Sell back \$/ });
@@ -28,7 +36,6 @@ test.beforeEach(async ({ context }) => {
 
 test('hold, let go, look: the hand opens it', async ({ page }) => {
   const { stage, cue, middle } = await rip(page);
-  await expect(cue).toHaveText('Hold');
   await page.mouse.move(middle.x + 40, middle.y + 60);
   await page.mouse.down();
   // Armed: it says so, and waits for as long as it is held (up to its limit).
@@ -49,7 +56,6 @@ test('hold, let go, look: the hand opens it', async ({ page }) => {
 
 test('a phone that freezes mid-hold still gets to let go', async ({ page }) => {
   const { stage, cue, middle } = await rip(page);
-  await expect(cue).toHaveText('Hold');
   await page.mouse.move(middle.x + 40, middle.y + 60);
   await page.mouse.down();
   await expect(cue).toHaveText('Let go');
@@ -124,7 +130,6 @@ test('the space bar is a finger on the door; Enter goes straight to the pull', a
 
 test('skipped before it is touched, it stays skipped', async ({ page }) => {
   const { stage, cue } = await rip(page);
-  await expect(cue).toHaveText('Hold');
   await stage.getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(offered(stage)).toBeVisible();
   // Past the point where an untouched door would have been pressed for them.

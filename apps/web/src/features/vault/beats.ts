@@ -72,6 +72,17 @@ export function fireBeat(beat: VaultBeat): void {
         Sounds.play('tier4', 0.9);
       }
       break;
+    case 'dark':
+      // Letting go is felt (and heard) as the held breath; the blackout only quiets the room.
+      if (beat.step === 'blackout') {
+        Haptics.innerAppear();
+        Sounds.play('mine3', 0.6);
+      }
+      break;
+    case 'ignite':
+      Haptics.innerDial();
+      Sounds.play('tier4', 0.7);
+      break;
     case 'hush':
       Sounds.stop('drone', 0.25);
       Sounds.stop('charge', 0.05);

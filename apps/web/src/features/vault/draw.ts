@@ -1090,3 +1090,88 @@ export function drawTell(ctx: Ctx, d: number, amount: number, color: RGB) {
   }
   ctx.restore();
 }
+
+// MARK: - First Light
+
+/**
+ * What the player's light finds on the door: its engraving, bright, and the edges that catch.
+ * Drawn once; the stage shows only the part the light is on (cutToLight).
+ */
+export function drawDoorGlints(ctx: Ctx, d: number, finish: VaultFinish) {
+  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = rgba(finish.engrave, 0.42);
+  ctx.stroke(rosette(d - d * 0.14, 14, 8, 0.5, 0.12));
+  if (finish.guilloche) ctx.stroke(rosette(d * 0.8, 36, 3, 0.86, 0.035));
+  // The dial's plate isn't engraved: its ticks and rim stand on black.
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  circle(ctx, d * 0.31);
+  ctx.fill();
+  ctx.restore();
+  strokeBorder(ctx, d, Math.max(1, d * 0.006), rgba(finish.edge, 0.85));
+  strokeBorder(ctx, d * 0.62, Math.max(1, d * 0.006), rgba(finish.edge, 0.7));
+  ctx.lineWidth = Math.max(0.8, d * 0.004);
+  ctx.strokeStyle = rgba(C.white, 0.7);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    const r = d * 0.267;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.84 * Math.cos(a), r * 0.84 * Math.sin(a));
+    ctx.lineTo(r * Math.cos(a), r * Math.sin(a));
+    ctx.stroke();
+  }
+}
+
+/**
+ * The sheen of metal turned on a lathe: two opposite lobes of light, on the line through the
+ * center to the light. Drawn once pointing right; the stage turns it to face the light.
+ */
+export function drawSheen(ctx: Ctx, d: number) {
+  const g = ctx.createConicGradient(-Math.PI / 2, 0, 0);
+  for (const [at, a] of [[0, 0], [0.12, 0], [0.2, 0.12], [0.25, 0.46], [0.3, 0.12], [0.38, 0], [0.63, 0], [0.7, 0.07], [0.75, 0.24], [0.8, 0.07], [0.87, 0], [1, 0]] as const) g.addColorStop(at, rgba(C.white, a));
+  ctx.fillStyle = g;
+  circle(ctx, d * 0.478);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  circle(ctx, d * 0.31);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = g;
+  circle(ctx, d * 0.3);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/** Keeps only what the light at (x, y) reaches. */
+export function cutToLight(ctx: Ctx, x: number, y: number, r: number) {
+  ctx.globalCompositeOperation = 'destination-in';
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  for (const [at, a] of [[0, 1], [0.25, 0.8], [0.5, 0.4], [0.75, 0.11], [1, 0]] as const) g.addColorStop(at, rgba(C.black, a));
+  ctx.fillStyle = g;
+  const t = ctx.getTransform();
+  ctx.fillRect(-t.e / t.a, -t.f / t.d, ctx.canvas.width / t.a, ctx.canvas.height / t.d);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/** How many of its own light's radii the veil reaches (it must cover the stage wherever the light is). */
+export const VEIL_SPAN = 9;
+
+/** The dark, with the hole the light makes in it: black everywhere, clear at the center. */
+export function drawVeil(ctx: Ctx, px: number) {
+  const h = px / 2;
+  ctx.clearRect(0, 0, px, px);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, px, px);
+  ctx.globalCompositeOperation = 'destination-out';
+  const r = (h / VEIL_SPAN) * 2.6;
+  const g = ctx.createRadialGradient(h, h, 0, h, h, r);
+  for (let i = 0; i <= 12; i++) {
+    const k = i / 12;
+    const at = k * 2.6;
+    g.addColorStop(k, rgba(C.black, Math.max(0, Math.exp(-at * at * 0.9) - Math.exp(-6.08) * k)));
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, px, px);
+  ctx.globalCompositeOperation = 'source-over';
+}

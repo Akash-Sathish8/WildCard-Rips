@@ -147,6 +147,44 @@ void main() {
 }
 `;
 
+/**
+ * First Light: the smoke in the dark vault, lit by the light in the player's hand (behind the
+ * bottle, over the glow, added to it). The bottle stands between the light and the smoke behind
+ * it, so its shape throws shadows out through the haze that swing round it as the light moves:
+ * for each point, the ray back to the light is tested against the cutout at a few depths.
+ */
+const HAND = COMMON.replace('out vec4 outColor;', 'uniform vec2 uViewport;\nuniform vec2 uHand;\nuniform float uAmount;\nuniform sampler2D uShape;\nuniform vec4 uItem;\nuniform float uShaped;\nout vec4 outColor;') + `
+void main() {
+  vec2 p = mouthSpace();
+  vec2 to = uHand - p;
+  float d = length(to);
+  float fall = 0.6 * exp(-d * d * 3.4) + 0.42 / (1.0 + d * d * 5.0) * smoothstep(3.0, 0.6, d);
+  if (fall * uAmount < 0.003) { outColor = vec4(0.0); return; }
+
+  float jitter = hash21(gl_FragCoord.xy * 0.37 + fract(uTime) * 7.0);
+  float shade = 0.0;
+  if (uShaped > 0.5) {
+    for (int i = 0; i < 12; i++) {
+      float k = (float(i) + jitter) / 12.0 * 0.74;
+      vec2 q = (p + to * k - uItem.xy) / uItem.zw;
+      if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) shade += texture(uShape, q).a;
+    }
+    shade = clamp(shade / 5.0, 0.0, 1.0);
+  }
+
+  float t = uTime;
+  vec2 q = p * 1.25 + vec2(t * 0.05, t * 0.07);
+  float warp = fbm(q * 0.8 + vec2(0.0, t * 0.05), 2);
+  float haze = fbm(q + (warp - 0.5) * 1.8, 3);
+  haze = 0.18 + 1.5 * smoothstep(0.22, 0.72, haze);
+  vec3 col = uTint * fall * haze * (1.0 - 0.94 * shade) * uAmount;
+  // A little noise under a step of 8-bit grey: a slow falloff into black bands without it.
+  col += (hash21(gl_FragCoord.xy + fract(t) * 31.0) - 0.5) / 255.0;
+  col = clamp(col, 0.0, 1.0);
+  outColor = vec4(col, max(col.r, max(col.g, col.b)));
+}
+`;
+
 const VERTEX = `#version 300 es
 in vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
@@ -173,12 +211,37 @@ export interface AirFrame {
   smoke?: number;
 }
 
+/** The light in the player's hand, for the smoke around it. Positions in CSS px on the canvas. */
+export interface HandFrame {
+  x: number;
+  y: number;
+  amount: number;
+  tint: [number, number, number];
+  /** Where the pull's picture is. */
+  item: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * Gives a canvas's WebGL context back once the canvas has really left the page. A browser keeps
+ * 16 at most and drops the oldest, and every Rip another mounts a fresh stage: by the sixth pack
+ * the ones being drawn could be the ones dropped. Not at once: in development React runs effects
+ * twice on the same canvas, and a context given back never returns.
+ */
+export function releaseContext(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
+  setTimeout(() => {
+    if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }, 0);
+}
+
 /** One WebGL2 canvas drawing one of the two effects. */
 export class AirLayer {
   private gl: WebGL2RenderingContext | null;
   private program: WebGLProgram | null = null;
   private u: Uniforms = {};
   private cleared = false;
+  /** The hand's own program (glow only, made when a hand first asks for it), and the pull's shape. */
+  private hand: { program: WebGLProgram; u: Uniforms } | null = null;
+  private shape: WebGLTexture | null = null;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -192,7 +255,7 @@ export class AirLayer {
     return this.program !== null;
   }
 
-  private build(gl: WebGL2RenderingContext) {
+  private link(gl: WebGL2RenderingContext, fragment: string): WebGLProgram | null {
     const compile = (type: number, src: string) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src);
@@ -204,8 +267,8 @@ export class AirLayer {
       return s;
     };
     const vs = compile(gl.VERTEX_SHADER, VERTEX);
-    const fs = compile(gl.FRAGMENT_SHADER, this.kind === 'glow' ? GLOW : SMOKE);
-    if (!vs || !fs) return;
+    const fs = compile(gl.FRAGMENT_SHADER, fragment);
+    if (!vs || !fs) return null;
     const p = gl.createProgram()!;
     gl.attachShader(p, vs);
     gl.attachShader(p, fs);
@@ -213,8 +276,14 @@ export class AirLayer {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
       console.warn('vault shader link:', gl.getProgramInfoLog(p));
-      return;
+      return null;
     }
+    return p;
+  }
+
+  private build(gl: WebGL2RenderingContext) {
+    const p = this.link(gl, this.kind === 'glow' ? GLOW : SMOKE);
+    if (!p) return;
     this.program = p;
     for (const name of ['uCenter', 'uRadius', 'uTime', 'uTint', 'uViewport', 'uLight', 'uBlast', 'uSmoke', 'uCaustic', 'uJuice', 'uFloor']) this.u[name] = gl.getUniformLocation(p, name);
     const buf = gl.createBuffer();
@@ -222,6 +291,72 @@ export class AirLayer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  }
+
+  /** Makes the hand's program ahead of the dark. */
+  prepareHand() {
+    const gl = this.gl;
+    if (!gl || this.hand || !this.program) return;
+    const program = this.link(gl, HAND);
+    if (!program) return;
+    const u: Uniforms = {};
+    for (const name of ['uCenter', 'uRadius', 'uTime', 'uTint', 'uViewport', 'uHand', 'uAmount', 'uShape', 'uItem', 'uShaped']) u[name] = gl.getUniformLocation(program, name);
+    this.hand = { program, u };
+  }
+
+  /** The pull's picture: its cutout is what throws the shadows. */
+  setShape(image: TexImageSource) {
+    const gl = this.gl;
+    if (!gl) return;
+    this.shape ??= gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.shape);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    } catch {
+      gl.deleteTexture(this.shape);
+      this.shape = null;
+    }
+  }
+
+  /** The lit smoke round the player's light, added over whatever this frame's draw() left. */
+  drawHand(f: AirFrame, h: HandFrame, cssWidth: number, over: boolean) {
+    const gl = this.gl;
+    if (!gl || !this.hand) return;
+    const { program, u } = this.hand;
+    const k = this.canvas.width / Math.max(1, cssWidth);
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    gl.viewport(0, 0, W, H);
+    if (!over) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    this.cleared = false;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.shape);
+    gl.uniform1i(u.uShape!, 0);
+    gl.uniform1f(u.uShaped!, this.shape ? 1 : 0);
+    gl.uniform2f(u.uCenter!, f.cx * k, f.cy * k);
+    gl.uniform1f(u.uRadius!, f.radius * k);
+    gl.uniform1f(u.uTime!, f.time);
+    gl.uniform3f(u.uTint!, h.tint[0], h.tint[1], h.tint[2]);
+    gl.uniform2f(u.uViewport!, W, H);
+    gl.uniform2f(u.uHand!, (h.x - f.cx) / f.radius, (h.y - f.cy) / f.radius);
+    gl.uniform1f(u.uAmount!, h.amount);
+    gl.uniform4f(u.uItem!, (h.item.x - f.cx) / f.radius, (h.item.y - f.cy) / f.radius, h.item.w / f.radius, h.item.h / f.radius);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disable(gl.BLEND);
+  }
+
+  /** The stage is going: its buffer now, its context once the canvas is off the page. */
+  dispose() {
+    this.resize(1, 1, 1);
+    if (this.gl) releaseContext(this.canvas, this.gl);
   }
 
   /** Sizes the backing store: `w`×`h` CSS pixels at `scale` device pixels each. */

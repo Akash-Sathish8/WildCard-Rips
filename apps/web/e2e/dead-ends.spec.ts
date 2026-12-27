@@ -10,7 +10,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { API_PORT } from './env';
 import { apiCall, createUser, deposit, ripPack, signIn, sql } from './support/backend';
-import { gate, openEmailSignIn, openTab } from './support/ui';
+import { gate, openEmailSignIn, openTab, skipOpening } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
@@ -31,10 +31,7 @@ test('Rip another with too little left says Add funds and rip, and opens Add fun
   await signIn(context, user);
   await openPackAndRip(page);
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
-  const box = (await vault.boundingBox())!;
-  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  await skipOpening(stage);
   await stage.getByRole('button', { name: /^Keep/ }).click();
   await expect(stage.getByText('In your collection')).toBeVisible();
 
@@ -66,7 +63,7 @@ test('a rip refused by a server error has Try again', async ({ page, context }) 
   await expect(stage.getByText('Something went wrong on our side.')).toBeVisible();
   fail = false;
   await stage.getByRole('button', { name: 'Try again' }).click();
-  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
+  await skipOpening(stage);
 });
 
 test('Collection loads by itself when the connection comes back', async ({ page, context }) => {
@@ -179,10 +176,7 @@ test('the session ends on the decision panel: Sign in, not OK', async ({ page, c
   await signIn(context, user);
   await openPackAndRip(page);
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
-  const box = (await vault.boundingBox())!;
-  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  await skipOpening(stage);
   const sell = stage.getByRole('button', { name: /^Sell back \$/ });
   await expect(sell).toBeVisible();
   await context.clearCookies();
@@ -265,10 +259,7 @@ test("Share inside Instagram's own browser says what it could do, beside the ico
   await signIn(context, user);
   await openPackAndRip(page);
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
-  const box = (await vault.boundingBox())!;
-  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  await skipOpening(stage);
   await stage.getByRole('button', { name: /^Sell back \$/ }).click();
   await expect(stage.getByText(/^Sold back for /)).toBeVisible();
   let downloaded = false;

@@ -18,7 +18,7 @@ import { isSignedOutMe, signedOutMe } from './signed-out';
 import { DurableObject } from 'cloudflare:workers';
 import { EmailMessage } from 'cloudflare:email';
 import { plainMime } from './mail';
-import { type EdgeAnswer, InFlight, RefreshGate, serveCatalog } from './edge-cache';
+import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from './edge-cache';
 import { EdgeCounts } from './edge-counts';
 import { tick } from './tick';
 import { type LimitKind, limitKindFor, routedPath } from './limits';
@@ -246,8 +246,12 @@ export class ApiContainer extends DurableObject<Env> {
 
 
 
-function forApi(request: Request, env: Env): Request {
-  const headers = new Headers(request.headers);
+/** The soak copy's API takes the region from a request header (never production: env.ts refuses it). */
+const trustsRegionHeader = (env: Env) => env.GEOIP_PROVIDER === 'header';
+
+function forApi(request: Request, env: Env, shared = false): Request {
+  // A shared catalog read carries nothing that could sign it in (edge-cache.ts).
+  const headers = shared ? sharedAskHeaders(request.headers, trustsRegionHeader(env)) : new Headers(request.headers);
   for (const h of TRUSTED_HEADERS) headers.delete(h);
   const cf = request.cf as { country?: string; regionCode?: string } | undefined;
   const ip = request.headers.get('cf-connecting-ip');
@@ -290,26 +294,6 @@ function tooMany(request: Request, env: Env, kind: LimitKind): Response {
 }
 
 // Signed-out catalog answers are the same for every visitor from one region: shared (edge-cache.ts).
-const SESSION_COOKIE = /(?:^|;\s*)(?:__Host-)?rip_session=/;
-
-/**
- * The edge cache key for a signed-out catalog read (GET /packs, /packs/:id, /categories), or null.
- * What a signed-out visitor sees depends only on the URL and their region (category flags), and
- * CORS echoes their origin, so all three are in the key. Signed-in requests always reach the API.
- */
-function edgeCatalogKey(request: Request, url: URL): Request | null {
-  if (request.method !== 'GET') return null;
-  const p = url.pathname;
-  if (!(p === '/packs' || p === '/categories' || /^\/packs\/[0-9a-f-]{36}$/i.test(p))) return null;
-  if (request.headers.get('authorization') || SESSION_COOKIE.test(request.headers.get('cookie') ?? '')) return null;
-  const cf = request.cf as { country?: string; regionCode?: string } | undefined;
-  const key = new URL(`https://edge-catalog.internal${p}`);
-  key.search = url.search;
-  key.searchParams.set('__geo', `${cf?.country ?? ''}-${cf?.regionCode ?? ''}`);
-  key.searchParams.set('__origin', request.headers.get('origin') ?? '');
-  return new Request(key.toString());
-}
-
 const refreshGate = new RefreshGate();
 const catalogAsks = new InFlight<EdgeAnswer>();
 
@@ -319,14 +303,15 @@ function busy(request: Request, env: Env): Response {
   return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again in a moment.', details: { reason: 'edge' } } }, { status: 503, headers: errorHeaders(request, env, 2) });
 }
 
-function cachedCatalog(request: Request, env: Env, key: Request, ctx: ExecutionContext): Promise<Response> {
+function cachedCatalog(request: Request, env: Env, keyUrl: string, ctx: ExecutionContext): Promise<Response> {
+  const key = new Request(keyUrl);
   const cache = caches.default;
   return serveCatalog(
     {
-      key: key.url,
+      key: keyUrl,
       match: () => cache.match(key),
       put: (copy) => cache.put(key, copy),
-      ask: () => api(env).fetch(forApi(request, env)),
+      ask: () => api(env).fetch(forApi(request, env, true)),
       waitUntil: (p) => ctx.waitUntil(p),
       busy: () => busy(request, env),
       now: () => Date.now(),
@@ -364,7 +349,7 @@ export default {
     // A visitor with no session: the 401 from here, so the shop opens without the API (signed-out.ts).
     if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
     try {
-      const edgeKey = edgeCatalogKey(request, url);
+      const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf as { country?: string; regionCode?: string } | undefined, trustsRegionHeader(env));
       if (edgeKey) return await cachedCatalog(request, env, edgeKey, ctx);
       return await api(env).fetch(forApi(request, env));
     } catch (err) {

@@ -8,12 +8,11 @@
  * our web origins). A request with any session cookie or an Authorization header (iOS) still goes
  * to the API, which decides.
  */
-const SESSION_COOKIE = /(?:^|;\s*)(?:__Host-)?rip_session=/;
+import { presentsCredentials } from './edge-cache';
 
 export function isSignedOutMe(request: Request, path: string): boolean {
   if (request.method !== 'GET' || path !== '/me') return false;
-  if (request.headers.has('authorization')) return false;
-  return !SESSION_COOKIE.test(request.headers.get('cookie') ?? '');
+  return !presentsCredentials(request.headers);
 }
 
 export function signedOutMe(request: Request, webOrigins: string | undefined): Response {

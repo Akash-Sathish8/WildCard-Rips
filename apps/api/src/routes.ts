@@ -689,10 +689,22 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // Catalog
   // -------------------------------------------------------------------------
 
-  // Each category's manifest (noun, shelves, art kind): everything the apps need to show it.
-  app.get('/categories', async (req) => ({ categories: await listCategories(ctx, deps.geo.regionFor(req), req.user?.id ?? null) }));
+  /**
+   * The edge (deploy/src/edge-cache.ts) stores and shares a catalog answer only if it says `public`.
+   * Said only for a request that carried nothing that could sign it in: no session, no Authorization
+   * header and no cookie at all. Everything else keeps the default no-store (app.ts).
+   */
+  const sharedByEveryone = <T>(req: FastifyRequest, reply: FastifyReply, body: T): T => {
+    if (!req.user && req.headers.authorization === undefined && req.headers.cookie === undefined) reply.header('cache-control', 'public, max-age=0');
+    return body;
+  };
 
-  app.get('/packs', { schema: { querystring: z.object({ category: z.string().max(32).optional() }) } }, async (req) => {
+  // Each category's manifest (noun, shelves, art kind): everything the apps need to show it.
+  app.get('/categories', async (req, reply) =>
+    sharedByEveryone(req, reply, { categories: await listCategories(ctx, deps.geo.regionFor(req), req.user?.id ?? null) }),
+  );
+
+  app.get('/packs', { schema: { querystring: z.object({ category: z.string().max(32).optional() }) } }, async (req, reply) => {
     const region = deps.geo.regionFor(req);
     const userId = req.user?.id ?? null;
     const [packs, categories, features] = await Promise.all([
@@ -701,11 +713,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       viewerFeatures(ctx, region, userId),
     ]);
     // The manifests ride along so the Packs screen builds its shelves from one request.
-    return { packs, categories, features };
+    return sharedByEveryone(req, reply, { packs, categories, features });
   });
 
-  app.get('/packs/:id', { schema: { params: IdParams } }, async (req) =>
-    getPackDetail(ctx, req.params.id, req.user?.id ?? null, { region: deps.geo.regionFor(req) }),
+  app.get('/packs/:id', { schema: { params: IdParams } }, async (req, reply) =>
+    sharedByEveryone(req, reply, await getPackDetail(ctx, req.params.id, req.user?.id ?? null, { region: deps.geo.regionFor(req) })),
   );
 
   /** Purchase refusals that mean the player's copy of the pack is out of date. */

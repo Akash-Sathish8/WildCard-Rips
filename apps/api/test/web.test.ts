@@ -214,6 +214,73 @@ describe('Cookie sessions', () => {
   });
 });
 
+describe('Catalog answers and shared caches', () => {
+  const CATALOG = ['/packs', '/categories'];
+
+  it('marks a catalog answer public only for a request with nothing that could sign it in', async () => {
+    for (const url of CATALOG) {
+      const anon = await app.inject({ method: 'GET', url, headers: WEB });
+      expect(anon.statusCode).toBe(200);
+      expect(anon.headers['cache-control'], url).toBe('public, max-age=0');
+      expect(anon.headers['set-cookie'], url).toBeUndefined();
+      // The edge refuses an answer that varies on credentials; CORS varies on Origin only.
+      expect(String(anon.headers.vary ?? '').toLowerCase(), url).not.toMatch(/cookie|authorization|\*/);
+    }
+  });
+
+  it('never marks a signed-in catalog answer public, by cookie (any spelling the API reads) or token', async () => {
+    const { cookie } = await webSignIn();
+    const [name, value] = cookie.split('=') as [string, string];
+    const spellings = [cookie, `a=1; ${cookie}`, `a=1;${cookie}`, `${name} =${value}`, `a=1;\t${name} = ${value} ; b=2`];
+    for (const url of CATALOG) {
+      for (const spelled of spellings) {
+        const res = await app.inject({ method: 'GET', url, headers: { ...WEB, cookie: spelled } });
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['cache-control'], `${url} ${spelled}`).toBe('no-store');
+      }
+    }
+    // The spellings above really are signed in for the API (so the edge must treat them as such).
+    for (const spelled of spellings) expect((await app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie: spelled } })).statusCode, spelled).toBe(200);
+
+    const email = `${randomUUID()}@test.local`;
+    const start = await app.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', headers: REGION, payload: { email, code: start.json().devCode } });
+    const token = verify.json().token as string;
+    expect(token).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+    for (const url of CATALOG) {
+      const res = await app.inject({ method: 'GET', url, headers: { ...REGION, authorization: `Bearer ${token}` } });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['cache-control'], url).toBe('no-store');
+    }
+  });
+
+  it('fails closed on credentials it does not accept, on errors, and on every other route', async () => {
+    const closed: Array<Record<string, string>> = [
+      { cookie: 'rip_session=not-a-session-but-long-enough' },
+      { cookie: '_ga=1' },
+      { authorization: 'Bearer not-a-session-but-long-enough' },
+      { authorization: 'Basic x' },
+    ];
+    for (const headers of closed) {
+      const res = await app.inject({ method: 'GET', url: '/packs', headers: { ...WEB, ...headers } });
+      expect(res.headers['cache-control'], JSON.stringify(headers)).toBe('no-store');
+    }
+    const missing = await app.inject({ method: 'GET', url: `/packs/${randomUUID()}`, headers: WEB });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.headers['cache-control']).toBe('no-store');
+    for (const url of ['/me', '/health', '/wallet']) {
+      expect((await app.inject({ method: 'GET', url, headers: WEB })).headers['cache-control'], url).toBe('no-store');
+    }
+  });
+
+  it('answers a signed-in and a signed-out request at the same time each as itself', async () => {
+    const { cookie } = await webSignIn();
+    const asks = Array.from({ length: 20 }, (_, i) => app.inject({ method: 'GET', url: '/packs', headers: i % 2 ? { ...WEB, cookie } : WEB }));
+    const answers = await Promise.all(asks);
+    answers.forEach((res, i) => expect(res.headers['cache-control']).toBe(i % 2 ? 'no-store' : 'public, max-age=0'));
+  });
+});
+
 describe('Invite-only sign-up', () => {
   it('emails new addresses without an invite how to get one, and sends no code', async () => {
     signup.inviteOnly = true;

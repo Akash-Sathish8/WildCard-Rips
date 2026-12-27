@@ -164,16 +164,16 @@ test.describe('desktop', () => {
     });
   }
 
-  test('signed out, Collection, Wallet and Profile are a column in the middle', async ({ page }) => {
+  test("signed out, Collection's shelves and the Wallet and Profile column are in the middle", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const [path, title] of [
-      ['/collection', 'Collection'],
-      ['/wallet', 'Wallet'],
-      ['/profile', 'Profile'],
+    for (const [path, title, block] of [
+      ['/collection', 'Collection', '.shelves'],
+      ['/wallet', 'Wallet', '.signed-out-panel'],
+      ['/profile', 'Profile', '.signed-out-panel'],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole('heading', { name: title })).toBeVisible();
-      const panel = (await page.locator('.signed-out-panel').boundingBox())!;
+      const panel = (await page.locator(block).boundingBox())!;
       const middle = await page.evaluate(() => document.documentElement.clientWidth / 2);
       expect(Math.abs(panel.x + panel.width / 2 - middle), `${title}: the panel is in the middle`).toBeLessThanOrEqual(1);
       const heading = (await page.getByRole('heading', { name: title }).boundingBox())!;

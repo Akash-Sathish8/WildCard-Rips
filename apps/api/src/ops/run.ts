@@ -8,12 +8,14 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { CoreContext } from '@rip/core';
 import type { Env } from '../env';
 import type { EmailSender } from '../providers';
-import { makeOps, resolveOpsFileArgs } from './commands';
+import { defaultOpsActorEmail, makeOps, resolveOpsFileArgs } from './commands';
 
 const fmt = (parts: unknown[]) => parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)))).join(' ');
 
 export interface OpsRunnerOptions {
   makeCommands?: typeof makeOps;
+  /** The admin every command run here is audited as. Default: this process's OPS_ACTOR_EMAIL. */
+  actor?: string;
 }
 
 function uploadBasename(name: string): string {
@@ -41,7 +43,10 @@ function parseUploads(files: Record<string, string>): Map<string, string> {
 
 export function opsRunner(env: Env, ctx: CoreContext, email?: EmailSender, opts?: OpsRunnerOptions) {
   const makeCommands = opts?.makeCommands ?? makeOps;
-  return async (command: string, args: string[], files: Record<string, string>, actor?: string) => {
+  // Fixed when the runner is built, never per request: the shared secret proves one identity, so
+  // whoever holds it can't choose which admin the audit log names.
+  const actor = (opts?.actor ?? defaultOpsActorEmail()).trim().toLowerCase();
+  return async (command: string, args: string[], files: Record<string, string>) => {
     const lines: string[] = [];
     const io = { out: (...p: unknown[]) => void lines.push(fmt(p)), err: (...p: unknown[]) => void lines.push(fmt(p)) };
     const allowedPaths = new Set<string>();

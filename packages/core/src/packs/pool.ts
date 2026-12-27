@@ -204,11 +204,14 @@ export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonl
   // A change holds the pack lock alone, so the first pass decides. Buyers share the lock and may
   // record the same offer at once: the loser of the insert reads the winner's row and uses it.
   for (let attempt = 0; attempt < 5; attempt++) {
-    const [latest] = await tx.select({ id: t.id, revision: t.revision, contentHash: t.contentHash }).from(t).where(eq(t.packId, pack.id)).orderBy(desc(t.revision)).limit(1);
+    const [latest] = await tx.select({ id: t.id, revision: t.revision, contentHash: t.contentHash, createdAt: t.createdAt }).from(t).where(eq(t.packId, pack.id)).orderBy(desc(t.revision)).limit(1);
     if (latest?.contentHash === contentHash) return { id: latest.id, revision: latest.revision, created: false };
+    // `now` was read before this change waited for the pack lock, so a change that began earlier
+    // can commit after a later one: a revision is never dated before the one it replaces.
+    const createdAt = latest && latest.createdAt > now ? latest.createdAt : now;
     const [row] = await tx
       .insert(t)
-      .values({ packId: pack.id, revision: (latest?.revision ?? 0) + 1, contentHash, ...terms, priceCents: pack.priceCents, oddsVersions, entries, cause, createdAt: now })
+      .values({ packId: pack.id, revision: (latest?.revision ?? 0) + 1, contentHash, ...terms, priceCents: pack.priceCents, oddsVersions, entries, cause, createdAt })
       .onConflictDoNothing({ target: [t.packId, t.revision] })
       .returning({ id: t.id, revision: t.revision });
     if (row) return { ...row, created: true };

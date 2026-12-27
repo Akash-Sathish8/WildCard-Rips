@@ -224,6 +224,20 @@ describe('odds revisions', () => {
     expect(await listOddsRevisions(env.ctx.db, packId)).toEqual(after);
   });
 
+  it('a change that began before the previous revision is not dated ahead of it', async () => {
+    const { packId } = await keyedPack();
+    const first = await latest(packId);
+    // A rebalance that read the clock a minute before the last change committed (it waited for the pack lock).
+    env.clock.now = new Date(first.createdAt.getTime() - 60_000);
+    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 449n, k1: 649n, k2: 999n, k3: 1599n, k4: 2999n }), acceptMoves: true });
+    const second = await latest(packId);
+    expect(second.revision).toBe(first.revision + 1);
+    expect(second.createdAt.getTime()).toBe(first.createdAt.getTime());
+    // Before the first revision's time, the later offer is not reported as in force.
+    const earlier = await oddsRevisionAt(env.ctx.db, packId, new Date(first.createdAt.getTime() - 30_000));
+    expect(earlier?.id).not.toBe(second.id);
+  });
+
   it('a pack on sale since before revisions were kept gets one, once, when buyers arrive together', async () => {
     const { packId } = await keyedPack();
     await env.ctx.db.delete(schema.packOddsRevisions).where(eq(schema.packOddsRevisions.packId, packId));

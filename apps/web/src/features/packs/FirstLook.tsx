@@ -3,7 +3,7 @@
  * name, what it can hold, and what happens after. The numbers are the pack's own published odds.
  */
 import { useMemo } from 'react';
-import type { PackDetail } from '../../api/types';
+import type { PackDetail, PackSummary } from '../../api/types';
 import { useCategoryNoun } from '../../lib/categories';
 import { itemLabel } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact, percentFromPpm } from '../../lib/money';
@@ -12,7 +12,7 @@ import { crossSection } from './pool';
 import { BottleThumb } from './shared';
 
 /** "One bottle, picked at random. 75.1% are worth less than the pack." The second half goes to the odds. */
-export function PackLine({ detail }: { detail: PackDetail }) {
+export function PackLine({ detail }: { detail: PackSummary }) {
   const noun = useCategoryNoun(detail.categoryId);
   const below = 1_000_000 - detail.chanceAtLeastPricePpm;
   return (
@@ -52,8 +52,24 @@ export function InsidePack({ detail }: { detail: PackDetail }) {
   );
 }
 
+/** The same row while the pack's page is on its way, so nothing under it moves when it arrives. */
+export function InsideLoading() {
+  return (
+    <section className="pk-inside" aria-busy="true">
+      <p className="eyebrow">What could be inside</p>
+      <div className="pk-inside-row" role="status" aria-label="Loading">
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className="pk-inside-card">
+            <span className="pk-thumb pk-inside-blank" />
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** The three things that happen, for someone who has never opened one. */
-export function PackSteps({ detail }: { detail: PackDetail }) {
+export function PackSteps({ detail }: { detail: PackSummary }) {
   const noun = useCategoryNoun(detail.categoryId);
   const steps = [
     ['Rip it', `Get one ${noun.one} at random`],

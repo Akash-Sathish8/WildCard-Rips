@@ -12,7 +12,8 @@ import { ErrorBoundary } from './app/ErrorBoundary';
 import { installPreloadRecovery } from './app/recovery';
 import { installProblemReports } from './app/problems';
 import { installViewportVars } from './design/viewport';
-import { api } from './api/client';
+import { takeEarly } from './app/early';
+import { api, API_BASE, catalogIsShared } from './api/client';
 
 installPreloadRecovery();
 // From the first script on: a resource the site's policy blocks is reported, not just missing.
@@ -28,12 +29,12 @@ const queryClient = new QueryClient({
 
 // The shelf's packs are asked for with the page, not once the Packs screen's own script is in.
 if (location.pathname === '/' || location.pathname.startsWith('/packs')) {
-  void queryClient.prefetchQuery({ queryKey: ['packs'], queryFn: () => api.packs() }).then(() => {
+  void queryClient.prefetchQuery({ queryKey: ['packs'], queryFn: async () => (await takeEarly('packs', window.__early, API_BASE, catalogIsShared())) ?? api.packs() }).then(() => {
     // A link straight to a pack: its own page is asked for as soon as the list gives its id, not
     // once the screen's script is in too.
     const slug = /^\/packs\/([^/]+)\/?$/.exec(location.pathname)?.[1];
     const pack = slug && queryClient.getQueryData<Awaited<ReturnType<typeof api.packs>>>(['packs'])?.packs.find((p) => encodeURIComponent(p.slug) === slug);
-    if (pack) void queryClient.prefetchQuery({ queryKey: ['pack', pack.id], queryFn: () => api.pack(pack.id) });
+    if (pack) void queryClient.prefetchQuery({ queryKey: ['pack', pack.id], queryFn: async () => (await takeEarly('pack', window.__early, API_BASE, catalogIsShared()).then((p) => (p?.id === pack.id ? p : null))) ?? api.pack(pack.id) });
   });
 }
 // And the screen's own code, alongside the session check rather than after it (the app shows

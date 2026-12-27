@@ -374,7 +374,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         signature scent.
       </>
     ),
-    email: emailFirst ? 'Sign up or sign in' : 'Sign in with email',
+    email: emailFirst ? (reason === 'verify' ? SHEET_TITLE.verify : 'Sign up or sign in') : 'Sign in with email',
     code: 'Check your email',
     forgot: 'Reset your password',
     reset: 'Check your email',

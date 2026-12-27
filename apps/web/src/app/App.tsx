@@ -7,6 +7,7 @@ import { shelfKey } from '../lib/categories';
 import { PrimaryButton } from '../design/components';
 import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
+import { EarlyPage, earlyKind } from './EarlyPage';
 import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
@@ -42,14 +43,17 @@ export function App() {
     );
   }
   switch (phase) {
-    case 'launching':
+    case 'launching': {
+      const kind = earlyKind(location.pathname);
+      if (kind) return <EarlyPage kind={kind} />;
       // A slow first answer shows the brand, not a black screen with a lone spinner (chaos-08).
       return (
         <div className="center-screen launch-screen" aria-busy="true">
-          <img className="launch-mark" src="/img/brand/wordmark-holo-2x.png" alt="" />
+          <img className="launch-mark" src="/img/brand/wordmark-holo-2x.webp" alt="" />
           <span className="spinner tertiary" />
         </div>
       );
+    }
     case 'unreachable':
       return (
         <div className="center-screen">
@@ -114,9 +118,10 @@ function ProfileRoute() {
 /** A lazy screen: blank while its chunk loads, Reload if it can't (reset by moving to another route). */
 function Lazy({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
+  const early = earlyKind(pathname);
   return (
     <ErrorBoundary resetKey={pathname}>
-      <Suspense fallback={<div className="center-screen" aria-busy="true" />}>{children}</Suspense>
+      <Suspense fallback={early ? <EarlyPage kind={early} /> : <div className="center-screen" aria-busy="true" />}>{children}</Suspense>
     </ErrorBoundary>
   );
 }

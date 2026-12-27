@@ -8,6 +8,7 @@
  */
 import {
   createRef,
+  Suspense,
   memo,
   startTransition,
   useCallback,
@@ -36,10 +37,11 @@ import { PackBox } from '../../art/PackBox';
 import { SecondaryButton } from '../../design/components';
 import { AccountPill } from '../auth/AccountGate';
 import { HowItWorksSheet, preloadHowItWorks } from '../onboarding/HowItWorksSheet';
+import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
+import { lazyRetry } from '../../app/recovery';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney } from '../../lib/money';
-import { DepositSheet } from '../wallet/DepositSheet';
 import { BottleThumb, ErrorState, NoPacks, loadMessage, rememberPackFocus, rememberedPackFocus } from './shared';
 import { packColors, tierClass } from './theme';
 import { loadImage, useReducedMotion } from '../../art/images';
@@ -48,6 +50,9 @@ import { packsToPrefetch, prefetchPackDetails } from './prefetch';
 import { onHome, takeHome } from '../../lib/home';
 import { SHORT_SCREEN, shelfHeight, useSmallViewportHeight } from '../../design/viewport';
 import './packs.css';
+
+// Not needed to draw the shelf: fetched once it is up.
+const DepositSheet = lazyRetry(() => import('../wallet/DepositSheet').then((m) => ({ default: m.DepositSheet })));
 
 const SHELF_KEY = 'packs.shelf';
 /** The Vault tab's key in `packs.shelf`, and the unisex shelf id it folds in. */
@@ -327,15 +332,15 @@ export default function PacksView() {
             </Stage>
           </>
         ) : packs.isPending ? (
-          <div className="pk-loading" aria-busy="true">
-            <span className="spinner tertiary" role="status" aria-label="Loading" />
-          </div>
+          <EarlyPage kind="shelf" titled />
         ) : packs.isSuccess && all.length === 0 ? (
           <NoPacks />
         ) : null}
       </Stage>
 
-      <DepositSheet open={addingFunds} onClose={() => setAddingFunds(false)} />
+      <Suspense fallback={null}>
+        <DepositSheet open={addingFunds} onClose={() => setAddingFunds(false)} />
+      </Suspense>
       <HowItWorksSheet open={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
     </main>
   );

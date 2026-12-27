@@ -8,16 +8,15 @@
  * The intent should only open UI (a sheet, a confirm), never charge: the person signing in may
  * have tapped Rip on a $500 pack minutes ago.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import type { PackSummary, User } from '../../api/types';
 import { PackBox } from '../../art/PackBox';
 import { cents, formatMoney } from '../../lib/money';
 import { useApp } from '../../app/model';
+import { lazyRetry, preloadWhenIdle } from '../../app/recovery';
 import { BalancePill, GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { XMark } from '../rip/icons';
-import { EligibilityStep } from '../onboarding/EligibilityStep';
-import { AccountStep } from './AccountStep';
 import { hasOutcome } from './google';
 import { readCodeStep } from './codeStep';
 import './auth.css';
@@ -63,6 +62,11 @@ const session = (): Storage | null => {
   }
 };
 
+// Only for someone signing in: every first page waited for them too.
+const AccountStep = lazyRetry(() => import('./AccountStep').then((m) => ({ default: m.AccountStep })));
+const EligibilityStep = lazyRetry(() => import('../onboarding/EligibilityStep').then((m) => ({ default: m.EligibilityStep })));
+const Wait = <div className="gate-finishing" aria-busy="true"><span className="spinner tertiary" role="status" aria-label="Loading" /></div>;
+
 export function AccountGate({ children }: { children: ReactNode }) {
   const app = useApp();
   const ready = app.phase === 'signedIn' && app.user != null && isEligible(app.user);
@@ -70,6 +74,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   const [reason, setReason] = useState<GateReason>('account');
   const [pack, setPack] = useState<GatePack | null>(null);
   const intent = useRef<(() => void) | null>(null);
+  useEffect(() => preloadWhenIdle([AccountStep, EligibilityStep]), []);
   /** Finished (not cancelled): the intent runs once the sheet has gone. */
   const done = useRef(false);
   const finishing = useRef(false);
@@ -150,11 +155,15 @@ export function AccountGate({ children }: { children: ReactNode }) {
         <div className="gate-body">
           {step === 'account' ? (
             <div className="sheet-step" key="account">
-              <AccountStep variant="sheet" reason={reason} />
+              <Suspense fallback={Wait}>
+                <AccountStep variant="sheet" reason={reason} />
+              </Suspense>
             </div>
           ) : step === 'eligibility' ? (
             <div className="gate-eligibility step-fade" key="eligibility">
-              <EligibilityStep onSaved={(user) => app.updateUser(user)} />
+              <Suspense fallback={Wait}>
+                <EligibilityStep onSaved={(user) => app.updateUser(user)} />
+              </Suspense>
             </div>
           ) : (
             <div className="gate-finishing step-fade" key="finishing" aria-busy={error ? undefined : true}>

@@ -15,7 +15,7 @@ import { clipName, clipType, recordCanvas } from './shareClip';
 import { CLIP_SECONDS, SHARE_H, SHARE_W, shareScene, type ShareScene } from './shareScene';
 import '../packs/packs.css';
 
-const MARK = '/img/brand/wordmark-holo-2x.png';
+const MARK = '/img/brand/wordmark-holo-2x.webp';
 
 function load(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {

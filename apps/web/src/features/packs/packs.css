@@ -815,10 +815,6 @@
   opacity: 0;
 }
 
-.pk-detail-loading {
-  padding-top: 120px;
-}
-
 .pk-detail {
   display: flex;
   flex-direction: column;
@@ -985,7 +981,7 @@
 .pk-inside {
   min-width: 0;
 }
-.pk-inside h2 {
+.pk-inside > .eyebrow {
   margin: 0 0 10px;
 }
 .pk-inside-row {
@@ -1001,6 +997,13 @@
 }
 .pk-inside-row::-webkit-scrollbar {
   display: none;
+}
+/* 124 px of picture and three lines of words. */
+.pk-inside-blank {
+  width: 124px;
+  height: 124px;
+  margin-bottom: 74px;
+  border-radius: 14px;
 }
 .pk-inside-card {
   flex: none;
@@ -1438,3 +1441,11 @@
 }
 .pk-product dt { color: var(--text-secondary); }
 .pk-product dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* The opening's code still on its way: the dark it opens in. */
+.pk-stage-wait {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #000;
+}

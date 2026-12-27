@@ -690,7 +690,7 @@
 @media (min-width: 768px) and (max-height: 520px) {
   .gate-pack {
     margin-top: -22px;
-    padding-bottom: 4px;
+    padding-bottom: 2px;
   }
   .gate-pack-row {
     display: none;
@@ -699,6 +699,6 @@
     margin: 0 44px 0 0;
   }
   .gate-steps li {
-    padding-top: 6px;
+    padding-top: 5px;
   }
 }

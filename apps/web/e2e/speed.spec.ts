@@ -24,7 +24,7 @@ test('a pack opened from the shelf draws at once, with no spinner', async ({ pag
   await page.exposeFunction('__spun', () => (spun = true));
   await page.evaluate(() => {
     new MutationObserver(() => {
-      if (document.querySelector('.pk-detail-loading')) (window as unknown as { __spun: () => void }).__spun();
+      if (document.querySelector('.early-status')) (window as unknown as { __spun: () => void }).__spun();
     }).observe(document.body, { subtree: true, childList: true });
   });
   await view.click();
@@ -166,4 +166,31 @@ test("on Data Saver the shelf doesn't fetch a photo for every pack to warm the V
   const fetched = [...heroes].filter((u) => asked.has(u)).length;
   // The shelf on screen draws its own few; not one per pack.
   expect(fetched).toBeLessThan(heroes.size / 2);
+});
+
+test("a pack link shows the pack, its name and price before the app's own script is in", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/\/src\/main\.tsx/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/packs/niche-reserve', { waitUntil: 'commit' });
+  const first = page.locator('#early .early-pack');
+  await expect(first.getByText('Ace', { exact: true })).toBeVisible();
+  await expect(first.getByText('$250.00')).toBeVisible();
+  await expect(first.locator('.early-hero')).toHaveAttribute('data-drawn', '');
+  const early = (await first.locator('canvas').boundingBox())!;
+  release();
+  await expect(page.locator('.pk-pool-list')).toBeVisible();
+  await expect(first).toBeHidden();
+  // The page's own box is where that one was.
+  const box = (await page.locator('.pk-hero-box').boundingBox())!;
+  for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(box[k] - early[k]), k).toBeLessThanOrEqual(3);
+});
+
+test('the app still opens when nothing could be asked for early', async ({ page }) => {
+  await page.route('**/early.js', (route) => route.abort());
+  await page.goto('/packs/niche-reserve');
+  await expect(page.locator('.pk-pool-list')).toBeVisible();
 });

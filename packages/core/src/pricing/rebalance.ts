@@ -388,6 +388,15 @@ async function rebalancePack(
       : [],
   );
 
+  // With no feed, the store's last price for a bottle an earlier run took out as sold out: that run
+  // may have left it at an old value while the store's price moved past the hold.
+  const soldOutKeys = feed ? [] : candidates.filter((c) => c.entryStatus === 'removed' && c.removedReason === 'out_of_stock' && c.productKey).map((c) => c.productKey!);
+  const lastStorePrice = new Map(
+    soldOutKeys.length
+      ? (await tx.select({ productKey: schema.productPrices.productKey, retailCents: schema.productPrices.retailCents }).from(schema.productPrices).where(inArray(schema.productPrices.productKey, soldOutKeys))).map((r) => [r.productKey, r.retailCents] as const)
+      : [],
+  );
+
   const priceChanges: Array<PriceChange & { asOf: Date }> = [];
   const pulls: Array<{ entryId: string; itemId: string; productKey: string | null; reason: JobRemovalReason }> = [];
   const reasonChanges: Array<{ entryId: string; reason: JobRemovalReason }> = [];
@@ -410,8 +419,16 @@ async function rebalancePack(
     if (!feed) {
       // No feed: keep everything as it is, except that a bottle someone has priced by hand comes
       // back, and so does one an earlier run took out as sold out while it still has a price.
+      // One whose store price has since moved too far from its value is held instead (accepting a
+      // move needs a feed to price it from).
+      const storeCents = c.productKey ? lastStorePrice.get(c.productKey) : undefined;
+      const storeTarget = storeCents !== undefined && storeCents > 0n ? ceilToDollar(storeCents) : null;
       if (c.entryStatus === 'active') want = 'active';
-      else if (c.overrideCents !== null || (c.removedReason === 'out_of_stock' && usablePrice)) want = 'active';
+      else if (c.overrideCents !== null) want = 'active';
+      else if (c.removedReason === 'out_of_stock' && usablePrice && storeTarget !== null && movedTooFar(c.oracleCents, storeTarget)) {
+        want = 'held';
+        heldKeys.set(c.productKey!, { productKey: c.productKey!, fromCents: c.oracleCents!.toString(), toCents: storeTarget.toString() });
+      } else if (c.removedReason === 'out_of_stock' && usablePrice) want = 'active';
       else want = c.removedReason as JobRemovalReason;
     } else if (c.overrideCents !== null) want = 'active';
     else if (!quote) want = 'unpriced';

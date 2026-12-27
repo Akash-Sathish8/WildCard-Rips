@@ -369,6 +369,44 @@ describe('repriceAndRebalance', () => {
       await expectOnTarget(packId);
     });
 
+    it.each([
+      ['rose', 7000n],
+      ['fell', 1000n],
+    ])('an item taken out as sold out whose store price %s over 50% is held on a run with no feed, not put back', async (_way, storeCents) => {
+      const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+      // As the old code left it: sold out won over held, the store's price went to product_prices
+      // and the item kept its old value.
+      await removeAsSoldOut(packId, ids[4]!);
+      await env.ctx.db.insert(schema.productPrices).values({ productKey: 'k4', retailCents: storeCents, costCents: null, inStock: false, source: 'test', asOf });
+      // The 5-minute tick only works on auto-paused packs.
+      await env.ctx.db.update(schema.packs).set({ status: 'paused', pausedBy: 'ev_guard', pausedReason: 'ev_guard:below_band' }).where(eq(schema.packs.id, packId));
+      for (const opts of [{ feed: null, onlyAutoPaused: true }, { feed: null }, { feed: null, acceptMoves: true }]) {
+        const r = await repriceAndRebalance(env.ctx, env.admin, opts);
+        expect(r.packs.flatMap((p) => p.restored)).toEqual([]);
+        expect(await entryOf(packId, ids[4]!)).toMatchObject({ status: 'removed', removedReason: 'held' });
+      }
+      expect((await itemOf(ids[4]!)).fmvCents).toBe(3000n);
+      expect(env.alerts.filter((a) => a.code === 'reprice_held')).toHaveLength(1);
+      await expectOnTarget(packId);
+      // The next feed run still holds it; accepting the move prices it and puts it back.
+      const feed = feedOf({ ...full, k4: storeCents }, { k4: { inStock: false } });
+      await repriceAndRebalance(env.ctx, env.admin, { feed });
+      expect(await entryOf(packId, ids[4]!)).toMatchObject({ status: 'removed', removedReason: 'held' });
+      await repriceAndRebalance(env.ctx, env.admin, { feed, acceptMoves: true });
+      expect((await entryOf(packId, ids[4]!)).status).toBe('active');
+      expect((await itemOf(ids[4]!)).fmvCents).toBe(storeCents);
+    });
+
+    it('a store price that moved 50% or less does not stop it coming back on a run with no feed', async () => {
+      const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+      await removeAsSoldOut(packId, ids[4]!);
+      await env.ctx.db.insert(schema.productPrices).values({ productKey: 'k4', retailCents: 1500n, costCents: null, inStock: false, source: 'test', asOf });
+      await repriceAndRebalance(env.ctx, env.admin, { feed: null });
+      expect((await entryOf(packId, ids[4]!)).status).toBe('active');
+      expect((await itemOf(ids[4]!)).fmvCents).toBe(3000n);
+      await expectOnTarget(packId);
+    });
+
     it('a product removed for good (gone, or its page was removed) never comes back, sold out or not', async () => {
       const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
       await removeProductsFromPools(env.ctx, env.admin, ['k3'], 'Gone from the store');

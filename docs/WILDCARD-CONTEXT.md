@@ -117,8 +117,8 @@ Eight packs, named after card ranks, on two shelves. Each priced for about **90%
   (the Terms match; changed 2026-11-14 because the old Terms promised per-bottle odds the apps never showed).
 - **Fixed odds, drawn with replacement** (built 2026-11-21): a pull never removes a bottle. The drawn
   pool entry stays active and the buyer gets a new unit of that bottle (a per-pull `items` row), so odds
-  and EV are the same on every pull until the rebalance re-solves them. Out-of-stock bottles are pulled
-  by the rebalance and come back on their own.
+  and EV are the same on every pull until the rebalance re-solves them. Sold-out bottles stay winnable
+  (decision 2026-12-27): a win is bought from another site and shipped (`SOLD_OUT_WIN`).
 - **Odds version**: each level's odds have an `oddsVersion` hash; the apps send the one they showed and
   the purchase is refused (`ODDS_CHANGED`) if the odds moved. Odds and seed are locked before you pay.
 - **No repeats** (planned, not built): a pull landing on a bottle you already own would get a second

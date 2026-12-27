@@ -109,7 +109,8 @@ export function readPga(blocks, html) {
  * Nordstrom: each colour's offer in the page data (a sold-out item's page has no JSON-LD at all):
  * whether it ships, what it sells for ("sellingRetail") and Nordstrom's own regular price
  * ("ownershipRetail": a sale doesn't lower it, a clearance does, for good). The JSON-LD price, when
- * there is one, picks the colour on show; it's in stock when any colour ships.
+ * there is one, picks the colour on show; it's in stock when any colour ships. Without it, colours
+ * at different regular prices are unreadable: the last good reading is carried instead.
  */
 export function readNordstrom(blocks, html) {
   const offers = [...html.matchAll(/"salability":\{"status":"(\w+)"[\s\S]{0,4000}?"isShipAvailable":(true|false)[\s\S]{0,4000}?"pricings":\[\{[\s\S]{0,300}?"sellingRetail":\{[^}]*?"price":"([\d.]+)"[^}]*\},"ownershipRetail":\{[^}]*?"price":"([\d.]+)"/g)].map((m) => ({
@@ -120,6 +121,8 @@ export function readNordstrom(blocks, html) {
   const [ld] = ldOffers(blocks);
   if (!offers.length) return ld ? readLd(blocks) : failed('no product data on the page');
   const shown = dollarsToCents(ld?.price);
+  // Nothing says which colour is ours (a sold-out page): never take another colour's price.
+  if (!ld && new Set(offers.map((o) => o.regular ?? o.selling)).size > 1) return failed('several colours at different prices and nothing says which is ours');
   const pick = offers.find((o) => o.selling === shown) ?? offers[0];
   return ok(pick.regular ?? pick.selling, pick.selling, offers.some((o) => o.ships));
 }

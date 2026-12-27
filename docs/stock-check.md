@@ -62,6 +62,8 @@ uploaded).
   leaves Target for the day. (On 2026-12-19, 30 reads a second apart got us refused for over an hour.)
 - Nordstrom sends a second read within the hour to its block page (`siteclosed.nordstrom.com`). Once
   a day is fine; don't rerun it by hand the same evening.
+- A sold-out Nordstrom page doesn't say which colour is ours. When its colours have different regular
+  prices the read fails (never another colour's price) and the last good reading is carried.
 - "Sold out" means we can't order it from that store today (we buy a win elsewhere). A LEGO back-order counts as in stock (LEGO takes the
   order and ships when it's back); a pre-order or in-store-only item doesn't.
 

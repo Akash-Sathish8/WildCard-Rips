@@ -103,8 +103,6 @@ const IdParams = z.object({ id: Uuid });
  * session alone can't wipe balance and collection, or redirect bottles).
  */
 export const REAUTH_WINDOW_MS = 10 * 60_000;
-/** Password checks (argon2) per email per 15 minutes, from any IP. */
-
 /**
  * Whether an action guarded by assertRecentSignIn should ask for a fresh sign-in before the
  * player starts typing: the window has passed, or ends within `margin` (time to fill a form).
@@ -403,13 +401,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   app.post(
     '/auth/email/verify',
-    { schema: { body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/) }) } },
+    {
+      // `password`: the one typed with the code's request. Apps from before it was sent leave it out.
+      schema: {
+        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(1).max(PASSWORD_MAX).optional() }),
+      },
+    },
     async (req, reply) => {
       await verifyPerIp(req);
       const { token, user } = await verifyEmailLogin(
         ctx,
         deps.sessionSecret,
-        { email: req.body.email, code: req.body.code, ...sessionMeta(req) },
+        { email: req.body.email, code: req.body.code, password: req.body.password, ...sessionMeta(req) },
         signup,
       );
       return issueSession(req, reply, token, user);

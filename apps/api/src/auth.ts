@@ -430,7 +430,7 @@ async function consumeCode(tx: DbOrTx, row: CodeRow, now: Date): Promise<void> {
 export async function verifyEmailLogin(
   ctx: CoreContext,
   secret: string,
-  input: { email: string; code: string; region: string | null; userAgent: string | null; ip: string | null },
+  input: { email: string; code: string; password?: string; region: string | null; userAgent: string | null; ip: string | null },
   policy: SignupPolicy = OPEN_SIGNUP,
 ): Promise<{ token: string; user: UserRow }> {
   const email = normalizeEmail(input.email);
@@ -454,23 +454,40 @@ export async function verifyEmailLogin(
     throw new DomainError('WRONG_PASSWORD', 'Wrong password. Try again.', { field: 'password' });
   }
 
+  // A code for an email with no password yet carries the password its asker typed, and anyone
+  // can ask. It is saved only when the person entering the code types the same one: the inbox's
+  // owner may be entering a code a stranger asked for. `null`: no password came with the code (an
+  // app from before this), so the code signs in and no password is saved.
+  const typed =
+    row.pendingPasswordHash === null || input.password === undefined ? null : await verifyPassword(row.pendingPasswordHash, input.password);
+
   const region = normalizeRegion(input.region);
-  return inTransaction(ctx.db, async (tx) => {
+  const opened = await inTransaction(ctx.db, async (tx) => {
     // The account's row first, then the code: a password reset takes them in the same order and
     // ends every sign-in code, so this either finishes before the reset (which then revokes the
     // session opened here) or finds its code already ended.
     let [user] = await tx.select().from(schema.users).where(eq(schema.users.email, email)).for('no key update');
     await consumeCode(tx, row, now);
 
+    // The code would set this account's password, and it was asked for with another one. Its
+    // codes are ended (committed), so typing the password again is sent a new code.
+    if (!user?.passwordHash && typed === false) return null;
+    const passwordHash = typed ? row.pendingPasswordHash : null;
     if (!user) {
-      user = await createUser(tx, { email, passwordHash: row.pendingPasswordHash }, region, policy);
-    } else if (!user.passwordHash && row.pendingPasswordHash) {
+      user = await createUser(tx, { email, passwordHash }, region, policy);
+    } else if (!user.passwordHash && passwordHash) {
       // An Apple/Google account adding a password: the code just proved the inbox.
-      [user] = await tx.update(schema.users).set({ passwordHash: row.pendingPasswordHash }).where(eq(schema.users.id, user.id)).returning();
+      [user] = await tx.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, user.id)).returning();
     }
     const token = await openSession(tx, user!.id, now, input);
     return { token, user: user! };
   });
+  if (!opened) {
+    throw new DomainError('WRONG_PASSWORD', 'That code was sent for a different password. Type your password again for a new code.', {
+      field: 'password',
+    });
+  }
+  return opened;
 }
 
 /**

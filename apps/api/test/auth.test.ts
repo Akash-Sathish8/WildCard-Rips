@@ -4,13 +4,13 @@
  * 8 digits, moving the shipping address needs a recent sign-in, and rate limits count IPv6 by /64.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type Alert, type CoreContext } from '@rip/core';
-import { hash as hashPassword } from '@node-rs/argon2';
+import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
 import { buildApp } from '../src/app';
 import { headerGeoProvider, fakePayments, rateLimitIp, type AccountNotice } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -98,8 +98,9 @@ const start = (email: string, password = PASSWORD, from = ip()) => {
   clock.now = new Date(clock.now.getTime() + 1000);
   return app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password }, headers: { ...REGION, 'x-test-ip': from } });
 };
-const verify = (email: string, code: string) =>
-  app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code }, headers: { ...REGION, 'x-test-ip': ip() } });
+/** `password`: what the person entering the code typed. Left out, it is an app from before verify took one. */
+const verify = (email: string, code: string, password?: string) =>
+  app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code, password }, headers: { ...REGION, 'x-test-ip': ip() } });
 const wrongCode = (code: string, digits = 6) => String((Number(code) + 1) % 10 ** digits).padStart(digits, '0');
 
 /** An email account with PASSWORD, made directly in the database. */
@@ -111,7 +112,7 @@ async function passwordAccount(): Promise<string> {
 
 async function signIn(email: string, password = PASSWORD): Promise<string> {
   expect((await start(email, password)).statusCode).toBe(200);
-  const res = await verify(email, lastCode(email, 'login')!);
+  const res = await verify(email, lastCode(email, 'login')!, password);
   expect(res.statusCode).toBe(200);
   return res.json().token as string;
 }
@@ -526,6 +527,114 @@ describe("A stranger can't use up an email's codes", () => {
     expect(asks.every((r) => r.statusCode === 200)).toBe(true);
     expect(await codeRows(email, 'password_reset')).toHaveLength(5);
     await expect.poll(() => sentTo(email, 'reset')).toBe(5);
+  });
+});
+
+describe('A first password is saved only when the person entering the code typed it', () => {
+  const OWN = 'the owner chose this one';
+  const THEIRS = 'the stranger chose this one';
+  const sentTo = (email: string) => mail.filter((m) => m.to === email && m.kind === 'login').length;
+  const savedHash = async (email: string) =>
+    (await handle.db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email)))[0]?.passwordHash ?? null;
+  const sessions = async (email: string) =>
+    (await handle.runtime.sql`SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ${email}`).length;
+  beforeEach(() => {
+    signup.inviteOnly = false;
+  });
+  afterEach(() => {
+    signup.inviteOnly = true;
+  });
+
+  /** An email with no password yet: nobody's (a new sign-up), or an account made with Apple. */
+  const kinds = {
+    'a new sign-up': async () => `${randomUUID()}@test.local`,
+    'an Apple account': async () => {
+      const email = `${randomUUID()}@test.local`;
+      const apple = await app.inject({
+        method: 'POST',
+        url: '/auth/apple',
+        headers: REGION,
+        payload: await ids.apple({ sub: `apple-${randomUUID()}`, email, email_verified: 'true' }),
+      });
+      expect(apple.statusCode).toBe(200);
+      return email;
+    },
+  };
+
+  /** The owner's password, and only it, is the account's from here on. */
+  const expectOwnPassword = async (email: string) => {
+    expect(await verifyPassword((await savedHash(email))!, OWN)).toBe(true);
+    await signIn(email, OWN);
+    expect((await start(email, THEIRS)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!, THEIRS)).json().error.code).toBe('WRONG_PASSWORD');
+  };
+
+  for (const [kind, make] of Object.entries(kinds)) {
+    it(`${kind}: a stranger asked first, five times, and the owner's own ask was dropped`, async () => {
+      const email = await make();
+      const before = await sessions(email);
+      for (let i = 0; i < 5; i++) expect((await start(email, THEIRS)).statusCode).toBe(200);
+      expect(sentTo(email)).toBe(5);
+      // The owner's ask answers the same, and no code is written for it.
+      expect((await start(email, OWN)).json()).toEqual({ ok: true });
+      expect(sentTo(email)).toBe(5);
+      // The newest code in the inbox is the stranger's: it must not make their password the account's.
+      const refused = await verify(email, lastCode(email, 'login')!, OWN);
+      expect(refused.statusCode).toBe(401);
+      expect(refused.json().error.code).toBe('WRONG_PASSWORD');
+      expect(await savedHash(email)).toBeNull();
+      expect(await sessions(email)).toBe(before);
+      // The stranger's codes ended with it, so typing the password again is sent a code that works.
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect(sentTo(email)).toBe(6);
+      expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+
+    it(`${kind}: a stranger asked after the owner, and the owner enters the stranger's code`, async () => {
+      const email = await make();
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect((await start(email, THEIRS)).statusCode).toBe(200);
+      const refused = await verify(email, lastCode(email, 'login')!, OWN);
+      expect(refused.json().error.code).toBe('WRONG_PASSWORD');
+      expect(await savedHash(email)).toBeNull();
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+
+    it(`${kind}: a stranger asked after the owner, and the owner enters their own code`, async () => {
+      const email = await make();
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      const own = lastCode(email, 'login')!;
+      expect((await start(email, THEIRS)).statusCode).toBe(200);
+      expect((await verify(email, own, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+
+    it(`${kind}: an app that sends no password with the code is signed in, and no password is saved`, async () => {
+      const email = await make();
+      expect((await start(email, THEIRS)).statusCode).toBe(200);
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      // Either code: the app can't say which password its person typed.
+      const res = await verify(email, lastCode(email, 'login')!);
+      expect(res.statusCode).toBe(200);
+      expect(res.json().user.email).toBe(email);
+      expect(await savedHash(email)).toBeNull();
+      // Signing in again from an app that does send it sets the password.
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+  }
+
+  it('an account that has a password signs in with or without it sent again', async () => {
+    const email = await passwordAccount();
+    expect((await start(email)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!)).statusCode).toBe(200);
+    expect((await start(email)).statusCode).toBe(200);
+    // What is sent with the code is not a second password check: the code was asked for with the right one.
+    expect((await verify(email, lastCode(email, 'login')!, 'anything else at all')).statusCode).toBe(200);
   });
 });
 

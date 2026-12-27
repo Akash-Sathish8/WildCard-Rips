@@ -76,14 +76,18 @@ final class MockAPIClient: APIClient {
         return AuthStartResponse(ok: true, devCode: "424242")
     }
 
-    func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {
+    func verifyEmailAuth(email: String, code: String, password: String?) async throws -> AuthVerifyResponse {
         try await pause()
         guard code == "424242" else { throw APIError.server(status: 400, code: "VALIDATION", message: "That code is incorrect or expired.") }
         if let pending = pendingPassword, pending.email == email.lowercased() {
             pendingPassword = nil
             if let saved = passwords[pending.email] {
                 guard saved == pending.password else { throw APIError.server(status: 401, code: "WRONG_PASSWORD", message: "Wrong password. Try again.") }
-            } else {
+            } else if let password {
+                // Like the server: a first password is saved only when it is typed again with the code.
+                guard password == pending.password else {
+                    throw APIError.server(status: 401, code: "WRONG_PASSWORD", message: "That code was sent for a different password. Type your password again for a new code.")
+                }
                 passwords[pending.email] = pending.password
             }
         }

@@ -195,7 +195,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | Method | Path | Body | Response |
 |---|---|---|---|
 | POST | `/auth/email/start` | `{ email, password }` | `{ ok: true, devCode?: string }`, the same for every email (`devCode` only when `EMAIL_PROVIDER=console`, not production, and a code was sent). See Email and password. |
-| POST | `/auth/email/verify` | `{ email, code }` | `{ token, user: User }` (web: `{ user }` + session cookie). `401 WRONG_PASSWORD` when the code is right but the password typed with it wasn't. `403 INVITE_REQUIRED` for a new account while invite-only. |
+| POST | `/auth/email/verify` | `{ email, code, password? }` | `{ token, user: User }` (web: `{ user }` + session cookie). `401 WRONG_PASSWORD` when the code is right but the password typed with it wasn't. `password` is the one the code was asked for with. An email with no password yet (a new account, or one made with Apple or Google) gets its password saved only when `password` matches the one the entered code was asked for with: a different one is `401 WRONG_PASSWORD` and ends the email's codes, and without `password` (older apps) the code signs in and no password is saved. `403 INVITE_REQUIRED` for a new account while invite-only. |
 | POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |

@@ -64,7 +64,7 @@ const start = (email: string, password = PASSWORD) =>
 async function startAndVerify(email: string, password = PASSWORD) {
   const started = await start(email, password);
   expect(started.statusCode).toBe(200);
-  return app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: started.json().devCode }, headers: REGION });
+  return app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: started.json().devCode, password }, headers: REGION });
 }
 
 async function emailSignIn(email: string, password = PASSWORD) {
@@ -89,7 +89,7 @@ describe('Email and password', () => {
     expect(first.json()).toEqual({ ok: true, devCode: expect.stringMatching(/^\d{6}$/) });
     // Nothing is created until the code proves the inbox.
     expect(await handle.db.select().from(schema.users).where(eqEmail(email))).toHaveLength(0);
-    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: first.json().devCode }, headers: REGION });
+    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: first.json().devCode, password: PASSWORD }, headers: REGION });
     expect(verify.statusCode).toBe(200);
     const [row] = await handle.db.select().from(schema.users).where(eqEmail(email));
     expect(row!.passwordHash).toMatch(/^\$argon2id\$/);
@@ -675,8 +675,8 @@ describe('Production wiring', () => {
   it('gives App Review a fixed code, with the password still required and no email sent', async () => {
     const start = (email: string, password: string) =>
       prod.inject({ method: 'POST', url: '/auth/email/start', headers: viaCloudflare(), payload: { email, password } });
-    const verify = (email: string, code: string) =>
-      prod.inject({ method: 'POST', url: '/auth/email/verify', headers: viaCloudflare(), payload: { email, code } });
+    const verify = (email: string, code: string, password = PASSWORD) =>
+      prod.inject({ method: 'POST', url: '/auth/email/verify', headers: viaCloudflare(), payload: { email, code, password } });
 
     const first = await start('Review@WildCard.test', PASSWORD);
     expect(first.json()).toEqual({ ok: true }); // no devCode in production
@@ -684,7 +684,7 @@ describe('Production wiring', () => {
     expect((await verify(REVIEW.email, '000000')).statusCode).toBe(401);
     expect((await verify(REVIEW.email, REVIEW.code)).statusCode).toBe(200);
     expect((await start(REVIEW.email, 'not the password')).json()).toEqual({ ok: true });
-    expect((await verify(REVIEW.email, REVIEW.code)).json().error.code).toBe('WRONG_PASSWORD');
+    expect((await verify(REVIEW.email, REVIEW.code, 'not the password')).json().error.code).toBe('WRONG_PASSWORD');
 
     // Everyone else gets a random code by email.
     const other = `${randomUUID()}@test.local`;

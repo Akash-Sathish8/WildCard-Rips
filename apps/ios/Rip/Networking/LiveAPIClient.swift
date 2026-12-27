@@ -50,8 +50,10 @@ final class LiveAPIClient: APIClient {
         return res
     }
 
-    func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {
-        signedIn(try await send("POST", "/auth/email/verify", body: ["email": email, "code": code], authed: false))
+    func verifyEmailAuth(email: String, code: String, password: String?) async throws -> AuthVerifyResponse {
+        var body = ["email": email, "code": code]
+        if let password, !password.isEmpty { body["password"] = password }
+        return signedIn(try await send("POST", "/auth/email/verify", body: body, authed: false))
     }
 
     func startPasswordReset(email: String) async throws -> AuthStartResponse {

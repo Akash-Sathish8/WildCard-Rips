@@ -486,7 +486,7 @@ struct AccountStep: View {
         working = .email
         defer { working = nil }
         do {
-            let res = try await app.api.verifyEmailAuth(email: normalizedEmail, code: code)
+            let res = try await app.api.verifyEmailAuth(email: normalizedEmail, code: code, password: password)
             Haptics.shared.success()
             await app.didSignIn(res.user)
         } catch let e as APIError where e.code == "WRONG_PASSWORD" {
@@ -567,7 +567,7 @@ enum DevLogin {
         guard let code = start.devCode else {
             throw DevLoginError.noCode
         }
-        return try await api.verifyEmailAuth(email: email, code: code).user
+        return try await api.verifyEmailAuth(email: email, code: code, password: accountPassword).user
     }
 
     enum DevLoginError: LocalizedError {

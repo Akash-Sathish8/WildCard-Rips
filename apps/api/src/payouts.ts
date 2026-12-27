@@ -668,27 +668,119 @@ const lastWhy = new Map<string, string>();
 
 const ago = (ms: number): string => (ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} minutes` : ms < 48 * 60 * 60_000 ? `${Math.round(ms / (60 * 60_000))} hours` : `${Math.round(ms / (24 * 60 * 60_000))} days`);
 
-/** Jobs tick: retry automatic payouts a temporary error left unpaid (requested over a minute ago), and tell ops about any that are late. */
-export async function retryWithdrawalPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger): Promise<number> {
+/**
+ * How long one run of the payout retries keeps starting sends. Under the 5-minute cron: a slow
+ * provider or a long backlog is cut here, and the rest goes out on the next ticks, in turn.
+ */
+export const RETRY_BUDGET_MS = 4 * 60_000;
+/**
+ * How long a run waits for one send. A send's own provider calls time out well inside its claim;
+ * one that still hasn't ended when the claim would expire is left running (it is never sent a
+ * second time by this process: `inFlight`), and the run ends so the next tick can start.
+ */
+export const SEND_DEADLINE_MS = CLAIM_MS;
+
+export interface RetryLimits {
+  budgetMs?: number;
+  sendDeadlineMs?: number;
+  /** Milliseconds, for the budget (tests move it). */
+  clock?: () => number;
+}
+
+/**
+ * Withdrawals already tried in the pass under way. A run the budget cut short leaves the pass
+ * open: the next run goes on with the ones not tried yet (oldest first), so a few slow ones at the
+ * head can't keep the rest from ever being tried. A run that reaches the end closes the pass, and
+ * the next starts from the oldest again. Empty whenever a run finishes the list, the usual case.
+ */
+const triedThisPass = new Set<string>();
+let retryRunning = false;
+
+const STILL_SENDING = Symbol('still sending');
+
+/**
+ * Jobs tick: retry automatic payouts a temporary error left unpaid (requested over a minute ago),
+ * and tell ops about any that are late. Bounded: it starts no send after `budgetMs`, and waits at
+ * most `sendDeadlineMs` for one, so a slow or stuck provider or a long backlog can't hold the
+ * jobs tick (server.ts also runs it apart from the money watches and the ledger check).
+ */
+export async function retryWithdrawalPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger, limits: RetryLimits = {}): Promise<number> {
   if (!payouts.auto) return 0;
+  // One run at a time in this process: two would each keep their own place in the pass.
+  if (retryRunning) return 0;
+  retryRunning = true;
+  try {
+    return await retryRun(ctx, payouts, log, limits);
+  } finally {
+    retryRunning = false;
+  }
+}
+
+async function retryRun(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger, limits: RetryLimits): Promise<number> {
+  const budgetMs = limits.budgetMs ?? RETRY_BUDGET_MS;
+  const sendDeadlineMs = limits.sendDeadlineMs ?? SEND_DEADLINE_MS;
+  const clock = limits.clock ?? Date.now;
+  const startedAt = clock();
   const before = new Date(ctx.now().getTime() - 60_000);
   const rows = await ctx.db
-    .select({ id: schema.withdrawals.id, createdAt: schema.withdrawals.createdAt, amountCents: schema.withdrawals.amountCents, userId: schema.withdrawals.userId })
+    .select({ id: schema.withdrawals.id, createdAt: schema.withdrawals.createdAt, amountCents: schema.withdrawals.amountCents, userId: schema.withdrawals.userId, waitingFor: schema.withdrawals.payoutWaitingFor })
     .from(schema.withdrawals)
     .where(and(eq(schema.withdrawals.status, 'requested'), inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]), lt(schema.withdrawals.createdAt, before)))
     // Oldest first: when our balance is short, the money that comes in pays them in the order asked.
     .orderBy(asc(schema.withdrawals.createdAt), asc(schema.withdrawals.id));
+  const open = new Set(rows.map((r) => r.id));
+  for (const id of triedThisPass) if (!open.has(id)) triedThisPass.delete(id);
+  if (rows.every((r) => triedThisPass.has(r.id))) triedThisPass.clear();
+  // Still oldest first; the ones a cut-short run already tried wait for the next pass. Except those
+  // waiting for our balance: they keep their place ahead of the younger ones not tried yet, so
+  // money that comes in is offered in the order asked, as in a run that was never cut.
+  const turn = rows.filter((r) => !triedThisPass.has(r.id) || r.waitingFor === 'funds');
   let paid = 0;
-  const unpaid: typeof rows = [];
-  for (const r of rows) {
-    const result = await payWithdrawal(ctx, payouts, r.id, log);
+  let cut: string | null = null;
+  const unpaid: typeof rows = rows.filter((r) => !turn.includes(r));
+  for (const [i, r] of turn.entries()) {
+    if (i > 0 && clock() - startedAt >= budgetMs) cut = `payouts ahead of it took this tick's ${Math.round(budgetMs / 60_000)} minutes`;
+    if (cut) {
+      // Not tried: still unpaid, so still on the late list. An earlier try's reason stands.
+      if (!lastWhy.has(r.id)) lastWhy.set(r.id, `not tried yet (${cut}); it is next in turn, oldest first`);
+      unpaid.push(r);
+      continue;
+    }
+    triedThisPass.add(r.id);
+    const sending = payWithdrawal(ctx, payouts, r.id, log);
+    const result = await within(sendDeadlineMs, sending);
+    if (result === STILL_SENDING) {
+      // Left running, never resent here: it ends by itself (paid, or an error and a later retry).
+      sending.catch((err: unknown) => log.error({ err, withdrawalId: r.id }, 'a payout left running failed'));
+      const minutes = Math.round(sendDeadlineMs / 60_000);
+      log.error({ withdrawalId: r.id }, 'payout send has not ended; leaving it and ending this run');
+      await alertPayoutError(ctx, payouts, r, new Error(`the send has not ended after ${minutes} minutes`), log);
+      unpaid.push(r);
+      cut = `${payouts.name} was not answering`;
+      continue;
+    }
     if (result === 'paid') paid++;
     if (result === 'paid' || result === 'rejected') lastWhy.delete(r.id);
     else unpaid.push(r);
   }
+  if (!cut) triedThisPass.clear();
+  else log.warn({ open: rows.length, notTriedYet: rows.filter((r) => !triedThisPass.has(r.id)).length, reason: cut }, 'payout retries cut short; the rest go on the next tick');
   await shortfallOver(ctx, log);
   await tellOpsAboutLate(ctx, unpaid, log).catch((err: unknown) => log.error({ err }, 'could not tell ops about late withdrawals'));
   return paid;
+}
+
+/** `work`'s result, or STILL_SENDING once `ms` pass. `work` goes on either way. */
+async function within<T>(ms: number, work: Promise<T>): Promise<T | typeof STILL_SENDING> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof STILL_SENDING>((resolve) => {
+    timer = setTimeout(() => resolve(STILL_SENDING), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** No withdrawal waits for our balance any more: the shortfall is over, and the next one is told at once. */

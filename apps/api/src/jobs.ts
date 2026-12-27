@@ -16,6 +16,7 @@ import {
   compactAllPullSnapshots,
   correctDrift,
   csvFeed,
+  DEMO_ACCOUNT_FLAG,
   pruneExpired,
   formatUsd,
   repriceAndRebalance,
@@ -234,7 +235,7 @@ const REASON_LABEL: Record<SoldOutWinReason, string> = {
  * out, stale (>= STORE_CHECK_STALE_MS for a store-check source), or has unverified store-check
  * stock. Akash's policy: items stay winnable with no wallet credit or substitute; ops source the
  * won product from another site and ship it. Alerts once when won and once if shipment is
- * requested, deduplicated in alert_reminders.
+ * requested, deduplicated in alert_reminders. Demo accounts' wins are left out.
  */
 export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag[]> {
   const now = ctx.now();
@@ -256,7 +257,13 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
     .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
     .innerJoin(schema.productPrices, eq(schema.productPrices.productKey, schema.items.productKey))
     .leftJoin(schema.shipments, and(eq(schema.shipments.pullId, schema.pulls.id), eq(schema.shipments.status, 'requested')))
-    .where(inArray(schema.pulls.status, ['revealed', 'vaulted', 'ship_requested']))
+    .where(
+      and(
+        inArray(schema.pulls.status, ['revealed', 'vaulted', 'ship_requested']),
+        // A demo account's prize is never shipped: nothing to source.
+        sql`NOT EXISTS (SELECT 1 FROM ${schema.featureFlagUsers} WHERE ${schema.featureFlagUsers.flag} = ${DEMO_ACCOUNT_FLAG} AND ${schema.featureFlagUsers.userId} = ${schema.pulls.userId} AND ${schema.featureFlagUsers.enabled})`,
+      ),
+    )
     .orderBy(asc(schema.pulls.createdAt), asc(schema.items.productKey), asc(schema.pulls.id));
 
   const flags: Array<SoldOutWinFlag & { location: string | null }> = [];

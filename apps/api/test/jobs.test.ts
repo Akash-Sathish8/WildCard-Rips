@@ -365,6 +365,25 @@ describe('watchSoldOutWins', () => {
     expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
   });
 
+  it('a demo account\'s win of a sold-out product sends nothing (a demo prize is never shipped); a real win of the same product still sends one SOLD_OUT_WIN', async () => {
+    const demo = await winProduct('prod-demo', 'demowin');
+    await handle.db.insert(schema.featureFlagUsers).values({ flag: 'demo_account', userId: demo.userId, enabled: true });
+    await handle.db.insert(schema.productPrices).values({ productKey: 'prod-demo', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: clock.now });
+
+    expect(await watchSoldOutWins(ctx)).toEqual([]);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
+
+    const real = await winProduct('prod-demo', 'realwin');
+    const flags = await watchSoldOutWins(ctx);
+    expect(flags.map((w) => [w.pullId, w.productKey, w.reason, w.stage])).toEqual([[real.pullId, 'prod-demo', 'sold_out', 'won']]);
+    const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain(real.pullId);
+    expect(sent[0]!.text).not.toContain(demo.pullId);
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+  });
+
   it('flags sold-out, stale-stock, and unverified-stock wins on every tick, re-flags on shipment request, deduplicates, and ignores sold/fresh wins', async () => {
     const soldOut = await winProduct('prod-soldout', 'soldout');
     await winProduct('prod-stale', 'stale');

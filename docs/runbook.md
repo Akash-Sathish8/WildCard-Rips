@@ -385,7 +385,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - `SOLD_OUT_WIN`: a player won (or requested shipping for) a product whose latest stock reading is
   out of stock, stale (3+ days), or unverified. Source the exact item from another site and ship it:
   `ops ship:list` for the address, then `ops ship:mark <id> <carrier> <tracking>` (that emails the
-  player). Always emailed (exempt from the hourly cap) and retried on delivery failure.
+  player). Always emailed (exempt from the hourly cap) and retried on delivery failure. A demo account's
+  win sends nothing: a demo prize is never shipped.
 - Last resort only (if Akash confirms it truly cannot be had anywhere): `ops ship:cancel <id> <reason>`
   (refunds the $9.99 fee, item back in their collection), then `ops pull:buyout <shipment id> <reason>`:
   100% of its value at the reveal goes to their balance, booked like a sell-back. Tell the player first.

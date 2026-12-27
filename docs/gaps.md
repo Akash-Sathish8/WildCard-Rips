@@ -160,6 +160,17 @@ and a sign-in that redirects loses what the player was about to do.
   - **Apple sign-in from a Home Screen app** uses Apple's popup, which may not hand back (Google now redirects there). Check on a real iPhone; the fix is Apple's redirect flow (needs an API endpoint).
   - **iCloud Private Relay / VPN** can place a player in Washington (the one blocked state) by IP: they get "not available in your region" with no hint why. Say the state and suggest turning Relay off for the site (API message change).
 
+## CI & provider contract evidence (Finding #21)
+
+- [x] **CI runs native iOS unit tests (`RipTests`) on macOS Simulator** (`.github/workflows/ci.yml` `ios` job; `ARBottleTests` synthesizes a bottle cutout when gitignored `BottlesDev` photos are absent).
+- [x] **CI enforces strict Whop wire contracts with no live money** (`apps/api/test/whop-contract.ts`, `whop-contract.test.ts`, wrapped around `apple-pay.test.ts` and `own-payouts.test.ts`): Bearer auth, `api-version-date`, 1–255 byte `Idempotency-Key`, stored 4xx / exact-body replay, `idempotency_key_mismatch`, quote-to-charge variant parity, tax-exclusive subtotal vs total, realistic 634-char quote tokens, $10 payout minimum, sub-account metadata refusal, ambiguous post-accept timeout recovery without duplicates, and ops alerts on refusals.
+- [x] **Scheduled/manual browser pay check workflow** (`.github/workflows/paycheck.yml` runs `pnpm --filter @rip/web paycheck` against real Whop, Google Pay, and Plaid scripts under `apps/web/public/_headers` with no live money).
+- [ ] **Owner-approved live provider evidence (still not proven live in production per `CLAUDE.md` rule 5):**
+  - Authorization & real tax-exclusive Apple Pay / Google Pay deposit (`pay_3fwPlUobxMSOX6` proven for Apple Pay; re-verify after any wallet/header change).
+  - Full & partial refund amount + reversal reconciliation (`rf_` id checked in production).
+  - Received payout & late bank return / reversal (`wdrl_930wPqwfbPxu6` proven for Plaid sub-account payout; recipient payout arrival & bounce not yet proven live).
+  - Ambiguous provider reply (timeout/5xx after accept) recovery without duplicate charge or payout (proven against contract fake in CI; monitor live alerts after deploy).
+
 ## Legal, company, ops (not code)
 
 - [ ] Legal opinion on:

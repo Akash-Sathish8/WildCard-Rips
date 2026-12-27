@@ -27,6 +27,7 @@ import { whopSignedHeaders } from './whop-sign';
 import { fakePayments, headerGeoProvider, noticeEmail } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
+import { withWhopContract } from './whop-contract';
 
 const handle = createTestDb();
 const alerts: { code: string; severity: string; message: string }[] = [];
@@ -113,23 +114,8 @@ const cents = (dollars: unknown) => {
 const checks = new Map<string, string>();
 let nextCheck = 0;
 
-/**
- * Whop stores a POST's answer under its Idempotency-Key: a 4xx comes back unchanged for the same key
- * (for 24 hours), even after the cause is fixed; a corrected request needs a new key
- * (docs.whop.com/developer/api/idempotency, read 2026-12-15). 409 (still in progress) and 429 aren't stored.
- */
-const stored4xx = new Map<string, { status: number; text: string }>();
-const fakeWhop = (async (url: string, init: RequestInit) => {
-  const idem = (init.headers as Record<string, string> | undefined)?.['idempotency-key'];
-  const post = (init.method ?? 'GET') === 'POST' && idem;
-  const earlier = post ? stored4xx.get(idem) : undefined;
-  if (earlier) return new Response(earlier.text, { status: earlier.status, headers: { 'idempotent-replayed': 'true' } });
-  const res = await answerWhop(url, init);
-  if (post && res.status >= 400 && res.status < 500 && res.status !== 409 && res.status !== 429) {
-    stored4xx.set(idem, { status: res.status, text: await res.clone().text() });
-  }
-  return res;
-}) as typeof fetch;
+const whopContract = withWhopContract((url, init) => answerWhop(url, init), { apiKey: 'whop_test', primaryAccountId: OURS });
+const fakeWhop = whopContract.fetch;
 
 const answerWhop = (async (url: string, init: RequestInit) => {
   const method = init.method ?? 'GET';

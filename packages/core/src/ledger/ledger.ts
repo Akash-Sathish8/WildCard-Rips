@@ -295,7 +295,7 @@ async function auditLedger(db: DbOrTx, opts: LedgerAuditOptions): Promise<Ledger
         // A transaction that looks wrong within a chunk (its entries may straddle two) is recomputed
         // from all of its entries before it is reported; one whose every part sums to zero with two
         // or more entries is balanced as a whole.
-        const rows = await db.execute<{ k: 'total' | 'unbalanced' | 'account'; a: string | null; b: string | null; c: string | null }>(sql`
+        const rows: Array<{ k: 'total' | 'unbalanced' | 'account'; a: string | null; b: string | null; c: string | null }> = await db.execute(sql`
           WITH chunk AS MATERIALIZED (
             SELECT id, transaction_id, account_id, amount FROM ledger_entries ${afterEntry === null ? sql`` : sql`WHERE id > ${afterEntry}::bigint`} ORDER BY id LIMIT ${entryChunk}
           ), suspect AS (

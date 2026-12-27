@@ -314,7 +314,11 @@ describe('restoring one reversal of a deposit, not the whole deposit (review 202
     expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
     expect(await getUserCashBalance(env.ctx.db, b.user)).toBe(8_000n);
     expect(await getUserReceivable(env.ctx.db, b.user)).toBe(0n);
-    expect(await restores(b.depositId)).toEqual({ n: 2, total: 10_000n });
+    // The dispute is for the whole deposit: when the refund's restore goes first it gives nothing
+    // back and the dispute's gives all $100 in one posting; the other way round it is $70 then $30.
+    const landed = await restores(b.depositId);
+    expect(landed.total).toBe(10_000n);
+    expect([1, 2]).toContain(landed.n);
     await expectInvariants();
   });
 
@@ -895,6 +899,27 @@ describe('overlapping claims, claims without an amount, and what is still cleari
   const askedOf = async (depositId: string, eventKey: string) =>
     (await env.ctx.db.select({ m: schema.ledgerTransactions.metadata }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, `deposit:${depositId}:reversed:${eventKey}`)))
       .map((t) => (t.m as { askedCents?: string }).askedCents)[0];
+
+  it('a claim with no id on a fully refunded deposit is on record (by_hand), once: undoing the refund while it stands pays nothing, in either order all comes back', async () => {
+    for (const order of [['rf_1', 'by_hand'], ['by_hand', 'rf_1']] as const) {
+      const user = await createUser(env, 10_000n);
+      const depositId = await depositOf(user);
+      await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 10_000n, eventKey: 'rf_1' });
+      const claims = await Promise.all(Array.from({ length: 3 }, () => reverseDeposit(env.ctx, env.admin, depositId, 'chargeback seen in Whop')));
+      for (const c of claims) expect(c).toMatchObject({ amountCents: 0n, replayed: true });
+      const first = await restoreDeposit(env.ctx, env.admin, depositId, order[0], 'undone');
+      expect(first.amountCents).toBe(0n);
+      expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+      // Not taken again, and not recorded again, after the first restore.
+      expect(await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback seen in Whop')).toMatchObject({ amountCents: 0n, replayed: true });
+      await expectCode(restoreDeposit(env.ctx, env.admin, depositId, order[0], 'again'), 'INVALID_STATE');
+      const second = await restoreDeposit(env.ctx, env.admin, depositId, order[1], 'undone');
+      expect(second.amountCents).toBe(10_000n);
+      expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+      await expectCode(restoreDeposit(env.ctx, env.admin, depositId, order[1], 'again'), 'INVALID_STATE');
+      await expectInvariants();
+    }
+  });
 
   it('a dispute without an amount after a partial refund is a claim on the whole deposit: undoing the refund while it is open pays nothing', async () => {
     const user = await createUser(env, DEPOSIT);

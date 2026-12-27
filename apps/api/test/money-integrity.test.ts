@@ -457,6 +457,46 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
   });
 
   it.each([
+    ['ops deposit:reverse', 'hand'],
+    ['a dispute webhook with no id', 'webhook'],
+  ] as const)('a fully refunded deposit, then %s: the claim is on record, so undoing the refund while it is open pays nothing (review of #48)', async (_name, how) => {
+    const u = await newUser();
+    const pay = `pay_BH_${how}`;
+    const depositId = await credited(u, pay, '10000');
+    await handle.db.insert(schema.users).values({ email: 'restore-admin@rip.local', role: 'admin', displayName: 'Admin' }).onConflictDoNothing();
+    const out: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, 'restore-admin@rip.local');
+    const rf = `rf_bh_${how}`;
+    await whopWebhook('refund.created', { id: rf, payment_id: pay, status: 'succeeded', amount: { amount: '100.00', currency: 'usd' } });
+    expect(await balance(u)).toBe(0n);
+    const claim = async () => {
+      if (how === 'hand') await ops['deposit:reverse']!([depositId, 'chargeback', 'seen', 'in', 'Whop']);
+      else await whopWebhook('dispute.created', { payment: { id: pay }, status: 'needs_response' });
+    };
+    await claim();
+    await claim(); // again: on record once
+    if (how === 'hand') expect(out.join('\n')).toContain(`deposit:restore ${depositId} by_hand`);
+    expect(await balance(u)).toBe(0n);
+
+    // The claim is open on all $100: the refund undone gives nothing back.
+    out.length = 0;
+    await ops['deposit:restore']!([depositId, rf, 'refund', 'never', 'went', 'through']);
+    expect(out.join('\n')).toContain('$0.00 given back');
+    expect(await balance(u)).toBe(0n);
+    await claim(); // and it is not taken a second time
+    expect(await balance(u)).toBe(0n);
+
+    // Won: named by_hand, all of it comes back, once.
+    await ops['deposit:restore']!([depositId, 'by_hand', 'dispute', 'won']);
+    expect(await balance(u)).toBe(10000n);
+    await expect(ops['deposit:restore']!([depositId, 'by_hand', 'again'])).rejects.toThrow(/restored already/);
+    expect(await balance(u)).toBe(10000n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    await releaseHold(ctx, OPS, u.id);
+    await expectBalancedBooks();
+  });
+
+  it.each([
     ['the refund first', ['rf', 'dspt']],
     ['the dispute first', ['dspt', 'rf']],
   ])('a full refund and a full dispute of one deposit, both undone, %s: the player has it all back (review of #42)', async (_name, order) => {

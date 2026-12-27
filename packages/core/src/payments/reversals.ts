@@ -70,7 +70,9 @@ async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: stri
   }
   // A refund or dispute that took nothing when it came is on record too: it is not taken again
   // once a restore of another reversal has left room for it (that restore kept its money back).
-  if (opts.eventKey && (await coveredReversal(tx, dep.id, opts.eventKey))) {
+  // One with no id of its own (made by hand, or a dispute Whop gave no id for) is on record under a fixed name.
+  const coveredAs = opts.eventKey ?? BY_HAND_REVERSAL;
+  if (await coveredReversal(tx, dep.id, coveredAs)) {
     return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
   }
   // Every reversal of this deposit so far (each refund and dispute), less what ops restored
@@ -79,7 +81,7 @@ async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: stri
   if (left <= 0n) {
     // Nothing left to take, but this refund or dispute still stands against the deposit: record
     // it (once), so winning another dispute does not hand back the money this one is for.
-    if (opts.eventKey) await writeAudit(tx, { actor, action: COVERED_REVERSAL, entityType: 'deposit', entityId: dep.id, reason, after: { eventKey: opts.eventKey, askedCents: opts.amountCents ?? dep.amountCents } });
+    await writeAudit(tx, { actor, action: COVERED_REVERSAL, entityType: 'deposit', entityId: dep.id, reason, after: { eventKey: coveredAs, askedCents: opts.amountCents ?? dep.amountCents } });
     return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
   }
 
@@ -165,6 +167,8 @@ async function reversedSoFar(tx: Tx, depositId: string): Promise<Cents> {
   return BigInt(row?.reversed ?? '0') - BigInt(row?.restored ?? '0');
 }
 
+/** What `restoreDeposit` calls a reversal that took nothing and came with no refund or dispute id. */
+export const BY_HAND_REVERSAL = 'by_hand';
 const COVERED_REVERSAL = 'deposit.reversal_covered';
 const COVERED_REVERSAL_RESTORED = 'deposit.reversal_covered_restored';
 /**

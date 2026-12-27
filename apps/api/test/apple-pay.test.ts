@@ -841,6 +841,92 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     await ledgerOk();
   });
 
+  const refundsSent = (paymentId: string) => calls.filter((c) => c.method === 'POST' && c.path === `/payments/${paymentId}/refund`);
+  const refundedNow = (paymentId: string) => (paidAtWhop.find((x) => x.id === paymentId)!.refunded_amount as { amount: string }).amount;
+
+  it('a wrong-amount payment that was then refunded: the watch says so once, not on every tick', async () => {
+    const p = await newPlayer();
+    const depositId = await openDeposit(p, '10000');
+    const paymentId = newPaymentId();
+    paidAtWhop = [payment(paymentId, depositId, '50.00', '50.00', 30, { total: money('50.00') })];
+    const codes: string[] = [];
+    for (let i = 0; i < 5; i++) codes.push(...(await depositWatch()).alerts.map((a) => a.code));
+    expect(codes).toEqual(['DEPOSIT_AMOUNT_MISMATCH']);
+    expect(await deposit(depositId)).toMatchObject({ status: 'pending' });
+    expect(await balance(p)).toBe('0');
+  });
+
+  it('stopped after closing the deposit and before refunding the tax: a later webhook, or the watch, finishes the refund once', async () => {
+    for (const by of ['webhook', 'watch'] as const) {
+      const { p, depositId, paymentId } = await paidAndRefunded('100.00', [['rf_c' + by, '100.00']]);
+      // The process dies at the alert, after the deposit is closed.
+      const dying = { ...ctx, alerts: { send: () => Promise.reject(new Error('process stopped')) } };
+      await expect(creditDepositPayment(dying, whop, quiet, { depositId, paymentId, amountCents: 10_000n, currency: 'usd', settlesAt: null })).rejects.toThrow('process stopped');
+      expect(await deposit(depositId)).toMatchObject({ status: 'failed', failureReason: REFUNDED_BEFORE_CREDIT });
+      expect(refundsSent(paymentId)).toEqual([]);
+      sentAlerts.length = 0;
+      if (by === 'webhook') for (let i = 0; i < 3; i++) expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+      else for (let i = 0; i < 3; i++) expect((await depositWatch()).alerts).toEqual([]);
+      expect(refundedNow(paymentId)).toBe('107.25');
+      expect(new Set(refundsSent(paymentId).map((c) => c.headers['idempotency-key'])).size).toBe(1);
+      expect((await ctx.db.select().from(schema.depositRefunds).where(eq(schema.depositRefunds.paymentRef, paymentId))).map((r) => r.amountCents)).toEqual([725n]);
+      expect(sentAlerts).toEqual([]);
+      expect(await balance(p)).toBe('0');
+      expect(await postings(depositId)).toEqual([]);
+    }
+    await ledgerOk();
+  });
+
+  it('closed as refunded with only part of the price refunded: retries still refund nothing (ops choose)', async () => {
+    const { depositId, paymentId } = await paidAndRefunded('30.00', [['rf_o1', '30.00']]);
+    await handle.db.update(schema.deposits).set({ status: 'failed', failureReason: REFUNDED_BEFORE_CREDIT, providerRef: paymentId }).where(eq(schema.deposits.id, depositId));
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(refundsSent(paymentId)).toEqual([]);
+    expect(refundedNow(paymentId)).toBe('30.00');
+  });
+
+  it('a second payment refunded up to its pre-tax price, no webhook: the watch refunds the tax left, once', async () => {
+    const p = await newPlayer();
+    const depositId = await openDeposit(p, '10000');
+    const first = newPaymentId();
+    const second = newPaymentId();
+    paidAtWhop = [payment(first, depositId, '100.00', '0.00', 40, { total: money('107.25') }), payment(second, depositId, '100.00', '100.00', 30, { total: money('107.25') })];
+    refundsAtWhop = [refund('rf_s2', second, '100.00')];
+    const one = await depositWatch();
+    expect(one.out).toMatchObject({ credited: 1 });
+    const two = await depositWatch();
+    await depositWatch();
+    expect(await deposit(depositId)).toMatchObject({ status: 'succeeded', providerRef: first });
+    expect(refundedNow(second)).toBe('107.25');
+    expect(refundsSent(second)).toHaveLength(1);
+    expect(refundsSent(first)).toEqual([]);
+    expect(two.alerts).toEqual([]);
+    expect(await balance(p)).toBe('10000');
+    await ledgerOk();
+  });
+
+  it('a deleted account whose payment was refunded up to its pre-tax price, no webhook: the watch refunds the tax left, or says it could not', async () => {
+    for (const refundable of [true, false]) {
+      const { p, depositId, paymentId } = await paidAndRefunded('100.00', [['rf_del' + refundable, '100.00']]);
+      expect((await app.inject({ method: 'DELETE', url: '/me', headers: p.h(), payload: { expectedBalanceCents: '0', expectedItems: 0 } })).statusCode).toBe(200);
+      expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
+      if (!refundable) paidAtWhop[0]!.refundable = false;
+      const { alerts } = await depositWatch();
+      expect((await depositWatch()).alerts).toEqual([]);
+      if (refundable) {
+        expect(alerts).toEqual([]);
+        expect(refundedNow(paymentId)).toBe('107.25');
+        expect(refundsSent(paymentId)).toHaveLength(1);
+      } else {
+        expect(alerts.map((a) => a.code)).toEqual(['DEPOSIT_REFUND_INCOMPLETE']);
+        expect(alerts[0]!.message).toMatch(/REFUND FAILED/);
+        expect(refundsSent(paymentId)).toEqual([]);
+      }
+      expect(await postings(depositId)).toEqual([]);
+    }
+    await ledgerOk();
+  });
+
   it('refunded up to its pre-tax price, Whop not answering: the deposit stays open, ops are told, and the next tick closes it', async () => {
     const { depositId } = await paidAndRefunded('100.00', [['rf_w2', '100.00']]);
     const alerts: Alert[] = [];

@@ -330,6 +330,11 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   `ops wd:returned <id> <ctt_…>`, then `ops wd:reject` or `ops wd:return`.
 - `WITHDRAWAL_PAYOUT_MISMATCH` or `WITHDRAWAL_PAYOUT_STATUS_UNKNOWN`: nothing was changed. Look at Whop before
   you touch it. `WITHDRAWAL_WATCH_FAILING`: Whop can't be read, so bounces go unseen until it can be.
+- A bank can send a payout back weeks after it arrived. The tick keeps asking Whop about every `paid`
+  payout: twice a day for the first week, daily until day 90, weekly after that (25 of these per tick, the
+  longest unasked first). So a return whose webhook never came is put back within a day (a week past day
+  90) with the same alerts as above. One Whop can't answer for is retried after 15 minutes, behind the
+  others. `ops wd:check` asks about all of them now.
 - `ops wd:return <id> <reason>`: a paid withdrawal came back some other way.
 
 ### 4.7 Stolen cards, cash-out attempts

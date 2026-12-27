@@ -10,8 +10,9 @@
  * Now the provider's own record of each payout is kept on the withdrawal (where it is, when it is
  * expected, when it arrived), from two sources that share `applyPayoutState`:
  *  - the provider's payout webhooks (whop-webhook.ts), and
- *  - the jobs tick, which asks the provider about every payout still on its way, and for a week
- *    after it arrives (a bank can send a transfer back). A webhook that never comes changes nothing.
+ *  - the jobs tick, which asks the provider about every payout still on its way, and keeps asking
+ *    after it arrives (a bank can send a transfer back): twice a day for a week, daily until
+ *    WATCH_DAILY_UNTIL_MS, weekly after that. A webhook that never comes changes nothing.
  *
  * A payout that bounces puts the money back in the player's balance and tells ops. One that arrives
  * tells ops. One past its expected day, or in a state this code doesn't know, tells ops.
@@ -21,7 +22,7 @@
  * is the player's balance refunded. Until it is back, nothing is refunded and ops hear about it.
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, asc, eq, gt, inArray, isNull, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, isNotNull, like, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
@@ -38,8 +39,30 @@ const ON_ITS_WAY_EVERY_MS = 60 * 60_000;
 /** After it arrives it is watched this long, this often: a bank can still send it back. */
 const WATCH_AFTER_ARRIVAL_MS = 7 * 24 * 60 * 60_000;
 const ARRIVED_EVERY_MS = 12 * 60 * 60_000;
-/** Payouts asked about per tick (the longest unasked first). */
+/**
+ * Past that week it is still asked about, for as long as the withdrawal is `paid`. Until 2026-12-27
+ * it never was: a payout the bank sent back on day 8 or later, whose webhook didn't reach us, stayed
+ * "paid" and the player's money was never put back. Daily while a bank return is still likely (ACH
+ * allows 60 days for some; this leaves room), then weekly.
+ */
+const WATCH_DAILY_UNTIL_MS = 90 * 24 * 60 * 60_000;
+const LONG_ARRIVED_EVERY_MS = 24 * 60 * 60_000;
+const OLD_ARRIVED_EVERY_MS = 7 * 24 * 60 * 60_000;
+/** Payouts asked about per tick, in each group (the longest unasked first). */
 const PER_TICK = 50;
+/** The long-arrived have their own share of a tick, so a backlog of them never delays a payout on its way (nor the reverse). */
+const LONG_ARRIVED_PER_TICK = 25;
+/**
+ * A payout the provider couldn't answer for is left out of the next ticks for this long (kept in
+ * Postgres, reminders.ts). The longest unasked go first, and a failed lookup doesn't count as asked:
+ * without this, a tick's worth of payouts that can't be read would be asked again on every tick and
+ * nothing behind them ever would.
+ */
+const UNREAD_RETRY_MS = 15 * 60_000;
+const UNREAD_PREFIX = 'withdrawal_payout_unread:';
+const unreadKey = (withdrawalId: string) => `${UNREAD_PREFIX}${withdrawalId}`;
+/** The bounce was announced (once, though the webhook, two containers' ticks and ops can all get there). */
+const returnedToldKey = (withdrawalId: string) => `withdrawal_returned_told:${withdrawalId}`;
 
 /**
  * Late: past the end of the provider's arrival window (Whop gives a first day and a last, e.g. Dec 15
@@ -135,7 +158,8 @@ export async function applyPayoutState(
         return 'ignored';
       }
       try {
-        const back = await opts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource!, amount: w.amountCents });
+        // createdAt: the transfer back is looked for since the withdrawal was asked for, however long ago.
+        const back = await opts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource!, amount: w.amountCents, createdAt: w.createdAt });
         await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: back }).where(eq(schema.withdrawals.id, w.id));
         w = { ...w, payoutReturnTransferId: back };
         await forgetReminders(ctx.db, [returnStuckKey(w.id), returnWaitingKey(w.id)]).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not forget the return reminders'));
@@ -171,6 +195,9 @@ export async function applyPayoutState(
       return 'ignored';
     }
     await record();
+    // The money moved back once whoever got here (reversePaidWithdrawal and rejectWithdrawal lock the
+    // withdrawal); only the first to finish says so.
+    if (!(await reminderDue(ctx.db, returnedToldKey(w.id), ctx.now(), ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) return 'ignored';
     // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
     // Deletion waits for payouts on their way, so this is one that came back after arriving.
     const [owner] = await ctx.db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, w.userId));
@@ -255,8 +282,8 @@ export interface PayoutWatchReport {
 }
 
 /**
- * Jobs tick: ask the provider about every sent withdrawal still on its way (and those arrived in
- * the last week), bring each in step, and tell ops about any that is late. Whop's own refusal or
+ * Jobs tick: ask the provider about every sent withdrawal still on its way (and those that arrived,
+ * less and less often), bring each in step, and tell ops about any that is late. Whop's own refusal or
  * silence on a lookup is reported by whopClient (whopErrorAlerts); here it only means "ask again".
  */
 export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger, opts: { all?: boolean } = {}): Promise<PayoutWatchReport> {
@@ -267,40 +294,72 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
   const sent = and(eq(schema.withdrawals.status, 'paid'), inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]), isNotNull(schema.withdrawals.reference));
   const tracked = or(isNull(schema.withdrawals.payoutStatus), ne(schema.withdrawals.payoutStatus, UNTRACKED));
   const due = (everyMs: number) => (opts.all ? undefined : or(isNull(schema.withdrawals.payoutCheckedAt), lt(schema.withdrawals.payoutCheckedAt, ago(everyMs))));
+  // Not one the provider couldn't answer for in the last UNREAD_RETRY_MS (ops wd:check asks anyway).
+  const readable = opts.all
+    ? undefined
+    : notExists(
+        ctx.db
+          .select({ one: sql`1` })
+          .from(schema.alertReminders)
+          .where(and(eq(schema.alertReminders.key, sql`${UNREAD_PREFIX} || ${schema.withdrawals.id}::text`), gt(schema.alertReminders.toldAt, ago(UNREAD_RETRY_MS)))),
+      );
 
   const onTheirWay = await ctx.db
     .select()
     .from(schema.withdrawals)
     // Sent within the hour: every tick. Older: hourly.
-    .where(and(sent, tracked, isNull(schema.withdrawals.payoutArrivedAt), opts.all ? undefined : or(isNull(schema.withdrawals.payoutCheckedAt), gt(schema.withdrawals.decidedAt, ago(FRESH_MS)), lt(schema.withdrawals.payoutCheckedAt, ago(ON_ITS_WAY_EVERY_MS)))))
+    .where(and(sent, tracked, isNull(schema.withdrawals.payoutArrivedAt), opts.all ? undefined : or(isNull(schema.withdrawals.payoutCheckedAt), gt(schema.withdrawals.decidedAt, ago(FRESH_MS)), lt(schema.withdrawals.payoutCheckedAt, ago(ON_ITS_WAY_EVERY_MS))), readable))
     .orderBy(sql`${schema.withdrawals.payoutCheckedAt} ASC NULLS FIRST`)
     .limit(PER_TICK);
   const arrived = await ctx.db
     .select()
     .from(schema.withdrawals)
-    .where(and(sent, tracked, gt(schema.withdrawals.payoutArrivedAt, ago(WATCH_AFTER_ARRIVAL_MS)), due(ARRIVED_EVERY_MS)))
+    .where(and(sent, tracked, gt(schema.withdrawals.payoutArrivedAt, ago(WATCH_AFTER_ARRIVAL_MS)), due(ARRIVED_EVERY_MS), readable))
     .orderBy(asc(schema.withdrawals.payoutCheckedAt))
     .limit(PER_TICK);
+  // Arrived more than a week ago: still asked about, the longest unasked first, a bounded share per tick.
+  const longArrived = await ctx.db
+    .select()
+    .from(schema.withdrawals)
+    .where(
+      and(
+        sent,
+        tracked,
+        lte(schema.withdrawals.payoutArrivedAt, ago(WATCH_AFTER_ARRIVAL_MS)),
+        opts.all
+          ? undefined
+          : or(
+              isNull(schema.withdrawals.payoutCheckedAt),
+              and(gt(schema.withdrawals.payoutArrivedAt, ago(WATCH_DAILY_UNTIL_MS)), lt(schema.withdrawals.payoutCheckedAt, ago(LONG_ARRIVED_EVERY_MS))),
+              lt(schema.withdrawals.payoutCheckedAt, ago(OLD_ARRIVED_EVERY_MS)),
+            ),
+        readable,
+      ),
+    )
+    .orderBy(sql`${schema.withdrawals.payoutCheckedAt} ASC NULLS FIRST`, asc(schema.withdrawals.id))
+    .limit(LONG_ARRIVED_PER_TICK);
 
   // A bounce a webhook recorded (a webhook can't move money back) whatever its age: one that came
   // back more than 7 days after arriving was never asked about again, so the player's money sat in
   // their sub-account with the withdrawal still "paid" and nobody told.
-  const seenIds = new Set([...onTheirWay, ...arrived].map((w) => w.id));
+  const seenIds = new Set([...onTheirWay, ...arrived, ...longArrived].map((w) => w.id));
   const bouncedSeen = (
     await ctx.db
       .select()
       .from(schema.withdrawals)
       // The status as recorded: Whop's word, then its sub-status in brackets ("reversed (…)").
-      .where(and(sent, inArray(sql`split_part(${schema.withdrawals.payoutStatus}, ' ', 1)`, WHOP_BOUNCED_STATUSES), due(FRESH_MS / 4)))
+      .where(and(sent, inArray(sql`split_part(${schema.withdrawals.payoutStatus}, ' ', 1)`, WHOP_BOUNCED_STATUSES), due(FRESH_MS / 4), readable))
       .orderBy(asc(schema.withdrawals.payoutCheckedAt))
       .limit(PER_TICK)
   ).filter((w) => !seenIds.has(w.id));
 
   const late: { w: WithdrawalRow; state: PayoutState }[] = [];
-  for (const w of [...onTheirWay, ...arrived, ...bouncedSeen]) {
+  const read: string[] = [];
+  for (const w of [...onTheirWay, ...arrived, ...longArrived, ...bouncedSeen]) {
     try {
       const state = await payouts.payoutState(w.reference!);
       report.asked++;
+      read.push(unreadKey(w.id));
       if (!state) {
         await ctx.db.update(schema.withdrawals).set({ payoutStatus: UNTRACKED, payoutCheckedAt: now }).where(eq(schema.withdrawals.id, w.id));
         continue;
@@ -316,11 +375,23 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
       }
     } catch (err) {
       report.failed++;
-      log.error({ err, withdrawalId: w.id, reference: w.reference }, 'could not read the payout from the provider; asked again next tick');
+      log.error({ err, withdrawalId: w.id, reference: w.reference }, 'could not read the payout from the provider; asked again soon, after the others waiting');
+      // Marked (everyMs 0: always): left out until UNREAD_RETRY_MS has passed, so the ones behind it are asked.
+      await reminderDue(ctx.db, unreadKey(w.id), now, 0, (e) => log.error({ err: e, withdrawalId: w.id }, 'could not mark the payout as unread'));
     }
   }
   report.late = late.length;
-  await tellOpsWatchFailing(ctx, payouts.name, report, log).catch((err: unknown) => log.error({ err }, 'could not tell ops the payout watch is failing'));
+  await forgetReminders(ctx.db, read).catch((err: unknown) => log.error({ err }, 'could not forget the unread payouts'));
+  // Those left out of this tick because they couldn't be read on an earlier one still can't be, as far as anyone knows.
+  let waiting = 0;
+  if (!opts.all) {
+    const [unread] = await ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.alertReminders)
+      .where(and(like(schema.alertReminders.key, `${UNREAD_PREFIX}%`), gt(schema.alertReminders.toldAt, ago(UNREAD_RETRY_MS))));
+    waiting = Math.max(0, (unread?.n ?? 0) - report.failed);
+  }
+  await tellOpsWatchFailing(ctx, payouts.name, { ...report, failed: report.failed + waiting }, log).catch((err: unknown) => log.error({ err }, 'could not tell ops the payout watch is failing'));
   await tellOpsAboutLatePayouts(ctx, payouts.name, late, log).catch((err: unknown) => log.error({ err }, 'could not tell ops about late payouts'));
   return report;
 }

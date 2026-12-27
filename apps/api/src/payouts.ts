@@ -215,7 +215,7 @@ export interface PayoutsProvider {
    * was sent back (bounced). Returns the transfer's id. Idempotent per withdrawal. Throws when it
    * isn't back yet (the sub-account doesn't hold it) or the transfer fails: nothing is refunded then.
    */
-  reclaim?(p: { withdrawalId: string; userId: string; source: string; amount: Cents }): Promise<string>;
+  reclaim?(p: { withdrawalId: string; userId: string; source: string; amount: Cents; createdAt?: Date }): Promise<string>;
   /**
    * The transfer the provider made into the player's sub-account for a withdrawal, or null when it
    * made none. Throws when it can't tell. Settles a TRANSFER_STARTED marker.
@@ -529,7 +529,7 @@ export async function reclaimWithdrawal(ctx: CoreContext, payouts: PayoutsProvid
     // Already paid out of the sub-account (recorded or not): there is nothing there to bring back.
     const sent = await payouts.findPayout?.({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource });
     if (sent && sent.phase !== 'bounced') throw new Error(`${payouts.name} already has payout ${sent.reference} for it (${sent.status}): it was sent, nothing to bring back. The tick records it as paid.`);
-    const back = await payouts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource, amount: w.amountCents });
+    const back = await payouts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource, amount: w.amountCents, createdAt: w.createdAt });
     await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: back }).where(eq(schema.withdrawals.id, w.id));
     await rejectWithdrawal(ctx, actor, w.id, reason, { duringSend: true });
     return { transferId: back, amountCents: w.amountCents };

@@ -423,6 +423,69 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await expectBalancedBooks();
   });
 
+  it('a dispute Whop gives no amount for is for the whole deposit: undoing an earlier refund while it is open pays nothing (review of #42)', async () => {
+    const u = await newUser();
+    const depositId = await credited(u, 'pay_NA1', '10000');
+    await handle.db.insert(schema.users).values({ email: 'restore-admin@rip.local', role: 'admin', displayName: 'Admin' }).onConflictDoNothing();
+    const out: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, 'restore-admin@rip.local');
+    await whopWebhook('refund.created', { id: 'rf_na1', payment_id: 'pay_NA1', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' } });
+    await whopWebhook('dispute.created', { id: 'dspt_na1', payment: { id: 'pay_NA1' }, status: 'needs_response' });
+    await whopWebhook('dispute.updated', { id: 'dspt_na1', payment: { id: 'pay_NA1' }, status: 'needs_response' }); // again
+    expect(await balance(u)).toBe(0n);
+
+    // The dispute is open on all $100: the refund undone gives nothing back, and only once.
+    await ops['deposit:restore']!([depositId, 'rf_na1', 'refund', 'never', 'went', 'through']);
+    expect(out.join('\n')).toContain('$0.00 given back');
+    expect(await balance(u)).toBe(0n);
+    await expect(ops['deposit:restore']!([depositId, 'rf_na1', 'again'])).rejects.toThrow(/restored already/);
+    // Both delivered again: nothing more is taken, nothing given.
+    await whopWebhook('refund.updated', { id: 'rf_na1', payment_id: 'pay_NA1', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' } });
+    await whopWebhook('dispute.updated', { id: 'dspt_na1', payment: { id: 'pay_NA1' }, status: 'needs_response' });
+    expect(await balance(u)).toBe(0n);
+
+    // Won: all of it comes back, once.
+    await whopWebhook('dispute.updated', { id: 'dspt_na1', payment: { id: 'pay_NA1' }, status: 'won' });
+    expect(await balance(u)).toBe(0n);
+    await ops['deposit:restore']!([depositId, 'dspt_na1', 'dispute', 'won']);
+    expect(await balance(u)).toBe(10000n);
+    await expect(ops['deposit:restore']!([depositId, 'dspt_na1', 'again'])).rejects.toThrow(/restored already/);
+    expect(await balance(u)).toBe(10000n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    await releaseHold(ctx, OPS, u.id);
+    await expectBalancedBooks();
+  });
+
+  it.each([
+    ['the refund first', ['rf', 'dspt']],
+    ['the dispute first', ['dspt', 'rf']],
+  ])('a full refund and a full dispute of one deposit, both undone, %s: the player has it all back (review of #42)', async (_name, order) => {
+    const u = await newUser();
+    const tag = order[0]!;
+    const depositId = await credited(u, `pay_OV_${tag}`, '10000');
+    await handle.db.insert(schema.users).values({ email: 'restore-admin@rip.local', role: 'admin', displayName: 'Admin' }).onConflictDoNothing();
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, 'restore-admin@rip.local');
+    const refund = () => whopWebhook('refund.created', { id: `rf_ov_${tag}`, payment_id: `pay_OV_${tag}`, status: 'succeeded', amount: { amount: '100.00', currency: 'usd' } });
+    const dispute = () => whopWebhook('dispute.created', { id: `dspt_ov_${tag}`, payment: { id: `pay_OV_${tag}` }, amount: 100, status: 'needs_response' });
+    await refund();
+    await dispute();
+    expect(await balance(u)).toBe(0n);
+
+    await ops['deposit:restore']!([depositId, `${order[0]}_ov_${tag}`, 'cleared']);
+    expect(await balance(u)).toBe(0n); // the other still stands
+    // Two at once: one lands.
+    const both = await Promise.allSettled([1, 2].map(() => ops['deposit:restore']!([depositId, `${order[1]}_ov_${tag}`, 'cleared'])));
+    expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await balance(u)).toBe(10000n);
+    for (const name of order) await expect(ops['deposit:restore']!([depositId, `${name}_ov_${tag}`, 'again'])).rejects.toThrow(/restored already/);
+    await refund();
+    await dispute();
+    expect(await balance(u)).toBe(10000n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    await releaseHold(ctx, OPS, u.id);
+    await expectBalancedBooks();
+  });
+
   it('a dispute on a payment no deposit was credited with alerts ops', async () => {
     alerts.length = 0;
     await whopWebhook('dispute.created', { id: 'dspt_3', payment: { id: 'pay_unknown' }, amount: 10, status: 'needs_response' });
@@ -826,6 +889,27 @@ describe('Card money clears before it can be withdrawn', () => {
     expect(await wallet(u)).toMatchObject({ balanceCents: '3500', unplayedCents: '1000', clearingCents: '1000', withdrawableCents: '2500' });
     expect((await withdraw(u, '2600')).json().error.code).toBe('INSUFFICIENT_FUNDS');
     expect((await withdraw(u, '2500')).statusCode).toBe(200);
+    await expectBalancedBooks();
+  });
+
+  it('a partial refund of a deposit still clearing: only what is still credited of it is held back (review of #43)', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_OLD_PR');
+    await makeWithdrawable(u);
+    clock.now = new Date(start.getTime() + 6 * DAY); // the first has cleared
+    const id = await openDeposit(u, '1000');
+    await whopWebhook('payment.succeeded', paidSettling(id, 'pay_NEW_PR', new Date(clock.now.getTime() + 2 * DAY).toISOString(), '10.00'));
+    expect(await wallet(u)).toMatchObject({ balanceCents: '3500', clearingCents: '1000', withdrawableCents: '2500' });
+    // $4 of the $10 goes back to the card: $6 of it is still here, and still clearing.
+    await whopWebhook('refund.created', { id: 'rf_clr_pr', payment_id: 'pay_NEW_PR', status: 'succeeded', amount: { amount: '4.00', currency: 'usd' } });
+    await whopWebhook('refund.updated', { id: 'rf_clr_pr', payment_id: 'pay_NEW_PR', status: 'succeeded', amount: { amount: '4.00', currency: 'usd' } }); // again
+    expect(await wallet(u)).toMatchObject({ balanceCents: '3100', unplayedCents: '600', clearingCents: '600', withdrawableCents: '2500' });
+    await releaseHold(ctx, OPS, u.id);
+    expect((await withdraw(u, '2600')).json().error.code).toBe('INSUFFICIENT_FUNDS');
+    expect((await withdraw(u, '2500')).statusCode).toBe(200);
+    // The rest disputed: nothing of it is credited, so nothing is clearing.
+    await whopWebhook('dispute.created', { id: 'dspt_clr_pr', payment: { id: 'pay_NEW_PR' }, status: 'needs_response' });
+    expect(await wallet(u)).toMatchObject({ balanceCents: '0', clearingCents: '0', withdrawableCents: '0', clearsAt: null });
     await expectBalancedBooks();
   });
 

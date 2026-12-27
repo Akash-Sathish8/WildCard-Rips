@@ -233,7 +233,8 @@ export async function applyWhopDispute(ctx: CoreContext, r: { disputeId: string 
   const dep = await depositByPayment(ctx, paymentId);
   if (dep?.status === 'succeeded') {
     const disputed = r.amountCents ?? dep.amountCents;
-    const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: r.amountCents ?? undefined, eventKey: disputeId ?? undefined });
+    // Without an amount from Whop the dispute is for the whole deposit, and is recorded as that.
+    const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: disputed, eventKey: disputeId ?? undefined });
     // Part or all of it refunded already: the player owes nothing more for that part, but the bank
     // may take it a second time. Ops answer the dispute with the refund. A re-delivered dispute
     // reads back what it took (replayed, not nothing): quiet.

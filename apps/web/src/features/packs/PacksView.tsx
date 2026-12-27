@@ -339,7 +339,7 @@ export default function PacksView() {
       </Stage>
 
       <Suspense fallback={null}>
-        <DepositSheet open={addingFunds} onClose={() => setAddingFunds(false)} />
+        <DepositSheet open={addingFunds} onClose={() => setAddingFunds(false)} forPack={inVault ? undefined : (current ?? undefined)} />
       </Suspense>
       <HowItWorksSheet open={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
     </main>

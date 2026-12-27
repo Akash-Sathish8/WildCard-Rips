@@ -259,7 +259,7 @@ export default function PackDetailView() {
 
       <Suspense fallback={null}>
       {/* After a hosted checkout, back to this pack rather than the wallet. */}
-      <DepositSheet open={depositing} onClose={() => setDepositing(false)} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
+      <DepositSheet open={depositing} onClose={() => setDepositing(false)} forPack={detail ?? undefined} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
       {detail && (
         <DepositSheet
           // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).

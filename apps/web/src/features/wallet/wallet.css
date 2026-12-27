@@ -187,6 +187,19 @@ button.ig-row:active:not(:disabled) {
   padding: 0 4px;
   font-weight: 600;
 }
+/* From a pack: how many of it each amount covers, under the amount. */
+.deposit-presets .btn small {
+  display: block;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.deposit-presets .btn:has(small) {
+  min-height: 56px;
+}
+.deposit-for {
+  text-align: center;
+}
 /* The picked amount: Signal Green marks it (the kit's active state). */
 .deposit-presets .btn[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1.5px var(--accent);

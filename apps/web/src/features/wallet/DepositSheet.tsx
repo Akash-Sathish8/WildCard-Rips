@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { OpenInBrowser } from '../auth/OpenInBrowser';
+import { amountsFor } from './depositAmounts';
 import { useApp } from '../../app/model';
 import { payingNow } from '../../app/problems';
 import { waitForCredit as waitForDepositCredit } from '../../lib/creditWait';
@@ -37,6 +38,8 @@ export interface DepositSheetProps {
   onPaid?: (balance: Cents) => void;
   /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and rip". */
   resumeTo?: string;
+  /** The pack in view: the suggested amounts are what it takes to open it (depositAmounts.ts). */
+  forPack?: { name: string; priceCents: string };
   /** The sheet's title. Default "Add funds" (PackDetailView passes the pack's name with fixedAmount). */
   title?: string;
 }
@@ -136,12 +139,16 @@ function DepositBody({
   breakdown,
   onPaid,
   resumeTo,
+  forPack,
   title = 'Add funds',
   askDetails,
   onCheckout,
 }: BodyProps) {
   const app = useApp();
-  const [amount, setAmount] = useState<Cents>(fixedAmount ?? 10_000n);
+  // Fixed when the sheet opens, so the amounts don't change under a finger as the balance refreshes.
+  const [suggested] = useState(() => (forPack ? amountsFor(cents(forPack.priceCents), app.balance) : []));
+  const presets: { amount: Cents; packs?: number }[] = suggested.length > 0 ? suggested : PRESETS.map((amount) => ({ amount }));
+  const [amount, setAmount] = useState<Cents>(fixedAmount ?? suggested[0]?.amount ?? 10_000n);
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -405,8 +412,9 @@ function DepositBody({
         )}
         {fixedAmount === undefined && (
           <>
-            <div className="deposit-presets" role="group" aria-label="Amount">
-              {PRESETS.map((p) => (
+            {suggested.length > 0 && <p className="ios-sheet-note deposit-for">{forPack!.name}, {formatMoney(cents(forPack!.priceCents))} a pack</p>}
+            <div className="deposit-presets" role="group" aria-label="Amount" style={{ gridTemplateColumns: `repeat(${presets.length}, 1fr)` }}>
+              {presets.map(({ amount: p, packs }) => (
                 <SecondaryButton
                   key={p.toString()}
                   type="button"
@@ -419,6 +427,7 @@ function DepositBody({
                   }}
                 >
                   {formatMoneyCompact(p)}
+                  {packs !== undefined && <small> {packs === 1 ? '1 pack' : `${packs} packs`}</small>}
                 </SecondaryButton>
               ))}
             </div>
@@ -457,10 +466,16 @@ function DepositBody({
         {amountAllowed && !paidAwaitingCredit && (
           <dl className="deposit-summary" aria-live="polite">
             {fixedAmount === undefined && (
-              <div>
-                <dt>Balance</dt>
-                <dd>{formatMoney(amount)}</dd>
-              </div>
+              <>
+                <div>
+                  <dt>Balance now</dt>
+                  <dd>{formatMoney(app.balance)}</dd>
+                </div>
+                <div>
+                  <dt>After</dt>
+                  <dd>{formatMoney((app.balance + amount) as Cents)}</dd>
+                </div>
+              </>
             )}
             <div>
               <dt>Sales tax</dt>

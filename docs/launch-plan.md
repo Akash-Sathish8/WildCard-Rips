@@ -284,7 +284,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   its top items, then deploy the web app.)*
 - [x] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(27 Dec 2026: on the pack page, the sign-in sheet and the payment; not yet tried inside the real apps.)* *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
   sheet (D9).
-- [ ] **W8 (P1) Add funds shows the right balance** (D9).
+- [x] **W8 (P1) Add funds shows the right balance** (D9). *(27 Dec 2026: it showed the amount being added as
+  the balance. Now: balance now, and after. From a pack, the amounts are what that pack takes. Not proven live.)*
 - [x] **W9 (P1) Fewer steps to the first rip**. *(27 Dec 2026, email sign-up from a pack link with $0:
   9 taps and 11 fields became 7 and 10. The state starts on where they are, and the payment opens on
   the details it needs. Not proven live. Left: the API could drop the password for new accounts.)*

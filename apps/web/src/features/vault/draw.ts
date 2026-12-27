@@ -1175,3 +1175,80 @@ export function drawVeil(ctx: Ctx, px: number) {
   ctx.fillRect(0, 0, px, px);
   ctx.globalCompositeOperation = 'source-over';
 }
+
+/** Which of the eight bolts each pair is, top first: the pairs mirror, so the vault never looks lopsided. */
+const BOLT_PAIRS = [[0, 7], [3, 4], [1, 6], [2, 5]] as const;
+/** How far the bolts' canvas reaches from the vault's center, in door diameters. */
+export const BOLT_SPAN = 4.4;
+const SHAFT_W = 48;
+const SHAFT_L = 160;
+const shafts = new Map<string, HTMLCanvasElement>();
+
+/** One shaft of light, drawn once per colour: narrow at the bolt, spreading and fading as it goes. */
+function shaft(color: RGB): HTMLCanvasElement | null {
+  const key = color.map((c) => c.toFixed(3)).join(',');
+  const hit = shafts.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = SHAFT_L;
+  c.height = SHAFT_W;
+  const x = c.getContext('2d');
+  if (!x) return null;
+  const img = x.createImageData(SHAFT_L, SHAFT_W);
+  for (let i = 0; i < SHAFT_L; i++) {
+    const k = i / (SHAFT_L - 1);
+    const half = 0.16 + 0.62 * k;
+    const along = (1 - k) ** 1.7 * Math.min(1, k * 14);
+    // Paler at the source, the rarity's own colour as it spreads.
+    const pale = 0.6 * (1 - k) ** 3;
+    for (let j = 0; j < SHAFT_W; j++) {
+      const y = ((j + 0.5) / SHAFT_W) * 2 - 1;
+      const o = (j * SHAFT_L + i) * 4;
+      const across = Math.exp(-((y / half) ** 2) * 3.2) * (1 - y * y);
+      for (let n = 0; n < 3; n++) img.data[o + n] = 255 * (color[n]! + (1 - color[n]!) * pale);
+      img.data[o + 3] = 255 * along * across;
+    }
+  }
+  x.putImageData(img, 0, 0);
+  if (shafts.size > 8) shafts.clear();
+  shafts.set(key, c);
+  return c;
+}
+
+/**
+ * The vault's own answer to a pull: its bolts, lit in pairs, a pair for every tier above common.
+ * Each bolt glows in its socket and throws a shaft of light out over the stage. `lit` is how far
+ * each pair has come on (0…1).
+ */
+export function drawBolts(ctx: Ctx, d: number, lit: readonly number[], color: RGB) {
+  const img = shaft(color);
+  const glow = softSprite(color);
+  ctx.globalCompositeOperation = 'lighter';
+  lit.forEach((k, pair) => {
+    if (k <= 0.004) return;
+    for (const i of BOLT_PAIRS[pair]!) {
+      ctx.save();
+      ctx.rotate(rad(VaultMetrics.boltAngle(i)));
+      const at = d * 0.545;
+      if (img) {
+        // It strikes out from the bolt, then holds.
+        const reach = d * (0.5 + 1.0 * k);
+        const wide = d * 0.62;
+        ctx.globalAlpha = 0.5 * Math.min(1, k);
+        ctx.drawImage(img, at, -wide / 2, reach, wide);
+      }
+      ctx.globalAlpha = 1;
+      blot(ctx, glow, at, 0, d * 0.17, 0.9 * k);
+      capsule(ctx, at, 0, d * 0.088, d * 0.044);
+      ctx.fillStyle = rgba(mix(color, C.white, 0.35), k);
+      ctx.fill();
+      // The filament: the hottest of it is a line, not a pill.
+      capsule(ctx, at, 0, d * 0.06, d * 0.016);
+      ctx.fillStyle = rgba(C.white, k);
+      ctx.fill();
+      ctx.restore();
+    }
+  });
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}

@@ -103,8 +103,43 @@ describe('First Light: the opening by hand', () => {
     expect(tl.tracks.press.value(5)).toBeCloseTo(0, 3);
   });
 
-  it('is quicker on a repeat', () => {
-    expect(played({ quick: true }, { releaseAt: 1.05 }).lookAt! - 1).toBeLessThan(2.4);
+  it('lights a pair of bolts for every tier above common, and stops at the pull\'s own', () => {
+    for (const rank of [0, 1, 2, 3, 4]) {
+      const tl = played({ rank });
+      expect(tl.beats.flatMap(({ beat: b }) => (b.kind === 'bolts' ? [b.pair] : []))).toEqual([1, 2, 3, 4].slice(0, rank));
+      const lit = (['bolt1', 'bolt2', 'bolt3', 'bolt4'] as const).map((n) => Math.round(tl.tracks[n].value(20)));
+      expect(lit).toEqual([1, 2, 3, 4].map((n) => (n <= rank ? 1 : 0)));
+      // Never a pair more on the way, not even for a frame: nothing it might have been.
+      for (let t = 0; t < 12; t += 0.02) for (const n of [1, 2, 3, 4].filter((x) => x > rank)) expect(tl.tracks[`bolt${n}` as 'bolt1'].value(t)).toBe(0);
+      expect(tl.tracks.bolts.value(20)).toBeCloseTo(1, 3);
+    }
+  });
+
+  it('gives every rarity a shape of its own: an epic beats twice, only a legendary goes dark', () => {
+    for (const rank of [0, 1, 2, 3, 4]) {
+      expect(beat(played({ rank }), 'heartbeat')).toHaveLength(rank === 3 ? 2 : 0);
+      expect(beat(played({ rank }), 'ignite')).toHaveLength(rank === 4 ? 1 : 0);
+    }
+    const heard = [0, 1, 2, 3, 4].map((rank) => cuesFor(played({ rank }), FINISHES.gold, rank).filter((c) => c.at >= 7).map((c) => c.sound).sort().join());
+    expect(new Set(heard).size).toBe(5);
+  });
+
+  it('skipped, or with Reduce Motion, the bolts still say how rare it is', () => {
+    const lit = (tl: VaultTimeline) => (['bolt1', 'bolt2', 'bolt3', 'bolt4'] as const).filter((n) => tl.tracks[n].value(20) > 0.99).length;
+    for (const rank of [0, 1, 2, 3, 4]) {
+      expect(lit(played({ rank, skipAt: 2 }))).toBe(rank);
+      expect(lit(played({ rank, reduced: true }))).toBe(rank);
+    }
+  });
+
+  it('on a repeat a common is at the buttons in a little over two seconds; the better pulls still take their time', () => {
+    const end = (rank: number) => {
+      const lookAt = played({ quick: true, rank }, { releaseAt: 1.05, foundAt: null }).lookAt!;
+      return played({ quick: true, rank }, { releaseAt: 1.05, foundAt: lookAt + 0.45 }).finishedAt! - 1;
+    };
+    expect(end(0)).toBeLessThan(2.4);
+    expect(end(4)).toBeGreaterThan(end(0) + 2);
+    expect(end(3)).toBeGreaterThan(end(2));
   });
 
   it('Reduce Motion keeps its own short opening', () => {

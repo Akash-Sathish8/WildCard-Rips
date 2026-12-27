@@ -35,7 +35,9 @@ import { VaultScore } from './audio/engine';
 import { keyframes, Motion, quint, spring, SPRING_BOUNCY, type Curve } from './curves';
 import { APPLE_REF_UNIX, FREEZE_AT, FROZEN_EPOCH_REF_SECONDS } from './demo';
 import {
+  BOLT_SPAN,
   cutToLight,
+  drawBolts,
   drawChargeRing,
   drawDoor,
   drawDoorBase,
@@ -59,7 +61,7 @@ import {
   warmSprites,
   type DoorState,
 } from './draw';
-import { Brand, FINISHES, kitGlow, revealBox, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
+import { boltLight, Brand, FINISHES, handGlow, kitGlow, revealBox, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
 import { VaultFlags } from './flags';
 import { Haptics } from './haptics';
 import { Relight, subjectFor } from './relight';
@@ -106,6 +108,8 @@ export interface VaultOpeningProps {
   exitTo?: { x: number; y: number } | null;
   /** A sold bottle reached the balance (near the end of its flight): the balance catches it. */
   onArrive?: () => void;
+  /** Kept, or being shipped: the pull stays, set down on a shelf of light, or with a box drawn round it. */
+  settled?: 'kept' | 'boxed' | null;
   /** The pull is in the light: nothing left to skip. */
   onRevealed?: () => void;
   onOpened?: () => void;
@@ -263,6 +267,10 @@ const TAP_SLOP = 10;
 const VEIL_PX = 512;
 const POOL_DOOR = 0.4;
 const POOL_LOOK = 0.24;
+/** How closely the light follows a finger (its spring's response, s): some weight, no lag you could see. */
+const THEIRS = 0.05;
+/** Frames this long on average (s), and the haze is drawn coarser: a slow phone gives up softness, not smoothness. */
+const SLOW_FRAME = 1 / 42;
 const EMBER_PX = 44;
 /** The pull's size while it is looked for (of its box): nearer than the shape the smoke usually shows. */
 const LOOK_SCALE = 1.4;
@@ -282,6 +290,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     exit = null,
     exitTo = null,
     onArrive,
+    settled = null,
     onRevealed,
     onOpened,
     haptics = true,
@@ -329,7 +338,13 @@ export function VaultOpening(props: VaultOpeningProps) {
   const fxRef = useRef<HTMLCanvasElement>(null);
   /** The bites' sparks, the tier hairlines, the reveal's bloom and the dust: vault-sized. */
   const sparksRef = useRef<HTMLCanvasElement>(null);
+  /** First Light: the vault's bolts and the shafts of light they throw. */
+  const boltsRef = useRef<HTMLCanvasElement>(null);
+  const boltsDrawn = useRef('');
   const flashRef = useRef<HTMLDivElement>(null);
+  const settledRef = useRef<HTMLDivElement>(null);
+  /** When the pull was set down (the frame clock). */
+  const settledAt = useRef<number | null>(null);
   const captionRef = useRef<HTMLDivElement>(null);
   const captionBrandRef = useRef<HTMLDivElement>(null);
   const captionNameRef = useRef<HTMLDivElement>(null);
@@ -345,6 +360,7 @@ export function VaultOpening(props: VaultOpeningProps) {
   const glint = useRef<number | null>(null);
   /** The frame clock (seconds, rAF's timestamp): one moment for everything drawn in a frame. */
   const clock = useRef(now());
+  const slow = useRef({ mean: 1 / 60, on: false });
 
   // The sequence's inputs: they rebuild the timeline when they change.
   const [run, setRun] = useState(0);
@@ -386,7 +402,7 @@ export function VaultOpening(props: VaultOpeningProps) {
   const finger = useRef({ x: 0, y: 0, down: false, touch: false, on: false, downAt: 0, fromX: 0, fromY: 0, movedAt: -Infinity, own: false });
   const relight = useRef<Relight | null>(null);
   /** The frame before this one (for the light's spring), when the light last lost the hand, and what was drawn of it. */
-  const handFrame = useRef({ at: 0, aloneAt: null as number | null, quarter: 0, shown: 0, glints: '', cue: null as Cue });
+  const handFrame = useRef({ at: 0, aloneAt: null as number | null, quarter: 0, shown: 0, glints: '', cue: null as Cue, humming: false });
   /** The door's glints and the sheen, drawn once per size. */
   const metal = useRef<{ key: string; glints: HTMLCanvasElement; sheen: HTMLCanvasElement } | null>(null);
 
@@ -439,10 +455,10 @@ export function VaultOpening(props: VaultOpeningProps) {
         tell: VaultFlags.tell,
         light: stageLight,
         // Frozen (a held frame): as someone would play it who holds a moment and then looks around.
-        hands: hands ? (frozen ? FROZEN_HANDS : { pressAt, releaseAt, foundAt }) : undefined,
+        hands: byHand ? (frozen ? FROZEN_HANDS : { pressAt, releaseAt, foundAt }) : undefined,
       }),
     // `run` restarts the sequence (loops).
-    [pulled, rank, pullAt, frozen, reduced, quick, pace, skipAt, failAt, exitAt, horizon, run, stageLight, hands, pressAt, releaseAt, foundAt],
+    [pulled, rank, pullAt, frozen, reduced, quick, pace, skipAt, failAt, exitAt, horizon, run, stageLight, byHand, pressAt, releaseAt, foundAt],
   );
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
@@ -712,6 +728,12 @@ export function VaultOpening(props: VaultOpeningProps) {
   useEffect(() => {
     let raf = 0;
     const frame = (ts: number) => {
+      const step = ts / 1000 - clock.current;
+      // A gap (a hidden tab, a long task) says nothing about how fast this phone draws.
+      if (!slow.current.on && step > 0 && step < 0.12) {
+        slow.current.mean += (step - slow.current.mean) * 0.06;
+        slow.current.on = slow.current.mean > SLOW_FRAME;
+      }
       clock.current = ts / 1000;
       draw();
       raf = still.current ? 0 : requestAnimationFrame(frame);
@@ -946,12 +968,14 @@ export function VaultOpening(props: VaultOpeningProps) {
       }
     }
 
+    if (byHand) bolts();
+
     // First Light: the light in their hand, and how far it has got with the pull.
     const glow = hands ? moveLight() : null;
 
     // The vault's light and smoke.
     const a = air.current;
-    const airScale = frozen ? dpr : (window.devicePixelRatio || 1) >= 3 ? AIR_SCALE_DENSE : AIR_SCALE;
+    const airScale = frozen ? dpr : ((window.devicePixelRatio || 1) >= 3 ? AIR_SCALE_DENSE : AIR_SCALE) * (slow.current.on ? 0.65 : 1);
     const lit = v('air');
     const airTime = reduced ? 12 : wall % 3600;
     if (a && glowRef.current && smokeRef.current) {
@@ -999,6 +1023,15 @@ export function VaultOpening(props: VaultOpeningProps) {
       lastBob.current = bob;
       const offY = d * (0.05 + (-0.012 - 0.05) * f) + d * (0.012 - 0.024 * bob);
       const e = v('exit');
+      // Kept: picked up a little, and set down with its weight on the shelf that has just been lit.
+      if (!settled) settledAt.current = null;
+      else settledAt.current ??= at;
+      const raised = settled !== 'kept' || reduced || settledAt.current === null ? 0 : keyframes(0, [
+        { kind: 'cubic', to: 1, duration: 0.2 },
+        { kind: 'cubic', to: 0, duration: 0.13 },
+        { kind: 'cubic', to: 0.12, duration: 0.07 },
+        { kind: 'cubic', to: 0, duration: 0.08 },
+      ], at - settledAt.current);
       const exitKind = tl.exitKind;
       const eScale = reduced ? 1 : 1 + (0.3 - 1) * e;
       // To the balance: aimed at where it is, measured once as the flight starts.
@@ -1017,11 +1050,19 @@ export function VaultOpening(props: VaultOpeningProps) {
       }
       const A = S * eScale * fScale * (d / drawD);
       const tx = ox + S * (ex + eScale * 0) - A * (bw / 2);
-      const ty = oy + S * (ey + eScale * offY) - A * (bh / 2);
+      const ty = oy + S * (ey + eScale * offY - 0.05 * d * raised) - A * (bh / 2);
       put(bottle, 'width', `${bw}px`);
       put(bottle, 'height', `${bh}px`);
       put(bottle, 'transform', `matrix(${A},0,0,${A},${tx},${ty})`);
       const op = v('silhouette') * (1 - e) * opacity;
+      const rest = settledRef.current;
+      if (rest) {
+        // Round the item itself, not its photo's margins, where its cutout is known.
+        const s = relight.current?.subject?.box ?? { x: 0, y: 0, w: 1, h: 1 };
+        put(rest, 'width', `${bw * s.w}px`);
+        put(rest, 'height', `${bh * s.h}px`);
+        put(rest, 'transform', `matrix(${A},0,0,${A},${tx + A * bw * s.x},${oy + S * offY - A * (bh / 2) + A * bh * s.y})`);
+      }
       put(bottle, 'opacity', String(Math.max(0, Math.min(1, op))));
       // Without its own lit surface (relight.ts), the photo itself comes up as the light goes over it.
       const rev = Math.max(0, Math.min(1, Math.max(v('revealed'), glow && glow.plain ? glow.found * 0.85 * Math.min(1, glow.amount * 2.5) : 0)));
@@ -1031,7 +1072,10 @@ export function VaultOpening(props: VaultOpeningProps) {
       const from0 = glow && !glow.plain && v('revealed') > 0 ? 0.34 : 0;
       const lift = rev >= 1 ? 'none' : `brightness(${(Math.round((from0 + (1 - from0) * rev) * 60) / 60).toFixed(3)})`;
       put(bottle, 'filter', lift);
-      put(bottle, 'visibility', op > 0.001 ? 'visible' : 'hidden');
+      // In the dark the pull is its lit surface alone (relight.ts draws all of it, unlit parts too):
+      // the picture under it is a black shape nobody can see, and the costliest layer on the stage.
+      const covered = glow !== null && !glow.plain && !frozen && v('revealed') <= 0;
+      put(bottle, 'visibility', op > 0.001 && !covered ? 'visible' : 'hidden');
       // The light behind it: a soft ellipse in the vault's light, moved with the bottle.
       const halo = haloRef.current;
       if (halo) {
@@ -1233,7 +1277,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     if (sparking) {
       camera(sparkEl, SPARK_SPAN);
       put(sparkEl, 'opacity', String(opacity));
-      const sparks = local(sparkEl, SPARK_SPAN, frozen ? dpr * S : dpr);
+      const sparks = local(sparkEl, SPARK_SPAN, frozen ? dpr * S : slow.current.on ? 1 : dpr);
       if (sparks) {
         sparks.globalCompositeOperation = 'lighter';
         drawParticles(sparks, drawD, {
@@ -1241,7 +1285,7 @@ export function VaultOpening(props: VaultOpeningProps) {
           pings,
           revealAge: revealAt === null ? null : t - revealAt,
           // The reveal's bloom in the vault's light; the tier hairlines keep each rarity's colour.
-          revealColor: rarity ? kitGlow(rarityRank(rarity), stageLight) : [1, 1, 1],
+          revealColor: rarity ? (hands ? handGlow : kitGlow)(rarityRank(rarity), stageLight) : [1, 1, 1],
           rank: rank ?? 0,
           wall,
         });
@@ -1287,6 +1331,32 @@ export function VaultOpening(props: VaultOpeningProps) {
       style(captionChipRef.current, Math.min(1, k3) * stay, reduced ? '' : `scale(${0.8 + 0.2 * k3})`);
     }
 
+    /**
+     * The bolts: one canvas behind the pull, repainted only while a pair comes on. The flare, the
+     * heartbeats and the slow breathing after are its opacity, on the compositor.
+     */
+    function bolts() {
+      const el = boltsRef.current;
+      if (!el) return;
+      const lit = [v('bolt1'), v('bolt2'), v('bolt3'), v('bolt4')];
+      const level = v('bolts');
+      const on = lit[0]! > 0.004 && level > 0.004;
+      put(el, 'visibility', on ? 'visible' : 'hidden');
+      if (!on) return;
+      const tier = Math.max(1, tl.boltTier.value(t));
+      const key = `${drawD.toFixed(1)}|${tier}|${lit.map((x) => x.toFixed(2)).join(',')}`;
+      if (boltsDrawn.current !== key) {
+        boltsDrawn.current = key;
+        const ctx = local(el, BOLT_SPAN, frozen ? 1 : 0.6);
+        if (ctx) drawBolts(ctx, drawD, lit, boltLight(tier));
+      }
+      camera(el, BOLT_SPAN);
+      const breathe = reduced || v('finished') === 0 ? 0 : 0.09 * Math.sin((t - (tl.finishedAt ?? 0)) * 1.5) * v('finished');
+      // Behind the pull once it is lit; over the dark while it is still only a shape in it.
+      put(el, 'z-index', v('dark') > 0.02 ? '1' : '0');
+      put(el, 'opacity', Math.max(0, Math.min(1, 0.8 * level * (1 + breathe) * opacity * (tl.exitKind ? 1 - 0.45 * v('exit') : 1))).toFixed(3));
+    }
+
     /** The bob, which comes to rest as the panel comes up. */
     function bobNow(): number {
       return la && la.bobFrom !== null && !reduced ? la.bobFrom + (1 - la.bobFrom) * la.curve.at(layoutAge) : v('bob');
@@ -1327,7 +1397,7 @@ export function VaultOpening(props: VaultOpeningProps) {
         const lift = fg.touch && tl.detonatedAt.value(t) !== null ? LIFT : 0;
         tx = fg.x;
         ty = fg.y - lift;
-        response = 0.13;
+        response = THEIRS;
       } else if (looking) {
         const wait = fg.touch && fg.own ? LOOK_IDLE : LOOK_IDLE * 0.4;
         // How long it has been searching by itself: a still mouse counts from when it went still.
@@ -1376,10 +1446,14 @@ export function VaultOpening(props: VaultOpeningProps) {
             hf.quarter = q;
             if (haptics) Haptics.lightCatch(q);
           }
+          // And heard: a glass rim under the light, rising as more of it is found.
+          if (haptics) Sounds.hold('light-hum', 0.3 * amount * Math.min(1, l.onto * 1.6), 1 + 0.5 * Math.min(1, got));
           // A finger held in a far corner can keep even the flood off it: then it is simply found.
           if (got >= 1 || age > LOOK_LIMIT + 0.6) setFoundAt((was) => was ?? t + AFTER);
         }
       }
+      if ((foundAt !== null || skipAt !== null || failed) && hf.humming) Sounds.stop('light-hum', 0.12);
+      hf.humming = looking && foundAt === null && skipAt === null;
       const found = Math.min(1, l.found / FOUND_AT);
       const heat = Math.max(0, Math.min(1, v('heat')));
       const r = relight.current;
@@ -1481,7 +1555,7 @@ export function VaultOpening(props: VaultOpeningProps) {
         // (From drawD, as the bottle: `d` changes every frame of the panel's rise.)
         const base = Math.max(1, drawD * box.height * LOOK_SCALE);
         const w0 = (base * g.photo.w) / g.photo.h;
-        r.resize(w0, base, Math.min(dpr * 1.5, 3));
+        r.resize(w0, base, slow.current.on ? 1.5 : Math.min(dpr * 1.5, 3));
         put(el, 'width', `${w0}px`);
         put(el, 'height', `${base}px`);
         put(el, 'transform', `translate(${g.photo.x}px,${g.photo.y}px) scale(${g.photo.h / base})`);
@@ -1589,10 +1663,29 @@ export function VaultOpening(props: VaultOpeningProps) {
       <canvas ref={washRef} className="vault-local" aria-hidden="true" />
       <canvas ref={underRef} className="vault-local" aria-hidden="true" />
       <canvas ref={glowRef} className="vault-layer" aria-hidden="true" />
+      {byHand && <canvas ref={boltsRef} className="vault-local" aria-hidden="true" />}
       <div ref={haloRef} className="vault-halo" aria-hidden="true" />
       <div ref={bottleRef} className="vault-bottle" aria-hidden="true">
         {item && <ItemVisual item={item} glintRef={glintRef} glass={glassStyle} style={{ width: '100%', height: '100%' }} />}
       </div>
+      {settled && (
+        <div ref={settledRef} className={`vault-settled ${settled}`} aria-hidden="true">
+          {settled === 'kept' ? (
+            <>
+              <i className="shelf-glow" />
+              <i className="shelf" />
+            </>
+          ) : (
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+              {/* The front, then the lid and the side it is folded from, then the tape. */}
+              <path className="box-face" d="M-9 -4H109V104H-9Z" />
+              <path pathLength={1} d="M-9 104V-4H109V104Z" />
+              <path pathLength={1} d="M-9 -4L7 -13H125L109 -4M125 -13V95L109 104" />
+              <path pathLength={1} className="box-tape" d="M58 -13L42 -4V14H58V-4" />
+            </svg>
+          )}
+        </div>
+      )}
       <canvas ref={smokeRef} className="vault-layer" aria-hidden="true" />
       <canvas ref={innerRef} className="vault-local" aria-hidden="true" />
       <div ref={doorRef} className="vault-door" aria-hidden="true">

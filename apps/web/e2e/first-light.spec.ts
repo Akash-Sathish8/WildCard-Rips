@@ -61,7 +61,7 @@ test('left alone, it opens by itself, and finding the pull is felt', async ({ pa
   const blast = felt.findIndex((p) => Array.isArray(p) && p.includes(400));
   expect(blast).toBeGreaterThan(-1);
   const common = /, Common/.test((await lit(stage).getAttribute('aria-label'))!);
-  const steps = felt.slice(blast + 1).filter((p) => (common ? Array.isArray(p) && p.length === 1 && p[0] === 40 : p === 14));
+  const steps = felt.slice(blast + 1).filter((p) => (common ? Array.isArray(p) && p.length === 1 && p[0] === 22 : p === 14));
   expect(steps).toHaveLength(1);
 });
 
@@ -143,4 +143,28 @@ test('Reduce Motion: nothing to hold, the pull comes in still', async ({ page })
   await expect(stage.locator('.vault-cue')).toHaveCount(0);
   await expect(lit(stage)).toBeVisible();
   await expect(offered(stage)).toBeVisible();
+});
+
+test('several in a row: one tap keeps this one and opens the next, quicker', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 844 });
+  const { stage, cue } = await rip(page);
+  await stage.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(offered(stage)).toBeVisible();
+  const bought = page.waitForResponse((r) => r.url().endsWith('/purchase'));
+  await stage.getByRole('button', { name: 'Rip another, keep this' }).click();
+  expect((await bought).status()).toBe(200);
+  await expect(cue).toHaveText('Hold');
+  // By the clock of someone who taps through: well under the first one's.
+  await page.keyboard.press('Space');
+  const from = Date.now();
+  await expect(stage.locator('.vault-door')).toBeHidden({ timeout: 10_000 });
+  expect(Date.now() - from).toBeLessThan(4_000);
+  await stage.getByRole('button', { name: 'Skip', exact: true }).click();
+  await stage.getByRole('button', { name: /^Keep/ }).click();
+  await expect(stage.getByText('In your collection')).toBeVisible();
+  await expect(stage.locator('.vault-settled.kept')).toBeVisible();
+  await stage.getByRole('button', { name: 'Done', exact: true }).click();
+  // Both are there: nothing opened in a hurry is lost.
+  await page.goto('/collection');
+  await expect(page.getByRole('main')).toContainText('2');
 });

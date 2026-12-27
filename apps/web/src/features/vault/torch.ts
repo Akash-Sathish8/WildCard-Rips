@@ -35,6 +35,8 @@ export class Torch {
   readonly exposure = new Float32Array(COLS * ROWS);
   /** How much of the pull is in each cell (its cutout), or null: every cell counts the same. */
   private weights: Float32Array | null = null;
+  /** How much of the light is on the pull right now (0…1): what it is heard by. */
+  onto = 0;
   private placed = false;
 
   /** Puts the light down somewhere, at rest. */
@@ -72,6 +74,7 @@ export class Torch {
 
   /** Exposes what the light is on for dt seconds. `reach` is the light's radius in px, `rate` in exposures a second. */
   expose(item: Rect, dt: number, reach: number, rate: number): void {
+    this.onto = 0;
     if (item.w <= 0 || item.h <= 0) return;
     for (let r = 0; r < ROWS; r++) {
       const dy = item.y + ((r + 0.5) / ROWS) * item.h - this.y;
@@ -80,6 +83,7 @@ export class Torch {
         const g = Math.exp(-(dx * dx + dy * dy) / (reach * reach));
         if (g < 0.02) continue;
         const i = r * COLS + c;
+        this.onto = Math.max(this.onto, g * (this.weights ? this.weights[i]! : 1));
         this.exposure[i] = Math.min(1, this.exposure[i]! + g * rate * dt);
       }
     }
@@ -100,6 +104,7 @@ export class Torch {
   reset(): void {
     this.exposure.fill(0);
     this.weights = null;
+    this.onto = 0;
   }
 }
 

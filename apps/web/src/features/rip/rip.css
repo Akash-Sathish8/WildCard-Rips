@@ -192,7 +192,7 @@
   left: 0;
   right: 0;
   top: 100%;
-  height: 24px;
+  height: 140px;
   background: var(--panel-bg);
   pointer-events: none;
 }
@@ -448,6 +448,26 @@
   min-height: 44px;
   margin: -12px -8px -12px 0;
   padding: 0 8px;
+}
+
+/* For someone opening several: quiet, under the three real choices. */
+.decision-again {
+  align-self: center;
+  min-height: 44px;
+  margin: -4px 0 -10px;
+  padding: 0 16px;
+  font-size: var(--text-subheadline);
+  line-height: normal;
+  font-weight: 500;
+  color: var(--stage-secondary);
+}
+.decision-again:disabled {
+  opacity: 0.5;
+}
+@media (hover: hover) and (pointer: fine) {
+  .decision-again:hover {
+    color: var(--stage-text);
+  }
 }
 
 /* Sell: its own deadline, a band of light draining across it. */
@@ -835,6 +855,9 @@
   }
   .decision-value {
     padding: 12px 16px;
+  }
+  .decision-again {
+    display: none;
   }
   .tile {
     padding: 12px;

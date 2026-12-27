@@ -11,12 +11,14 @@ export type Sound =
   | 'tier1' | 'tier2' | 'tier3' | 'tier4'
   | 'reveal0' | 'reveal1' | 'reveal2' | 'reveal3' | 'reveal4'
   | 'count0' | 'count1' | 'count2' | 'count3' | 'count4'
-  | 'land-win' | 'land-even';
+  | 'land-win' | 'land-even'
+  | 'light-hum' | 'bolt-on' | 'heartbeat' | 'lamp' | 'ignition';
 
 const ALL: Sound[] = [
   'mine1', 'mine2', 'mine3', 'tick0', 'tick1', 'tick2', 'tick3', 'drone', 'charge', 'blast',
   'tier1', 'tier2', 'tier3', 'tier4', 'reveal0', 'reveal1', 'reveal2', 'reveal3', 'reveal4',
   'count0', 'count1', 'count2', 'count3', 'count4', 'land-win', 'land-even',
+  'light-hum', 'bolt-on', 'heartbeat', 'lamp', 'ignition',
 ];
 
 const OFF_VALUES = new Set(['0', 'off', 'false']);
@@ -163,6 +165,16 @@ class SoundBank {
     v.gain.gain.cancelScheduledValues(t);
     v.gain.gain.setValueAtTime(v.gain.gain.value, t);
     v.gain.gain.linearRampToValueAtTime(volume, t + over);
+  }
+
+  /** A loop played like an instrument: started if it isn't sounding, then led to a volume and a pitch. */
+  hold(name: Sound, volume: number, rate = 1): void {
+    if (!this.mayPlay()) return;
+    const v = this.voices.get(name) ?? this.start(name, 0, true);
+    if (!v) return;
+    const t = this.ctx!.currentTime;
+    v.gain.gain.setTargetAtTime(volume, t, 0.06);
+    v.source.playbackRate.setTargetAtTime(rate, t, 0.12);
   }
 
   stop(name: Sound, fade = 0.08): void {

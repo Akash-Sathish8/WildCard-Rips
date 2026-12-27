@@ -15,6 +15,7 @@ import { ProofRow, VerifyRow, useVerification } from '../fairness/ProofRow';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import '../fairness/fairness.css';
 import { MinusCircleFillIcon, RotateSeedIcon, XOctagonFillIcon } from './icons';
+import { keepUnits } from '../../lib/itemLabel';
 import { ListSection, NavBar, RowLabel } from './ui';
 
 interface Revealed {
@@ -266,7 +267,7 @@ function PullRow({ pull, onOpen }: { pull: PullView; onOpen: () => void }) {
     <button type="button" className="ls-row pull-row" onClick={onOpen}>
       <span className="pull-dot" style={{ background: rarityColor(pull.rarity) }} aria-hidden="true" />
       <span className="pull-text">
-        <span className="pull-title">{pull.item.title}</span>
+        <span className="pull-title">{keepUnits(pull.item.title)}</span>
         <span className="pull-nonce">Pull number {pull.fairness.nonce}</span>
       </span>
       {status}

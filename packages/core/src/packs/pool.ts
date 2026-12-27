@@ -1,12 +1,14 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
 import { categoryManifest, defaultShelf } from '../categories/manifest';
 import { alertInBackground, inTransaction, type Actor, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
+import { oddsVersionOf } from '../fairness/fairness';
 import { formatUsd, type Cents } from '../money';
 import { MAX_EV_BPS, checkEvBand, type EvCheck } from './ev';
-import { bandFor, levelsOffered, poolAt, type ClassicShape, type Volatility } from './volatility';
+import { VOLATILITIES, bandFor, levelsOffered, poolAt, type ClassicShape, type Volatility } from './volatility';
 
 export type PackRow = typeof schema.packs.$inferSelect;
 
@@ -100,7 +102,10 @@ export async function applyEvGuard(
 ): Promise<{ check: EvCheck; alert: Alert | null }> {
   const failure = firstLevelFailure(pack, pool);
   const check = failure?.check ?? checkEvBand(pack, pool);
-  if (!failure || pack.status !== 'active') return { check, alert: null };
+  if (!failure || pack.status !== 'active') {
+    await recordOddsRevision(tx, pack, pool, trigger, now);
+    return { check, alert: null };
+  }
   const reason = describeEvFailure(failure.check, failure.level);
   await tx
     .update(schema.packs)
@@ -114,6 +119,7 @@ export async function applyEvGuard(
     before: { status: pack.status },
     after: { status: 'paused', reason, trigger, ratioBps: check.ratioBps, evCents: check.evCents },
   });
+  await recordOddsRevision(tx, { ...pack, status: 'paused' }, pool, 'pack.auto_paused', now);
   return {
     check,
     alert: {
@@ -135,6 +141,135 @@ export async function enforceEvBand(ctx: CoreContext, packId: string, trigger: s
   // A rip can be waiting on this (its pre-check): it never waits for the email.
   if (alert) alertInBackground(ctx.alerts, alert);
   return check;
+}
+
+// ---------------------------------------------------------------------------
+// Odds revisions: the durable history of what each pack offered
+// ---------------------------------------------------------------------------
+
+export type OddsRevisionRow = typeof schema.packOddsRevisions.$inferSelect;
+export type OddsRevisionEntry = OddsRevisionRow['entries'][number];
+type OfferTerms = Pick<PackRow, 'id' | 'status' | 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps' | 'classicShape'>;
+
+/** JSON with object keys in sorted order, so equal content always hashes the same. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const o = value as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * Record what the pack offers from now on, if it differs from its latest revision: the pack's terms
+ * and status, and every active entry with its weights and the title and value the odds table shows.
+ * Call it in the transaction that made the change, with the pack row locked and `pack` and `pool` as
+ * they now stand; it rolls back with the change, and a repeat that changed nothing adds nothing.
+ * Reads and stores only: the pool, its order and its weights are left exactly as they are.
+ */
+export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonly PoolRow[], cause: string, now: Date): Promise<{ id: string; revision: number; created: boolean }> {
+  const entries: OddsRevisionEntry[] = pool
+    .map((p) => ({
+      entryId: p.entryId,
+      itemId: p.itemId,
+      weight: p.weight,
+      weightSteady: p.weightSteady,
+      weightWild: p.weightWild,
+      fmvCents: p.fmvCents === null ? null : p.fmvCents.toString(),
+      fmvSource: p.fmvSource,
+      categoryId: p.categoryId,
+      title: p.title,
+      attributes: p.attributes ?? null,
+      photos: p.photos ?? null,
+      photoCredit: p.photoCredit ?? null,
+    }))
+    .sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : a.entryId < b.entryId ? -1 : 1));
+  const terms = {
+    status: pack.status,
+    priceCents: pack.priceCents.toString(),
+    targetEvBps: pack.targetEvBps,
+    evBandLowBps: pack.evBandLowBps,
+    evBandHighBps: pack.evBandHighBps,
+    classicShape: pack.classicShape,
+  };
+  const contentHash = createHash('sha256').update(stableJson({ ...terms, entries }), 'utf8').digest('hex');
+  const oddsVersions = Object.fromEntries(
+    VOLATILITIES.map((level) => {
+      const odds = poolAt(entries, level);
+      return [level, odds ? oddsVersionOf(odds) : null];
+    }),
+  ) as OddsRevisionRow['oddsVersions'];
+  const t = schema.packOddsRevisions;
+  // A change holds the pack lock alone, so the first pass decides. Buyers share the lock and may
+  // record the same offer at once: the loser of the insert reads the winner's row and uses it.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const [latest] = await tx.select({ id: t.id, revision: t.revision, contentHash: t.contentHash }).from(t).where(eq(t.packId, pack.id)).orderBy(desc(t.revision)).limit(1);
+    if (latest?.contentHash === contentHash) return { id: latest.id, revision: latest.revision, created: false };
+    const [row] = await tx
+      .insert(t)
+      .values({ packId: pack.id, revision: (latest?.revision ?? 0) + 1, contentHash, ...terms, priceCents: pack.priceCents, oddsVersions, entries, cause, createdAt: now })
+      .onConflictDoNothing({ target: [t.packId, t.revision] })
+      .returning({ id: t.id, revision: t.revision });
+    if (row) return { ...row, created: true };
+  }
+  throw new Error(`integrity: could not record the odds revision of pack ${pack.id}`);
+}
+
+/** Every recorded revision of a pack, oldest first. */
+export function listOddsRevisions(db: DbOrTx, packId: string): Promise<OddsRevisionRow[]> {
+  const t = schema.packOddsRevisions;
+  return db.select().from(t).where(eq(t.packId, packId)).orderBy(asc(t.revision));
+}
+
+/** The revision a pack was on at a moment (the latest recorded at or before it), or null when none had been recorded yet. */
+export async function oddsRevisionAt(db: DbOrTx, packId: string, at: Date): Promise<OddsRevisionRow | null> {
+  const t = schema.packOddsRevisions;
+  const [row] = await db.select().from(t).where(and(eq(t.packId, packId), sql`${t.createdAt} <= ${at.toISOString()}::timestamptz`)).orderBy(desc(t.revision)).limit(1);
+  return row ?? null;
+}
+
+export interface OfferedOddsRow {
+  entryId: string;
+  itemId: string;
+  title: string;
+  fmvCents: string | null;
+  fmvSource: string | null;
+  categoryId: string;
+  attributes: unknown;
+  photos: unknown;
+  photoCredit: string | null;
+  weight: number;
+  /** Floored to whole parts per million, as the odds table shows it. */
+  probabilityPpm: number;
+}
+
+/**
+ * One level's odds exactly as a revision offered them, rebuilt from the stored record alone:
+ * `entries` in canonical order with that level's weights (the pool a draw of it used), or null
+ * when the revision did not offer the level.
+ */
+export function offeredOdds(revision: Pick<OddsRevisionRow, 'entries'>, level: Volatility = 'classic'): { oddsVersion: string; totalWeight: bigint; entries: OfferedOddsRow[] } | null {
+  const odds = poolAt(revision.entries, level);
+  if (!odds) return null;
+  const totalWeight = odds.reduce((sum, e) => sum + BigInt(e.weight), 0n);
+  return {
+    oddsVersion: oddsVersionOf(odds),
+    totalWeight,
+    entries: odds.map((e) => ({
+      entryId: e.entryId,
+      itemId: e.itemId,
+      title: e.title,
+      fmvCents: e.fmvCents,
+      fmvSource: e.fmvSource,
+      categoryId: e.categoryId,
+      attributes: e.attributes,
+      photos: e.photos,
+      photoCredit: e.photoCredit,
+      weight: e.weight,
+      probabilityPpm: Number((BigInt(e.weight) * 1_000_000n) / totalWeight),
+    })),
+  };
 }
 
 /** Packs whose active pool contains any of these items. */
@@ -303,6 +438,7 @@ export async function activateLocked(tx: Tx, actor: Actor, pack: PackRow, pool: 
     before: { status: pack.status, pausedBy: pack.pausedBy },
     after: { status: 'active', ratioBps: Object.fromEntries(checkLevels(pack, pool).map((l) => [l.level, l.check.ratioBps])) },
   });
+  await recordOddsRevision(tx, updated!, pool, 'pack.activated', now);
   return updated!;
 }
 
@@ -317,6 +453,7 @@ export async function pausePack(ctx: CoreContext, actor: Actor, packId: string, 
       .where(eq(schema.packs.id, packId))
       .returning();
     await writeAudit(tx, { actor, action: 'pack.paused', entityType: 'pack', entityId: packId, before: { status: pack.status }, after: { status: 'paused' }, reason });
+    await recordOddsRevision(tx, updated!, await loadActivePool(tx, packId), 'pack.paused', ctx.now());
     return updated!;
   });
 }
@@ -381,6 +518,8 @@ export async function removeProductsFromPools(
         after: { entries: entries.length, productKeys: [...new Set(entries.map((e) => e.productKey))] },
         reason,
       });
+      const [after] = await tx.select().from(schema.packs).where(eq(schema.packs.id, packId));
+      await recordOddsRevision(tx, after!, await loadActivePool(tx, packId), 'pool.products_removed', now);
     });
   }
   return { packIds: [...byPack.keys()], entries: rows.length };
@@ -416,6 +555,7 @@ export async function setPackEvTarget(ctx: CoreContext, actor: Actor, packId: st
       after: { ...band, status: updated!.status },
       reason,
     });
+    await recordOddsRevision(tx, updated!, await loadActivePool(tx, packId), 'pack.ev_target_changed', now);
     return updated!;
   });
 }
@@ -450,6 +590,7 @@ export async function setPackPrice(ctx: CoreContext, actor: Actor, packId: strin
       after: { priceCents, status: updated!.status },
       reason,
     });
+    await recordOddsRevision(tx, updated!, await loadActivePool(tx, packId), 'pack.price_changed', now);
     return updated!;
   });
 }

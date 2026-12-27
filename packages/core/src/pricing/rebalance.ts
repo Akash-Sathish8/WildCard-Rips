@@ -6,7 +6,7 @@ import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreCont
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { DomainError } from '../errors';
-import { activateLocked, activatePack, loadActivePool, lockPack, type PackRow } from '../packs/pool';
+import { activateLocked, activatePack, loadActivePool, lockPack, recordOddsRevision, type PackRow } from '../packs/pool';
 import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
 import { solveWeights } from '../packs/solve';
@@ -545,6 +545,10 @@ async function rebalancePack(
       },
     });
   }
+  // What the pack offers from here on (new prices, pool, weights or status), in this same
+  // transaction: a rolled-back or dry run leaves no revision, and a run that changed nothing adds none.
+  const [packAfter] = await tx.select().from(schema.packs).where(eq(schema.packs.id, packId));
+  await recordOddsRevision(tx, packAfter!, await loadActivePool(tx, packId), 'pack.rebalanced', now);
 
   return {
     packAlerts,

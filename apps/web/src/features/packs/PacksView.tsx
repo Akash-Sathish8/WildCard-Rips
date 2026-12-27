@@ -462,8 +462,8 @@ function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
 
 /** A phone box's width over its shelf's height: 0.54 W wide in a shelf W / 1.3 tall. */
 const BOX_PER_SHELF = 0.54 * 1.3;
-/** Clear space kept between View pack and the tab bar. */
-const SHELF_GAP = 16;
+/** Clear space kept between View pack and the tab bar's fade; the smallest phones give it to the box. */
+const shelfGap = (screen: number) => (screen < 600 ? 12 : 16);
 
 /**
  * The height left for the phone shelf on the first screen: the screen with the browser's bars
@@ -491,7 +491,7 @@ function useShelfRoom(frame: RefObject<HTMLElement | null>, width: number, packs
       const under = (head ? head.offsetHeight - (chip ? chipRoom : 0) : 136) + (anyPaused ? chipRoom : 0);
       const bar = document.querySelector<HTMLElement>('.tabbar');
       const barRoom = bar ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).bottom) || 0) : 82;
-      setRoom(Math.round(screen - barRoom - top - under - SHELF_GAP));
+      setRoom(Math.round(screen - barRoom - top - under - shelfGap(screen)));
     };
     measure();
   }, [frame, width, anyPaused, screen, phase]);

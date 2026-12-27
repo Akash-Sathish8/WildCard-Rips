@@ -53,8 +53,20 @@ final class AppModel {
         return true
     }
 
-    init(api: APIClient) {
+    private let defaults: UserDefaults
+    private let now: () -> Date
+    private let pause: (Duration) async -> Void
+
+    init(
+        api: APIClient,
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = { Date() },
+        pause: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) {
         self.api = api
+        self.defaults = defaults
+        self.now = now
+        self.pause = pause
     }
 
     static func makeDefault() -> AppModel {
@@ -201,7 +213,7 @@ final class AppModel {
         depositWatch?.cancel()
         depositWatch = Task { [weak self] in
             for _ in 0..<40 {
-                try? await Task.sleep(for: .seconds(3))
+                await self?.pause(.seconds(3))
                 guard let self, !Task.isCancelled else { return }
                 guard let res = try? await self.api.depositStatus(id: id) else { continue }
                 if res.deposit.status == "succeeded" { self.apply(balance: res.balanceCents); return }

@@ -113,6 +113,38 @@ describe('Whop checkout', () => {
     expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(false);
   });
 
+  it('says exactly how much of a payment is refunded, and lists its refunds by the ids their webhooks carry (fix plan #2)', async () => {
+    let refundedAmount: unknown = { amount: '0.00', currency: 'usd' };
+    const refundRow = (id: string, over: Record<string, unknown> = {}) => ({ id, account_id: 'biz_ours', payment_id: 'pay_1', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' }, created_at: '2026-12-12T05:00:00.000Z', ...over });
+    const { requests, doFetch } = fakeFetch((r) =>
+      r.url.includes('/refunds?')
+        ? {
+            data: [refundRow('rf_1'), refundRow('rf_2', { amount: { amount: '12.34', currency: 'usd' } }), refundRow('rf_other', { payment_id: 'pay_2' }), refundRow('rf_pending', { status: 'pending' }), refundRow('rf_sub', { account_id: 'biz_player_sub' }), refundRow('rf_noamount', { amount: null })],
+            page_info: { has_next_page: false },
+          }
+        : { id: 'pay_1', status: 'paid', created_at: '2026-12-12T04:06:00.000Z', paid_at: '2026-12-12T04:07:00.000Z', ...(refundedAmount === undefined ? {} : { refunded_amount: refundedAmount }) },
+    );
+    const payments = whopPayments(cfg(doFetch));
+    expect(await payments.paymentRefundedCents!('pay_1')).toBe(0n);
+    refundedAmount = { amount: '30.00', currency: 'usd' };
+    expect(await payments.paymentRefundedCents!('pay_1')).toBe(3000n);
+    refundedAmount = undefined;
+    expect(await payments.paymentRefundedCents!('pay_1')).toBe(0n);
+    // A refund Whop names but we can't size is never read as "none".
+    for (const odd of [{ amount: 'thirty', currency: 'usd' }, { currency: 'usd' }, { amount: '-1.00', currency: 'usd' }]) {
+      refundedAmount = odd;
+      expect(await payments.paymentRefundedCents!('pay_1')).toBeNull();
+    }
+    requests.length = 0;
+    expect(await payments.paymentRefunds!('pay_1')).toEqual([
+      { id: 'rf_1', amountCents: 3000n },
+      { id: 'rf_2', amountCents: 1234n },
+      { id: 'rf_noamount', amountCents: null },
+    ]);
+    // Listed the way `reversals` lists them, from when the payment was made.
+    expect(requests.map(path)).toEqual(['/payments/pay_1', '/refunds?account_id=biz_ours&created_after=2026-12-12T04%3A06%3A00.000Z&order=created_at&direction=desc&first=100']);
+  });
+
   it('reads Whop decimal strings as exact cents', () => {
     expect(centsFromDecimal('25.00')).toBe(2500n);
     expect(centsFromDecimal('25.5')).toBe(2550n);
@@ -399,11 +431,11 @@ describe("Whop's list of paid payments", () => {
       '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=paid_at&direction=desc&first=100&after=cur_2',
     ]);
     expect(paid).toEqual([
-      { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false },
-      { paymentId: 'pay_2', depositId: 'dep-2', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false },
-      { paymentId: 'pay_3', depositId: 'dep-3', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true },
+      { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_2', depositId: 'dep-2', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_3', depositId: 'dep-3', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true, refundedCents: 500n },
       // Not paid: left out. No paid time: its creation time. No metadata: no deposit. No settlement time: null.
-      { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false },
+      { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false, refundedCents: 0n },
     ]);
   });
 });

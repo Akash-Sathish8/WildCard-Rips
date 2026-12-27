@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { schema } from '@rip/db';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { checkLedgerInvariants, ensureSystemAccounts, failDeposit, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
@@ -16,6 +16,7 @@ import { buildRegistry } from '../src/registry';
 import { whopErrorAlerts, whopPayments } from '../src/whop';
 import { applyMissedReversals } from '../src/reversal-watch';
 import { creditMissedDeposits, creditPaymentByHand } from '../src/deposit-watch';
+import { REFUNDED_BEFORE_CREDIT } from '../src/deposit-credit';
 import { testIdentity } from './identity-keys';
 import { whopSignedHeaders } from './whop-sign';
 
@@ -680,5 +681,242 @@ describe('a refund or chargeback made at Whop whose webhook never arrived (M5)',
     }
     await new Promise((r) => setTimeout(r, 0));
     expect(told).toEqual([expect.objectContaining({ code: 'WHOP_ERROR', data: expect.objectContaining({ method: 'GET', path: '/refunds', status: 500 }) })]);
+  });
+});
+
+describe('a payment refunded in part before its deposit was credited (fix plan #2)', () => {
+  const quiet = { info() {}, error() {}, warn() {} } as never;
+  const admin = { type: 'system' as const, name: 'test' };
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const money = (amount: string) => ({ amount, currency: 'usd' });
+  const newPaymentId = () => `pay_${randomBytes(6).toString('hex')}`;
+  /** A payment as Whop has it, paid `minutes` ago, with what Whop shows refunded of it. */
+  const payment = (id: string, depositId: string, subtotal: string, refunded: string, minutes = 30, over: Record<string, unknown> = {}) => ({
+    id,
+    account_id: 'biz_ours',
+    status: 'paid',
+    currency: 'usd',
+    paid_at: minutesAgo(minutes),
+    created_at: minutesAgo(minutes + 1),
+    metadata: { deposit_id: depositId },
+    subtotal: money(subtotal),
+    refunded_amount: money(refunded),
+    ...over,
+  });
+  /** A refund that went through, as Whop lists it (GET /refunds) and as its webhook carries it. */
+  const refund = (id: string, paymentId: string, amount: string, minutes = 20, over: Record<string, unknown> = {}) => ({ id, account_id: 'biz_ours', payment_id: paymentId, amount: money(amount), status: 'succeeded', created_at: minutesAgo(minutes), ...over });
+  const webhook = (type: string, data: Record<string, unknown>) => {
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, account_id: 'biz_ours', data });
+    return app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
+  };
+  /** Whop's (re)delivery of the "paid" event: the payment as it was when it was paid, no refund on it. */
+  const paidWebhook = (paymentId: string, depositId: string, subtotal: string) => webhook('payment.succeeded', { id: paymentId, account_id: 'biz_ours', status: 'paid', currency: 'usd', metadata: { deposit_id: depositId }, subtotal: money(subtotal) });
+  const depositWatch = async () => {
+    const alerts: Alert[] = [];
+    const out = await creditMissedDeposits({ ...ctx, alerts: { send: (a) => void alerts.push(a) } }, whop, quiet);
+    return { out, alerts };
+  };
+  const byHand = (paymentId: string) => creditPaymentByHand(ctx, whop, quiet, admin, paymentId);
+  const deposit = async (id: string) => (await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id)))[0]!;
+  const postings = async (depositId: string) =>
+    (await handle.db.select({ kind: schema.ledgerTransactions.kind, key: schema.ledgerTransactions.idempotencyKey }).from(schema.ledgerTransactions).where(like(schema.ledgerTransactions.idempotencyKey, `deposit:${depositId}%`)))
+      .map((t) => `${t.kind} ${t.key.replace(depositId, 'D')}`)
+      .sort();
+  const user = async (depositId: string) => (await handle.db.select().from(schema.users).where(eq(schema.users.id, (await deposit(depositId)).userId)))[0]!;
+  const ledgerOk = async () => expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
+  const criticals = () => sentAlerts.filter((a) => a.severity === 'critical').map((a) => a.code);
+  /** A player whose $100 deposit was paid with a payment Whop shows `refunded` of, through `refunds`; nothing credited yet. */
+  const paidAndRefunded = async (refunded: string, refunds: Array<[id: string, amount: string]>, minutes = 30) => {
+    const p = await newPlayer();
+    const depositId = await openDeposit(p, '10000');
+    const paymentId = newPaymentId();
+    paidAtWhop = [payment(paymentId, depositId, '100.00', refunded, minutes)];
+    refundsAtWhop = refunds.map(([id, amount]) => refund(id, paymentId, amount));
+    sentAlerts.length = 0;
+    return { p, depositId, paymentId };
+  };
+
+  it('the webhook credits what is left, once however often it is retried, and the refund arriving later takes nothing more', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('30.00', [['rf_w1', '30.00']]);
+    for (let i = 0; i < 3; i++) expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(await balance(p)).toBe('7000');
+    expect(await deposit(depositId)).toMatchObject({ status: 'succeeded', providerRef: paymentId, amountCents: 10_000n });
+    expect(await postings(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_w1']);
+    expect(criticals()).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT']);
+    expect(sentAlerts.find((a) => a.code === 'DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT')!.message).toMatch(/\$30\.00 of payment .* \$100\.00 deposit .* \$70\.00 left/);
+    expect(await user(depositId)).toMatchObject({ unplayedDepositCents: 7_000n });
+    expect((await user(depositId)).paymentsHoldAt).not.toBeNull();
+    // The refund's own webhook, late, twice; then the reversal watch reading Whop's refund list; then the deposit watch.
+    sentAlerts.length = 0;
+    for (let i = 0; i < 2; i++) expect((await webhook('refund.created', { id: 'rf_w1', payment_id: paymentId, status: 'succeeded', amount: money('30.00') })).statusCode).toBe(200);
+    expect(await applyMissedReversals(ctx, whop, quiet)).toMatchObject({ alreadyApplied: 1, applied: 0, missed: [] });
+    expect((await depositWatch()).out).toMatchObject({ seen: 1, alreadyCredited: 1, credited: 0, unresolved: 0 });
+    expect(await byHand(paymentId)).toMatchObject({ outcome: 'already' });
+    expect(sentAlerts).toEqual([]);
+    expect(await balance(p)).toBe('7000');
+    await ledgerOk();
+  });
+
+  it('several partial refunds are each taken back; one more after the credit, then a chargeback of the payment, take only what is left', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('50.00', [['rf_m1', '30.00'], ['rf_m2', '20.00']]);
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(await balance(p)).toBe('5000');
+    expect(await postings(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_m1', 'deposit_reversed deposit:D:reversed:rf_m2']);
+    expect((await webhook('refund.created', { id: 'rf_m3', payment_id: paymentId, status: 'succeeded', amount: money('10.00') })).statusCode).toBe(200);
+    expect(await balance(p)).toBe('4000');
+    sentAlerts.length = 0;
+    expect((await webhook('dispute.created', { id: 'dp_m1', payment: { id: paymentId }, amount: 100 })).statusCode).toBe(200);
+    expect(await balance(p)).toBe('0');
+    expect(criticals()).toEqual(['DEPOSIT_REVERSED', 'CHARGEBACK_OPENED']);
+    expect(sentAlerts.find((a) => a.code === 'DEPOSIT_REVERSED')!.data).toMatchObject({ amountCents: '4000', fromCashCents: '4000', owedCents: '0' });
+    expect(await user(depositId)).toMatchObject({ unplayedDepositCents: 0n });
+    await ledgerOk();
+  });
+
+  it('the watch credits what is left when the webhook never came (it used to skip any refunded payment)', async () => {
+    const { p, depositId } = await paidAndRefunded('30.00', [['rf_t1', '30.00']]);
+    const first = await depositWatch();
+    expect(first.out).toMatchObject({ seen: 1, credited: 1, unresolved: 0 });
+    expect(first.alerts.map((a) => a.code)).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT', 'DEPOSIT_CREDITED_WITHOUT_WEBHOOK']);
+    expect(await balance(p)).toBe('7000');
+    const again = await depositWatch();
+    expect(again.out).toMatchObject({ seen: 1, alreadyCredited: 1, credited: 0 });
+    expect(again.alerts).toEqual([]);
+    expect(await postings(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_t1']);
+    await ledgerOk();
+  });
+
+  it('ops deposit:credit credits what is left of an old payment and says so', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('25.50', [['rf_h1', '25.50']], 5 * 24 * 60);
+    refundsAtWhop = [refund('rf_h1', paymentId, '25.50', 4 * 24 * 60)];
+    expect(await byHand(paymentId)).toMatchObject({ outcome: 'credited', depositId, amountCents: 10_000n, refundedCents: 2_550n });
+    expect(await balance(p)).toBe('7450');
+    expect(await byHand(paymentId)).toMatchObject({ outcome: 'already' });
+    expect(await balance(p)).toBe('7450');
+    await ledgerOk();
+  });
+
+  it('the webhook, the watch and ops racing each other credit once and take each refund back once', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('35.00', [['rf_r1', '30.00'], ['rf_r2', '5.00']]);
+    const results = await Promise.allSettled([
+      paidWebhook(paymentId, depositId, '100.00'),
+      creditMissedDeposits(ctx, whop, quiet),
+      byHand(paymentId),
+      paidWebhook(paymentId, depositId, '100.00'),
+      webhook('refund.created', { id: 'rf_r1', payment_id: paymentId, status: 'succeeded', amount: money('30.00') }),
+      byHand(paymentId),
+      paidWebhook(paymentId, depositId, '100.00'),
+      webhook('refund.created', { id: 'rf_r2', payment_id: paymentId, status: 'succeeded', amount: money('5.00') }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(Array(8).fill('fulfilled'));
+    expect(await balance(p)).toBe('6500');
+    expect(await postings(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_r1', 'deposit_reversed deposit:D:reversed:rf_r2']);
+    expect(sentAlerts.filter((a) => a.code === 'DEPOSIT_REVERSED')).toHaveLength(2);
+    expect(await user(depositId)).toMatchObject({ unplayedDepositCents: 6_500n });
+    await ledgerOk();
+  });
+
+  it('either order ends the same: the refund event before the paid event, or after it', async () => {
+    // The refund's webhook first: there is no credited deposit yet (ops are told), nothing moves.
+    const a = await paidAndRefunded('30.00', [['rf_o1', '30.00']]);
+    expect((await webhook('refund.created', { id: 'rf_o1', payment_id: a.paymentId, status: 'succeeded', amount: money('30.00') })).statusCode).toBe(200);
+    expect(await balance(a.p)).toBe('0');
+    expect((await paidWebhook(a.paymentId, a.depositId, '100.00')).statusCode).toBe(200);
+    expect((await webhook('refund.created', { id: 'rf_o1', payment_id: a.paymentId, status: 'succeeded', amount: money('30.00') })).statusCode).toBe(200);
+    // The paid event first (nothing refunded yet), then the refund.
+    const b = await paidAndRefunded('0.00', []);
+    expect((await paidWebhook(b.paymentId, b.depositId, '100.00')).statusCode).toBe(200);
+    expect(await balance(b.p)).toBe('10000');
+    expect((await webhook('refund.created', { id: 'rf_o2', payment_id: b.paymentId, status: 'succeeded', amount: money('30.00') })).statusCode).toBe(200);
+    for (const x of [a, b]) {
+      expect(await balance(x.p)).toBe('7000');
+      expect(await user(x.depositId)).toMatchObject({ unplayedDepositCents: 7_000n });
+      expect((await user(x.depositId)).paymentsHoldAt).not.toBeNull();
+      expect((await postings(x.depositId)).map((k) => k.replace(/rf_o\d/, 'rf'))).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf']);
+    }
+    await ledgerOk();
+  });
+
+  it('a refund of the whole charge (price plus tax) is still a full refund: closed, never credited, by nobody', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('107.25', [['rf_f1', '107.25']]);
+    for (let i = 0; i < 2; i++) expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed', failureReason: REFUNDED_BEFORE_CREDIT });
+    expect(criticals()).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
+    const { out, alerts } = await depositWatch();
+    expect(out).toMatchObject({ seen: 0, credited: 0, missed: [] });
+    expect(alerts).toEqual([]);
+    await expect(byHand(paymentId)).rejects.toThrow(/refunded in full/);
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
+    expect(await balance(p)).toBe('0');
+    expect(await postings(depositId)).toEqual([]);
+    await ledgerOk();
+  });
+
+  it("when Whop's refunds do not add up to what it shows refunded, nothing is credited or closed until they do", async () => {
+    // The total says $30; the list only has $20 of it so far (and one refund still pending).
+    const { p, depositId, paymentId } = await paidAndRefunded('30.00', [['rf_u1', '20.00']]);
+    refundsAtWhop.push(refund('rf_u2', paymentId, '10.00', 20, { status: 'pending' }));
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(500);
+    await expect(byHand(paymentId)).rejects.toThrow(/\$30\.00 of .* refunded but lists refunds for \$20\.00/);
+    const { out, alerts } = await depositWatch();
+    expect(out).toMatchObject({ seen: 1, credited: 0, unresolved: 1 });
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_PAID_NOT_CREDITED']);
+    expect(alerts[0]!.message).toContain('lists refunds for $20.00');
+    expect(await deposit(depositId)).toMatchObject({ status: 'pending' });
+    expect(await balance(p)).toBe('0');
+    expect(await postings(depositId)).toEqual([]);
+    // A refund without an amount, an amount Whop garbles, and the refund list down: the same.
+    refundsAtWhop = [refund('rf_u1', paymentId, '20.00'), refund('rf_u2', paymentId, '10.00', 20, { amount: null })];
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(500);
+    paidAtWhop = [payment(paymentId, depositId, '100.00', 'thirty')];
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(500);
+    paidAtWhop = [payment(paymentId, depositId, '100.00', '30.00')];
+    refundsDown = true;
+    try {
+      expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(500);
+    } finally {
+      refundsDown = false;
+    }
+    expect(await deposit(depositId)).toMatchObject({ status: 'pending' });
+    expect(await balance(p)).toBe('0');
+    // Whop's list catches up: the retry credits what is left.
+    refundsAtWhop = [refund('rf_u1', paymentId, '20.00'), refund('rf_u2', paymentId, '10.00')];
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(await balance(p)).toBe('7000');
+    expect(await postings(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_u1', 'deposit_reversed deposit:D:reversed:rf_u2']);
+    await ledgerOk();
+  });
+
+  it('a deposit closed as refunded before this fix, when only part was: ops are told how, and deposit:credit credits the rest once', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('30.00', [['rf_l1', '30.00']]);
+    // What the old code left: closed as refunded, holding the payment.
+    await handle.db.update(schema.deposits).set({ status: 'failed', failureReason: REFUNDED_BEFORE_CREDIT, providerRef: paymentId }).where(eq(schema.deposits.id, depositId));
+    // Whop still retrying the paid event changes nothing and sends no refund (ops decide).
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(calls.filter((c) => c.method === 'POST' && c.path === `/payments/${paymentId}/refund`)).toEqual([]);
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
+    const { out, alerts } = await depositWatch();
+    expect(out).toMatchObject({ seen: 1, credited: 0, unresolved: 1 });
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_PAID_NOT_CREDITED']);
+    expect(alerts[0]!.message).toContain(`ops deposit:credit ${paymentId}`);
+    expect(alerts[0]!.message).toContain('$30.00');
+    expect(await balance(p)).toBe('0');
+    const done = await Promise.allSettled([byHand(paymentId), byHand(paymentId)]);
+    expect(done.filter((d) => d.status === 'fulfilled').length).toBeGreaterThanOrEqual(1);
+    expect(await byHand(paymentId)).toMatchObject({ outcome: 'already' });
+    expect(await balance(p)).toBe('7000');
+    expect(await postings(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_l1']);
+    await ledgerOk();
+  });
+
+  it('an account deleted meanwhile is not credited, and ops are told what is still to refund', async () => {
+    const { depositId, paymentId } = await paidAndRefunded('30.00', [['rf_d1', '30.00']]);
+    await handle.db.update(schema.users).set({ deletedAt: new Date() }).where(eq(schema.users.id, (await deposit(depositId)).userId));
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
+    expect(await postings(depositId)).toEqual([]);
+    expect(criticals()).toEqual(['DEPOSIT_REFUND_FAILED']);
+    expect(sentAlerts[0]!.message).toMatch(/\$30\.00 of it was already refunded: refund the other \$70\.00/);
+    await ledgerOk();
   });
 });

@@ -12,6 +12,7 @@ import { DomainError } from '../errors';
 import { ensureUserReceivableAccount, lockUserCash, userReceivableAccountCode } from '../ledger/ledger';
 import { depositReversalKey, postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
 import type { Cents } from '../money';
+import { settleDepositTx, type DepositRow } from './deposits';
 
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 
@@ -45,67 +46,100 @@ export async function reverseDeposit(
   reason: string,
   opts: { amountCents?: Cents; eventKey?: string } = {},
 ): Promise<DepositReversal> {
-  const result = await inTransaction(ctx.db, async (tx): Promise<DepositReversal> => {
-    const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
-    if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
-    const cash = await lockUserCash(tx, peek.userId);
-    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
-    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
-    if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit can be reversed`);
-
-    const key = depositReversalKey(dep.id, opts.eventKey);
-    const [done] = await tx.select({ metadata: schema.ledgerTransactions.metadata }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, key));
-    if (done) {
-      const m = done.metadata as { fromCashCents?: string; owedCents?: string };
-      const fromCashCents = BigInt(m.fromCashCents ?? '0');
-      const owedCents = BigInt(m.owedCents ?? '0');
-      return { depositId: dep.id, userId: dep.userId, amountCents: fromCashCents + owedCents, fromCashCents, owedCents, replayed: true };
-    }
-    // Every reversal of this deposit so far (each refund and dispute), less what ops restored
-    // (restoreDeposit): together never more than it.
-    const left = dep.amountCents - (await reversedSoFar(tx, dep.id));
-    if (left <= 0n) return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
-
-    const asked = opts.amountCents ?? left;
-    if (asked <= 0n) throw new DomainError('VALIDATION', 'Nothing to reverse');
-    const amount = asked > left ? left : asked;
-    const fromCash = cash.available < amount ? cash.available : amount;
-    if (fromCash < amount) await ensureUserReceivableAccount(tx, dep.userId);
-    await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason, eventKey: opts.eventKey });
-    await tx
-      .update(schema.users)
-      .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${amount}, 0)` })
-      .where(eq(schema.users.id, dep.userId));
-    await placeHold(tx, actor, dep.userId, `deposit reversed: ${reason}`, ctx.now());
-    await writeAudit(tx, {
-      actor,
-      action: 'deposit.reversed',
-      entityType: 'deposit',
-      entityId: dep.id,
-      reason,
-      after: { amountCents: amount, fromCashCents: fromCash, owedCents: amount - fromCash },
-    });
-    return { depositId: dep.id, userId: dep.userId, amountCents: amount, fromCashCents: fromCash, owedCents: amount - fromCash, replayed: false };
-  });
-
-  if (!result.replayed) {
-    await ctx.alerts.send({
-      severity: 'critical',
-      code: 'DEPOSIT_REVERSED',
-      message:
-        `Deposit reversed (${reason}): ${usd(result.amountCents)} taken back, ${usd(result.fromCashCents)} from the balance` +
-        `${result.owedCents > 0n ? `, ${usd(result.owedCents)} still owed` : ''}. The user is on a payments hold; ` +
-        'check their withdrawals and shipments, then `ops user:release` if it is fine.',
-      data: {
-        depositId: result.depositId,
-        userId: result.userId,
-        amountCents: result.amountCents.toString(),
-        fromCashCents: result.fromCashCents.toString(),
-        owedCents: result.owedCents.toString(),
-      },
-    });
-  }
+  const result = await inTransaction(ctx.db, (tx) => reverseDepositTx(tx, ctx.now(), actor, depositId, reason, opts));
+  if (!result.replayed) await alertReversed(ctx, reason, result);
   return result;
+}
+
+/** reverseDeposit inside a transaction the caller owns. Alerts nobody: the caller does, once it commits. */
+async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: string, reason: string, opts: { amountCents?: Cents; eventKey?: string }): Promise<DepositReversal> {
+  const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
+  if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
+  const cash = await lockUserCash(tx, peek.userId);
+  const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
+  if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+  if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit can be reversed`);
+
+  const key = depositReversalKey(dep.id, opts.eventKey);
+  const [done] = await tx.select({ metadata: schema.ledgerTransactions.metadata }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, key));
+  if (done) {
+    const m = done.metadata as { fromCashCents?: string; owedCents?: string };
+    const fromCashCents = BigInt(m.fromCashCents ?? '0');
+    const owedCents = BigInt(m.owedCents ?? '0');
+    return { depositId: dep.id, userId: dep.userId, amountCents: fromCashCents + owedCents, fromCashCents, owedCents, replayed: true };
+  }
+  // Every reversal of this deposit so far (each refund and dispute), less what ops restored
+  // (restoreDeposit): together never more than it.
+  const left = dep.amountCents - (await reversedSoFar(tx, dep.id));
+  if (left <= 0n) return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
+
+  const asked = opts.amountCents ?? left;
+  if (asked <= 0n) throw new DomainError('VALIDATION', 'Nothing to reverse');
+  const amount = asked > left ? left : asked;
+  const fromCash = cash.available < amount ? cash.available : amount;
+  if (fromCash < amount) await ensureUserReceivableAccount(tx, dep.userId);
+  await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason, eventKey: opts.eventKey });
+  await tx
+    .update(schema.users)
+    .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${amount}, 0)` })
+    .where(eq(schema.users.id, dep.userId));
+  await placeHold(tx, actor, dep.userId, `deposit reversed: ${reason}`, now);
+  await writeAudit(tx, {
+    actor,
+    action: 'deposit.reversed',
+    entityType: 'deposit',
+    entityId: dep.id,
+    reason,
+    after: { amountCents: amount, fromCashCents: fromCash, owedCents: amount - fromCash },
+  });
+  return { depositId: dep.id, userId: dep.userId, amountCents: amount, fromCashCents: fromCash, owedCents: amount - fromCash, replayed: false };
+}
+
+async function alertReversed(ctx: CoreContext, reason: string, result: DepositReversal): Promise<void> {
+  await ctx.alerts.send({
+    severity: 'critical',
+    code: 'DEPOSIT_REVERSED',
+    message:
+      `Deposit reversed (${reason}): ${usd(result.amountCents)} taken back, ${usd(result.fromCashCents)} from the balance` +
+      `${result.owedCents > 0n ? `, ${usd(result.owedCents)} still owed` : ''}. The user is on a payments hold; ` +
+      'check their withdrawals and shipments, then `ops user:release` if it is fine.',
+    data: {
+      depositId: result.depositId,
+      userId: result.userId,
+      amountCents: result.amountCents.toString(),
+      fromCashCents: result.fromCashCents.toString(),
+      owedCents: result.owedCents.toString(),
+    },
+  });
+}
+
+/**
+ * Credit a captured deposit whose payment was refunded in part before the credit landed: the
+ * deposit is credited in full and each of those refunds is taken back off it, in one transaction,
+ * so the user only ever holds what the processor still holds for them. Each refund is its own
+ * reversal under the processor's id for it, exactly as when it comes after the credit
+ * (reverseDeposit): the refund's own webhook or the reversal watch arriving later, or this running
+ * again, takes nothing twice. A deposit another path credited meanwhile only has the refunds taken
+ * back. Throws INVALID_STATE for a closed deposit, as settleDeposit does.
+ */
+export async function settleDepositNetOfRefunds(
+  ctx: CoreContext,
+  actor: Actor,
+  depositId: string,
+  opts: { clearsAt?: Date | null; reason: string; refunds: Array<{ id: string; amountCents: Cents }> },
+): Promise<{ deposit: DepositRow; reversals: DepositReversal[] }> {
+  const out = await inTransaction(ctx.db, async (tx) => {
+    const deposit = await settleDepositTx(tx, ctx.now(), depositId, { clearsAt: opts.clearsAt });
+    const reversals: DepositReversal[] = [];
+    // Closed for a deleted account: nothing was credited, so nothing is taken back.
+    if (deposit.status !== 'succeeded') return { deposit, reversals };
+    for (const r of opts.refunds) {
+      reversals.push(await reverseDepositTx(tx, ctx.now(), actor, depositId, opts.reason, { amountCents: r.amountCents, eventKey: r.id }));
+    }
+    return { deposit, reversals };
+  });
+  for (const r of out.reversals) if (!r.replayed) await alertReversed(ctx, opts.reason, r);
+  return out;
 }
 
 /** What is taken back off a deposit now: every reversal of it, less every restore. */

@@ -14,7 +14,7 @@
  * account API key as a Bearer token.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentReversal, type PaymentsProvider } from '@rip/core';
+import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
@@ -259,6 +259,13 @@ export const WHOP_CLEARING_FALLBACK_MS = 5 * 86_400_000;
 
 type PaymentRow = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
 
+/** How much of a payment Whop shows refunded: 0 when it names none, null when what it names can't be read. */
+function refundedCentsOf(r: PaymentRow): bigint | null {
+  if (r.refunded_amount === undefined || r.refunded_amount === null) return 0n;
+  const cents = centsFromDecimal(r.refunded_amount.amount);
+  return cents === null || cents < 0n ? null : cents;
+}
+
 /** A Whop payment as one we took, or null when it isn't paid or isn't on our account. */
 function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
   const at = r.paid_at ?? r.created_at;
@@ -275,7 +282,8 @@ function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
     currency: r.subtotal?.currency ?? r.currency ?? '',
     paidAt: new Date(at),
     settlesAt: r.settlement_time_at ? new Date(r.settlement_time_at) : null,
-    refunded: (centsFromDecimal(r.refunded_amount?.amount) ?? 0n) > 0n,
+    refunded: refundedCentsOf(r) !== 0n,
+    refundedCents: refundedCentsOf(r),
   };
 }
 
@@ -337,9 +345,21 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       // Whop answers with the payment, not the refund: our record is keyed by the payment.
       return { kind: 'refund', refundId: `${paymentId}:refund`, amountCents: null };
     },
-    async paymentRefunded(paymentId) {
-      const payment = await call<{ refunded_amount?: Money }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
-      return (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) > 0n;
+    async paymentRefundedCents(paymentId) {
+      return refundedCentsOf(await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`));
+    },
+    async paymentRefunds(paymentId) {
+      const payment = await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`);
+      // Whop lists refunds by when they were made: none of this payment's is older than the payment.
+      const since = dateOrNull(payment.created_at) ?? dateOrNull(payment.paid_at);
+      if (!since) throw new Error(`Whop gave no date for payment ${paymentId}: its refunds can't be listed`);
+      const out: PaymentRefund[] = [];
+      for (const r of await listAll<RefundRow>(call, '/refunds', { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
+        // The same reading as `reversals` below, so each refund is known by one id everywhere.
+        if (!r.id || r.payment_id !== paymentId || r.status !== 'succeeded' || (r.account_id && r.account_id !== cfg.accountId)) continue;
+        out.push({ id: r.id, amountCents: centsFromDecimal(r.amount?.amount) });
+      }
+      return out;
     },
     async paymentStanding(paymentId) {
       const payment = await call<{ refunded_amount?: Money; status?: string }>('GET', `/payments/${encodeURIComponent(paymentId)}`);

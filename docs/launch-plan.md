@@ -274,7 +274,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 ### Web (the first look)
 
-- [ ] **W5 (P1) Pack pages say what's inside**: category, a one-line description, and "Most likely:
+- [x] **W5 (P1) Pack pages say what's inside** *(27 Dec 2026: the description, "Most likely $164 to $241, 60% of
+  pulls" from the real odds, and how many are worth less than the pack.)*: category, a one-line description, and "Most likely:
   $11 to $14" (76% of pulls) before the long tail (D9).
 - [x] **W6 (P0) Per-pack link previews** (image, title, price) for iMessage and Instagram (D9). The
   post's link preview is the first impression. *(2026-12-19: every pack has its own 1200x630 picture,

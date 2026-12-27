@@ -978,6 +978,35 @@
   color: var(--text-secondary);
   text-wrap: pretty;
 }
+/* What most pulls are worth, and how many fall short of the price: two figures side by side. */
+.pk-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.pk-facts > div {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.pk-facts dt,
+.pk-facts dd + dd {
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-secondary);
+}
+.pk-facts dd {
+  margin: 0;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pk-facts dd + dd {
+  font-weight: 400;
+}
 .pk-inside {
   min-width: 0;
 }

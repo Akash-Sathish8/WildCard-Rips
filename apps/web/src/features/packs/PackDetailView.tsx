@@ -24,7 +24,7 @@ import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
-import { InsideLoading, InsidePack, PackLine, PackSteps } from './FirstLook';
+import { InsideLoading, InsidePack, PackFacts, PackLine, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import type { PayBreakdown } from '../wallet/DepositSheet';
@@ -342,6 +342,7 @@ function PackContent({
         <div className="pk-detail-head">
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
           <PackLine detail={pack} />
+          <PackFacts pack={pack} detail={detail} />
           <OpenInBrowser />
         </div>
         {buyBar}

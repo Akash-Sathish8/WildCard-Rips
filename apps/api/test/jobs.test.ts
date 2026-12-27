@@ -353,6 +353,40 @@ describe('watchSoldOutWins', () => {
     await watchSoldOutWins(ctx);
     expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
   });
+
+  it('batches over 20 due wins across ticks without losing overflow wins', async () => {
+    for (let i = 0; i < 22; i++) {
+      const key = `prod-overflow-${String(i).padStart(2, '0')}`;
+      await winProduct(key, `overflow-${i}`);
+      await handle.db.insert(schema.productPrices).values({
+        productKey: key,
+        retailCents: 2250n,
+        costCents: 1800n,
+        inStock: false,
+        source: 'store-check:target',
+        asOf: new Date('2026-11-20T00:00:00.000Z'),
+      });
+    }
+
+    await watchSoldOutWins(ctx);
+    const first = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(first).toHaveLength(1);
+    expect((first[0]!.data as { flags: unknown[] }).flags).toHaveLength(20);
+    expect(first[0]!.text).toContain('prod-overflow-00');
+    expect(first[0]!.text).toContain('prod-overflow-19');
+    expect(first[0]!.text).not.toContain('prod-overflow-20');
+
+    // Second tick sends the remaining 2 overflow wins, then third tick is silent.
+    await watchSoldOutWins(ctx);
+    const second = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(second).toHaveLength(2);
+    expect((second[1]!.data as { flags: unknown[] }).flags).toHaveLength(2);
+    expect(second[1]!.text).toContain('prod-overflow-20');
+    expect(second[1]!.text).toContain('prod-overflow-21');
+
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(2);
+  });
 });
 
 describe('summarize', () => {

@@ -237,6 +237,7 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
   const due: typeof flags = [];
   const told: string[] = [];
   for (const f of flags) {
+    if (due.length >= SOLD_OUT_WIN_LISTED) break;
     const key = `sold_out_win:${f.pullId}:${f.stage}`;
     if (await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined)) {
       due.push(f);
@@ -244,11 +245,10 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
     }
   }
   if (due.length) {
-    const lines = due.slice(0, SOLD_OUT_WIN_LISTED).map((f) => {
+    const lines = due.map((f) => {
       const stageNote = f.stage === 'ship_requested' ? `shipment requested${f.shipmentId ? ` (${f.shipmentId})` : ''}${f.location ? ` to ${f.location}` : ''}` : 'won (in vault, not yet requested to ship)';
       return `${f.title} [${f.productKey}] — ${REASON_LABEL[f.reason]} (${f.source}, checked ${f.asOf}) · ${stageNote}\n  pull ${f.pullId}`;
     });
-    if (due.length > SOLD_OUT_WIN_LISTED) lines.push(`and ${due.length - SOLD_OUT_WIN_LISTED} more`);
     const hasShip = due.some((f) => f.stage === 'ship_requested');
     const message =
       due.length === 1

@@ -8,7 +8,7 @@ Use **Create a merge commit** every time. Squashing breaks the branches stacked 
 
 1. **[#38](https://github.com/Akash-Sathish8/WildCard-Rips/pull/38)** into `overnight/integration`. Check, e2e and ios green first.
 2. **[#44](https://github.com/Akash-Sathish8/WildCard-Rips/pull/44)**: change its base to `overnight/integration`, wait for green, merge.
-3. **THIS_PR** (`claude/launch-experience-3`): the same.
+3. **[#49](https://github.com/Akash-Sathish8/WildCard-Rips/pull/49)** (`claude/launch-experience-3`): the same.
 4. **`overnight/integration` into `main`**, as one pull request, green on its exact last commit. This is the step that makes it production code.
 5. Close the drafts already inside #38: #9, #17, #18, #19, #20, #21, #22 and #24. Devin says which of theirs are inside integration.
 

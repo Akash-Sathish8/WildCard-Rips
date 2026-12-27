@@ -737,6 +737,9 @@ button.ig-row:active:not(:disabled) {
   margin: 0;
   color: var(--text-primary);
 }
+.wd-confirmed .withdraw-outcome {
+  margin-top: 8px;
+}
 
 /*
  * Withdraw (2026-12-15): the bank as one row, like a field (icon, name, Change at the end); what
@@ -752,6 +755,9 @@ button.ig-row:active:not(:disabled) {
   background: var(--surface-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-primary);
+}
+.wd-destination--static {
+  padding-right: 16px;
 }
 .wd-destination > svg {
   flex: none;

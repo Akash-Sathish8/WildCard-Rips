@@ -30,10 +30,13 @@ const queryClient = new QueryClient({
 // The shelf's packs are asked for with the page, not once the Packs screen's own script is in.
 if (location.pathname === '/' || location.pathname.startsWith('/packs')) {
   void queryClient.prefetchQuery({ queryKey: ['packs'], queryFn: async () => (await takeEarly('packs', window.__early, API_BASE, catalogIsShared())) ?? api.packs() }).then(() => {
+    // The list comes with the categories: what an item is called is right from the first frame.
+    const list = queryClient.getQueryData<Awaited<ReturnType<typeof api.packs>>>(['packs']);
+    if (list?.categories?.length) queryClient.setQueryData(['categories'], (had: unknown) => had ?? list.categories);
     // A link straight to a pack: its own page is asked for as soon as the list gives its id, not
     // once the screen's script is in too.
     const slug = /^\/packs\/([^/]+)\/?$/.exec(location.pathname)?.[1];
-    const pack = slug && queryClient.getQueryData<Awaited<ReturnType<typeof api.packs>>>(['packs'])?.packs.find((p) => encodeURIComponent(p.slug) === slug);
+    const pack = slug && list?.packs.find((p) => encodeURIComponent(p.slug) === slug);
     if (pack) void queryClient.prefetchQuery({ queryKey: ['pack', pack.id], queryFn: async () => (await takeEarly('pack', window.__early, API_BASE, catalogIsShared()).then((p) => (p?.id === pack.id ? p : null))) ?? api.pack(pack.id) });
   });
 }

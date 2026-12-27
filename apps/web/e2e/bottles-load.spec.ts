@@ -74,6 +74,9 @@ async function givePhotos(page: Page): Promise<void> {
   );
 }
 
+/** The first box's photo is asked for before the page's load event, which waits for it: with photos held, don't wait for that. */
+const HELD = { waitUntil: 'domcontentloaded' } as const;
+
 /** Photo requests wait until `release()`; with `fail` they are then refused. */
 async function holdPhotos(page: Page, opts: { fail?: boolean } = {}): Promise<{ asked: Set<string>; release: () => Promise<void> }> {
   const asked = new Set<string>();
@@ -100,7 +103,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test('a pack box is one box while its bottle loads: the window empty, then the bottle in it', async ({ page }) => {
   await givePhotos(page);
   const photos = await holdPhotos(page);
-  await page.goto('/packs');
+  await page.goto('/packs', HELD);
   const boxes = page.locator('.art-box');
   await expect(boxes.first()).toBeVisible();
   await expect(boxes.first().locator('canvas').first()).toBeAttached();
@@ -129,7 +132,7 @@ test('a pack box is one box while its bottle loads: the window empty, then the b
 test('pool rows: a plain tile while the photo loads, then the photo; never a drawn stand-in', async ({ page }) => {
   await givePhotos(page);
   const photos = await holdPhotos(page);
-  await page.goto('/packs/minis');
+  await page.goto('/packs/minis', HELD);
   const rows = page.locator('.pk-pool-list > li');
   await expect(rows).toHaveCount(6);
   const tiles = page.locator('.pk-pool-list .pk-thumb');
@@ -147,7 +150,7 @@ test('pool rows: a plain tile while the photo loads, then the photo; never a dra
 test('pool rows: a photo that never comes leaves the tile plain', async ({ page }) => {
   await givePhotos(page);
   const photos = await holdPhotos(page, { fail: true });
-  await page.goto('/packs/minis');
+  await page.goto('/packs/minis', HELD);
   await expect(page.locator('.pk-pool-list > li')).toHaveCount(6);
   await expect.poll(() => photos.asked.size).toBeGreaterThanOrEqual(6);
   await photos.release();
@@ -158,7 +161,7 @@ test('pool rows: a photo that never comes leaves the tile plain', async ({ page 
 test('Show all opens on photos: the next rows are fetched before the tap', async ({ page }) => {
   await givePhotos(page);
   const photos = await holdPhotos(page);
-  await page.goto('/packs/minis');
+  await page.goto('/packs/minis', HELD);
   await expect(page.locator('.pk-pool-list > li')).toHaveCount(6);
   const showAll = page.getByRole('button', { name: 'Show all' });
   await expect(showAll).toBeVisible();

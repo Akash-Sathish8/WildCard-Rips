@@ -52,7 +52,7 @@
       .early-pack h2 { top: calc(var(--top) + var(--hero) + 24px); left: 16px; line-height: 39.67px; }
       .early-pack p { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 28px); left: 16px; font: 500 17px/22px 'Inter Tight', system-ui, sans-serif; }
       .early-pack .early-go { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 12px); left: 97px; right: 16px; height: 54px; border-radius: 999px; }
-      .early-shelf h2 { top: calc(env(safe-area-inset-top) + 58px); left: 16px; }
+      .early-shelf h2 { top: calc(env(safe-area-inset-top) + 57px); left: 16px; font: var(--font-display-weight) var(--text-large-title)/var(--lh-large-title) var(--font-display); letter-spacing: -0.02em; }
       .early-shelf { --box: min(54vw, calc((100vh - 472px) * 0.8)); }
       .early-shelf i { top: calc(env(safe-area-inset-top) + 231px); left: calc(50% - var(--box) / 2); width: var(--box); aspect-ratio: 0.8; }
       .early-shelf i + i { left: 86%; opacity: 0.5; }
@@ -82,7 +82,7 @@
   </head>
   <body>
     <div id="early" aria-hidden="true">
-      <div class="early early-shelf"><h2 class="page-title">Packs</h2><i class="early-first"><canvas></canvas></i><i></i><h3 data-fill="first-name"></h3><p data-fill="first-price"></p></div>
+      <div class="early early-shelf"><h2>Packs</h2><i class="early-first"><canvas></canvas></i><i></i><h3 data-fill="first-name"></h3><p data-fill="first-price"></p></div>
       <div class="early early-pack"><i class="early-hero"><canvas></canvas></i><h2 class="t-pack-name" data-fill="name"></h2><p data-fill="price"></p><i class="early-go"></i></div>
     </div>
     <div id="root"></div>

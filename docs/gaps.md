@@ -84,6 +84,11 @@ and a sign-in that redirects loses what the player was about to do.
 - [ ] A deposit is credited by Whop's webhook. If the webhook never arrives, `deposit-watch.ts` credits it from Whop's payment list after 10 minutes and raises `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (critical). Built 2026-12-12, tested on a fake Whop; not yet seen to fire in production.
 - [ ] Browser problem reports (`POST /client/problems`: something the site's security headers blocked, a wallet button that failed) email ops as `WEB_BLOCKED` / `WEB_PAY_PROBLEM`. Browser extensions can cause a few false ones.
 
+- [ ] **Not proven live: the reworked pay sheet details (2026-12-27, `claude/launch-experience`).** Name, birthday
+  and address are asked on one page, and the pay button says "Continue" until they are on file. The deposit
+  calls themselves are unchanged. Tested with fake payments only: run `pnpm --filter @rip/web paycheck` and put
+  one real deposit through (check the Whop payment id and status) before calling it done.
+
 ## Money out (withdrawals)
 
 - [ ] Whop recipient payouts: **one sent live, not yet proven arrived.** Robby's $12.90 (wdrl_8JGiSO8ihpxWC, sent 2026-12-11 23:35 ET, $10.27 to the bank after Whop's $2.63 fee) was `processing / in_transit` at Whop on 2026-12-12, expected Tue 12/15 (up to 12/19). Proven when the money is in his bank. Since 2026-12-13 every sent payout is followed to the bank (`payout-watch.ts`: the tick asks Whop, webhooks too): the app says "On its way" with Whop's expected day until Whop says completed, ops get `WITHDRAWAL_SENT` / `WITHDRAWAL_ARRIVED` emails, a bounce returns the money (`WITHDRAWAL_RETURNED`), a day past the expected day raises `WITHDRAWALS_LATE`. Tested on a fake Whop shaped like Robby's real payout; the watch itself is not yet seen live.

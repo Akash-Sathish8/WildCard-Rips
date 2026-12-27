@@ -4,6 +4,7 @@
  * view and the next few on its shelf (not every pack: 2026-12-15, launch traffic).
  */
 import { expect, test } from '@playwright/test';
+import { crossSection } from '../src/features/packs/pool';
 import { API_PORT } from './env';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
 import { openTab } from './support/ui';
@@ -130,7 +131,17 @@ for (const saveData of [false, true]) {
       return u.port === String(API_PORT) && /^\/packs\/[^/]+$/.test(u.pathname) && r.request().method() === 'GET';
     });
     await page.goto(`/packs/${slug}`);
-    const { ahead, shown } = aheadPhotos(await (await loaded).json());
+    const detail = await (await loaded).json();
+    const { ahead: past, shown } = aheadPhotos(detail);
+    // What could be inside: the cards on screen get their pictures too; the ones off the side don't yet.
+    const cards = page.locator('.pk-inside-card:not(:has(.pk-inside-blank))');
+    await expect(cards.first()).toBeVisible();
+    const onScreen = await cards.evaluateAll((els) => {
+      const row = els[0]!.parentElement!.getBoundingClientRect();
+      return els.filter((e) => e.getBoundingClientRect().left < Math.min(row.right, innerWidth)).length;
+    });
+    const inside = new Set(crossSection(detail).slice(0, onScreen).map((p) => p.row.item.imageUrl));
+    const ahead = past.filter((u) => !inside.has(u));
     const abs = (u: string) => new URL(u, page.url()).href;
     shown.splice(0, shown.length, ...shown.map(abs));
     ahead.splice(0, ahead.length, ...ahead.map(abs));
@@ -168,7 +179,7 @@ test("on Data Saver the shelf doesn't fetch a photo for every pack to warm the V
   expect(fetched).toBeLessThan(heroes.size / 2);
 });
 
-test("a pack link shows the pack, its name and price before the app's own script is in", async ({ page }) => {
+test("a pack link shows the pack, its name and price before the app's own script is in", async ({ page, viewport }) => {
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
   await page.route(/\/src\/main\.tsx/, async (route) => {
@@ -178,7 +189,8 @@ test("a pack link shows the pack, its name and price before the app's own script
   await page.goto('/packs/niche-reserve', { waitUntil: 'commit' });
   const first = page.locator('#early .early-pack');
   await expect(first.getByText('Ace', { exact: true })).toBeVisible();
-  await expect(first.getByText('$250.00')).toBeVisible();
+  // A phone's price sits in the bar at the bottom; a wide page's is under the art, with the button.
+  if (viewport!.width < 768) await expect(first.getByText('$250.00')).toBeVisible();
   await expect(first.locator('.early-hero')).toHaveAttribute('data-drawn', '');
   const early = (await first.locator('canvas').boundingBox())!;
   release();

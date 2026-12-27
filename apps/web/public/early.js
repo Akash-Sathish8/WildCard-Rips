@@ -11,7 +11,7 @@
  * app asks again itself. Not a module, no imports, and only old syntax: a browser too old for it
  * must still reach the app.
  */
-/* global document, fetch, location, localStorage, window */
+/* global document, location, window */
 (function () {
   var tag = document.currentScript;
   var pack = /^\/packs\/([^/]+)\/?$/.exec(location.pathname);

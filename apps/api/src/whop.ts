@@ -345,8 +345,9 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       if (refunded === null) throw new Error(`Whop shows a refund on ${paymentId} without a readable amount: nothing sent`);
       if (refunded > 0n) {
         // A partial refund is not a full refund: only the whole charge given back is "already refunded".
-        // Whop says so itself (`refundable` is false once a paid payment is fully refunded) or by its total.
-        if (payment.refundable === false || (total !== null && refunded >= total)) return null;
+        // `refundable: false` is not that: Whop also says it of a payment it will not refund the rest of.
+        if (total !== null && refunded >= total) return null;
+        if (total !== null && payment.refundable === false) throw new Error(`${(Number(total - refunded) / 100).toFixed(2)} of ${paymentId} is not refunded and Whop will not refund it (${(Number(refunded) / 100).toFixed(2)} was): nothing sent`);
         if (total === null) throw new Error(`Whop shows ${(Number(refunded) / 100).toFixed(2)} of ${paymentId} refunded and not the charge it is against: what is left can't be told, nothing sent`);
       }
       // No partial_amount: Whop refunds the rest of the payment. The key stops a repeated webhook refunding twice.

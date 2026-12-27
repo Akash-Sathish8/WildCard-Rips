@@ -116,11 +116,14 @@ describe('Whop checkout', () => {
     expect(await payments.refundPayment!('pay_1', 'dep-1')).toEqual({ kind: 'refund', refundId: 'pay_1:refund', amountCents: 8225n });
     expect(sent()).toBe(2);
     expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(false);
-    // The whole charge back, by its total or by Whop's own word: nothing sent.
-    shown = { total: { amount: '107.25', currency: 'usd' }, refunded_amount: { amount: '107.25', currency: 'usd' } };
+    // The whole charge back, by its total: nothing sent.
+    shown = { total: { amount: '107.25', currency: 'usd' }, refundable: false, refunded_amount: { amount: '107.25', currency: 'usd' } };
     expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    // Whop will take no refund and $82.25 is still out: that is not "already refunded".
+    shown = { total: { amount: '107.25', currency: 'usd' }, refundable: false, refunded_amount: { amount: '25.00', currency: 'usd' } };
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/82\.25 of pay_1 is not refunded and Whop will not refund it/);
     shown = { refundable: false, refunded_amount: { amount: '25.00', currency: 'usd' } };
-    expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/25\.00 of pay_1 refunded and not the charge/);
     // A refund that can't be sized, or one with no charge to measure it against: never "already refunded".
     shown = { refunded_amount: { amount: '25.00', currency: 'usd' } };
     await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/25\.00 of pay_1 refunded and not the charge/);

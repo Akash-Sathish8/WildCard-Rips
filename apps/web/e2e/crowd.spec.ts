@@ -392,8 +392,11 @@ test.describe('a deploy in the middle', () => {
     await page.goto(`/packs/${PACK.slug}`);
     const again = page.getByRole('button', { name: 'Try again' });
     await expect(again).toBeVisible({ timeout: 20_000 });
-    up = true;
+    // While it's still down only the tap can clear the screen (in development React loads twice, and the
+    // second load could get through and take the button away). The try it starts then finds the site up.
     await again.click();
+    await expect(again).toBeHidden();
+    up = true;
     await expect(ripButton(page)).toBeEnabled();
     await expect(page.getByText('$100.00').first()).toBeVisible();
   });

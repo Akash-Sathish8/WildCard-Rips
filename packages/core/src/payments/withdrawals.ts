@@ -280,11 +280,16 @@ async function ownerDeleted(tx: Tx, userId: string): Promise<boolean> {
   return Boolean(u?.deletedAt);
 }
 
+/** Written in the transaction that moves the money back, and only by the call that moves it (not a repeat). */
+interface WithMoney {
+  withMoney?: (tx: Tx) => Promise<void>;
+}
+
 /**
  * Ops: refuse the payout. The money goes back to the user's balance, or, when the account was
  * deleted meanwhile, to platform revenue like the rest of its balance.
  */
-export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: { duringSend?: boolean } = {}): Promise<WithdrawalRow> {
+export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: { duringSend?: boolean } & WithMoney = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'rejected') return row;
@@ -303,6 +308,7 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.rejected', entityType: 'withdrawal', entityId: id, reason });
+    await opts.withMoney?.(tx);
     return updated!;
   });
 }
@@ -312,7 +318,7 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
  * back to the user's balance (key `withdrawal:<id>:returned`), or to platform revenue if the
  * account was deleted, and the withdrawal becomes 'returned'. Safe to repeat.
  */
-export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string): Promise<WithdrawalRow> {
+export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: WithMoney = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'returned') return row;
@@ -328,6 +334,7 @@ export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: 
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.returned', entityType: 'withdrawal', entityId: id, reason, after: { forfeited: deleted } });
+    await opts.withMoney?.(tx);
     return updated!;
   });
 }

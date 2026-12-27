@@ -156,4 +156,89 @@ describe('Alert emails', () => {
       console.log = log;
     }
   });
+
+  it('failed deliveries do not consume hourly email or SMS throttle caps, and throttling is not counted as failure', async () => {
+    const sent: { to: string; subject: string }[] = [];
+    let fail = true;
+    const t = 10_000_000;
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      if (fail) return new Response('upstream error', { status: 500 });
+      const b = JSON.parse(String(init.body));
+      sent.push({ to: b.to[0], subject: b.subject });
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    const [origErr, origWarn] = [console.error, console.warn];
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      const sink = emailAlerts('key', 'from@x', 'ops@x', doFetch, () => t, { smsTo: '5550001111@vtext.com' });
+      // Outage: 40 routine warnings fail. None may be recorded as sent in throttle state.
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR; i++) {
+        expect(await sink.sendDelivered({ severity: 'warning', code: 'PRICE_FEED', message: `fail ${i}` })).toBe(false);
+      }
+      // Outage also hits critical alerts (email + SMS): failed SMS must not burn per-code SMS cap.
+      for (let i = 0; i < ALERT_TEXTS_PER_CODE_PER_HOUR; i++) {
+        expect(await sink.sendDelivered({ severity: 'critical', code: 'LEDGER_DRIFT', message: `fail ${i}` })).toBe(false);
+      }
+      expect(sent).toEqual([]);
+
+      // Resend recovers: all 40 routine emails still go out (not throttled by earlier failures).
+      fail = false;
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR; i++) {
+        expect(await sink.sendDelivered({ severity: 'warning', code: 'PRICE_FEED', message: `ok ${i}` })).toBe(true);
+      }
+      expect(sent.filter((m) => m.to === 'ops@x')).toHaveLength(ALERT_EMAILS_PER_HOUR);
+
+      // SMS still has full per-code budget after earlier SMS failures.
+      expect(await sink.sendDelivered({ severity: 'critical', code: 'LEDGER_DRIFT', message: 'recovered' })).toBe(true);
+      expect(sent.filter((m) => m.to === '5550001111@vtext.com')).toHaveLength(1);
+
+      // Routine alert #41 hits the hourly cap (throttled): NOT counted as delivery failure!
+      // If ALERTS_SUPPRESSED notice itself fails, it is retried on the next throttled alert.
+      fail = true;
+      expect(await sink.sendDelivered({ severity: 'warning', code: 'PRICE_FEED', message: 'throttled 1' })).toBe(true);
+      fail = false;
+      expect(await sink.sendDelivered({ severity: 'warning', code: 'PRICE_FEED', message: 'throttled 2' })).toBe(true);
+      expect(sent.filter((m) => m.to === 'ops@x').at(-1)!.subject).toContain('ALERTS_SUPPRESSED');
+      // Subsequent throttled alert returns true without sending another notice.
+      const beforeCount = sent.length;
+      expect(await sink.sendDelivered({ severity: 'warning', code: 'PRICE_FEED', message: 'throttled 3' })).toBe(true);
+      expect(sent).toHaveLength(beforeCount);
+    } finally {
+      console.error = origErr;
+      console.warn = origWarn;
+    }
+  });
+
+  it('parallel alerts enforce the hourly email and SMS caps (never sending 200 against a cap of 40)', async () => {
+    const sent: { to: string; subject: string }[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      await new Promise((r) => setTimeout(r, 1));
+      const b = JSON.parse(String(init.body));
+      sent.push({ to: b.to[0], subject: b.subject });
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    const [origWarn, origLog] = [console.warn, console.log];
+    console.warn = () => {};
+    console.log = () => {};
+    try {
+      const sink = emailAlerts('key', 'from@x', 'ops@x', doFetch, () => 20_000_000, { smsTo: '5550001111@vtext.com' });
+      const emailResults = await Promise.all(
+        Array.from({ length: 200 }, (_, i) => sink.sendDelivered({ severity: 'warning', code: 'PRICE_FEED', message: `burst ${i}` })),
+      );
+      expect(emailResults.every(Boolean)).toBe(true);
+      const opsEmails = sent.filter((m) => m.to === 'ops@x');
+      expect(opsEmails).toHaveLength(ALERT_EMAILS_PER_HOUR + 1);
+      expect(opsEmails.filter((m) => m.subject.includes('ALERTS_SUPPRESSED'))).toHaveLength(1);
+
+      sent.length = 0;
+      await Promise.all(
+        Array.from({ length: 20 }, (_, i) => sink.sendDelivered({ severity: 'critical', code: 'PAYOUT_STUCK', message: `sms burst ${i}` })),
+      );
+      expect(sent.filter((m) => m.to === '5550001111@vtext.com')).toHaveLength(ALERT_TEXTS_PER_CODE_PER_HOUR);
+    } finally {
+      console.warn = origWarn;
+      console.log = origLog;
+    }
+  });
 });

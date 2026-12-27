@@ -28,7 +28,7 @@ import { dbPayoutMethodStore, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
-import { fakePayments, headerGeoProvider, noPayments, noticeEmail, type AccountNotice } from '../src/providers';
+import { ALERT_EMAILS_PER_HOUR, emailAlerts, fakePayments, headerGeoProvider, noPayments, noticeEmail, type AccountNotice } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -1433,5 +1433,156 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
 
   it('ignores an identity webhook for a check it does not know', async () => {
     expect((await identityWebhook('idpf_unknown')).statusCode).toBe(200);
+  });
+
+  it('retries failed ops alerts under real emailAlerts without double-sending or breaking payout settlement', async () => {
+    await settleEarlierPayouts();
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const [origErr, origWarn] = [console.error, console.warn];
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      // 1. watchShipments: Resend 500 does NOT mark SHIPMENTS_WAITING sent; retries until 200, then deduplicates across concurrent ticks.
+      const shipTok = await signIn(closed, 'ship-retry@example.com');
+      await completeProfile(closed, shipTok);
+      await deposit(closed, shipTok, 5000);
+      const pullId = await buy(closed, shipTok, cheapPack);
+      await ship(closed, shipTok, pullId);
+
+      let resendFail = true;
+      const delivered: string[] = [];
+      let clockMs = Date.now() + 25 * 3_600_000;
+      const makeSink = () =>
+        emailAlerts(
+          'key',
+          'from@x',
+          'ops@x',
+          (async (_url: string, init: RequestInit) => {
+            if (resendFail) return new Response('resend down', { status: 500 });
+            delivered.push(JSON.parse(String(init.body)).subject);
+            return new Response('{}', { status: 200 });
+          }) as typeof fetch,
+          () => clockMs,
+        );
+      const shipSink = makeSink();
+      const shipCtx = (): CoreContext => ({ ...ctx, alerts: shipSink, now: () => new Date(clockMs) });
+
+      await watchShipments(shipCtx(), quiet);
+      expect(delivered).toEqual([]);
+
+      resendFail = false;
+      // Concurrent/duplicate ticks once Resend recovers: only ONE email goes out.
+      await Promise.all([watchShipments(shipCtx(), quiet), watchShipments(shipCtx(), quiet), watchShipments(shipCtx(), quiet)]);
+      expect(delivered.filter((s) => s.includes('SHIPMENTS_WAITING'))).toHaveLength(1);
+
+      // Throttled SHIPMENTS_WAITING (after 40 routine warnings hit hourly cap) is NOT counted as failure (reminder stays set).
+      clockMs += 25 * 3_600_000;
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR; i++) await shipSink.send({ severity: 'warning', code: 'PRICE_FEED', message: `r ${i}` });
+      const beforeThrottle = delivered.length;
+      await watchShipments(shipCtx(), quiet);
+      // Only ALERTS_SUPPRESSED goes out; reminder stays set so next tick inside the same hour does not re-attempt.
+      expect(delivered.slice(beforeThrottle).every((s) => s.includes('ALERTS_SUPPRESSED'))).toBe(true);
+      const afterThrottle = delivered.length;
+      await watchShipments(shipCtx(), quiet);
+      expect(delivered).toHaveLength(afterThrottle);
+
+      // 2. watchSentPayouts: WITHDRAWALS_LATE and WITHDRAWAL_PAYOUT_STATUS_UNKNOWN retry after Resend 500 until delivered.
+      delivered.length = 0;
+      resendFail = true;
+      const wLate = await waitingWithdrawal();
+      clockMs = Date.now() + 120_000;
+      await retryWithdrawalPayouts({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(clockMs) }, payouts, quiet);
+      const latePayout = payoutFor(wLate.id);
+      Object.assign(latePayout, { status: 'in_transit', estimated_arrival_start: new Date(clockMs - 3 * 24 * 3_600_000).toISOString(), estimated_arrival_end: new Date(clockMs - 2 * 24 * 3_600_000).toISOString() });
+      const payoutSink = makeSink();
+      const payoutCtx = (offsetMin = 0): CoreContext => ({ ...ctx, alerts: payoutSink, now: () => new Date(clockMs + offsetMin * 60_000) });
+
+      await watchSentPayouts(payoutCtx(6), payouts, quiet, { all: true });
+      expect(delivered).toEqual([]);
+      resendFail = false;
+      await Promise.all([watchSentPayouts(payoutCtx(11), payouts, quiet, { all: true }), watchSentPayouts(payoutCtx(11), payouts, quiet, { all: true })]);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_LATE'))).toHaveLength(1);
+
+      // Unknown payout status also retries after Resend 500 until delivered, then deduplicates.
+      delivered.length = 0;
+      resendFail = true;
+      Object.assign(latePayout, { status: 'held_for_review', status_detail: null });
+      await watchSentPayouts(payoutCtx(16), payouts, quiet, { all: true });
+      expect(delivered).toEqual([]);
+      resendFail = false;
+      await watchSentPayouts(payoutCtx(21), payouts, quiet, { all: true });
+      await watchSentPayouts(payoutCtx(26), payouts, quiet, { all: true });
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_STATUS_UNKNOWN'))).toHaveLength(1);
+
+      // 3. Bounced payout money/ledger settlement is unaffected when alerting fails (both Resend 500 and throwing sink).
+      const wBounce = await waitingWithdrawal();
+      await retryWithdrawalPayouts({ ...ctx, now: () => new Date(clockMs + 30 * 60_000) }, payouts, quiet);
+      const balBefore = await balanceOf(wBounce.token);
+      Object.assign(payoutFor(wBounce.id), { status: 'failed', failure: { code: 'account_closed', message: 'Account closed' } });
+      const throwingCtx: CoreContext = {
+        ...ctx,
+        alerts: { async send() { throw new Error('alert provider crashed'); } },
+        now: () => new Date(clockMs + 36 * 60_000),
+      };
+      const bounceReport = await watchSentPayouts(throwingCtx, payouts, quiet, { all: true });
+      expect(bounceReport).toMatchObject({ bounced: 1, failed: 0 });
+      expect(await balanceOf(wBounce.token)).toBe(balBefore + 1000n);
+      expect((await rowOf(wBounce.id)).status).toBe('returned');
+      expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+
+      // The failed WITHDRAWAL_RETURNED alert is retried on the next watchSentPayouts tick even though the withdrawal is already closed, and only sent once.
+      delivered.length = 0;
+      resendFail = false;
+      await Promise.all([watchSentPayouts(payoutCtx(41), payouts, quiet, { all: true }), watchSentPayouts(payoutCtx(41), payouts, quiet, { all: true })]);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
+      await watchSentPayouts(payoutCtx(46), payouts, quiet, { all: true });
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
+
+      // 4. payouts.ts: PAYOUTS_SHORT_OF_FUNDS, WITHDRAWAL_PAYOUT_ERROR, and WITHDRAWALS_NOT_PAID retry after Resend 500 until delivered.
+      delivered.length = 0;
+      resendFail = true;
+      const wShort = await waitingWithdrawal();
+      available = '0.0';
+      const shortSink = makeSink();
+      const shortCtx = (min: number): CoreContext => ({ ...ctx, alerts: shortSink, now: () => new Date(Date.now() + min * 60_000) });
+      // Tick 1 (25h later, past waitingWithdrawal()'s own initial alert): Resend 500 must NOT mark either reminder sent.
+      await retryWithdrawalPayouts(shortCtx(25 * 60), payouts, quiet);
+      expect(delivered).toEqual([]);
+      // Tick 2 (5 min later): Resend recovers -> BOTH PAYOUTS_SHORT_OF_FUNDS and WITHDRAWALS_NOT_PAID are delivered once.
+      resendFail = false;
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 5), payouts, quiet);
+      expect(delivered.filter((s) => s.includes('PAYOUTS_SHORT_OF_FUNDS'))).toHaveLength(1);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_NOT_PAID'))).toHaveLength(1);
+      // Tick 3 (5 min later): reminders stay set, neither duplicates.
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 10), payouts, quiet);
+      expect(delivered.filter((s) => s.includes('PAYOUTS_SHORT_OF_FUNDS'))).toHaveLength(1);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_NOT_PAID'))).toHaveLength(1);
+
+      // WITHDRAWAL_PAYOUT_ERROR also retries after Resend 500 until delivered, then deduplicates.
+      delivered.length = 0;
+      available = '1000.00';
+      resendFail = true;
+      const failingPayouts: PayoutsProvider = Object.assign(Object.create(payouts), {
+        sendPayout: async () => { throw new Error('whop 503'); },
+      });
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 12), failingPayouts, quiet);
+      expect(delivered).toEqual([]);
+      resendFail = false;
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 23), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(1);
+      // 22 min after first failure it escalates to critical once, then deduplicates on the next tick.
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 34), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(2);
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 45), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(2);
+      // Clean up wShort so later tests see a clean state.
+      available = '1000.00';
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 56), payouts, quiet);
+      expect((await rowOf(wShort.id)).status).toBe('paid');
+    } finally {
+      console.error = origErr;
+      console.warn = origWarn;
+    }
   });
 });

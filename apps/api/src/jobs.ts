@@ -21,22 +21,51 @@ import {
   repriceAndRebalance,
   skuFeed,
   type Actor,
-  type Alert,
   type AlertSink,
   type CoreContext,
   type PackDrift,
   type PriceFeed,
   type RebalanceReport,
 } from '@rip/core';
-import type { DeliverableAlertSink } from './providers';
-import { forgetReminders, ONCE_MS, reminderDue } from './reminders';
+import { ONCE_MS, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
-async function sendAlertDelivered(alerts: AlertSink, alert: Alert): Promise<boolean> {
-  if ('sendDelivered' in alerts && typeof (alerts as DeliverableAlertSink).sendDelivered === 'function') {
-    return (alerts as DeliverableAlertSink).sendDelivered(alert);
-  }
-  await alerts.send(alert);
-  return true;
+/**
+ * One part of the jobs tick. Its failure doesn't stop the rest, and is logged; failing three ticks
+ * running (15 minutes) tells ops, and again hourly while it keeps failing. If delivering the
+ * `JOBS_FAILING` alert fails, it is retried on the next failing tick instead of waiting an hour.
+ */
+export function createJobStepRunner(
+  alerts: AlertSink,
+  log: { error: (obj: object, msg: string) => void },
+): (name: string, run: () => Promise<unknown>) => Promise<void> {
+  const failures = new Map<string, number>();
+  const lastAlertedAt = new Map<string, number>();
+  return async (name, run) => {
+    try {
+      await run();
+      failures.delete(name);
+      lastAlertedAt.delete(name);
+    } catch (err) {
+      const n = (failures.get(name) ?? 0) + 1;
+      failures.set(name, n);
+      log.error({ err, step: name, failures: n }, 'job tick step failed');
+      const last = lastAlertedAt.get(name);
+      if (n >= 3 && (last === undefined || n - last >= 12)) {
+        const message = err instanceof Error ? err.message : String(err);
+        const delivered = await sendAlertSafely(
+          alerts,
+          {
+            severity: 'critical',
+            code: 'JOBS_FAILING',
+            message: `The jobs tick's ${name} has failed ${n} times in a row (every 5 minutes): ${message.slice(0, 300)}`,
+            data: { step: name, failures: n },
+          },
+          (alertErr) => log.error({ err: alertErr, step: name }, 'could not send JOBS_FAILING alert'),
+        );
+        if (delivered) lastAlertedAt.set(name, n);
+      }
+    }
+  };
 }
 
 const ACTOR: Actor = { type: 'system', name: 'reprice' };
@@ -162,19 +191,29 @@ export async function runTick(
   if (!lease) return { resumed, drifted, soldOutWins, daily: { ran: false } };
   try {
     // Prices must move with the supplier every day: no feed is never silent.
-    if (!feed) await ctx.alerts.send({ severity: 'warning', code: 'prices_not_refreshed', message: 'No PRICE_FEED is set, so bottle prices were not refreshed today (odds were re-solved on current prices). Set it to the supplier feed: docs/fragrance-prices.md.' });
+    if (!feed) {
+      await sendAlertSafely(
+        ctx.alerts,
+        { severity: 'warning', code: 'prices_not_refreshed', message: 'No PRICE_FEED is set, so bottle prices were not refreshed today (odds were re-solved on current prices). Set it to the supplier feed: docs/fragrance-prices.md.' },
+        () => undefined,
+      );
+    }
     const rows = feed ? await feed.load() : null;
     const report = await repriceAndRebalance(ctx, ACTOR, { feed: feed && rows ? { name: feed.name, rows, categories: feed.categories } : null });
     // An abort is a data problem (the feed covers too little, bottles aren't linked): retrying won't help, and it already alerted.
     await finishLease(ctx, lease, report.aborted ? 'aborted' : 'succeeded', report, report.aborted);
     const summary = summarize(report);
-    if (summary.changed) await ctx.alerts.send({ severity: 'warning', code: 'daily_reprice', message: summary.text });
+    if (summary.changed) await sendAlertSafely(ctx.alerts, { severity: 'warning', code: 'daily_reprice', message: summary.text }, () => undefined);
     await checkStoreCheck(ctx);
     return { resumed, drifted, soldOutWins, daily: { ran: true, report } };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
-    await ctx.alerts.send({ severity: 'critical', code: 'daily_reprice_failed', message: `The daily reprice failed (it retries every 5 minutes, up to ${MAX_ATTEMPTS} times a day): ${message}` });
+    await sendAlertSafely(
+      ctx.alerts,
+      { severity: 'critical', code: 'daily_reprice_failed', message: `The daily reprice failed (it retries every 5 minutes, up to ${MAX_ATTEMPTS} times a day): ${message}` },
+      () => undefined,
+    );
     return { resumed, drifted, soldOutWins, daily: { ran: true, error: message } };
   }
 }
@@ -266,28 +305,22 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
       due.length === 1
         ? `Sold-out or stale-stock win needs manual sourcing: ${due[0]!.title} (${REASON_LABEL[due[0]!.reason]})`
         : `${due.length} sold-out or stale-stock wins need manual sourcing`;
-    try {
-      const delivered = await sendAlertDelivered(ctx.alerts, {
-        severity: 'warning',
-        code: 'SOLD_OUT_WIN',
-        message,
-        data: {
-          flags: due.map(({ location: _loc, ...rest }) => rest),
-        },
-        text: [
-          `${message}.`,
-          'Policy: source the won product from another site and ship it (no wallet credit or substitute).',
-          '',
-          ...lines,
-          '',
-          ...(hasShip ? ['Addresses: ops ship:list', 'When it ships: ops ship:mark <id> <carrier> <tracking number>'] : ['If the player requests shipping, buy it elsewhere and run ops ship:mark <id> <carrier> <tracking number>.']),
-        ].join('\n'),
-      });
-      if (!delivered) await forgetReminders(ctx.db, told, now).catch(() => undefined);
-    } catch (err) {
-      await forgetReminders(ctx.db, told, now).catch(() => undefined);
-      throw err;
-    }
+    await sendReminderAlert(ctx.db, ctx.alerts, told, now, {
+      severity: 'warning',
+      code: 'SOLD_OUT_WIN',
+      message,
+      data: {
+        flags: due.map(({ location: _loc, ...rest }) => rest),
+      },
+      text: [
+        `${message}.`,
+        'Policy: source the won product from another site and ship it (no wallet credit or substitute).',
+        '',
+        ...lines,
+        '',
+        ...(hasShip ? ['Addresses: ops ship:list', 'When it ships: ops ship:mark <id> <carrier> <tracking number>'] : ['If the player requests shipping, buy it elsewhere and run ops ship:mark <id> <carrier> <tracking number>.']),
+      ].join('\n'),
+    });
   }
 
   return flags.map(({ location: _loc, ...rest }) => rest);
@@ -313,11 +346,15 @@ async function checkStoreCheck(ctx: CoreContext) {
   const staleStores = new Set(stale.map((s) => `store-check:${s.store}`));
   if (stale.length) {
     const all = stale.length === rows.length;
-    await ctx.alerts.send({
-      severity: 'warning',
-      code: 'store_check_stale',
-      message: `${all ? "The store check hasn't run" : "The store check can't read " + stale.map((s) => s.store).join(', ')} for two evenings or more (last read: ${stale.map((s) => `${s.store} ${s.last.toISOString().slice(0, 10)}`).join(', ')}). Prices don't move and wins of their products are flagged for manual sourcing until it does. ${all ? 'Run it on the Mac' : 'Look at the run log on the Mac'}: docs/stock-check.md.`,
-    });
+    await sendAlertSafely(
+      ctx.alerts,
+      {
+        severity: 'warning',
+        code: 'store_check_stale',
+        message: `${all ? "The store check hasn't run" : "The store check can't read " + stale.map((s) => s.store).join(', ')} for two evenings or more (last read: ${stale.map((s) => `${s.store} ${s.last.toISOString().slice(0, 10)}`).join(', ')}). Prices don't move and wins of their products are flagged for manual sourcing until it does. ${all ? 'Run it on the Mac' : 'Look at the run log on the Mac'}: docs/stock-check.md.`,
+      },
+      () => undefined,
+    );
   }
 
   // Products whose individual reading went stale in a store that otherwise ran cleanly.
@@ -333,12 +370,16 @@ async function checkStoreCheck(ctx: CoreContext) {
       .slice(0, 10)
       .map((r) => `${r.productKey} (${r.source.slice('store-check:'.length)} ${new Date(r.asOf).toISOString().slice(0, 10)})`)
       .join(', ');
-    await ctx.alerts.send({
-      severity: 'warning',
-      code: 'store_check_stale_products',
-      message: `${staleProducts.length} store-check ${staleProducts.length === 1 ? 'product has' : 'products have'} stale readings (3+ days old): ${listed}${staleProducts.length > 10 ? `, and ${staleProducts.length - 10} more` : ''}. They stay winnable and wins are flagged for manual sourcing: docs/stock-check.md.`,
-      data: { products: staleProducts.map((r) => ({ productKey: r.productKey, source: r.source, asOf: new Date(r.asOf).toISOString().slice(0, 10) })) },
-    });
+    await sendAlertSafely(
+      ctx.alerts,
+      {
+        severity: 'warning',
+        code: 'store_check_stale_products',
+        message: `${staleProducts.length} store-check ${staleProducts.length === 1 ? 'product has' : 'products have'} stale readings (3+ days old): ${listed}${staleProducts.length > 10 ? `, and ${staleProducts.length - 10} more` : ''}. They stay winnable and wins are flagged for manual sourcing: docs/stock-check.md.`,
+        data: { products: staleProducts.map((r) => ({ productKey: r.productKey, source: r.source, asOf: new Date(r.asOf).toISOString().slice(0, 10) })) },
+      },
+      () => undefined,
+    );
   }
 }
 
@@ -377,28 +418,60 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
   return { changed, text: lines.join('\n') };
 }
 
+const ledgerDriftToldKey = (runDate: string) => `ledger_drift_told:${runDate}`;
+
+async function sendLedgerDriftAlert(ctx: CoreContext, runDate: string, now: Date, problems: string[]): Promise<void> {
+  const key = ledgerDriftToldKey(runDate);
+  if (!(await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined))) return;
+  await sendReminderAlert(
+    ctx.db,
+    ctx.alerts,
+    [key],
+    now,
+    { severity: 'critical', code: 'LEDGER_DRIFT', message: `The ledger check failed: ${problems.join('; ')}. Look before anything else.`, data: { problems } },
+    () => undefined,
+  );
+}
+
 /**
  * Once a day, after `hourUtc`: recompute the ledger's invariants from every entry (balances equal
  * their entries, every transaction balances, nobody overdrawn). A failure means money moved wrongly
- * somewhere: ops must look before anything else.
+ * somewhere: ops must look before anything else. Failed LEDGER_DRIFT alert deliveries retry on
+ * subsequent ticks via `alert_reminders` without re-running `verify()` or hitting `MAX_ATTEMPTS`.
  */
 export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ ok: boolean; problems: string[]; ms: number }>, hourUtc = 9): Promise<{ ran: boolean; ok?: boolean }> {
   const now = ctx.now();
   if (now.getUTCHours() < hourUtc) return { ran: false };
-  const lease = await takeLease(ctx, 'db_verify', now.toISOString().slice(0, 10));
-  if (!lease) return { ran: false };
+  const runDate = now.toISOString().slice(0, 10);
+  const lease = await takeLease(ctx, 'db_verify', runDate);
+  if (!lease) {
+    // If today's audit already finished with drift but LEDGER_DRIFT failed to deliver, retry alerting.
+    const [existing] = await ctx.db
+      .select({ status: schema.jobRuns.status, error: schema.jobRuns.error, report: schema.jobRuns.report })
+      .from(schema.jobRuns)
+      .where(and(eq(schema.jobRuns.job, 'db_verify'), sql`${schema.jobRuns.runDate} = ${runDate}::date`))
+      .limit(1);
+    if (existing?.status === 'succeeded' && existing.error) {
+      const stored = (existing.report as { problems?: unknown } | null)?.problems;
+      const problems = Array.isArray(stored) && stored.every((p): p is string => typeof p === 'string') ? stored : [existing.error];
+      await sendLedgerDriftAlert(ctx, runDate, now, problems);
+    }
+    return { ran: false };
+  }
   try {
     const r = await verify();
     await finishLease(ctx, lease, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : r.problems.join('; ').slice(0, 1000));
-    if (!r.ok) {
-      await ctx.alerts.send({ severity: 'critical', code: 'LEDGER_DRIFT', message: `The ledger check failed: ${r.problems.join('; ')}. Look before anything else.`, data: { problems: r.problems } });
-    }
+    if (!r.ok) await sendLedgerDriftAlert(ctx, runDate, now, r.problems);
     return { ran: true, ok: r.ok };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
     // A check that can't run is not a check that passed (it used to fail without a word).
-    await ctx.alerts.send({ severity: 'warning', code: 'LEDGER_CHECK_FAILED', message: `The daily ledger check could not run: ${message.slice(0, 300)}. It tries again on a later tick; ops db:verify runs it by hand.`, data: { error: message.slice(0, 1000) } });
+    await sendAlertSafely(
+      ctx.alerts,
+      { severity: 'warning', code: 'LEDGER_CHECK_FAILED', message: `The daily ledger check could not run: ${message.slice(0, 300)}. It tries again on a later tick; ops db:verify runs it by hand.`, data: { error: message.slice(0, 1000) } },
+      () => undefined,
+    );
     return { ran: true, ok: false };
   }
 }
@@ -420,7 +493,7 @@ export async function runMaintenanceTick(ctx: CoreContext, hourUtc: number): Pro
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
-    await ctx.alerts.send({ severity: 'warning', code: 'maintenance_failed', message: `The nightly housekeeping failed; the next tick retries: ${message}` });
+    await sendAlertSafely(ctx.alerts, { severity: 'warning', code: 'maintenance_failed', message: `The nightly housekeeping failed; the next tick retries: ${message}` }, () => undefined);
     return { ran: true };
   }
 }

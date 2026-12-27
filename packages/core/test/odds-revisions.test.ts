@@ -4,7 +4,9 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { sql } from 'drizzle-orm';
+import { inTransaction, rawAll, schema } from '@rip/db';
+import { lockUserCash } from '../src/ledger/ledger';
 import {
   getPackDetail,
   getPullView,
@@ -251,6 +253,50 @@ describe('odds revisions', () => {
     expect(revisions[0]).toMatchObject({ revision: 1, cause: 'purchase', status: 'active' });
     expect(rebuilt(revisions[0]!)).toEqual(shownNow);
     for (const r of results) expect((await pullRow(r.pullId)).oddsRevisionId).toBe(revisions[0]!.id);
+  });
+
+  it('a purchase that was in progress while an item changed does not put the old offer back', async () => {
+    const { ids, packId } = await keyedPack();
+    const [slow, quick] = await Promise.all([createUser(env, 10_000n), createUser(env, 10_000n)]);
+    const before = await latest(packId);
+
+    // Hold the slow buyer's cash row, so their purchase stops after reading the pool and before the draw.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let held!: () => void;
+    const holding = new Promise<void>((r) => (held = r));
+    const holder = inTransaction(env.ctx.db, async (tx) => {
+      await lockUserCash(tx, slow);
+      held();
+      await released;
+    });
+    await holding;
+    const slowBuy = buy(slow, packId);
+    try {
+      for (let i = 0; ; i++) {
+        const [w] = await rawAll<{ n: number }>(env.ctx.db, sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock'`);
+        if (w!.n > 0) break;
+        if (i > 200) throw new Error('the slow purchase never reached the cash lock');
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      // The item is renamed, and another buyer buys the renamed offer: that is the newest revision.
+      await env.ctx.db.update(schema.items).set({ title: 'Renamed while buying' }).where(eq(schema.items.id, ids[0]!));
+      await buy(quick, packId);
+    } finally {
+      release();
+      await holder;
+    }
+    const slowPull = await slowBuy;
+
+    const revisions = await listOddsRevisions(env.ctx.db, packId);
+    expect(revisions).toHaveLength(before.revision + 1);
+    const newest = revisions.at(-1)!;
+    expect(newest.entries.find((e) => e.itemId === ids[0])!.title).toBe('Renamed while buying');
+    expect(rebuilt(newest)).toEqual(await live(packId));
+    // The slow buyer still bought the offer they were shown.
+    expect((await pullRow(slowPull.pullId)).oddsRevisionId).toBe(before.id);
+    await rotateSeed(env.ctx, slow);
+    await expectVerifies(slowPull.pullId, slow);
   });
 
   it('changes nothing about the draw: the stored pool hash is the one the revision gives, and every pull verifies', async () => {

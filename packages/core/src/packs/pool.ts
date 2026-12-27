@@ -103,7 +103,9 @@ export async function applyEvGuard(
   const failure = firstLevelFailure(pack, pool);
   const check = failure?.check ?? checkEvBand(pack, pool);
   if (!failure || pack.status !== 'active') {
-    await recordOddsRevision(tx, pack, pool, trigger, now);
+    // After a pull the pool is the one read before the draw, and the purchase already recorded it.
+    // An item can have changed since: recording again here would put the old offer back on top.
+    if (trigger !== 'pull') await recordOddsRevision(tx, pack, pool, trigger, now);
     return { check, alert: null };
   }
   const reason = describeEvFailure(failure.check, failure.level);

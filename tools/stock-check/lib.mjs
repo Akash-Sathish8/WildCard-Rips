@@ -215,7 +215,7 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
   for (const [retailer, s] of Object.entries(stores)) {
     if (fixed.includes(retailer)) continue;
     s.trusted = s.products > 0 && s.read / s.products >= MIN_READ_SHARE;
-    s.stockTrusted = s.trusted && s.soldOut / Math.max(1, s.read) <= MAX_SOLD_OUT_SHARE;
+    s.stockTrusted = s.trusted && (s.soldOut + s.notFound) / Math.max(1, s.read + s.notFound) <= MAX_SOLD_OUT_SHARE;
   }
 
   const rows = [];
@@ -234,9 +234,10 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
       if (entry.inStock === true && before?.inStock === false) changes.back.push(p.key);
       const was = before?.regularCents ?? p.valueCents;
       if (Math.abs(entry.regularCents - was) >= 100) changes.prices.push({ key: p.key, from: was, to: entry.regularCents });
-    } else if (r?.status === 'notfound' && s.trusted) {
-      // The store has no page for it any more: keep its last price and read date so it stays
-      // winnable without shifting odds, and mark inStock=false immediately so wins are flagged.
+    } else if (r?.status === 'notfound' && s.stockTrusted) {
+      // The store has no page for it any more (and its stock readings passed validation): keep its
+      // last price and read date so it stays winnable without shifting odds, and mark inStock=false
+      // immediately so wins are flagged.
       const base = before ?? { regularCents: p.valueCents, currentCents: p.valueCents, inStock: null, readAt: now.toISOString() };
       entry = { ...base, inStock: false };
       if (before?.inStock !== false) changes.soldOut.push(p.key);

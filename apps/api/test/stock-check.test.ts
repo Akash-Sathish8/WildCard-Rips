@@ -231,6 +231,19 @@ describe('the feed', () => {
     const back = buildFeed({ products: many, reads: { ...reads, p0: ok(1500, true) }, state: next, today });
     expect(back.rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1500, inStock: true, asOf: '2026-12-20' });
     expect(back.changes.back).toEqual(['p0']);
+
+    // Missing pages count toward MAX_SOLD_OUT_SHARE and do not mark sold out when stockTrusted is false.
+    const badStockReads: Record<string, Read> = {
+      ...Object.fromEntries(many.slice(0, 7).map((p, i) => [p.key, ok(1000, i >= 3)])),
+      p7: { status: 'notfound', why: '404' },
+      p8: { status: 'notfound', why: '404' },
+      p9: { status: 'notfound', why: '404' },
+    };
+    const badState = Object.fromEntries(many.map((p) => [p.key, { regularCents: 1000, currentCents: 1000, inStock: true, readAt: '2026-12-19T23:00:00Z' }]));
+    const rejected = buildFeed({ products: many, reads: badStockReads, state: badState, today });
+    expect(rejected.stores.lego).toMatchObject({ trusted: true, stockTrusted: false });
+    expect(rejected.rows.find((r) => r.key === 'p7')).toMatchObject({ inStock: true, asOf: '2026-12-19' });
+    expect(rejected.changes.soldOut).toEqual([]);
   });
 
   it("keeps every reading of a store it couldn't read, however old, dated when it was read", () => {

@@ -21,6 +21,7 @@ import {
   formatUsd,
   repriceAndRebalance,
   skuFeed,
+  STORE_CHECK_STALE_MS,
   type Actor,
   type AlertSink,
   type CoreContext,
@@ -221,7 +222,7 @@ export async function runTick(
 
 /** The store check (tools/stock-check) runs on a Mac each evening: a store whose newest reading is
  * this old was missed two evenings running (the check stopped, or that store blocks it). */
-export const STORE_CHECK_STALE_MS = 3 * 24 * 60 * 60 * 1000;
+export { STORE_CHECK_STALE_MS };
 
 const SOLD_OUT_WIN_LISTED = 20;
 const REASON_LABEL: Record<SoldOutWinReason, string> = {

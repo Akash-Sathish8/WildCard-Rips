@@ -6,6 +6,7 @@ import {
   DRIFT_ALERT_BPS,
   FeedError,
   MAX_EV_BPS,
+  STORE_CHECK_STALE_MS,
   SOLVE_TOLERANCE_BPS,
   VOLATILITIES,
   bandFor,
@@ -395,6 +396,26 @@ describe('repriceAndRebalance', () => {
       await repriceAndRebalance(env.ctx, env.admin, { feed, acceptMoves: true });
       expect((await entryOf(packId, ids[4]!)).status).toBe('active');
       expect((await itemOf(ids[4]!)).fmvCents).toBe(storeCents);
+    });
+
+    it('a store-check reading over 3 days old does not bring it back on a run with no feed; a fresh one does', async () => {
+      const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+      await removeAsSoldOut(packId, ids[3]!);
+      const now = env.ctx.now();
+      const price = { productKey: 'k3', retailCents: 1500n, costCents: null, inStock: false, source: 'store-check:target' };
+      await env.ctx.db.insert(schema.productPrices).values({ ...price, asOf: new Date(now.getTime() - STORE_CHECK_STALE_MS) });
+      await env.ctx.db.update(schema.packs).set({ status: 'paused', pausedBy: 'ev_guard', pausedReason: 'ev_guard:below_band' }).where(eq(schema.packs.id, packId));
+      for (const opts of [{ feed: null, onlyAutoPaused: true }, { feed: null }, { feed: null, acceptMoves: true }]) {
+        const r = await repriceAndRebalance(env.ctx, env.admin, opts);
+        expect(r.packs.flatMap((p) => p.restored)).toEqual([]);
+        expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'removed', removedReason: 'out_of_stock' });
+      }
+      await expectOnTarget(packId);
+      // Read again inside 3 days: it comes back.
+      await env.ctx.db.update(schema.productPrices).set({ asOf: new Date(now.getTime() - STORE_CHECK_STALE_MS + 60_000) }).where(eq(schema.productPrices.productKey, 'k3'));
+      const r = await repriceAndRebalance(env.ctx, env.admin, { feed: null });
+      expect(r.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);
+      await expectOnTarget(packId);
     });
 
     it('a store price that moved 50% or less does not stop it coming back on a run with no feed', async () => {

@@ -15,6 +15,8 @@ import type { FeedRow } from './feed';
 
 /** A price may move at most this much (in bps of the current value) in one run without review. */
 export const MAX_MOVE_BPS = 5_000;
+/** A store-check reading this old is not trusted (the evening check drops it from the feed too). */
+export const STORE_CHECK_STALE_MS = 3 * 24 * 60 * 60 * 1000;
 /** A feed must quote at least this share of the products in the packs, or the run aborts. */
 export const MIN_FEED_COVERAGE_BPS = 8_000;
 /**
@@ -393,7 +395,7 @@ async function rebalancePack(
   const soldOutKeys = feed ? [] : candidates.filter((c) => c.entryStatus === 'removed' && c.removedReason === 'out_of_stock' && c.productKey).map((c) => c.productKey!);
   const lastStorePrice = new Map(
     soldOutKeys.length
-      ? (await tx.select({ productKey: schema.productPrices.productKey, retailCents: schema.productPrices.retailCents }).from(schema.productPrices).where(inArray(schema.productPrices.productKey, soldOutKeys))).map((r) => [r.productKey, r.retailCents] as const)
+      ? (await tx.select({ productKey: schema.productPrices.productKey, retailCents: schema.productPrices.retailCents, source: schema.productPrices.source, asOf: schema.productPrices.asOf }).from(schema.productPrices).where(inArray(schema.productPrices.productKey, soldOutKeys))).map((r) => [r.productKey, r] as const)
       : [],
   );
 
@@ -421,10 +423,13 @@ async function rebalancePack(
       // back, and so does one an earlier run took out as sold out while it still has a price.
       // One whose store price has since moved too far from its value is held instead (accepting a
       // move needs a feed to price it from).
-      const storeCents = c.productKey ? lastStorePrice.get(c.productKey) : undefined;
-      const storeTarget = storeCents !== undefined && storeCents > 0n ? ceilToDollar(storeCents) : null;
+      const store = c.productKey ? lastStorePrice.get(c.productKey) : undefined;
+      const storeTarget = store && store.retailCents > 0n ? ceilToDollar(store.retailCents) : null;
+      // A store-check reading too old to trust doesn't bring it back: it waits for a feed.
+      const staleReading = !!store && store.source.startsWith('store-check:') && now.getTime() - new Date(store.asOf).getTime() >= STORE_CHECK_STALE_MS;
       if (c.entryStatus === 'active') want = 'active';
       else if (c.overrideCents !== null) want = 'active';
+      else if (c.removedReason === 'out_of_stock' && staleReading) want = 'out_of_stock';
       else if (c.removedReason === 'out_of_stock' && usablePrice && storeTarget !== null && movedTooFar(c.oracleCents, storeTarget)) {
         want = 'held';
         heldKeys.set(c.productKey!, { productKey: c.productKey!, fromCents: c.oracleCents!.toString(), toCents: storeTarget.toString() });

@@ -794,6 +794,38 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     await ledgerOk();
   });
 
+  it('refunded up to its pre-tax price and the webhook never came: the watch closes the deposit and tells ops, as the webhook does', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('100.00', [['rf_w1', '100.00']]);
+    const first = await depositWatch();
+    expect(first.alerts.map((a) => a.code)).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
+    expect(first.alerts[0]!.data).toMatchObject({ depositId, paymentId });
+    expect(first.out).toMatchObject({ seen: 0, credited: 0 });
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed', failureReason: 'Refunded at the processor before it was credited' });
+    // Told once: the next ticks, and a paid webhook arriving late, add nothing.
+    expect((await depositWatch()).alerts).toEqual([]);
+    sentAlerts.length = 0;
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(sentAlerts).toEqual([]);
+    expect(await balance(p)).toBe('0');
+    expect(await postings(depositId)).toEqual([]);
+    await ledgerOk();
+  });
+
+  it('refunded up to its pre-tax price, Whop not answering: the deposit stays open, ops are told, and the next tick closes it', async () => {
+    const { depositId } = await paidAndRefunded('100.00', [['rf_w2', '100.00']]);
+    const alerts: Alert[] = [];
+    const down = { ...whop, paymentRefundedCents: () => Promise.reject(new Error('Whop is not answering')) };
+    await creditMissedDeposits({ ...ctx, alerts: { send: (a) => void alerts.push(a) } }, down, quiet);
+    expect(alerts.map((a) => a.code)).toEqual(['DEPOSIT_PAID_NOT_CREDITED']);
+    expect(alerts[0]!.message).toContain('Whop is not answering');
+    expect(await deposit(depositId)).toMatchObject({ status: 'pending' });
+    const second = await depositWatch();
+    expect(second.alerts.map((a) => a.code)).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
+    expect(await postings(depositId)).toEqual([]);
+    await ledgerOk();
+  });
+
   it('ops deposit:credit credits what is left of an old payment and says so', async () => {
     const { p, depositId, paymentId } = await paidAndRefunded('25.50', [['rf_h1', '25.50']], 5 * 24 * 60);
     refundsAtWhop = [refund('rf_h1', paymentId, '25.50', 4 * 24 * 60)];

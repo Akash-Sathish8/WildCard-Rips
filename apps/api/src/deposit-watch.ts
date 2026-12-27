@@ -55,14 +55,49 @@ export interface DepositWatchResult {
   missed: string[];
 }
 
+/**
+ * Payments refunded up to the deposit's amount whose deposit is still open: the paid webhook never
+ * came (it closes such a deposit and tells ops). Done here through the same path, so ops hear of it
+ * without the webhook too: the refund may be short of the whole charge when tax was added on top.
+ * A deposit already closed or credited is left alone.
+ */
+async function closeRefundedAway(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, refundedAway: PaidPayment[]): Promise<void> {
+  if (refundedAway.length === 0) return;
+  const open = await ctx.db
+    .select({ id: schema.deposits.id, amountCents: schema.deposits.amountCents, userId: schema.deposits.userId })
+    .from(schema.deposits)
+    .where(and(inArray(schema.deposits.id, [...new Set(refundedAway.map((p) => p.depositId!))]), eq(schema.deposits.status, 'pending')));
+  const byId = new Map(open.map((d) => [d.id, d]));
+  for (const p of refundedAway) {
+    const dep = byId.get(p.depositId!);
+    if (!dep) continue;
+    try {
+      await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
+      await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
+    } catch (err) {
+      // Tried again next tick; ops hear now and every six hours while it keeps failing.
+      log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not close a deposit whose payment was refunded');
+      if (!(await reminderDue(ctx.db, failedKey(p.paymentId), ctx.now(), AGAIN_MS, (e) => log.error({ err: e, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
+      await ctx.alerts.send({
+        severity: 'critical',
+        code: 'DEPOSIT_PAID_NOT_CREDITED',
+        message: `${payments.name} shows payment ${p.paymentId} refunded${p.refundedCents === null ? '' : ` (${formatUsd(p.refundedCents)})`} and its ${formatUsd(dep.amountCents)} deposit is still open: looking at it failed (${err instanceof Error ? err.message : String(err)}). Nothing is credited. It is tried again; check the payment in the ${payments.name} dashboard.`,
+        data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), refundedCents: p.refundedCents?.toString() ?? null },
+      });
+    }
+  }
+}
+
 /** `dryRun`: look and report only; nothing is credited and nobody is alerted (`ops deposit:check --dry-run`). */
 export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, opts: { dryRun?: boolean } = {}): Promise<DepositWatchResult> {
   const result: DepositWatchResult = { seen: 0, waiting: 0, alreadyCredited: 0, unknown: 0, credited: 0, unresolved: 0, missed: [] };
   if (!payments.paidPayments) return result;
   const now = ctx.now().getTime();
 
-  const forDeposits = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId) && !refundedInFull(p));
+  const named = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId));
+  const forDeposits = named.filter((p) => !refundedInFull(p));
   result.seen = forDeposits.length;
+  if (!opts.dryRun) await closeRefundedAway(ctx, payments, log, named.filter((p) => refundedInFull(p) && now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS));
   const paid = forDeposits.filter((p) => now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS);
   result.waiting = forDeposits.length - paid.length;
   if (paid.length === 0) return result;

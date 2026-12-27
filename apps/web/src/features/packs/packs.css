@@ -1246,6 +1246,30 @@
 .pk-how:active {
   color: var(--text-primary);
 }
+/* A first visit: what this is, in one line, with How it works at its end. It takes the link's own
+   line, so the shelf below stands where it did. */
+.pk-intro {
+  display: flex;
+  gap: 8px;
+  margin: -4px 0 12px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  white-space: nowrap;
+}
+.pk-intro p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.pk-intro .pk-how {
+  margin: 0;
+  color: var(--text-primary);
+}
+/* Too narrow for both: the link, as before. */
+@media (max-width: 351px) {
+  .pk-intro p {
+    display: none;
+  }
+}
 
 /* The full pool stays available alongside the browsable selection. */
 .pk-economics, .pk-filters {

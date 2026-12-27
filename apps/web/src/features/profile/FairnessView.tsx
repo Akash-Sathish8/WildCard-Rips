@@ -4,7 +4,6 @@
  * `?sheet=proof` opens the first pull's proof (iOS DEMO_SHEET=proof).
  */
 import { isValidClientSeed, sha256Hex } from '@rip/fairness';
-import { keepUnits } from '../../lib/itemLabel';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
@@ -15,6 +14,7 @@ import { ProofRow, VerifyRow, useVerification } from '../fairness/ProofRow';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import '../fairness/fairness.css';
 import { MinusCircleFillIcon, RotateSeedIcon, XOctagonFillIcon } from './icons';
+import { keepUnits } from '../../lib/itemLabel';
 import { ListSection, NavBar, RowLabel } from './ui';
 
 interface Revealed {

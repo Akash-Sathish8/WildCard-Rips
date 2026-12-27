@@ -127,10 +127,12 @@ const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
 /**
  * Reprice every bottle from the feed (rounded up to the dollar) and re-solve every pack's odds back
  * to its target EV, one pack at a time, each in one transaction holding the pack lock (the same lock
- * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price, out of
- * stock, or whose price moved over ±50% are taken out of their pack (and put back on a later run
- * once that's resolved). Packs paused by the EV guard or by this job are resumed when back in band;
- * packs paused by an admin are left alone.
+ * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price or whose
+ * price moved over ±50% are taken out of their pack (and put back on a later run once that's
+ * resolved). Out-of-stock products stay active/winnable so approved odds don't shift; their stock
+ * status is recorded in product_prices so wins are flagged for manual sourcing and shipping. Packs
+ * paused by the EV guard or by this job are resumed when back in band; packs paused by an admin
+ * are left alone.
  */
 export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
   const startedAt = ctx.now();
@@ -397,13 +399,13 @@ async function rebalancePack(
     if (held && c.productKey) heldKeys.set(c.productKey, { productKey: c.productKey, fromCents: c.oracleCents!.toString(), toCents: target!.toString() });
 
     // Where this bottle should be: in the pack, or out for a reason.
+    // Sold-out products stay winnable (Akash's policy: source elsewhere and ship; no wallet credit
+    // or substitute, and don't unilaterally pull items or shift approved odds). Any legacy
+    // `out_of_stock` removals are restored once a feed quotes them or a price override is set.
     let want: 'active' | JobRemovalReason;
     if (!feed) {
-      // No feed: keep everything as it is, except a bottle someone has priced by hand comes back
-      // (one the store says is sold out stays out until a feed says it's back).
-      want = c.entryStatus === 'active' ? 'active' : c.overrideCents !== null && c.removedReason !== 'out_of_stock' ? 'active' : (c.removedReason as JobRemovalReason);
-    } else if (quote?.inStock === false) want = 'out_of_stock';
-    else if (c.overrideCents !== null) want = 'active';
+      want = c.entryStatus === 'active' ? 'active' : c.overrideCents !== null ? 'active' : (c.removedReason as JobRemovalReason);
+    } else if (c.overrideCents !== null) want = 'active';
     else if (!quote) want = 'unpriced';
     else if (held) want = 'held';
     else want = 'active';

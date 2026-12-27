@@ -1,11 +1,29 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { activatePack, addToPool, checkEvBand, createPack, ensureSystemAccounts, intakeItem, loadActivePool, solveWeights, type Alert, type CoreContext, type PriceFeed } from '@rip/core';
+import {
+  activatePack,
+  addToPool,
+  checkEvBand,
+  createPack,
+  ensureSystemAccounts,
+  ensureUserCashAccount,
+  inTransaction,
+  intakeItem,
+  loadActivePool,
+  postDepositSettled,
+  purchasePack,
+  requestShipment,
+  sellBack,
+  solveWeights,
+  type Alert,
+  type CoreContext,
+  type PriceFeed,
+} from '@rip/core';
 import { buildApp } from '../src/app';
-import { feedFromConfig, runTick, summarize } from '../src/jobs';
+import { feedFromConfig, runTick, summarize, watchSoldOutWins } from '../src/jobs';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -131,10 +149,13 @@ describe('runTick', () => {
       // Another feed's fresher price says nothing about the store check.
       { productKey: 'frag-a', ...price, source: 'fragrancenet', asOf: new Date('2026-11-24T00:00:00.000Z') },
     ]);
-    // One evening missed: fine (readings carry over).
+    // One evening missed: fine (readings carry over), though lego-b (Nov 19 -> Nov 22 13:05, >3 days) is flagged as a stale product.
     clock.now = new Date('2026-11-22T13:05:00.000Z');
     await runTick(ctx, config, null);
     expect(alerts.filter((a) => a.code === 'store_check_stale')).toEqual([]);
+    const staleProducts = alerts.filter((a) => a.code === 'store_check_stale_products');
+    expect(staleProducts).toHaveLength(1);
+    expect(staleProducts[0]!.message).toContain('lego-b');
 
     // Two: say so.
     clock.now = new Date('2026-11-23T13:05:00.000Z');
@@ -193,6 +214,144 @@ describe('runTick', () => {
     expect(feed.categories).toEqual(['fragrances']);
     expect(await feed.load()).toMatchObject([{ productKey: 'creed-aventus-edp-100', retailCents: 49500n, costCents: 38999n, inStock: true }]);
     expect(() => feedFromConfig('sku:https://feeds.example.com/fn.csv', fetchImpl)).toThrow(/needs the catalogs/);
+  });
+});
+
+describe('watchSoldOutWins', () => {
+  const actor = { type: 'system', name: 'test' } as const;
+  const geo = { ipRegion: 'US-NC', addressRegion: null };
+
+  async function winProduct(productKey: string, titleSuffix: string) {
+    const [user] = await handle.db.insert(schema.users).values({ email: `win-${titleSuffix}@rip.local`, displayName: 'Winner' }).returning();
+    await handle.db.insert(schema.addresses).values({
+      userId: user!.id,
+      recipientName: 'Winner Name',
+      line1: '123 Main St',
+      city: 'Raleigh',
+      region: 'US-NC',
+      postalCode: '27601',
+      country: 'US',
+    });
+    await inTransaction(handle.db, async (tx) => {
+      await ensureUserCashAccount(tx, user!.id);
+      const [dep] = await tx
+        .insert(schema.deposits)
+        .values({ userId: user!.id, amountCents: 10_000n, provider: 'fake', status: 'pending', idempotencyKey: randomUUID() })
+        .returning();
+      await postDepositSettled(tx, { depositId: dep!.id, userId: user!.id, amount: 10_000n, provider: 'fake' });
+    });
+
+    const { item } = await intakeItem(ctx, actor, {
+      categoryId: 'fragrances',
+      title: `Scent ${titleSuffix} EDP 100 ml`,
+      attributes: {
+        brand: 'House',
+        name: `Scent ${titleSuffix}`,
+        concentration: 'edp',
+        sizeMl: 100,
+        condition: 'sealed',
+        fillPercent: 100,
+        family: 'woody',
+        discontinued: false,
+        guideValueCents: '2250',
+      },
+      costBasisCents: 1125n,
+    });
+    await handle.db.update(schema.items).set({ productKey }).where(eq(schema.items.id, item.id));
+    const pack = await createPack(ctx, actor, {
+      slug: `pack-${titleSuffix}`,
+      name: `Pack ${titleSuffix}`,
+      categoryId: 'fragrances',
+      tier: 'starter',
+      priceCents: 2500n,
+      targetEvBps: 9000,
+      evBandLowBps: 8500,
+      evBandHighBps: 9500,
+    });
+    await addToPool(ctx, actor, pack.id, [{ itemId: item.id, weight: 100 }]);
+    await activatePack(ctx, actor, pack.id);
+    const { pullId } = await purchasePack(ctx, { userId: user!.id, packId: pack.id, idempotencyKey: randomUUID(), geo });
+    return { userId: user!.id, pullId };
+  }
+
+  it('flags sold-out, stale-stock, and unverified-stock wins on every tick, re-flags on shipment request, deduplicates, and ignores sold/fresh wins', async () => {
+    const soldOut = await winProduct('prod-soldout', 'soldout');
+    await winProduct('prod-stale', 'stale');
+    await winProduct('prod-unverified', 'unverified');
+    await winProduct('prod-fresh', 'fresh');
+    const soldBack = await winProduct('prod-soldback', 'soldback');
+    await sellBack(ctx, { userId: soldBack.userId, pullId: soldBack.pullId, idempotencyKey: randomUUID(), geo });
+
+    await handle.db.insert(schema.productPrices).values([
+      { productKey: 'prod-soldout', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      { productKey: 'prod-stale', retailCents: 2250n, costCents: 1800n, inStock: true, source: 'store-check:lego', asOf: new Date('2026-11-16T00:00:00.000Z') },
+      { productKey: 'prod-unverified', retailCents: 2250n, costCents: 1800n, inStock: null, source: 'store-check:ulta', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      { productKey: 'prod-fresh', retailCents: 2250n, costCents: 1800n, inStock: true, source: 'store-check:lego', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      { productKey: 'prod-soldback', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
+    ]);
+
+    // Before daily reprice hour: runTick still checks sold-out/stale wins every 5-minute tick.
+    clock.now = new Date('2026-11-20T12:30:00.000Z');
+    const tick1 = await runTick(ctx, { priceFeed: undefined, repriceHourUtc: 13 }, null);
+    expect(tick1.daily.ran).toBe(false);
+    expect(tick1.soldOutWins.map((w) => [w.productKey, w.reason, w.stage])).toEqual([
+      ['prod-soldout', 'sold_out', 'won'],
+      ['prod-stale', 'stale_stock', 'won'],
+      ['prod-unverified', 'unverified_stock', 'won'],
+    ]);
+    const wonAlerts = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(wonAlerts).toHaveLength(1);
+    expect(wonAlerts[0]!.text).toContain('prod-soldout');
+    expect(wonAlerts[0]!.text).toContain('prod-stale');
+    expect(wonAlerts[0]!.text).toContain('prod-unverified');
+    expect(wonAlerts[0]!.text).not.toContain('prod-fresh');
+    expect(wonAlerts[0]!.text).not.toContain('prod-soldback');
+    expect(wonAlerts[0]!.text).toMatch(/source.*another site|buy.*elsewhere/i);
+
+    // Repeating the tick does not re-send the same alert.
+    alerts.length = 0;
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
+
+    // Requesting shipment for the sold-out win alerts again with the shipment id and manual-sourcing instructions.
+    const { shipment } = await requestShipment(ctx, { userId: soldOut.userId, pullId: soldOut.pullId, idempotencyKey: randomUUID(), geo });
+    alerts.length = 0;
+    const afterShip = await watchSoldOutWins(ctx);
+    expect(afterShip.find((w) => w.pullId === soldOut.pullId)).toMatchObject({
+      stage: 'ship_requested',
+      shipmentId: shipment.id,
+      reason: 'sold_out',
+    });
+    const shipAlerts = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(shipAlerts).toHaveLength(1);
+    expect(shipAlerts[0]!.text).toContain(shipment.id);
+    expect(shipAlerts[0]!.text).toContain('ops ship:mark');
+
+    // No duplicate alert on subsequent ticks after shipment request.
+    alerts.length = 0;
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
+  });
+
+  it('retries the SOLD_OUT_WIN alert on the next tick when alert delivery throws', async () => {
+    await winProduct('prod-retry', 'retry');
+    await handle.db.insert(schema.productPrices).values([
+      { productKey: 'prod-retry', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
+    ]);
+
+    const failingCtx: CoreContext = {
+      ...ctx,
+      alerts: {
+        send: async () => {
+          throw new Error('resend down');
+        },
+      },
+    };
+    await expect(watchSoldOutWins(failingCtx)).rejects.toThrow('resend down');
+
+    alerts.length = 0;
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
   });
 });
 

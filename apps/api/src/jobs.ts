@@ -10,7 +10,7 @@
  *     dollar) and re-solves every pack's odds. A job_runs row is the lease: one run per day, never
  *     two at once, and a failed run is retried by the next tick.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   compactAllPullSnapshots,
@@ -26,6 +26,7 @@ import {
   type PriceFeed,
   type RebalanceReport,
 } from '@rip/core';
+import { forgetReminders, ONCE_MS, reminderDue } from './reminders';
 
 const ACTOR: Actor = { type: 'system', name: 'reprice' };
 /** A run still "running" after this long is assumed dead and may be taken over. */
@@ -108,9 +109,24 @@ async function finishLease(ctx: CoreContext, id: string, status: 'succeeded' | '
     .where(and(eq(schema.jobRuns.id, id), eq(schema.jobRuns.status, 'running')));
 }
 
+export type SoldOutWinReason = 'sold_out' | 'stale_stock' | 'unverified_stock';
+
+export interface SoldOutWinFlag {
+  pullId: string;
+  shipmentId: string | null;
+  itemId: string;
+  productKey: string;
+  title: string;
+  reason: SoldOutWinReason;
+  stage: 'won' | 'ship_requested';
+  source: string;
+  asOf: string;
+}
+
 export interface TickResult {
   resumed: RebalanceReport;
   drifted: PackDrift[];
+  soldOutWins: SoldOutWinFlag[];
   daily: { ran: boolean; report?: RebalanceReport; error?: string };
 }
 
@@ -125,11 +141,14 @@ export async function runTick(
   // 2. Live packs whose payout drifted off target: re-solved, and ops told.
   const { drifted } = await correctDrift(ctx, ACTOR);
 
-  // 3. The daily reprice.
+  // 3. Sold-out or stale-stock wins: flag for manual sourcing and shipping (no wallet credit/substitute).
+  const soldOutWins = await watchSoldOutWins(ctx);
+
+  // 4. The daily reprice.
   const now = ctx.now();
-  if (now.getUTCHours() < config.repriceHourUtc) return { resumed, drifted, daily: { ran: false } };
+  if (now.getUTCHours() < config.repriceHourUtc) return { resumed, drifted, soldOutWins, daily: { ran: false } };
   const lease = await takeLease(ctx, 'reprice', now.toISOString().slice(0, 10));
-  if (!lease) return { resumed, drifted, daily: { ran: false } };
+  if (!lease) return { resumed, drifted, soldOutWins, daily: { ran: false } };
   try {
     // Prices must move with the supplier every day: no feed is never silent.
     if (!feed) await ctx.alerts.send({ severity: 'warning', code: 'prices_not_refreshed', message: 'No PRICE_FEED is set, so bottle prices were not refreshed today (odds were re-solved on current prices). Set it to the supplier feed: docs/fragrance-prices.md.' });
@@ -140,12 +159,12 @@ export async function runTick(
     const summary = summarize(report);
     if (summary.changed) await ctx.alerts.send({ severity: 'warning', code: 'daily_reprice', message: summary.text });
     await checkStoreCheck(ctx);
-    return { resumed, drifted, daily: { ran: true, report } };
+    return { resumed, drifted, soldOutWins, daily: { ran: true, report } };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
     await ctx.alerts.send({ severity: 'critical', code: 'daily_reprice_failed', message: `The daily reprice failed (it retries every 5 minutes, up to ${MAX_ATTEMPTS} times a day): ${message}` });
-    return { resumed, drifted, daily: { ran: true, error: message } };
+    return { resumed, drifted, soldOutWins, daily: { ran: true, error: message } };
   }
 }
 
@@ -153,12 +172,122 @@ export async function runTick(
  * this old was missed two evenings running (the check stopped, or that store blocks it). */
 export const STORE_CHECK_STALE_MS = 3 * 24 * 60 * 60 * 1000;
 
+const SOLD_OUT_WIN_LISTED = 20;
+const REASON_LABEL: Record<SoldOutWinReason, string> = {
+  sold_out: 'out of stock at its store',
+  stale_stock: 'stale stock check',
+  unverified_stock: 'unverified stock',
+};
+
 /**
- * Once the store check has run, a gap in it is never silent: sold-out items would stay in packs and
- * prices would drift. Each price carries the date it was read (source "store-check:<store>"); a store
- * the check couldn't read keeps its old readings, so its date shows it.
+ * Flag active (unsold, unshipped) wins whose latest product_prices row shows the product is sold
+ * out, stale (>= STORE_CHECK_STALE_MS for a store-check source), or has unverified store-check
+ * stock. Akash's policy: items stay winnable with no wallet credit or substitute; ops source the
+ * won product from another site and ship it. Alerts once when won and once if shipment is
+ * requested, deduplicated in alert_reminders.
+ */
+export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag[]> {
+  const now = ctx.now();
+  const rows = await ctx.db
+    .select({
+      pullId: schema.pulls.id,
+      pullStatus: schema.pulls.status,
+      itemId: schema.items.id,
+      productKey: schema.items.productKey,
+      title: schema.items.title,
+      inStock: schema.productPrices.inStock,
+      source: schema.productPrices.source,
+      asOf: schema.productPrices.asOf,
+      shipmentId: schema.shipments.id,
+      city: schema.shipments.city,
+      region: schema.shipments.region,
+    })
+    .from(schema.pulls)
+    .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
+    .innerJoin(schema.productPrices, eq(schema.productPrices.productKey, schema.items.productKey))
+    .leftJoin(schema.shipments, and(eq(schema.shipments.pullId, schema.pulls.id), eq(schema.shipments.status, 'requested')))
+    .where(inArray(schema.pulls.status, ['revealed', 'vaulted', 'ship_requested']))
+    .orderBy(asc(schema.pulls.createdAt), asc(schema.items.productKey), asc(schema.pulls.id));
+
+  const flags: Array<SoldOutWinFlag & { location: string | null }> = [];
+  for (const r of rows) {
+    if (!r.productKey) continue;
+    const asOfDate = new Date(r.asOf);
+    const isStoreCheck = r.source.startsWith('store-check:');
+    let reason: SoldOutWinReason | null = null;
+    if (r.inStock === false) reason = 'sold_out';
+    else if (isStoreCheck && now.getTime() - asOfDate.getTime() >= STORE_CHECK_STALE_MS) reason = 'stale_stock';
+    else if (isStoreCheck && r.inStock === null) reason = 'unverified_stock';
+    if (!reason) continue;
+    const stage: 'won' | 'ship_requested' = r.pullStatus === 'ship_requested' ? 'ship_requested' : 'won';
+    flags.push({
+      pullId: r.pullId,
+      shipmentId: r.shipmentId ?? null,
+      itemId: r.itemId,
+      productKey: r.productKey,
+      title: r.title,
+      reason,
+      stage,
+      source: r.source,
+      asOf: asOfDate.toISOString().slice(0, 10),
+      location: r.city && r.region ? `${r.city}, ${r.region}` : null,
+    });
+  }
+
+  const due: typeof flags = [];
+  const told: string[] = [];
+  for (const f of flags) {
+    const key = `sold_out_win:${f.pullId}:${f.stage}`;
+    if (await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined)) {
+      due.push(f);
+      told.push(key);
+    }
+  }
+  if (due.length) {
+    const lines = due.slice(0, SOLD_OUT_WIN_LISTED).map((f) => {
+      const stageNote = f.stage === 'ship_requested' ? `shipment requested${f.shipmentId ? ` (${f.shipmentId})` : ''}${f.location ? ` to ${f.location}` : ''}` : 'won (in vault, not yet requested to ship)';
+      return `${f.title} [${f.productKey}] — ${REASON_LABEL[f.reason]} (${f.source}, checked ${f.asOf}) · ${stageNote}\n  pull ${f.pullId}`;
+    });
+    if (due.length > SOLD_OUT_WIN_LISTED) lines.push(`and ${due.length - SOLD_OUT_WIN_LISTED} more`);
+    const hasShip = due.some((f) => f.stage === 'ship_requested');
+    const message =
+      due.length === 1
+        ? `Sold-out or stale-stock win needs manual sourcing: ${due[0]!.title} (${REASON_LABEL[due[0]!.reason]})`
+        : `${due.length} sold-out or stale-stock wins need manual sourcing`;
+    try {
+      await ctx.alerts.send({
+        severity: 'warning',
+        code: 'SOLD_OUT_WIN',
+        message,
+        data: {
+          flags: due.map(({ location: _loc, ...rest }) => rest),
+        },
+        text: [
+          `${message}.`,
+          'Policy: source the won product from another site and ship it (no wallet credit or substitute).',
+          '',
+          ...lines,
+          '',
+          ...(hasShip ? ['Addresses: ops ship:list', 'When it ships: ops ship:mark <id> <carrier> <tracking number>'] : ['If the player requests shipping, buy it elsewhere and run ops ship:mark <id> <carrier> <tracking number>.']),
+        ].join('\n'),
+      });
+    } catch (err) {
+      await forgetReminders(ctx.db, told, now).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  return flags.map(({ location: _loc, ...rest }) => rest);
+}
+
+/**
+ * Once the store check has run, a gap in it is never silent: prices would drift and wins of
+ * sold-out/stale products rely on fresh stock readings. Each price carries the date it was read
+ * (source "store-check:<store>"); a store the check couldn't read keeps its old readings, so its
+ * date shows it. Individual stale products in an otherwise-fresh store are reported separately.
  */
 async function checkStoreCheck(ctx: CoreContext) {
+  const now = ctx.now();
   const rows = await ctx.db
     .select({ source: schema.productPrices.source, last: sql<Date | string>`max(${schema.productPrices.asOf})` })
     .from(schema.productPrices)
@@ -166,15 +295,38 @@ async function checkStoreCheck(ctx: CoreContext) {
     .groupBy(schema.productPrices.source);
   const stale = rows
     .map((r) => ({ store: r.source.slice('store-check:'.length), last: new Date(r.last) }))
-    .filter((r) => ctx.now().getTime() - r.last.getTime() >= STORE_CHECK_STALE_MS)
+    .filter((r) => now.getTime() - r.last.getTime() >= STORE_CHECK_STALE_MS)
     .sort((a, b) => a.store.localeCompare(b.store));
-  if (!stale.length) return;
-  const all = stale.length === rows.length;
-  await ctx.alerts.send({
-    severity: 'warning',
-    code: 'store_check_stale',
-    message: `${all ? "The store check hasn't run" : "The store check can't read " + stale.map((s) => s.store).join(', ')} for two evenings or more (last read: ${stale.map((s) => `${s.store} ${s.last.toISOString().slice(0, 10)}`).join(', ')}). Their sold-out items stay in packs and prices don't move until it does. ${all ? 'Run it on the Mac' : 'Look at the run log on the Mac'}: docs/stock-check.md.`,
-  });
+  const staleStores = new Set(stale.map((s) => `store-check:${s.store}`));
+  if (stale.length) {
+    const all = stale.length === rows.length;
+    await ctx.alerts.send({
+      severity: 'warning',
+      code: 'store_check_stale',
+      message: `${all ? "The store check hasn't run" : "The store check can't read " + stale.map((s) => s.store).join(', ')} for two evenings or more (last read: ${stale.map((s) => `${s.store} ${s.last.toISOString().slice(0, 10)}`).join(', ')}). Prices don't move and wins of their products are flagged for manual sourcing until it does. ${all ? 'Run it on the Mac' : 'Look at the run log on the Mac'}: docs/stock-check.md.`,
+    });
+  }
+
+  // Products whose individual reading went stale in a store that otherwise ran cleanly.
+  const cutoff = new Date(now.getTime() - STORE_CHECK_STALE_MS);
+  const staleProductRows = await ctx.db
+    .select({ productKey: schema.productPrices.productKey, source: schema.productPrices.source, asOf: schema.productPrices.asOf })
+    .from(schema.productPrices)
+    .where(and(sql`${schema.productPrices.source} LIKE 'store-check:%'`, lte(schema.productPrices.asOf, cutoff)))
+    .orderBy(asc(schema.productPrices.asOf), asc(schema.productPrices.productKey));
+  const staleProducts = staleProductRows.filter((r) => !staleStores.has(r.source));
+  if (staleProducts.length) {
+    const listed = staleProducts
+      .slice(0, 10)
+      .map((r) => `${r.productKey} (${r.source.slice('store-check:'.length)} ${new Date(r.asOf).toISOString().slice(0, 10)})`)
+      .join(', ');
+    await ctx.alerts.send({
+      severity: 'warning',
+      code: 'store_check_stale_products',
+      message: `${staleProducts.length} store-check ${staleProducts.length === 1 ? 'product has' : 'products have'} stale readings (3+ days old): ${listed}${staleProducts.length > 10 ? `, and ${staleProducts.length - 10} more` : ''}. They stay winnable and wins are flagged for manual sourcing: docs/stock-check.md.`,
+      data: { products: staleProducts.map((r) => ({ productKey: r.productKey, source: r.source, asOf: new Date(r.asOf).toISOString().slice(0, 10) })) },
+    });
+  }
 }
 
 const pct = (bps: number | null) => (bps === null ? '—' : `${(bps / 100).toFixed(2)}%`);

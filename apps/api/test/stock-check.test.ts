@@ -196,7 +196,7 @@ describe('the feed', () => {
     ]);
   });
 
-  it('carries a product its store left out for 3 days, then leaves it out', () => {
+  it('keeps a product its store left out for over 3 days in the feed as stale instead of dropping it from packs', () => {
     const many = Array.from({ length: 10 }, (_, i): Product => ({ key: `p${i}`, retailer: 'lego', valueCents: 1000 }));
     const state: Record<string, Reading> = {
       p0: { regularCents: 1200, currentCents: 1200, inStock: false, readAt: '2026-12-18T23:00:00Z' },
@@ -204,11 +204,33 @@ describe('the feed', () => {
     };
     const reads = Object.fromEntries(many.slice(2).map((p) => [p.key, ok(1000)]));
     const { rows, changes } = buildFeed({ products: many, reads: { ...reads, p0: { status: 'error', why: 'timeout' } }, state, today });
-    // Read 8 of 10: the store is trusted, so p0 (2 days old) stays with its old date, p1 (4 days) goes.
+    // Read 8 of 10: the store is trusted. p0 (2 days old) keeps its reading; p1 (4 days old) stays
+    // in the feed with its original read date and unverified stock so it stays winnable and flags wins.
     expect(rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1200, inStock: false, asOf: '2026-12-18' });
-    expect(rows.find((r) => r.key === 'p1')).toBeUndefined();
+    expect(rows.find((r) => r.key === 'p1')).toMatchObject({ retailCents: 2000, inStock: null, asOf: '2026-12-16' });
     expect(rows.find((r) => r.key === 'p2')).toMatchObject({ asOf: '2026-12-20' });
-    expect(changes.dropped).toEqual(['p1']);
+    expect(changes.stale).toEqual(['p1']);
+    expect(changes.dropped).toEqual([]);
+  });
+
+  it('marks a notfound product on a trusted store as out of stock immediately while keeping its last price and read date', () => {
+    const many = Array.from({ length: 10 }, (_, i): Product => ({ key: `p${i}`, retailer: 'lego', valueCents: 1000 }));
+    const state: Record<string, Reading> = {
+      p0: { regularCents: 1500, currentCents: 1500, inStock: true, readAt: '2026-12-19T23:00:00Z' },
+    };
+    const reads = Object.fromEntries(many.slice(1).map((p) => [p.key, ok(1000)]));
+    const { rows, changes, state: next } = buildFeed({
+      products: many,
+      reads: { ...reads, p0: { status: 'notfound', why: '404' } },
+      state,
+      today,
+    });
+    expect(rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1500, inStock: false, asOf: '2026-12-19' });
+    expect(changes.soldOut).toEqual(['p0']);
+    // When it comes back, it reports back in stock with today's date.
+    const back = buildFeed({ products: many, reads: { ...reads, p0: ok(1500, true) }, state: next, today });
+    expect(back.rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1500, inStock: true, asOf: '2026-12-20' });
+    expect(back.changes.back).toEqual(['p0']);
   });
 
   it("keeps every reading of a store it couldn't read, however old, dated when it was read", () => {

@@ -908,7 +908,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     standardOnly(req.body.speed);
     // A destination that just replaced another waits 48 hours (an account taken over can't swap in a
     // bank and cash out before the player reads the email about it). Read after the destination, and
-    // from the database, not the session's copy: a change writes its time before the destination.
+    // from the database, not the session's copy: a change writes its time with the destination.
     const [changed] = await ctx.db.select({ at: schema.users.payoutChangedAt }).from(schema.users).where(eq(schema.users.id, user.id));
     const readyAt = account ? payoutReadyAt(changed?.at ?? null) : null;
     if (readyAt) {
@@ -1027,27 +1027,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       ?.catch((err: unknown) => noticeNotSent(req, user.id, 'payout_destination_changed', err));
     return at;
   };
-  /**
-   * Save a new destination. A replaced one's change time is written before the new destination, not
-   * after: a withdrawal reads the destination, then the change time, so one that sees the new
-   * destination always sees its wait too (the other order let a withdrawal in between pay the new
-   * one at once). If saving fails, the old change time is put back.
-   */
-  const changeDestination = async <T,>(user: UserRow, before: PayoutAccount | null, save: () => Promise<T>): Promise<{ account: T; changedAt: Date | null }> => {
-    const changedAt = before ? ctx.now() : null;
-    if (changedAt) await ctx.db.update(schema.users).set({ payoutChangedAt: changedAt }).where(eq(schema.users.id, user.id));
-    try {
-      return { account: await save(), changedAt };
-    } catch (err) {
-      if (changedAt) {
-        await ctx.db
-          .update(schema.users)
-          .set({ payoutChangedAt: user.payoutChangedAt ?? null })
-          .where(and(eq(schema.users.id, user.id), eq(schema.users.payoutChangedAt, changedAt)));
-      }
-      throw err;
-    }
-  };
   const recordNewDestination = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount, changedAt: Date | null): Promise<Date | null> => {
     await writeAudit(ctx.db, {
       actor: { type: 'user', userId: user.id },
@@ -1069,7 +1048,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   app.put('/me/payout-account/plaid', { schema: { body: z.object({ publicToken: z.string().trim().regex(/^public-[A-Za-z0-9-]{8,200}$/, 'Link your bank again') }) } }, async (req) => {
     const { user, own, source } = await ownMethodsFor(req);
     const before = await payouts.payoutAccount(user.id);
-    const { account, changedAt } = await changeDestination(user, before, () => own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken }));
+    // Whether it replaced one (and so waits) is decided as it is saved, not from `before`: two saves
+    // at once can both read "none yet".
+    const { account, changedAt } = await own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken });
     await recordNewDestination(req, user, before, account, changedAt);
     return { account: accountDto(account, changedAt) };
   });
@@ -1104,7 +1085,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       const before = await payouts.payoutAccount(user.id);
       const firstName = user.legalFirstName;
       const lastName = user.legalLastName;
-      const { account, changedAt } = await changeDestination(user, before, () => payouts.saveBank!({
+      const { account, changedAt } = await payouts.saveBank!({
         userId: user.id,
         bank: req.body,
         recipient: {
@@ -1113,7 +1094,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           email: user.email,
           address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
         },
-      }));
+      });
       await writeAudit(ctx.db, {
         actor: { type: 'user', userId: user.id },
         action: 'payout_account.changed',

@@ -103,6 +103,8 @@ const whop = {
   transferHangsUp: false,
   /** Whop's Plaid link tokens handed out, by account. */
   linkTokens: new Map<string, string>(),
+  /** Awaited by each POST /payouts/methods before it answers: lets a test hold saves until all have started. */
+  beforeMethodSaved: null as null | (() => Promise<void>),
 };
 const bal = (acct: string) => whop.balances.get(acct) ?? 0;
 const err = (status: number, type: string, message: string, code?: string) => new Response(JSON.stringify({ error: { type, message, ...(code ? { code } : {}) } }), { status });
@@ -182,6 +184,7 @@ const answerWhop = (async (url: string, init: RequestInit) => {
   }
 
   if (method === 'POST' && path === '/payouts/methods') {
+    await whop.beforeMethodSaved?.();
     const sm = SUB_METHODS.find((m) => m.id === body.supported_payout_method_id);
     if (body.recipient) {
       // Exactly as Whop answered on 2026-12-15 for Venmo as a recipient of ours.
@@ -370,7 +373,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   whop.balances.set(OURS, 1_000_000);
-  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
+  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false, beforeMethodSaved: null });
   alerts.length = 0;
   await resetPayoutWatch(handle.db);
 });
@@ -418,6 +421,19 @@ async function linkPlaid(token: string, sub: string) {
   const saved = await app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken: `public-production-${randomUUID()}` } });
   expect(saved.statusCode, saved.body).toBe(200);
   return saved.json();
+}
+const BANK = { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' };
+const saveBank = (token: string) => app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+const savePlaid = (token: string, publicToken = `public-production-${randomUUID()}`) => app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken } });
+/** Holds every save at Whop until `n` of them are there: each has then read "no destination yet". */
+function holdSavesUntil(n: number) {
+  let waiting = 0;
+  let open!: () => void;
+  const all = new Promise<void>((r) => (open = r));
+  whop.beforeMethodSaved = () => {
+    if (++waiting >= n) open();
+    return all;
+  };
 }
 /** Lets a sender that crashed mid-send be retried now (its claim would expire in ten minutes). */
 const unclaim = (id: string) => handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
@@ -548,19 +564,16 @@ describe('Withdrawals to a bank linked with Plaid', () => {
   });
 
   it('a withdrawal racing a change of destination sees the new destination\'s wait, never the new destination without it', async () => {
-    const { token } = await verifiedPlayer();
-    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
-    const id = (await rowOfUser(token)).id;
-    // While this withdrawal reads the destination, someone in the account saves another bank: its
-    // change time first, then the bank, as the destination routes do.
+    const { token, sub } = await verifiedPlayer();
+    expect((await saveBank(token)).statusCode).toBe(200);
+    // While this withdrawal reads the destination, someone in the account links another bank.
     let raced = false;
     const inner = base.payouts!;
     const racing = Object.assign(Object.create(inner), {
       async payoutAccount(userId: string) {
         if (!raced) {
           raced = true;
-          await handle.db.update(schema.users).set({ payoutChangedAt: new Date() }).where(eq(schema.users.id, id));
-          await handle.db.update(schema.users).set({ payoutProviderAccountId: 'potk_rTaken|Taken ••9999' }).where(eq(schema.users.id, id));
+          await linkPlaid(token, sub);
         }
         return inner.payoutAccount(userId);
       },
@@ -573,6 +586,88 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     } finally {
       await raceApp.close();
     }
+    await ledgerOk();
+  });
+
+  for (const [name, saves] of [
+    ['two banks typed in', [saveBank, saveBank]],
+    ['a typed-in bank and a Plaid link', [saveBank, savePlaid]],
+    ['two Plaid links', [savePlaid, savePlaid]],
+  ] as const) {
+    it(`two first saves at once (${name}): one is the first, the other replaced it and waits 48 hours`, async () => {
+      const { token, email } = await verifiedPlayer();
+      holdSavesUntil(2);
+      const answers = await Promise.all(saves.map((save) => save(token)));
+      whop.beforeMethodSaved = null;
+      for (const a of answers) expect(a.statusCode, a.body).toBe(200);
+      // Exactly one was the first (usable at once); the one saved after it replaced it.
+      const waits = answers.map((a) => a.json().account.readyAt as string | undefined).filter(Boolean);
+      expect(waits).toHaveLength(1);
+      expect(Date.parse(waits[0]!) - Date.now()).toBeGreaterThan(47.9 * 3_600_000);
+      const row = await rowOfUser(token);
+      expect(row.payoutChangedAt).not.toBeNull();
+      expect(new Date(row.payoutChangedAt!.getTime() + 48 * 3_600_000).toISOString()).toBe(waits[0]);
+      // Both are emailed; the replacement's says when it can be used.
+      const mails = notices.filter((n) => n.to === email && n.kind === 'payout_destination_changed');
+      expect(mails).toHaveLength(2);
+      expect(mails.filter((n) => n.readyAt)).toHaveLength(1);
+      // What is saved now can't be withdrawn to yet, and nothing left the balance.
+      const before = await balanceOf(token);
+      const early = await withdraw(token, '1000');
+      expect(early.json().error).toMatchObject({ code: 'INVALID_STATE', message: "A new bank can be used 48 hours after it's added.", details: { readyAt: waits[0] } });
+      expect(await balanceOf(token)).toBe(before);
+      expect(transfersOfSub(row.whopAccountId!)).toEqual([]);
+      expect(await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, row.id))).toEqual([]);
+      await ledgerOk();
+    });
+  }
+
+  it('a save Whop refuses, at once with one that works: the one that works is the first, with no wait', async () => {
+    const { token } = await verifiedPlayer();
+    holdSavesUntil(2);
+    const [bad, good] = await Promise.all([savePlaid(token, 'public-production-expired'), saveBank(token)]);
+    whop.beforeMethodSaved = null;
+    expect(bad.statusCode).toBe(400);
+    expect(good.json()).toEqual({ account: { label: 'Wells Fargo ••4321', kind: 'bank' } });
+    expect(await rowOfUser(token)).toMatchObject({ payoutChangedAt: null, payoutOwnMethodId: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
+    const res = await withdraw(token, '1000');
+    expect(res.statusCode, res.body).toBe(200);
+    await ledgerOk();
+  });
+
+  it('a replacement Whop refuses, at once with one that works: the wait is the working one\'s, and the refused one leaves no trace', async () => {
+    const { token } = await verifiedPlayer();
+    expect((await saveBank(token)).statusCode).toBe(200);
+    // Refused alone: the old destination stays usable (no wait was started).
+    expect((await savePlaid(token, 'public-production-expired')).statusCode).toBe(400);
+    expect((await rowOfUser(token)).payoutChangedAt).toBeNull();
+    holdSavesUntil(2);
+    const [bad, good] = await Promise.all([savePlaid(token, 'public-production-expired'), savePlaid(token)]);
+    whop.beforeMethodSaved = null;
+    expect(bad.statusCode).toBe(400);
+    expect(good.statusCode, good.body).toBe(200);
+    const row = await rowOfUser(token);
+    expect(row).toMatchObject({ payoutOwnKind: 'bank', payoutProviderAccountId: null });
+    expect(new Date(row.payoutChangedAt!.getTime() + 48 * 3_600_000).toISOString()).toBe(good.json().account.readyAt);
+    expect((await withdraw(token, '1000')).json().error).toMatchObject({ code: 'INVALID_STATE' });
+  });
+
+  it('saving again (a retry) never moves the wait back', async () => {
+    const { token } = await verifiedPlayer();
+    expect((await saveBank(token)).statusCode).toBe(200);
+    const first = (await savePlaid(token)).json().account.readyAt as string;
+    const again = (await savePlaid(token)).json().account.readyAt as string;
+    expect(Date.parse(again)).toBeGreaterThanOrEqual(Date.parse(first));
+    // A change stamped by a server whose clock runs ahead is kept, not pulled back to this one's.
+    const id = (await rowOfUser(token)).id;
+    const ahead = new Date(Date.now() + 5 * 60_000);
+    await handle.db.update(schema.users).set({ payoutChangedAt: ahead }).where(eq(schema.users.id, id));
+    holdSavesUntil(2);
+    const both = await Promise.all([saveBank(token), savePlaid(token)]);
+    whop.beforeMethodSaved = null;
+    for (const r of both) expect(Date.parse(r.json().account.readyAt)).toBe(ahead.getTime() + 48 * 3_600_000);
+    expect((await rowOfUser(token)).payoutChangedAt).toEqual(ahead);
+    expect((await withdraw(token, '1000')).json().error).toMatchObject({ code: 'INVALID_STATE' });
   });
 
   it('a bad Plaid token is the player\'s to retry; an expired one is refused in words', async () => {

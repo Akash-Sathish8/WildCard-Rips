@@ -45,6 +45,14 @@ final class DepositFlow {
     func locked(_ app: AppModel) -> Bool { awaitingNote != nil || app.depositInFlight != nil }
     private func canStart(_ app: AppModel) -> Bool { !working && !locked(app) }
 
+    /// Another sheet's payment went in flight while this one was still starting (this sheet was closed
+    /// meanwhile): stop here, before anything is paid.
+    private func overtaken(_ app: AppModel) -> Bool {
+        guard app.depositInFlight != nil else { return false }
+        working = false
+        return true
+    }
+
     func amountChanged() {
         key = IdempotencyKey.make("deposit")
         error = nil
@@ -73,6 +81,7 @@ final class DepositFlow {
             case "succeeded":
                 finish(balance: res.balanceCents, app: app)
             case "pending":
+                if overtaken(app) { return }
                 if let link = res.checkoutUrl, let url = URL(string: link) {
                     openedCheckouts.insert(res.deposit.id)
                     checkout = Checkout(url: url, depositId: res.deposit.id)
@@ -118,6 +127,7 @@ final class DepositFlow {
                 fail("That payment didn't go through. Try again.")
                 return
             }
+            if overtaken(app) { return }
             let depositId = res.deposit.id
             if res.checkoutUrl == nil, res.checkoutId == nil {
                 // Pending with nothing left to pay: it's paid already, and waiting for the credit.
@@ -128,6 +138,7 @@ final class DepositFlow {
             do {
                 quote = try await app.api.applePayQuote(depositId: depositId)
             } catch {
+                if overtaken(app) { return }
                 // Whop can't price the sheet right now: the hosted checkout (which takes Apple Pay
                 // too) pays this same deposit instead.
                 if let link = res.checkoutUrl, let url = URL(string: link) {
@@ -139,6 +150,7 @@ final class DepositFlow {
                 }
                 return
             }
+            if overtaken(app) { return }
             let approval: ApplePayApproval
             do {
                 approval = try await sheet(quote, app.user)
@@ -150,7 +162,11 @@ final class DepositFlow {
                 return
             }
             // Before the charge goes out: the app may be closed before the answer comes back.
-            app.holdDeposit(depositId)
+            guard app.holdDeposit(depositId) else {
+                approval.complete(false)
+                working = false
+                return
+            }
             var note = Self.processing
             do {
                 let charge = try await app.api.payWithApplePay(depositId: depositId, quoteId: quote.quoteId, confirmationToken: approval.token)
@@ -203,7 +219,7 @@ final class DepositFlow {
     /// Whop tells the server a moment after the checkout finishes. Check for up to ~20 s; the app keeps
     /// watching after that, and across launches.
     private func waitForCredit(_ id: String, app: AppModel, note: String = processing) async {
-        app.holdDeposit(id)
+        if !app.holdDeposit(id) { app.watchDeposit(id) }
         working = true
         for attempt in 0..<20 {
             if Task.isCancelled { return }

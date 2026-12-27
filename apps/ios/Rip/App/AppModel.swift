@@ -218,13 +218,15 @@ final class AppModel {
     private(set) var depositInFlight: DepositInFlight?
 
     /// Hold a deposit as in flight, saved before anything else happens: from here on it may be charged,
-    /// whatever becomes of the app. Watched until the server says how it ended.
-    func holdDeposit(_ id: String) {
-        guard depositInFlight?.depositId != id else { return }
+    /// whatever becomes of the app. Watched until the server says how it ended. False: another deposit is
+    /// held, and stays held, so this one must not be charged.
+    func holdDeposit(_ id: String) -> Bool {
+        if let depositInFlight { return depositInFlight.depositId == id }
         let held = DepositInFlight(depositId: id, since: now())
         if let user { flights.write(held, for: user.id) }
         depositInFlight = held
         watchDepositInFlight()
+        return true
     }
 
     /// It's credited, or it was certainly never charged: paying is open again.

@@ -17,6 +17,8 @@ import Foundation
         var sheets = 0
         var closedWith: [Bool] = []
         var sheetError: (any Error)?
+        /// Runs once, while the next Apple Pay sheet is up.
+        var duringSheet: (() async -> Void)?
 
         init(_ answer: MockAPIClient.ApplePayAnswer) {
             let suite = "DepositFlowTests.\(UUID().uuidString)"
@@ -37,6 +39,9 @@ import Foundation
         func applePay(_ flow: DepositFlow, _ app: AppModel, amount: Cents = Cents(2_500)) async {
             await flow.payWithApplePay(amount: amount, app: app) { _, _ in
                 self.sheets += 1
+                let during = self.duringSheet
+                self.duringSheet = nil
+                await during?()
                 if let error = self.sheetError { throw error }
                 return .init(token: "ctok_\(self.sheets)") { self.closedWith.append($0) }
             }
@@ -118,10 +123,10 @@ import Foundation
     @Test func theAppKilledMidChargeStillKnowsAboutIt() async {
         let phone = Phone(.status("paid"))
         let app = await phone.launch()
-        phone.api.duringApplePayCharge = {
+        phone.api.during = (.charge, {
             // Relaunched while the charge is with Whop: the first launch never hears the answer.
             await phone.expectNoSecondPayment(await phone.launch(), phone.openSheet())
-        }
+        })
         await phone.applePay(phone.openSheet(), app)
         #expect(phone.sheets == 1)
     }
@@ -141,11 +146,11 @@ import Foundation
         let phone = Phone(.status("paid"))
         let app = await phone.launch()
         let before = app.balance
-        phone.api.duringApplePayCharge = {
+        phone.api.during = (.charge, {
             // The webhook beat the answer, and the server says the deposit is already settled.
             phone.api.whopSettles(phone.api.applePayCharges[0])
             phone.api.applePayAnswer = .error(APIError.server(status: 409, code: "INVALID_STATE", message: "This deposit is already settled."))
-        }
+        })
         let flow = phone.openSheet()
         await phone.applePay(flow, app)
         #expect(flow.error == nil)
@@ -164,6 +169,45 @@ import Foundation
         _ = try await phone.api.signInWithGoogle(idToken: "mock", rawNonce: "mock")
         await app.didSignIn(user)
         await phone.expectNoSecondPayment(app, phone.openSheet())
+    }
+
+    // MARK: Overlapping sheets
+
+    /// A sheet closed while it was still starting a payment, then another sheet's charge went unconfirmed:
+    /// the first one must stop, whichever step it had reached, and leave the hold alone.
+    enum Reached: CaseIterable { case applePayDeposit, applePayQuote, applePaySheet, cardDeposit }
+
+    @Test(arguments: Reached.allCases)
+    func anEarlierSheetNeverPaysOverAHeldCharge(_ reached: Reached) async throws {
+        let phone = Phone(.error(Self.unconfirmed))
+        let app = await phone.launch()
+        var held: DepositInFlight?
+        let payElsewhere = {
+            await phone.applePay(phone.openSheet(), app)
+            held = app.depositInFlight
+            // Were the first sheet to charge as well, this decline would clear the hold.
+            phone.api.applePayAnswer = .error(APIError.server(status: 402, code: "PAYMENT_DECLINED", message: ""))
+        }
+        let first = phone.openSheet()
+        switch reached {
+        case .applePayDeposit: phone.api.during = (.deposit, payElsewhere)
+        case .applePayQuote: phone.api.during = (.quote, payElsewhere)
+        case .applePaySheet: phone.duringSheet = payElsewhere
+        case .cardDeposit: phone.api.during = (.deposit, payElsewhere)
+        }
+        if reached == .cardDeposit {
+            await first.payByCard(amount: Cents(2_500), app: app)
+        } else {
+            await phone.applePay(first, app)
+        }
+        let kept = try #require(held)
+        #expect(phone.api.applePayCharges == [kept.depositId])
+        #expect(phone.sheets == (reached == .applePaySheet ? 2 : 1))
+        #expect(first.checkout == nil)
+        #expect(!first.working)
+        #expect(app.depositInFlight == kept)
+        #expect(await phone.launch().depositInFlight == kept)
+        await phone.expectNoSecondPayment(app, first)
     }
 
     // MARK: Not charged

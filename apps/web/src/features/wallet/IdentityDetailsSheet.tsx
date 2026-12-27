@@ -17,6 +17,8 @@ export interface IdentityDetailsSheetProps {
   open: boolean;
   /** What to ask for; null while closed. */
   missing: IdentityDetail[] | null;
+  /** What it's for ("Deuce, $25.00."), in front of why. */
+  lead?: string;
   onClose: () => void;
   /** Everything is saved: run the ID check. */
   onDone: () => void;
@@ -35,7 +37,7 @@ export function IdentityDetailsSheet(props: IdentityDetailsSheetProps) {
  * Everything on one page with one button. It was two full screens in a row, straight after "Pay":
  * the second came as a surprise (first five minutes walk, 2026-12-27).
  */
-function DetailsBody({ missing, onClose, onDone }: IdentityDetailsSheetProps & { missing: IdentityDetail[] }) {
+function DetailsBody({ missing, lead, onClose, onDone }: IdentityDetailsSheetProps & { missing: IdentityDetail[] }) {
   const app = useApp();
   // As asked when it opened: saving the name updates the user, not the page.
   const needsAbout = missing.includes('name') || missing.includes('birthday');
@@ -52,6 +54,7 @@ function DetailsBody({ missing, onClose, onDone }: IdentityDetailsSheetProps & {
       <div className="ship-address">
         {/* Why, first: asked out of nowhere before a first payment, it read as a grab. */}
         <p className="ios-sheet-note identity-why" data-testid="identity-why">
+          {lead ? `${lead} ` : ''}
           {IDENTITY_WHY}
         </p>
         {needsAddress ? (

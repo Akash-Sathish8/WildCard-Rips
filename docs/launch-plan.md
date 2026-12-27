@@ -285,8 +285,9 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
   sheet (D9).
 - [ ] **W8 (P1) Add funds shows the right balance** (D9).
-- [ ] **W9 (P1) Fewer steps to the first rip** (about 13 taps and 8 fields today). Run
-  `/plan-design-review` first; it owns the target.
+- [x] **W9 (P1) Fewer steps to the first rip**. *(27 Dec 2026, email sign-up from a pack link with $0:
+  9 taps and 11 fields became 7 and 10. The state starts on where they are, and the payment opens on
+  the details it needs. Not proven live. Left: the API could drop the password for new accounts.)*
 - [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision).
 
 ### Legal and docs

@@ -60,7 +60,7 @@ const AWAITING_NOTE: Record<InFlight, string> = {
 export const DEPOSIT_RULE = 'Added funds are for rips. Sell-backs can be withdrawn.';
 
 /** The details sheet over this one, and what carries the deposit on once they're saved. */
-type DetailsRequest = { missing: IdentityDetail[]; resume: () => void };
+type DetailsRequest = { missing: IdentityDetail[]; resume: () => void; /** What it's for, when nothing on screen has said so yet. */ lead?: string };
 
 export function DepositSheet(props: DepositSheetProps) {
   const [details, setDetails] = useState<DetailsRequest | null>(null);
@@ -89,6 +89,7 @@ export function DepositSheet(props: DepositSheetProps) {
       <IdentityDetailsSheet
         open={details !== null}
         missing={details?.missing ?? null}
+        lead={details?.lead}
         onClose={() => setDetails(null)}
         onDone={() => {
           details?.resume();
@@ -310,6 +311,14 @@ function DepositBody({
 
   // The first payment asks for a name and address before it can be priced: the button says what the tap does.
   const detailsFirst = fixedAmount !== undefined && app.user != null && !(app.user.legalName && app.user.dateOfBirth && app.user.address);
+  // So it opens on them: the price page's one button only led there (first rip, W9). Saving comes back
+  // here with the tax and the total; nothing is paid before a tap on it.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!detailsFirst || asked.current || app.depositInFlight) return;
+    asked.current = true;
+    askDetails({ missing: missingDetails(null, app.user), resume: () => setPriceRound((r) => r + 1), lead: `${title}, ${formatMoney(amount)}.` });
+  }, [detailsFirst, app.depositInFlight, app.user, askDetails, title, amount]);
   const locked = working || paidAwaitingCredit;
 
   // A payment from before (this sheet closed, or the page reloaded) is still going through: say so,

@@ -81,7 +81,10 @@ export function earlyFiles(): Plugin {
         const box = bundle ? filesOf(bundle, '/app/earlyBox.ts').filter((f) => !html.includes(f)).map((f) => `/${f}`) : ['/src/app/earlyBox.ts'];
         const attrs = [`data-api="${config.env.VITE_API_BASE_URL ?? 'http://localhost:4000'}"`, `data-box="${box.join(' ')}"`];
         if (config.command === 'serve') attrs.push(`data-region="${config.env.VITE_DEV_REGION ?? 'US-NC'}"`);
-        return html.replace('id="early-js"', attrs.join(' '));
+        const out = html.replace('id="early-js"', attrs.join(' '));
+        // The worker's data-state (deploy/worker.ts), in development.
+        const state = /^US-([A-Z]{2})$/.exec(config.env.VITE_DEV_REGION ?? 'US-NC')?.[1];
+        return config.command === 'serve' && state ? out.replace('<html lang="en">', `<html lang="en" data-state="${state}">`) : out;
       },
     },
   };

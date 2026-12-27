@@ -4,7 +4,8 @@
  * sign-in, signed everyone out on Safari).
  */
 import { describe, expect, it } from 'vitest';
-import worker from '../deploy/worker';
+import worker, { stateOf } from '../deploy/worker';
+import { likelyState } from '../src/lib/rules';
 
 const html = () =>
   new Response('<!doctype html><title>Wildcard</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -20,4 +21,19 @@ describe('the worker', () => {
       expect(link).not.toMatch(/rel=preload[^,]*as=fetch/);
     });
   }
+});
+
+describe('the state "Before you rip" starts on', () => {
+  const visit = (cf?: object) => Object.assign(new Request('https://ripwildcard.com/packs/minis'), { cf });
+  it('is the one Cloudflare puts the visit in, for the US only', () => {
+    expect(stateOf(visit({ country: 'US', regionCode: 'NC' }))).toBe('NC');
+    expect(stateOf(visit({ country: 'CA', regionCode: 'ON' }))).toBeNull();
+    expect(stateOf(visit({ country: 'US' }))).toBeNull();
+    expect(stateOf(visit())).toBeNull();
+  });
+  it('is only ever a state the form lists', () => {
+    expect(likelyState({ dataset: { state: 'NC' } })).toBe('NC');
+    expect(likelyState({ dataset: { state: 'ZZ' } })).toBeNull();
+    expect(likelyState({ dataset: {} })).toBeNull();
+  });
 });

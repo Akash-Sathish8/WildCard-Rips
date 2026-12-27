@@ -101,7 +101,7 @@ async function previewPacks(): Promise<PreviewPack[] | null> {
 }
 
 /** The page's title, canonical address and preview lines, written into index.html's head. Any failure: the page as it was. */
-async function withPreview(res: Response, path: string, bot: boolean): Promise<Response> {
+async function withPreview(res: Response, path: string, bot: boolean, state: string | null): Promise<Response> {
   try {
     const packs = bot && /^\/packs\/[^/]+\/?$/.test(path) ? await previewPacks() : null;
     const p = previewFor(path, packs);
@@ -114,6 +114,8 @@ async function withPreview(res: Response, path: string, bot: boolean): Promise<R
       .on('meta[property="og:image"]', set('content', p.image))
       .on('meta[property="og:image:alt"]', set('content', p.imageAlt))
       .on('meta[name="twitter:image"]', set('content', p.image));
+    // Where the visitor is, so "Before you rip" starts on their state (src/lib/rules.ts likelyState).
+    if (state) rw = rw.on('html', set('data-state', state));
     if (p.description) {
       rw = rw.on('meta[property="og:description"]', set('content', p.description)).on('meta[name="description"]', set('content', p.description));
     }
@@ -121,6 +123,12 @@ async function withPreview(res: Response, path: string, bot: boolean): Promise<R
   } catch {
     return res;
   }
+}
+
+/** The visitor's US state as Cloudflare resolved it (the same source as the API's), or null. */
+export function stateOf(request: Request): string | null {
+  const cf = (request as Request & { cf?: { country?: string; regionCode?: string } }).cf;
+  return cf?.country === 'US' && /^[A-Z]{2}$/.test(cf.regionCode ?? '') ? cf.regionCode! : null;
 }
 
 export default {
@@ -140,7 +148,7 @@ export default {
       const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
       if (!appPage) return res;
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
-      return withPreview(res, url.pathname, bot);
+      return withPreview(res, url.pathname, bot, stateOf(request));
     }
     // Apple's files have no extension, so the asset server would call them text/html (and the
     // check below would 404 them); say what they are. A missing file is still a 404 below.

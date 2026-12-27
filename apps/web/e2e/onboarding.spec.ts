@@ -19,6 +19,8 @@ async function eligibility(page: Page, state: string): Promise<void> {
   const sheet = gate(page);
   await expect(sheet.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
   const cont = sheet.getByRole('button', { name: 'Continue', exact: true });
+  // It starts on the state they're in (the page is told by the worker; vite in development).
+  await expect(sheet.getByRole('combobox', { name: /State/ })).toHaveValue('NC');
   await expect(cont).toBeDisabled();
   await sheet.getByRole('combobox', { name: /State/ }).selectOption({ label: state });
   await sheet.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
@@ -105,6 +107,25 @@ test('invite gate, then sign-up at Rip and back on the pack with the payment ope
   await expect(gate(page)).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/packs/${PACK.slug}`));
   await expect(page.getByRole('dialog', { name: PACK.name })).toBeVisible();
+
+  // It opens on what the first payment needs, saying what for; then the price, and nothing is paid
+  // before a tap on it (W9).
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await expect(details.getByTestId('identity-why')).toHaveText(`${PACK.name}, $250.00. Asked once, for card payments and withdrawals.`);
+  let charged = false;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/wallet/deposit') && r.method() === 'POST') charged = true;
+  });
+  await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
+  await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
+  await details.getByLabel('Birthday').fill('04121990');
+  await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
+  await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
+  await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
+  await details.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(details).toBeHidden();
+  await expect(page.getByRole('dialog', { name: PACK.name }).getByRole('button', { name: /^Pay \$250\.00/ })).toBeVisible();
+  expect(charged).toBe(false);
 
   // The session survives a reload (the httpOnly cookie), past sign-up.
   await page.reload();

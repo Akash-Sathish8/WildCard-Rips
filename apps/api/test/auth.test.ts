@@ -932,6 +932,90 @@ describe('An Apple or Google ID token signs in once', () => {
 });
 
 // A deployed test copy (soak) runs console email outside production, and anyone can reach it.
+describe("The creator's link a player signed up from", () => {
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload, headers: { ...REGION, 'x-test-ip': ip() } });
+  const creatorOf = async (email: string) => {
+    const [row] = await handle.runtime.sql<Array<{ signup_creator: string | null }>>`SELECT signup_creator FROM users WHERE email = ${email}`;
+    return row?.signup_creator;
+  };
+  const emailSignIn = async (email: string, creator?: unknown) => {
+    expect((await start(email)).statusCode).toBe(200);
+    return post('/auth/email/verify', { email, code: lastCode(email, 'login')!, password: PASSWORD, creator });
+  };
+
+  beforeAll(() => {
+    signup.inviteOnly = false;
+  });
+  afterAll(() => {
+    signup.inviteOnly = true;
+  });
+
+  it('email: stored at sign-up, and a later sign-in from another link, or none, leaves it alone', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const first = await emailSignIn(email, '  Mia_Rips ');
+    expect(first.statusCode, first.body).toBe(200);
+    expect(await creatorOf(email)).toBe('mia_rips');
+
+    expect((await emailSignIn(email, 'someone-else')).statusCode).toBe(200);
+    expect(await creatorOf(email)).toBe('mia_rips');
+    expect((await emailSignIn(email)).statusCode).toBe(200);
+    expect(await creatorOf(email)).toBe('mia_rips');
+  });
+
+  it('email: an account made without a creator never gains one', async () => {
+    const email = `${randomUUID()}@test.local`;
+    expect((await emailSignIn(email)).statusCode).toBe(200);
+    expect(await creatorOf(email)).toBeNull();
+    expect((await emailSignIn(email, 'mia')).statusCode).toBe(200);
+    expect(await creatorOf(email)).toBeNull();
+  });
+
+  for (const provider of ['apple', 'google'] as const) {
+    it(`${provider}: stored at sign-up and never replaced`, async () => {
+      const email = `${randomUUID()}@gmail.com`;
+      const c = { sub: `${provider}-${randomUUID()}`, email, email_verified: true };
+      const first = await post(`/auth/${provider}`, { ...(await ids[provider](c)), creator: 'mia' });
+      expect(first.statusCode, first.body).toBe(200);
+      expect(await creatorOf(email)).toBe('mia');
+
+      expect((await post(`/auth/${provider}`, { ...(await ids[provider](c)), creator: 'zed' })).statusCode).toBe(200);
+      expect(await creatorOf(email)).toBe('mia');
+    });
+  }
+
+  it("a Google sign-in that joins an email account keeps the account's creator", async () => {
+    const email = `${randomUUID()}@gmail.com`;
+    expect((await emailSignIn(email, 'mia')).statusCode).toBe(200);
+    const joined = await post('/auth/google', { ...(await ids.google({ sub: `google-${randomUUID()}`, email, email_verified: true })), creator: 'zed' });
+    expect(joined.statusCode, joined.body).toBe(200);
+    expect(await creatorOf(email)).toBe('mia');
+  });
+
+  it('other account changes leave it alone, and no response sends it back', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const signedIn = await emailSignIn(email, 'mia');
+    expect(signedIn.body).not.toContain('mia');
+    const auth = { authorization: `Bearer ${signedIn.json().token}`, ...REGION };
+    const me = await app.inject({ method: 'GET', url: '/me', headers: auth });
+    expect(me.statusCode).toBe(200);
+    expect(me.body).not.toContain('mia');
+
+    expect((await post('/auth/password/reset/start', { email })).statusCode).toBe(200);
+    const reset = await post('/auth/password/reset/finish', { email, code: lastCode(email, 'reset')!, newPassword: 'a new long password', creator: 'zed' });
+    expect(reset.statusCode, reset.body).toBe(200);
+    expect(await creatorOf(email)).toBe('mia');
+  });
+
+  it('a malformed creator is no creator, and never refuses the sign-up', async () => {
+    for (const bad of ['', '   ', 'a b', '<script>', '-lead', 'x'.repeat(65), 42, { a: 1 }, ['mia'], null]) {
+      const email = `${randomUUID()}@test.local`;
+      const res = await emailSignIn(email, bad);
+      expect(res.statusCode, `${JSON.stringify(bad)}: ${res.body}`).toBe(200);
+      expect(await creatorOf(email)).toBeNull();
+    }
+  });
+});
+
 describe('sign-in codes in the response', () => {
   const OPS = 'o'.repeat(40);
   const base = { NODE_ENV: 'development', EMAIL_PROVIDER: 'console', DATABASE_URL: 'postgres://localhost:5432/rip_dev', OPS_SECRET: undefined } as const;

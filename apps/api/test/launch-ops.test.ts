@@ -367,6 +367,79 @@ describe('ops launch (O6)', () => {
     expect(withDemo.soldOutWins.openTotal).toBe(3);
   });
 
+  it('reports sign-ups, first deposits and rips per creator, leaving demo accounts and other players out', async () => {
+    const today = new Date('2026-12-20T12:00:00.000Z');
+    const yesterday = new Date('2026-12-19T18:00:00.000Z');
+    const from = async (email: string, creator: string | null, createdAt: Date, demoFlag = false) => {
+      const [u] = await handle.db.insert(schema.users).values({ email, homeRegion: 'NC', signupCreator: creator, createdAt }).returning();
+      if (demoFlag) await handle.db.insert(schema.featureFlagUsers).values({ userId: u!.id, flag: DEMO_ACCOUNT_FLAG, enabled: true });
+      return u!;
+    };
+    const rip = (userId: string, at: Date) =>
+      setupPackAndWin(userId, `fragrances:${randomUUID()}`, 'Scent', { inStock: true, source: 'store-check:sephora', asOf: clock.now }, at);
+
+    // mia: signed up yesterday, first deposit yesterday, another today, ripped yesterday and today.
+    const a1 = await from('a1@example.com', 'mia', yesterday);
+    await insertDeposit(a1.id, 2500n, 'succeeded', yesterday);
+    await insertDeposit(a1.id, 2500n, 'succeeded', today);
+    await rip(a1.id, yesterday);
+    await rip(a1.id, today);
+    // mia: signed up today, first deposit today, one rip today.
+    const a2 = await from('a2@example.com', 'mia', today);
+    await insertDeposit(a2.id, 5000n, 'succeeded', today);
+    await rip(a2.id, today);
+    // mia: signed up today; a pending and a failed payment are not a first deposit.
+    const a3 = await from('a3@example.com', 'mia', today);
+    await insertDeposit(a3.id, 2500n, 'pending', today);
+    await insertDeposit(a3.id, 2500n, 'failed', today);
+    // mia's link, on demo accounts (by flag and by email): never counted unless --with-demo.
+    const d1 = await from('d1@example.com', 'mia', today, true);
+    await insertDeposit(d1.id, 99900n, 'succeeded', today);
+    await rip(d1.id, today);
+    await from(`d2@${DEMO_EMAIL_DOMAIN}`, 'mia', today);
+    // zed: one sign-up yesterday, nothing else.
+    await from('z1@example.com', 'zed', yesterday);
+    // No creator: deposits and rips, in no creator's row.
+    const n1 = await from('n1@example.com', null, today);
+    await insertDeposit(n1.id, 2500n, 'succeeded', today);
+    await rip(n1.id, today);
+
+    const runOps = async (args: string[]) => {
+      const lines: string[] = [];
+      const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+      await ops.launch!(args);
+      return lines.join('\n');
+    };
+
+    expect(JSON.parse(await runOps(['--json'])).creators).toEqual([
+      { creator: 'mia', signUps: 3, signUpsToday: 2, firstDeposits: 2, firstDepositsToday: 1, rips: 3, ripsToday: 2 },
+      { creator: 'zed', signUps: 1, signUpsToday: 0, firstDeposits: 0, firstDepositsToday: 0, rips: 0, ripsToday: 0 },
+    ]);
+
+    const text = await runOps([]);
+    expect(text).toContain('Creators');
+    expect(text).toMatch(/mia\s+sign-ups 3 \(2\), first deposits 2 \(1\), rips 3 \(2\)/);
+    expect(text).toMatch(/zed\s+sign-ups 1 \(0\), first deposits 0 \(0\), rips 0 \(0\)/);
+
+    expect(JSON.parse(await runOps(['--with-demo', '--json'])).creators[0]).toEqual({
+      creator: 'mia',
+      signUps: 5,
+      signUpsToday: 4,
+      firstDeposits: 3,
+      firstDepositsToday: 2,
+      rips: 4,
+      ripsToday: 3,
+    });
+  });
+
+  it('says so when nobody has signed up from a creator link', async () => {
+    await createUser('plain@example.com');
+    const lines: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    await ops.launch!([]);
+    expect(lines.join('\n')).toContain('No sign-ups from a creator link yet.');
+  });
+
   it('counts checkouts opened before UTC midnight on the day they settle', async () => {
     const dave = await createUser('dave@example.com');
     const openedYesterday = new Date('2026-12-19T23:59:00.000Z');

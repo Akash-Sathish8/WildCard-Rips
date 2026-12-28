@@ -4,7 +4,8 @@
  *   pnpm --filter @rip/api ops <command> [args]   (prod: with OPS_URL + OPS_SECRET set, runs in the API)
  *
  *   launch [--with-demo] [--json]             launch-day snapshot: deposits, first-time and repeat depositors,
- *                                             withdrawals waiting, sold-out wins, API errors/p95, and alerts today
+ *                                             withdrawals waiting, sold-out wins, sign-ups, first deposits and rips
+ *                                             per creator link, API errors/p95, and alerts today
  *   stats [days=7] [--with-demo]              the money: GMV (every pack opened, at its price), deposits, sell-backs,
  *                                             withdrawals and what the house kept, for today, the last <days> and all time.
  *                                             Demo accounts (play money) are left out unless --with-demo

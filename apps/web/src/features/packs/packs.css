@@ -127,6 +127,24 @@
   .pk-shelf-page[data-short] {
     padding-top: calc(var(--safe-top) + 4px);
   }
+  /* Tighter still (data-tight, design/viewport.ts): the picture and the name give way, never View pack. */
+  .pk-shelf-page[data-tight] .pk-intro {
+    row-gap: 2px;
+    margin-bottom: 6px;
+  }
+  .pk-shelf-page[data-tight] .pk-carousel {
+    margin-top: 0;
+  }
+  .pk-shelf-page[data-tight] .pk-info-name {
+    font-size: 30px;
+    line-height: 34px;
+  }
+  .pk-shelf-page[data-tight] .pk-info-head {
+    gap: 0;
+  }
+  .pk-shelf-page[data-tight] .pk-view-pack {
+    margin-top: 6px;
+  }
 }
 
 /* The page lit in the middle pack's colour: RadialGradient centred at (0.5, 0.34), radius 0.9 × width. */

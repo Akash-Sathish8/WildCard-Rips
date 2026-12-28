@@ -26,6 +26,16 @@
   align-self: center;
   margin-top: 8px;
 }
+/* Short phones: a smaller picture, so the address and the fee are above Ship it, not under it. */
+@media (max-width: 767px) and (max-height: 700px) {
+  .ship-confirm {
+    gap: 12px;
+    padding-top: 4px;
+  }
+  .ship-card {
+    width: 72px;
+  }
+}
 .ship-title {
   margin: 0;
   text-align: center;

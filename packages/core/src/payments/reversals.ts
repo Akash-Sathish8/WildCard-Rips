@@ -134,7 +134,7 @@ async function alertReversed(ctx: CoreContext, reason: string, result: DepositRe
       `${result.owedCents > 0n ? `, ${usd(result.owedCents)} still owed` : ''}. The user is on a payments hold; ` +
       'check their withdrawals and shipments, then `ops user:release` if it is fine.' +
       (result.roundedCents && eventKey
-        ? ` The dispute was listed in whole dollars, so it was read as the whole charge: ${usd(result.roundedCents)} more than it says. If the bank really took only what it says, \`ops dispute:round-back ${result.depositId} ${eventKey} <reason>\` gives the player that back.`
+        ? ` The dispute was listed in whole dollars, so it was read as the whole charge: ${usd(result.roundedCents)} more than it says. If the bank really took only what it says, \`ops dispute:round-back ${result.depositId} ${eventKey} <reason>\` gives the player back what of that no other refund or dispute covers.`
         : ''),
     data: {
       depositId: result.depositId,

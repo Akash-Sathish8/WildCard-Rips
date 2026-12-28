@@ -30,4 +30,6 @@ No legal page was changed.
 7. **Category names.** LEGO and other brand names head our packs. The Terms disclaim affiliation; is that enough there?
 8. **Random items for money**, 18+, state by state: does this sheet need to say anything more?
 9. **Creator links.** We keep which creator's link someone came by in their browser, and save it with the account (`docs/creator-links.md`).
-   The privacy page lists what we collect, and this isn't on the list. What should it say, and must that be live before the first creator posts?
+   The privacy page now says so in one line, which only describes what the code does. **Still open:** is that wording enough, does it need
+   to say what we use it for (counting sign-ups by creator), must players who already have an account be told, and is it right that
+   the creator's name stays on the record after an account is deleted?

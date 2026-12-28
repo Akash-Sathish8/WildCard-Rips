@@ -26,6 +26,9 @@ deploy runs it). Each is proven by one real payment, with the Whop payment id an
   (Whop is blocked where it was built): the web deploy runs it.
 - [ ] A purchase or withdrawal whose answer was lost is asked for again with the same key, so it happens once
   ([crowd test](qa/crowd-2026-12-27.md)). Check one real withdrawal's Whop payout id.
+- [ ] Changed Whop calls (review of #61): the paid payments list now sends `order=created_at` and
+  `created_before`, and a refund's total is read from `payment.total.amount`. No fake checks these shapes; each is
+  proven when the real Whop has answered it.
 - [ ] Open in Safari / Chrome from inside the real Instagram and TikTok apps (only their user agents were tried).
 - [ ] The iPhone's Text Size setting, on a real iPhone.
 

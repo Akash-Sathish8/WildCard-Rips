@@ -932,7 +932,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'deposit:reverse'(args) {
       need(args, 2, 'deposit:reverse <depositId> <reason...>');
-      const r = await reverseDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      const r = await reverseDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '), { byHand: true });
+      if (r.coveredAs) {
+        return io.out(`Deposit ${r.depositId} was already taken back in full, so nothing moved. This claim is on record as "${r.coveredAs}" and holds the money back until: deposit:restore ${r.depositId} ${r.coveredAs} <reason>`);
+      }
       if (r.replayed) return io.out(`Deposit ${r.depositId} was already reversed (${usd(r.amountCents)}).`);
       io.out(
         `Deposit ${r.depositId} reversed: ${usd(r.fromCashCents)} from the balance${r.owedCents > 0n ? `, ${usd(r.owedCents)} owed` : ''}. User on payments hold.`,

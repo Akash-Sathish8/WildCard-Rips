@@ -315,7 +315,13 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
   description: text('description'),
   metadata: json<Record<string, unknown>>('metadata').notNull().default(sql`'{}'`),
   createdAt: ts('created_at').notNull().default(NOW_MS),
-});
+}, (t) => [
+  // A deposit's reversals and restores are looked up by the deposit on every wallet read
+  // (clearingOf) and every reversal; without this each lookup reads the whole table.
+  index('ledger_transactions_deposit_reversal_idx')
+    .on(sql`(${t.metadata}->>'depositId')`)
+    .where(sql`${t.kind} IN ('deposit_reversed', 'deposit_restored')`),
+]);
 
 export const ledgerEntries = pgTable(
   'ledger_entries',

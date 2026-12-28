@@ -290,8 +290,13 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   same deposit stays taken back, also one that came after the dispute and found nothing left to take (a
   $100 dispute, then a $30 refund: the dispute won gives back $70). A refund or dispute that took nothing
   can be named the same way when it is won or undone: it gives back what it alone still holds back, which
-  may be $0, and stops counting against later restores. Run it with a wrong id and it lists the deposit's reversals. A reversal made
-  by hand (`deposit:reverse`) has no dispute id: name it by the ledger transaction id from that list. The hold
+  may be $0, and stops counting against later restores. The same holds for one that took money while others
+  still cover all of it (a $100 refund and a $100 dispute, both undone: the first says $0.00 given back, the
+  second gives back the $100). Run it with a wrong id and it lists the deposit's reversals. A reversal made
+  by hand (`deposit:reverse`) has no dispute id: name it by the ledger transaction id from that list, or
+  `by_hand` when it found the deposit already taken back in full and took nothing (it prints the name; once
+  that one is restored, a new `deposit:reverse` is a new claim and takes what is there; a Whop webhook
+  with no id never is, so reverse a real second one by hand). The hold
   stays: `user:release` after a look.
 - `DEPOSIT_PAID_TWICE`, `DEPOSIT_SUCCEEDED_AFTER_FAILED`, `DEPOSIT_REFUND_FAILED`: a payment that won't be
   credited, which we refund automatically. Read the end of the alert: "refunded" means nothing to do;

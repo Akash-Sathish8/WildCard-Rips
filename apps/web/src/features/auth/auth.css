@@ -176,6 +176,9 @@
   line-height: var(--lh-footnote);
   color: var(--negative);
 }
+.acct-stack > .acct-error {
+  margin: 0;
+}
 .acct-error svg {
   flex: none;
   margin-top: 2.5px;

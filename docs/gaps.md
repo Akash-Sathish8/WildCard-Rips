@@ -54,9 +54,7 @@ and the Whop payment, refund, dispute or payout id and its status were checked):
 
 Still open: R5, R6, R8. A card decline answered as HTTP 200 with status `failed` is now recorded as a
 decline (M15), but not proven live: the shape of that answer is assumed, not seen from Whop. A returned
-withdrawal doesn't show the player why ([what the API needs](returned-withdrawal-reason.md)). Players
-outside the US learn it's US-only only after signing up; a creator's link loses its creator after sign-in,
-and a sign-in that redirects loses what the player was about to do.
+withdrawal doesn't show the player why ([what the API needs](returned-withdrawal-reason.md)).
 
 ## Why Wildcard will struggle to grow (fix before pushing for users)
 

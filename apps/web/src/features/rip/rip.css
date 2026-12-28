@@ -853,7 +853,8 @@
 /* Very short (an SE in Safari): the vault gives up more room, and the choices put their icons beside the words. */
 @media (max-width: 767px) and (max-height: 620px) {
   .rip {
-    --min-stage: 112px;
+    /* Only when the panel needs it: larger text, a 320-wide phone. */
+    --min-stage: 76px;
   }
   .decision-value {
     padding: 12px 16px;
@@ -870,5 +871,26 @@
   }
   .decision-title {
     font-size: var(--text-title2);
+  }
+}
+/* 320 wide: without their icons the choices, and what was chosen, take fewer lines, and the pull's name has the room. */
+@media (max-width: 340px) and (max-height: 620px) {
+  .tile-icon,
+  .outcome-badge {
+    display: none;
+  }
+  .outcome-card {
+    padding: 10px 14px !important;
+  }
+  .decision {
+    min-width: 0;
+    gap: 10px;
+  }
+  .decision-value {
+    padding: 10px 14px;
+  }
+  .decision-amount {
+    font-size: var(--text-title2);
+    line-height: var(--lh-title2);
   }
 }

@@ -46,6 +46,15 @@ describe('shared wallet quotes', () => {
     expect((await quotes.quote(who, ask)).quoteId).toBe('pq_2');
   });
 
+  it('an ask after the share window, before the first quote is spent, gets its own quote', async () => {
+    const { quotes, ask, tick } = setup();
+    expect((await quotes.quote(who, ask)).quoteId).toBe('pq_1');
+    tick(WALLET_QUOTE_SHARE_MS + 350);
+    expect((await quotes.quote(who, ask)).quoteId).toBe('pq_2');
+    quotes.spent('pq_1');
+    expect((await quotes.quote(who, ask)).quoteId).toBe('pq_2');
+  });
+
   it('a failed ask reaches everyone waiting on it and is not kept', async () => {
     const { quotes, ask } = setup();
     const down = () => Promise.reject(new WhopError(500, { error: { message: 'Something went wrong' } }));

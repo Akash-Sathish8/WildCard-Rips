@@ -296,9 +296,9 @@ describe('Apple Pay deposits', () => {
     const second = (await webQuote(p, '2500')).json().quoteId as string;
     expect(whopQuote(second)).not.toBe(whopQuote(first));
     expect(quotesAsked(before)).toHaveLength(2);
-    // Unspent, it is shared for five seconds and no longer.
+    // Unspent, it is shared for a second and no longer.
     expect((await webQuote(p, '2500')).json().quoteId).toBe(second);
-    clockSkewMs = 5_001;
+    clockSkewMs = 1_001;
     try {
       expect((await webQuote(p, '2500')).json().quoteId).not.toBe(second);
     } finally {
@@ -307,6 +307,36 @@ describe('Apple Pay deposits', () => {
     expect(quotesAsked(before)).toHaveLength(3);
     // Charged once, credited nothing yet: the money is where it was.
     expect(calls.slice(before).filter((c) => c.path === '/payments')).toHaveLength(1);
+    expect(await balance(p)).toBe('0');
+    expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
+  });
+
+  it('web: the re-price after the wallet sheet never gets the quote about to be charged (M14)', async () => {
+    const p = await newPlayer();
+    const before = calls.length;
+    // The order the button runs: priced, tapped and authorised, priced again 350 ms on, then charged.
+    const first = (await webQuote(p, '2500')).json().quoteId as string;
+    clockSkewMs = 1_500;
+    try {
+      const repriced = (await webQuote(p, '2500')).json().quoteId as string;
+      expect(whopQuote(repriced)).not.toBe(whopQuote(first));
+      const id = await openDeposit(p, '2500');
+      refuseCharge = true;
+      expect((await pay(p, id, first, 'ctok_tap1')).json().error.code).toBe('PAYMENT_DECLINED');
+      refuseCharge = false;
+      // "Try again" is armed with the re-price: a quote Whop has not been sent.
+      const sent = calls.slice(before).filter((c) => c.path === '/payments').map((c) => c.body.quote_id);
+      expect(sent).toEqual([whopQuote(first)]);
+      expect((await pay(p, id, repriced, 'ctok_tap2')).json()).toEqual({ status: 'pending', clientSecret: 'secret_1' });
+      expect(calls.at(-1)!.body).toMatchObject({ quote_id: whopQuote(repriced), metadata: { deposit_id: id } });
+      // And the price after that is new again.
+      const next = (await webQuote(p, '2500')).json().quoteId as string;
+      expect(new Set([whopQuote(first), whopQuote(repriced), whopQuote(next)]).size).toBe(3);
+    } finally {
+      refuseCharge = false;
+      clockSkewMs = 0;
+    }
+    expect(quotesAsked(before)).toHaveLength(3);
     expect(await balance(p)).toBe('0');
     expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
   });

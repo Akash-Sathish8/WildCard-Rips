@@ -6,8 +6,11 @@
  * the askers for one player, amount and tax address within SHARE_MS get the same quote, from one
  * call to Whop (the second waits for the first's answer rather than asking again).
  *
- * Only for a moment: the button prices again after every tap, because a quote is used once, and
- * must get a new one then. A quote sent to be charged is dropped at once, too.
+ * Only for a moment, shorter than a tap takes: the button prices again right after the wallet sheet
+ * is authorised (350 ms on, before the charge is sent), because a quote is used once. That ask must
+ * get a new quote, never the one about to be charged, so the share ends well before a person can
+ * tap and authorise. The sheet and the button ask within the same few milliseconds, so they still
+ * share. A quote sent to be charged is dropped at once, too.
  *
  * When Whop answers 429 nothing more is asked of it for BACKOFF_MS: every asker meanwhile gets that
  * same refusal (the API's "busy", which the web takes quietly: no wallet button, the card checkout
@@ -21,7 +24,7 @@ import { WhopError } from './whop';
 
 export type WalletQuote = Awaited<ReturnType<NonNullable<PaymentsProvider['quoteWallet']>>>;
 
-export const WALLET_QUOTE_SHARE_MS = 5_000;
+export const WALLET_QUOTE_SHARE_MS = 1_000;
 export const WALLET_QUOTE_BACKOFF_MS = 5_000;
 const MAX_SHARED = 2_000;
 

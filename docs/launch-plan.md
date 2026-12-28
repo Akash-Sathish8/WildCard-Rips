@@ -155,7 +155,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **M14 (P1) Apple Pay and Google Pay: one shared quote per amount, quiet card fallback on 429,
   the quoteId cap set from the real size** (D17; `routes.ts:1124`). Record the real quote and payment
   shapes from H7 into the fake. *Done when* paycheck and the wallet e2e pass on four browsers.
-  *(Part done: the API shares one Whop quote per player, amount and address for 5 s and asks Whop for
+  *(Part done: the API shares one Whop quote per player, amount and address for 1 s and asks Whop for
   none for 5 s after a 429, `apps/api/src/wallet-quotes.ts`; the web already drops to the card alone
   when the quote is refused. Still open: the quoteId cap and the real quote and payment shapes, which
   need a real quote from Whop to measure; paycheck and the four-browser e2e were not run.)*

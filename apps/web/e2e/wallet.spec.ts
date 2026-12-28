@@ -3,7 +3,7 @@
  * home address → the deposit carries on → the balance and the activity show it.
  */
 import { expect, test } from '@playwright/test';
-import { createUser, signIn } from './support/backend';
+import { createUser, deposit, signIn } from './support/backend';
 import { API_PORT } from './env';
 import { expectPacks, openTab } from './support/ui';
 
@@ -201,8 +201,8 @@ test("Add funds from a pack's balance pill comes back to that pack after a hoste
   await page.goto('/packs/her-niche-reserve');
   await page.getByRole('button', { name: /^Balance .*Add funds$/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Add funds' });
-  await sheet.getByRole('button', { name: '$100', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+  await sheet.getByRole('button', { name: '$250 1 pack' }).click();
+  await sheet.getByRole('button', { name: 'Add $250.00' }).click();
   await page.waitForURL((u) => u.pathname === '/terms.html');
   const stored = await page.evaluate(() => ({ pending: sessionStorage.getItem('wallet.pendingDeposit'), resume: sessionStorage.getItem('wallet.resumeOpen') }));
   expect(JSON.parse(stored.pending ?? '{}')).toMatchObject({ depositId: 'dep-hosted', resumeTo: '/packs/her-niche-reserve' });
@@ -355,4 +355,22 @@ test('Your details: a missing birthday is pointed at, and a refused address keep
   await go.click();
   await expect(details).toBeHidden();
   expect(saves).toEqual(['/me/profile', '/me/address', '/me/address']);
+});
+
+test('Add funds: the real balance, before and after, and amounts that fit the pack in view', async ({ page, context }) => {
+  const user = createUser({ tag: 'presets' });
+  await deposit(user, 100);
+  await signIn(context, user);
+  await page.goto('/wallet?sheet=deposit');
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await sheet.getByRole('button', { name: '$25', exact: true }).click();
+  await expect(sheet).toContainText('Balance now$100.00');
+  await expect(sheet).toContainText('After$125.00');
+
+  // Ace is $250: $150 more opens one, counting the $100 already there.
+  await page.goto('/packs/her-niche-reserve');
+  await page.getByRole('button', { name: /^Balance .*Add funds$/ }).click();
+  await expect(sheet.getByRole('group', { name: 'Amount' }).getByRole('button')).toHaveText(['$150 1 pack', '$400 2 packs', '$650 3 packs']);
+  await expect(sheet.getByRole('button', { name: '$150 1 pack' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheet).toContainText('After$250.00');
 });

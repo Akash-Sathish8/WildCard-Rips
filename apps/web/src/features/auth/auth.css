@@ -488,8 +488,10 @@
   padding: 0 18px;
   border: 0;
   border-radius: 999px;
-  background: var(--text-primary);
-  color: var(--background);
+  /* The balance pill's look: the screen's own action (View pack, Rip pack) is the white one. */
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-primary);
   font: inherit;
   font-size: var(--text-subheadline);
   font-weight: 600;
@@ -606,7 +608,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .sign-in-pill:hover {
-    background: #e6e6e6;
+    background: var(--surface-pressed);
   }
 }
 

@@ -47,6 +47,15 @@ export const US_STATES: readonly { code: string; name: string }[] = [
 
 export const stateName = (code: string): string => US_STATES.find((s) => s.code === code)?.name ?? code;
 
+/**
+ * The state this phone seems to be in, for a form to start on (they can change it): Cloudflare's
+ * answer for the visit, written into the page by deploy/worker.ts. Null outside the US, or unknown.
+ */
+export function likelyState(root: { dataset: DOMStringMap } = document.documentElement): string | null {
+  const code = root.dataset.state ?? '';
+  return US_STATES.some((s) => s.code === code) ? code : null;
+}
+
 /** A state code from a code or full name ("nc", "North Carolina"), or null. */
 export function stateCode(input: string): string | null {
   const n = input.trim().toLowerCase();

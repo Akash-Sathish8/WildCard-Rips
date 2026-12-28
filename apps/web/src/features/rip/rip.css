@@ -269,7 +269,13 @@
   display: block;
   flex: none;
 }
+.decision-verify::after {
+  content: '';
+  position: absolute;
+  inset: -9px 0;
+}
 .decision-verify {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;

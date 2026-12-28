@@ -8,18 +8,40 @@ import { useCategoryNoun } from '../../lib/categories';
 import { itemLabel } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact, percentFromPpm } from '../../lib/money';
 import { RARITY_LABEL, rarityColor } from '../../lib/rarity';
+import { mostLikely } from './likely';
 import { crossSection } from './pool';
 import { BottleThumb } from './shared';
 
-/** "One bottle, picked at random. 75.1% are worth less than the pack." The second half goes to the odds. */
+/** "One bottle, picked at random. Niche and luxury houses, up to Creed Absolu Aventus." */
 export function PackLine({ detail }: { detail: PackSummary }) {
   const noun = useCategoryNoun(detail.categoryId);
-  const below = 1_000_000 - detail.chanceAtLeastPricePpm;
   return (
     <p className="pk-line">
-      One {noun.one}, picked at random.
-      {below > 0 && <> {percentFromPpm(below)} are worth less than the pack.</>}
+      One {noun.one}, picked at random.{detail.description ? ` ${detail.description}` : ''}
     </p>
+  );
+}
+
+/**
+ * What most pulls are worth, and how many are worth less than the pack: before the pictures of what
+ * else it could be. Both from the pack's published odds (likely.ts). The first waits for the pool.
+ */
+export function PackFacts({ pack, detail }: { pack: PackSummary; detail: PackDetail | null }) {
+  const likely = useMemo(() => (detail ? mostLikely(detail.odds) : null), [detail]);
+  const below = 1_000_000 - pack.chanceAtLeastPricePpm;
+  return (
+    <dl className="pk-facts" aria-busy={!detail || undefined}>
+      <div>
+        <dt>Most likely</dt>
+        <dd>{likely ? likely.range : '\u00a0'}</dd>
+        <dd>{likely ? `${likely.share} of pulls` : '\u00a0'}</dd>
+      </div>
+      <div>
+        <dt>Below pack price</dt>
+        <dd>{percentFromPpm(below)}</dd>
+        <dd>of pulls</dd>
+      </div>
+    </dl>
   );
 }
 

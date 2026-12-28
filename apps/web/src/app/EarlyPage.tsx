@@ -5,6 +5,7 @@
  * moves in between.
  */
 import { useLayoutEffect } from 'react';
+import { SlowNote } from '../design/SlowNote';
 
 export type EarlyKind = 'shelf' | 'pack';
 
@@ -30,7 +31,12 @@ export function EarlyPage({ kind, titled = false }: { kind: EarlyKind; /** The p
       });
     };
   }, [kind, titled]);
-  return <span role="status" aria-label="Loading" className="early-status visually-hidden" />;
+  return (
+    <>
+      <span role="status" aria-label="Loading" className="early-status visually-hidden" />
+      <SlowNote />
+    </>
+  );
 }
 
 /** Which first screen this address has, if any. */

@@ -6,7 +6,7 @@ import OG_IMAGES from '../deploy/og-images.json';
 import * as worker from '../deploy/worker';
 import { PREVIEW_BOT, previewFor } from '../deploy/worker';
 
-const DEFAULT_IMAGE = 'https://ripwildcard.com/og.png';
+const DEFAULT_IMAGE = 'https://ripwildcard.com/og-home.jpg';
 
 const packs = [{ slug: 'minis', name: 'Deuce', shelfLabel: 'For Him', priceCents: '1500', description: 'Minis from the houses everyone knows.' }];
 const images = { minis: '/og/minis.abc123.jpg' };
@@ -33,17 +33,17 @@ describe('a page link previews as itself', () => {
     });
   });
   it('a pack without a picture of its own: the brand card', () => {
-    expect(previewFor('/packs/minis', packs, {})).toMatchObject({ image: DEFAULT_IMAGE, imageAlt: 'Wildcard' });
+    expect(previewFor('/packs/minis', packs, {})).toMatchObject({ image: DEFAULT_IMAGE, imageAlt: 'Wildcard: one random item per pack' });
   });
   it("a pack's picture even when the shelf list couldn't be had", () => {
     expect(previewFor('/packs/minis', null, images)).toMatchObject({ title: 'Packs · Wildcard', image: 'https://ripwildcard.com/og/minis.abc123.jpg' });
   });
   it('a tab: its name and the brand card', () => {
-    expect(previewFor('/collection', null, images)).toEqual({ title: 'Collection · Wildcard', description: null, url: 'https://ripwildcard.com/collection', image: DEFAULT_IMAGE, imageAlt: 'Wildcard' });
+    expect(previewFor('/collection', null, images)).toEqual({ title: 'Collection · Wildcard', description: null, url: 'https://ripwildcard.com/collection', image: DEFAULT_IMAGE, imageAlt: 'Wildcard: one random item per pack' });
     expect(previewFor('/profile/fairness', null, images).title).toBe('Profile · Wildcard');
   });
   it('an unknown pack or no shelf list: still its own address, the plain title, the brand card', () => {
-    expect(previewFor('/packs/nope', packs, images)).toEqual({ title: 'Packs · Wildcard', description: null, url: 'https://ripwildcard.com/packs/nope', image: DEFAULT_IMAGE, imageAlt: 'Wildcard' });
+    expect(previewFor('/packs/nope', packs, images)).toEqual({ title: 'Packs · Wildcard', description: null, url: 'https://ripwildcard.com/packs/nope', image: DEFAULT_IMAGE, imageAlt: 'Wildcard: one random item per pack' });
     expect(previewFor('/', null, images).url).toBe('https://ripwildcard.com/');
     // A slug that is a property of every object is not a pack.
     expect(previewFor('/packs/constructor', packs, images).image).toBe(DEFAULT_IMAGE);
@@ -77,5 +77,13 @@ describe('the pack pictures that ship', () => {
   });
   it('they never go stale in a cache: served immutable', () => {
     expect(readFileSync(join(WEB, 'public', '_headers'), 'utf8')).toMatch(/\/og\/\*\n {2}Cache-Control: public, max-age=31536000, immutable/);
+  });
+});
+
+describe('the home page picture', () => {
+  it('ships, at the size the tags promise, small enough for WhatsApp', () => {
+    const file = join(WEB, 'public/og-home.jpg');
+    expect(statSync(file).size).toBeLessThan(300_000);
+    expect(readFileSync(join(WEB, 'index.html'), 'utf8')).toContain(DEFAULT_IMAGE);
   });
 });

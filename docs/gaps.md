@@ -16,6 +16,15 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 - [ ] The iPhone app doesn't build in Xcode 27 as is: Swift 6 isolation errors in its `Shape` types, and
   this Mac has no Metal toolchain or iOS 26 simulator. Unit tests run with `SWIFT_VERSION=5` and no shaders.
 
+## Launch experience on the web, 2026-12-27
+
+**Not proven live**, and `paycheck` not run on it yet (Whop's script is blocked where it was built; the web
+deploy runs it). Each is proven by one real payment, with the Whop payment id and its status checked:
+- [ ] A first payment opens on the details it needs, then shows the total; nothing is charged before that tap.
+- [ ] Add funds opened from a pack suggests amounts for that pack, and shows the balance after.
+- [ ] Open in Safari / Chrome from inside the real Instagram and TikTok apps (only their user agents were tried).
+- [ ] The iPhone's Text Size setting, on a real iPhone.
+
 ## Found in the 2026-12-20 launch review
 
 Built and deployed 2026-12-20, **not proven live** (each is proven when it has happened once in production

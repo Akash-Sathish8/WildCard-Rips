@@ -8,6 +8,7 @@ import { keepUnits } from '../../lib/itemLabel';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import type { PullView, ShipQuote, Shipment } from '../../api/types';
 import { GlassButton, Hairline, PrimaryButton, Sheet, SheetBar } from '../../design/components';
+import { SlowNote } from '../../design/SlowNote';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { stateName } from '../../lib/rules';
@@ -154,6 +155,7 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
       ) : (
         <div className="ship-loading">
           <span className="spinner" role="status" aria-label="Loading" />
+          <SlowNote />
         </div>
       )}
       {/* Over this sheet; when it has added funds the balance covers the fee and the button is Ship it again. */}

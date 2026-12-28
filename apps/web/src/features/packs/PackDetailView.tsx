@@ -18,12 +18,13 @@ import { useApp } from '../../app/model';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
+import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
-import { InsideLoading, InsidePack, PackLine, PackSteps } from './FirstLook';
+import { InsideLoading, InsidePack, PackFacts, PackLine, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import type { PayBreakdown } from '../wallet/DepositSheet';
@@ -240,7 +241,7 @@ export default function PackDetailView() {
         />
       ) : missing ? (
         // Nothing on sale where they are (a state we don't serve): say that, not "not found".
-        packs.data?.packs.length === 0 ? <NoPacks /> : <NotFound title="Pack not found" />
+        packs.data?.packs.length === 0 ? <NoPacks retry={() => void packs.refetch()} /> : <NotFound title="Pack not found" />
       ) : error ? (
         <ErrorState message={loadMessage(error)} retry={() => void (summary ? detailQuery.refetch() : packs.refetch())} />
       ) : (
@@ -258,7 +259,7 @@ export default function PackDetailView() {
 
       <Suspense fallback={null}>
       {/* After a hosted checkout, back to this pack rather than the wallet. */}
-      <DepositSheet open={depositing} onClose={() => setDepositing(false)} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
+      <DepositSheet open={depositing} onClose={() => setDepositing(false)} forPack={detail ?? undefined} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
       {detail && (
         <DepositSheet
           // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).
@@ -341,6 +342,8 @@ function PackContent({
         <div className="pk-detail-head">
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
           <PackLine detail={pack} />
+          <PackFacts pack={pack} detail={detail} />
+          <OpenInBrowser />
         </div>
         {buyBar}
       </div>

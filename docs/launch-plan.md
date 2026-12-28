@@ -291,7 +291,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 ### Web (the first look)
 
-- [ ] **W5 (P1) Pack pages say what's inside**: category, a one-line description, and "Most likely:
+- [x] **W5 (P1) Pack pages say what's inside** *(27 Dec 2026: the description, "Most likely $164 to $241, 60% of
+  pulls" from the real odds, and how many are worth less than the pack.)*: category, a one-line description, and "Most likely:
   $11 to $14" (76% of pulls) before the long tail (D9).
 - [x] **W6 (P0) Per-pack link previews** (image, title, price) for iMessage and Instagram (D9). The
   post's link preview is the first impression. *(2026-12-19: every pack has its own 1200x630 picture,
@@ -299,11 +300,16 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   `pnpm --filter @rip/web og` draws them from the live shelf into public/og and deploy/og-images.json;
   the worker sets og:image, og:image:alt and twitter:image. Re-run it after adding a pack or changing
   its top items, then deploy the web app.)*
-- [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
+- [x] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(27 Dec 2026: on the pack page, the sign-in sheet and the payment; not yet tried inside the real apps.)* *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
   sheet (D9).
-- [ ] **W8 (P1) Add funds shows the right balance** (D9).
-- [ ] **W9 (P1) Fewer steps to the first rip** (about 13 taps and 8 fields today). Run
-  `/plan-design-review` first; it owns the target.
+- [x] **W8 (P1) Add funds shows the right balance** (D9). *(27 Dec 2026: it showed the amount being added as
+  the balance. Now: balance now, and after. From a pack, the amounts are what that pack takes. Not proven live.)*
+- [x] **W9 (P1) Fewer steps to the first rip**. *(27 Dec 2026, email sign-up from a pack link with $0:
+  9 taps and 11 fields became 7 and 10. The state starts on where they are, and the payment opens on
+  the details it needs. Not proven live. Left: the API could drop the password for new accounts.)*
+- [x] **First screen and home link (2026-12-27):** signed out, View pack is the one white button and Sign in is
+  quiet; the home page's link picture says what a pack is (`public/og-home.jpg`, `scripts/og-home.mjs`). The
+  words on the first screen are unchanged (Part 4).
 - [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision).
 
 ### Legal and docs

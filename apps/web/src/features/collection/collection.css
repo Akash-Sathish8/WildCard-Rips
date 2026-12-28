@@ -109,6 +109,17 @@
   outline-offset: 2px;
 }
 
+/* Shipped or about to: the way to its tracking. */
+.collection-shipping {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--text-primary);
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+  text-decoration: none;
+}
 .collection-username-nudge {
   align-self: flex-start;
   min-height: 44px;
@@ -233,19 +244,6 @@
   color: var(--text-secondary);
 }
 
-.cx-error-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 48px 16px;
-  text-align: center;
-  color: var(--text-tertiary);
-}
-.cx-error-state p {
-  margin: 0;
-}
-
 /* Wide screens: the content column, six to eight bottles a shelf. */
 @media (min-width: 768px) {
   .collection {
@@ -355,6 +353,25 @@
 /* Sell back over Ship it (side by side, "SELL BACK $123.45" doesn't fit half a phone). */
 .item-sheet-cta {
   gap: 8px;
+}
+/* Sold: what it went for and where the money is, in the buttons' place. */
+.item-sheet-sold > p {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 8px;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+  animation: shelf-fade var(--dur-fade) var(--ease-fade) backwards;
+}
+.item-sheet-sold > p > strong {
+  font-size: var(--text-title3, 20px);
+  font-weight: 600;
+}
+.item-sheet-sold > p > span {
+  font-size: var(--text-footnote);
+  color: var(--text-secondary);
 }
 
 @media (prefers-reduced-motion: reduce) {

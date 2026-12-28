@@ -10,6 +10,9 @@ import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { SecondaryButton } from '../../design/components';
 import type { Shipment } from '../../api/types';
+import { SlowNote } from '../../design/SlowNote';
+import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
+import { ErrorState } from '../packs/shared';
 import { ShippingBoxIcon } from '../wallet/icons';
 import { addressOneLine } from './address';
 import '../wallet/wallet.css';
@@ -22,6 +25,11 @@ const STATUS: Record<Shipment['status'], string> = {
   delivered: 'Delivered',
   canceled: 'Canceled',
 };
+
+/** What the date beside it is. */
+const WHEN: Record<Shipment['status'], string> = { requested: 'Asked for', shipped: 'Shipped', delivered: 'Delivered', canceled: 'Asked for' };
+/** How many of the three stages are behind it: getting ready, on its way, delivered. */
+const STEP: Record<Shipment['status'], number> = { requested: 1, shipped: 2, delivered: 3, canceled: 0 };
 
 /** The carrier's tracking page, or null for a carrier we don't know. */
 export function trackingURL(carrier: string | null, number: string): string | null {
@@ -66,19 +74,15 @@ export default function ShipmentsView() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
 
+  useRetryWhenOnline(error !== null, () => void load());
+
   if (shipments === null) {
     return error ? (
-      <div className="ig-section shipments-list shipments-error" role="alert">
-        <p className="ig-message" style={{ margin: 0 }}>
-          {error}
-        </p>
-        <SecondaryButton compact onClick={() => void load()}>
-          Try again
-        </SecondaryButton>
-      </div>
+      <ErrorState message={error} retry={() => void load()} />
     ) : (
       <div className="ig-loading shipments-list">
         <span className="spinner" role="status" aria-label="Loading" />
+        <SlowNote />
       </div>
     );
   }
@@ -98,35 +102,39 @@ export default function ShipmentsView() {
   }
 
   return (
-    <ul className="ig-section shipments-list">
+    <ul className="shipments-list">
       {shipments.map((s) => {
         const url = s.trackingNumber ? trackingURL(s.carrier, s.trackingNumber) : null;
-        const tracking = s.trackingNumber ? `${s.carrier ?? 'Tracking'} ${s.trackingNumber}` : null;
+        const at = s.deliveredAt ?? s.shippedAt ?? s.createdAt;
         return (
-          <li key={s.id} className="ig-row shipment-row">
-            <div className="shipment-head">
-              <span className="t-subheadline">{STATUS[s.status]}</span>
-              <time className="t-footnote tertiary" dateTime={s.createdAt}>
-                {monthDay(s.createdAt)}
-              </time>
+          <li key={s.id} className="ig-section ig-row shipment-row">
+            <div className="shipment-item">
+              <span className="shipment-thumb" aria-hidden="true">
+                {s.item?.imageUrl ? <img src={s.item.imageUrl} alt="" loading="lazy" decoding="async" /> : <ShippingBoxIcon size={26} strokeWidth={1.3} />}
+              </span>
+              <span className="shipment-words">
+                <span className="shipment-status">{STATUS[s.status]}</span>
+                {s.item && <span className="t-subheadline shipment-title">{keepUnits(s.item.title)}</span>}
+                <time className="t-footnote secondary" dateTime={at}>
+                  {WHEN[s.status]} {monthDay(at)}
+                </time>
+              </span>
             </div>
-            {s.item && (
-              <div className="shipment-item">
-                <span className="shipment-thumb" aria-hidden="true">
-                  {s.item.imageUrl ? <img src={s.item.imageUrl} alt="" loading="lazy" decoding="async" /> : <ShippingBoxIcon size={20} strokeWidth={1.3} />}
-                </span>
-                <span className="t-subheadline">{keepUnits(s.item.title)}</span>
-              </div>
+            {s.status !== 'canceled' && (
+              <span className="shipment-steps" data-step={STEP[s.status]} aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
             )}
             <span className="t-footnote secondary">{addressOneLine(s.address)}</span>
-            {tracking &&
-              (url ? (
-                <a className="t-footnote shipment-link" href={url} target="_blank" rel="noopener noreferrer">
-                  {tracking}
-                </a>
-              ) : (
-                <span className="t-footnote secondary">{tracking}</span>
-              ))}
+            {s.trackingNumber && <span className="t-footnote secondary shipment-number">{`${s.carrier ?? 'Tracking'} ${s.trackingNumber}`}</span>}
+            {s.status === 'requested' && <span className="t-footnote secondary">Tracking shows here once it ships.</span>}
+            {url && s.status !== 'canceled' && (
+              <a className="btn btn-secondary shipment-link" href={url} target="_blank" rel="noopener noreferrer">
+                Track with {s.carrier}
+              </a>
+            )}
           </li>
         );
       })}

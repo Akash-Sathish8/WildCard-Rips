@@ -3,14 +3,16 @@
  * apps/ios/Rip/Features/Collection/CollectionView.swift.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { PullView } from '../../api/types';
 import { useApp } from '../../app/model';
 import { ChipRow, GlassButton, SecondaryButton, Sheet } from '../../design/components';
-import { OfflineIcon } from '../../design/icons';
+import { ChevronRight } from '../../design/icons';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { CollectorSearch } from '../collectors/CollectorSearch';
+import { ErrorState } from '../packs/shared';
 import { UsernameEditorInSheet } from '../collectors/UsernameEditor';
 import { DepositSheet } from '../wallet/DepositSheet';
 import { useStableCallback } from './chrome';
@@ -139,6 +141,9 @@ export default function CollectionView() {
   const [itemShown, setItemShown] = useState<PullView | null>(null);
   if (selected && selected !== itemShown) setItemShown(selected);
 
+  // What has left the shelves but hasn't arrived: said here, or an item just shipped looks lost.
+  const shipments = useQuery({ queryKey: ['shipments', app.holdingsVersion], queryFn: () => api.shipments(), staleTime: 0, placeholderData: (before) => before });
+  const onTheWay = shipments.data?.shipments.filter((s) => s.status === 'requested' || s.status === 'shipped').length ?? 0;
   const count = holdings?.items.length ?? 0;
   const shown = useMemo(() => sortPulls(filterPulls(holdings?.items ?? [], category), sort), [holdings, category, sort]);
   const owned = categoriesIn(holdings?.items ?? []);
@@ -208,6 +213,12 @@ export default function CollectionView() {
               )}
             </div>
           )}
+          {onTheWay > 0 && (
+            <Link className="collection-shipping" to="/profile/shipments">
+              {countOf(onTheWay, noun)} on the way
+              <ChevronRight size={14} aria-hidden="true" />
+            </Link>
+          )}
           {/* The optional nudge: a username lets others find these shelves. */}
           {!app.user?.username && count > 0 && (
             <SecondaryButton compact type="button" className="collection-username-nudge" onClick={() => setChoosingUsername(true)}>
@@ -218,13 +229,7 @@ export default function CollectionView() {
         </header>
         <div ref={shelvesRef} className="collection-shelves">
           {error && !holdings ? (
-            <div className="cx-error-state">
-              <OfflineIcon size={26} />
-              <p className="t-subheadline secondary">{error}</p>
-              <SecondaryButton compact onClick={() => void load()}>
-                Try again
-              </SecondaryButton>
-            </div>
+            <ErrorState message={error} retry={() => void load()} />
           ) : metrics ? (
             <CollectionShelves
               pulls={shown}

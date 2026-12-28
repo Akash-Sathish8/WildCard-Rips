@@ -1,0 +1,69 @@
+/**
+ * Every screen, for someone who can't see it, can't use a mouse, or needs it larger: axe's WCAG A and
+ * AA rules, the keyboard's focus never under the bars, and nothing cut off with the browser's text at
+ * its largest or on a 320px phone.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { createUser, deposit, ripPack, signIn } from './support/backend';
+
+const OUT = ['/packs', '/packs/her-niche-reserve', '/collection', '/wallet', '/profile'];
+const IN = [...OUT, '/packs?shelf=vault', '/collection?sheet=item', '/wallet?sheet=deposit', '/profile/shipments', '/profile/address', '/profile/username'];
+
+async function check(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await expect(page.locator('main, [role=dialog]').first()).toBeVisible();
+  await expect(page.locator('[aria-busy=true]')).toHaveCount(0);
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(violations.map((v) => `${path} ${v.id}: ${v.nodes[0]!.target.join(' ')}`)).toEqual([]);
+
+  const width = page.viewportSize()!.width;
+  await page.addStyleTag({ content: 'html { font-size: 24px !important; }' });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `${path}: large text fits` }).toBeLessThanOrEqual(width);
+  if (width < 768) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `${path}: 320px fits` }).toBeLessThanOrEqual(320);
+    await page.setViewportSize({ width, height: 844 });
+  }
+}
+
+test('signed out', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const path of OUT) await test.step(path, () => check(page, path));
+});
+
+test('signed in', async ({ page, context }) => {
+  test.slow();
+  const user = createUser({ tag: 'access' });
+  await deposit(user, 300);
+  await ripPack(user, 'her-niche-reserve');
+  await signIn(context, user);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const path of IN) await test.step(path, () => check(page, path));
+});
+
+for (const path of ['/profile', '/packs/her-niche-reserve', '/collection?sheet=item'])
+  test(`${path}: the keyboard's focus is never under a bar`, async ({ page, context, browserName }) => {
+    test.skip(browserName === 'webkit', "Safari's Tab skips links and buttons unless the person turns it on");
+    const user = createUser({ tag: 'keys' });
+    await deposit(user, 300);
+    await ripPack(user, 'her-niche-reserve');
+    await signIn(context, user);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(path);
+    await expect(page.locator('main button, [role=dialog] button').first()).toBeVisible();
+    const hidden: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      const name = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return at && !el.contains(at) && !at.contains(el) ? (el.getAttribute('aria-label') ?? el.innerText).slice(0, 40) : null;
+      });
+      if (name) hidden.push(name);
+    }
+    expect(hidden).toEqual([]);
+  });

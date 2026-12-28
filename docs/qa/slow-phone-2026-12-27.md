@@ -25,8 +25,11 @@ a second against 5) with nothing wrong. They count what makes a phone slow, whic
 as on a quiet machine:
 
 - **Before the first tap:** round trips in a row, KB, and processor time. All of that budget is about 3 s on the phone above; the old limit was 5.
-- **The opening:** processor time a frame for the whole browser, drawing included, and the pixels in its heaviest frame. It fails at about
-  1.6 times today's cost; the old floor failed at about 4. Checked to fail: 20 ms of extra work a frame (35 ms against 28) and the fix above removed. Not caught: a full-screen blur alone (23 ms).
+- **The opening:** processor time a frame for the whole browser, drawing included, and the pixels in its heaviest frame. The time is
+  counted in frames of a fixed drawing made on the same machine just before and after, and fails over 1.25. (Until 2026-12-28 it was 28 ms,
+  corrected by a sum the processor did: drawing costs differ from machine to machine in their own way, and the same code came to 22 to 32.)
+  On ten of GitHub's machines beside other tests: 0.90 to 1.13 as it is (34 to 58 ms), 1.33 to 1.61 with the fix above removed,
+  1.36 to 1.74 with a blur over the vault, which the old limit missed.
 
-Processor time is measured against a fixed piece of work, so a slower machine counts the same. Downloads are counted for the whole visit. **Correction, 2026-12-28:** the tappable figures were measured on a computer
+Processor time before the first tap is measured against a fixed sum, so a slower machine counts the same. Downloads are counted for the whole visit. **Correction, 2026-12-28:** the tappable figures were measured on a computer
 with our text font installed. A phone also fetches Inter (47 KB), so the visit totals above are GitHub's, and measured without the font installed the times are 2.9 s (packs) and 3.3 s (pack link).

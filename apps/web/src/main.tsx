@@ -13,10 +13,13 @@ import { ErrorBoundary } from './app/ErrorBoundary';
 import { installPreloadRecovery } from './app/recovery';
 import { installProblemReports } from './app/problems';
 import { installViewportVars } from './design/viewport';
+import { rememberCreator } from './lib/creator';
 import { takeEarly } from './app/early';
 import { api, API_BASE, catalogIsShared } from './api/client';
 
 installPreloadRecovery();
+// Before anything can move on from the address the visitor arrived at.
+rememberCreator(location.search);
 // From the first script on: a resource the site's policy blocks is reported, not just missing.
 installProblemReports();
 applyParity();

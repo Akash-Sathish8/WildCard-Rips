@@ -4,6 +4,7 @@
  * the API answer sign-in with the cookie and send Whop's checkout back here.
  */
 import { PARITY } from '../app/parity';
+import { creator } from '../lib/creator';
 import type {
   CategoryManifest,
   Volatility,
@@ -255,12 +256,13 @@ export const api = {
   /**
    * `password`: the one the code was asked for with; a new account's password is saved only when
    * it matches. Empty after a reload on the code step (it is never stored): the code still signs in.
+   * `creator`, here and with Apple and Google (the calls that can create an account): whose link they came by.
    */
   verifyEmailAuth: (email: string, code: string, password: string) =>
-    send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code, password: password || undefined }, authed: false }),
+    send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code, password: password || undefined, creator: creator() }, authed: false }),
   signInWithApple: (body: { identityToken: string; rawNonce: string; authorizationCode: string; redirectUri: string; firstName?: string; lastName?: string }) =>
-    send<{ user: User }>('POST', '/auth/apple', { body, authed: false }),
-  signInWithGoogle: (idToken: string, rawNonce: string) => send<{ user: User }>('POST', '/auth/google', { body: { idToken, rawNonce }, authed: false }),
+    send<{ user: User }>('POST', '/auth/apple', { body: { ...body, creator: creator() }, authed: false }),
+  signInWithGoogle: (idToken: string, rawNonce: string) => send<{ user: User }>('POST', '/auth/google', { body: { idToken, rawNonce, creator: creator() }, authed: false }),
   startPasswordReset: (email: string) => send<{ ok: true; devCode?: string }>('POST', '/auth/password/reset/start', { body: { email }, authed: false }),
   finishPasswordReset: (email: string, code: string, newPassword: string) =>
     send<{ user: User }>('POST', '/auth/password/reset/finish', { body: { email, code, newPassword }, authed: false }),

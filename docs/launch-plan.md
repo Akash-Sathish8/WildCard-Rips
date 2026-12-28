@@ -110,8 +110,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **H9 (P0) Rehearse the launch-day runbook** with Claude (O3): flip a category off and on, the
   kill switch, pausing a pack. *Done when* each was done once against production and undone.
 - [ ] **H10 (P1) The creator brief.** The creator uses a real, funded account on camera, never a demo
-  account (a demo balance shown as real money would be deceptive). The tracked link is ready. *Done
-  when* the creator has the brief and the link.
+  account (a demo balance shown as real money would be deceptive). The tracked link is ready
+  (`docs/creator-links.md`). *Done when* the creator has the brief and the link.
 - [ ] **H11 (P2) Update the Whop business description** (still says "Fragrance packs").
 
 ### Money (API)

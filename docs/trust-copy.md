@@ -29,3 +29,5 @@ No legal page was changed.
 6. **"Wilmington, Delaware"** is the address in the Terms. If it is only the registered agent, is it right to show as who we are?
 7. **Category names.** LEGO and other brand names head our packs. The Terms disclaim affiliation; is that enough there?
 8. **Random items for money**, 18+, state by state: does this sheet need to say anything more?
+9. **Creator links.** We keep which creator's link someone came by in their browser, and save it with the account (`docs/creator-links.md`).
+   The privacy page doesn't say so. Should it?

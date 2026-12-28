@@ -24,7 +24,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gt, inArray, isNull, isNotNull, like, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type Tx, type WithdrawalRow } from '@rip/core';
+import { closedAccountForfeitKey, formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type ReturnedTo, type Tx, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, SENDING_MS, sendAlertSafely, sendReminderAlert } from './reminders';
@@ -85,7 +85,8 @@ const lateKey = (withdrawalId: string) => `withdrawal_late:${withdrawalId}`;
 const mismatchKey = (withdrawalId: string, reference: string) => `withdrawal_payout_mismatch:${withdrawalId}:${reference}`;
 const unknownStatusKey = (withdrawalId: string, status: string) => `withdrawal_payout_status_unknown:${withdrawalId}:${status}`;
 const RETURNED_RETRY_PREFIX = 'withdrawal_returned_retry:';
-const returnedRetryKey = (withdrawalId: string) => `${RETURNED_RETRY_PREFIX}${withdrawalId}`;
+/** Says where the money went too: by the time a retry sends, the player may have spent it and deleted the account. */
+const returnedRetryKey = (withdrawalId: string, to: ReturnedTo) => `${RETURNED_RETRY_PREFIX}${withdrawalId}:${to}`;
 /** A bounced payout whose money isn't back from the sub-account yet tells ops again this often. */
 const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
 const returnStuckKey = (withdrawalId: string) => `withdrawal_return_stuck:${withdrawalId}`;
@@ -212,8 +213,8 @@ export async function applyPayoutState(
     // The alert is owed from the moment the money moves: nothing asks about a closed withdrawal again,
     // so a marker written any later is lost with the process, or with the write. If it can't be
     // written the money waits too, and the webhook or the next tick does both.
-    const withMoney = async (tx: Tx) => {
-      await tx.insert(schema.alertReminders).values({ key: returnedRetryKey(w.id), toldAt: now }).onConflictDoNothing();
+    const withMoney = async (tx: Tx, to: ReturnedTo) => {
+      await tx.insert(schema.alertReminders).values({ key: returnedRetryKey(w.id, to), toldAt: now }).onConflictDoNothing();
     };
     if (w.status === 'paid') await reversePaidWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney });
     else if (w.status === 'requested') await rejectWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney });
@@ -476,6 +477,25 @@ async function tellOpsAboutLatePayouts(
 }
 
 /**
+ * Where a returned withdrawal's money went, as saved with it (applyPayoutState). Closed by ops or the
+ * sender instead, or marked before markers said where, the ledger tells. Never whether the account is
+ * deleted now.
+ */
+async function returnedTo(ctx: CoreContext, w: Pick<WithdrawalRow, 'id' | 'userId'>): Promise<ReturnedTo> {
+  const revenueKey = returnedRetryKey(w.id, 'revenue');
+  const [saved] = await ctx.db
+    .select({ key: schema.alertReminders.key })
+    .from(schema.alertReminders)
+    .where(inArray(schema.alertReminders.key, [revenueKey, returnedRetryKey(w.id, 'balance')]));
+  if (saved) return saved.key === revenueKey ? 'revenue' : 'balance';
+  const [forfeited] = await ctx.db
+    .select({ id: schema.ledgerTransactions.id })
+    .from(schema.ledgerTransactions)
+    .where(eq(schema.ledgerTransactions.idempotencyKey, closedAccountForfeitKey(w.userId, w.id)));
+  return forfeited ? 'revenue' : 'balance';
+}
+
+/**
  * Tell ops a withdrawal came back. The retry marker (written with the money, applyPayoutState) is
  * removed only by the sender that delivered, so watchSentPayouts retries it whatever stops this one.
  * `againMs`: how old another sender's claim must be before this one may send.
@@ -490,13 +510,12 @@ async function sendReturnedWithdrawalAlert(
 ): Promise<'delivered' | 'failed' | 'ignored'> {
   const returnedAt = ctx.now();
   const returnedReminder = returnedToldKey(w.id);
-  const retryKey = returnedRetryKey(w.id);
   // Told already, or being told right now by another tick whose send may still fail: the marker is its to remove.
   if (!(await reminderDue(ctx.db, returnedReminder, returnedAt, againMs, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) return 'ignored';
   // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
   // Deletion waits for payouts on their way, so this is one that came back after arriving.
-  const [owner] = await ctx.db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, w.userId));
-  const delivered = owner?.deletedAt
+  const to = await returnedTo(ctx, w);
+  const delivered = to === 'revenue'
     ? await sendReminderAlert(
         ctx.db,
         ctx.alerts,
@@ -524,7 +543,7 @@ async function sendReturnedWithdrawalAlert(
         (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-returned alert'),
       );
   if (delivered) {
-    await forgetReminders(ctx.db, [retryKey]).catch(() => undefined);
+    await forgetReminders(ctx.db, [returnedRetryKey(w.id, to), `${RETURNED_RETRY_PREFIX}${w.id}`]).catch(() => undefined);
     return 'delivered';
   }
   return 'failed';
@@ -538,7 +557,7 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
     .where(like(schema.alertReminders.key, `${RETURNED_RETRY_PREFIX}%`))
     .limit(10);
   for (const row of pending) {
-    const withdrawalId = row.key.slice(RETURNED_RETRY_PREFIX.length);
+    const withdrawalId = row.key.slice(RETURNED_RETRY_PREFIX.length).split(':')[0]!;
     const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
     if (!w) {
       await forgetReminders(ctx.db, [row.key]).catch(() => undefined);

@@ -446,8 +446,8 @@ describe("Whop's list of paid payments", () => {
     const since = new Date('2026-12-10T00:00:00.000Z');
     const paid = await whopPayments(cfg(doFetch)).paidPayments!(since);
     expect(requests.map(path)).toEqual([
-      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=paid_at&direction=desc&first=100',
-      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=paid_at&direction=desc&first=100&after=cur_2',
+      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=created_at&direction=desc&first=100',
+      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=created_at&direction=desc&first=100&after=cur_2',
     ]);
     expect(paid).toEqual([
       { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
@@ -456,6 +456,59 @@ describe("Whop's list of paid payments", () => {
       // Not paid: left out. No paid time: its creation time. No metadata: no deposit. No settlement time: null.
       { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false, refundedCents: 0n },
     ]);
+  });
+  /** Whop's list as the real one answers: the window asked for, newest created first, 100 a page at most, by cursor. */
+  const listOf = (rows: { id: string; created_at: string }[]) => {
+    let pages = 0;
+    const fake = fakeFetch((r) => {
+      const q = new URL(r.url).searchParams;
+      const first = Number(q.get('first') ?? 20);
+      if (q.get('order') !== 'created_at' || q.get('direction') !== 'desc' || first > 100) return new Response(JSON.stringify({ error: { message: 'bad list query' } }), { status: 400 });
+      const since = Date.parse(q.get('created_after')!);
+      const until = q.has('created_before') ? Date.parse(q.get('created_before')!) : Infinity;
+      const inWindow = rows.filter((x) => Date.parse(x.created_at) > since && Date.parse(x.created_at) < until).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      const from = q.has('after') ? Number(q.get('after')!.slice(4)) : 0;
+      pages++;
+      const more = from + first < inWindow.length;
+      return { data: inWindow.slice(from, from + first).map((x) => ({ ...x, status: 'paid', paid_at: x.created_at, metadata: { deposit_id: `dep-${x.id}` }, subtotal: { amount: '20.00', currency: 'usd' } })), page_info: { has_next_page: more, end_cursor: more ? `cur_${from + first}` : null } };
+    });
+    return { ...fake, pages: () => pages };
+  };
+  const since = new Date('2026-12-10T00:00:00.000Z');
+  const createdAt = (ms: number) => new Date(since.getTime() + 1000 + ms).toISOString();
+
+  it('reads a window of more than 2,000 payments through to the oldest, each once', async () => {
+    // 5,500 in two days, one every 30 seconds: before, the newest 2,000 were read and the rest dropped without a word.
+    const rows = Array.from({ length: 5500 }, (_, i) => ({ id: `pay_${i}`, created_at: createdAt(i * 30_000) }));
+    const whop = listOf(rows);
+    const paid = await whopPayments(cfg(whop.doFetch)).paidPayments!(since);
+    expect(paid).toHaveLength(5500);
+    expect(new Set(paid.map((p) => p.paymentId)).size).toBe(5500);
+    expect(paid[0]!.paymentId).toBe('pay_5499');
+    expect(paid.at(-1)!.paymentId).toBe('pay_0');
+    // Carried on by time after every 20 pages: created_before moves back, and never past `since`.
+    const befores = [...new Set(whop.requests.map((r) => new URL(r.url).searchParams.get('created_before')))];
+    expect(befores).toHaveLength(3);
+    expect(befores[0]).toBeNull();
+    expect(Date.parse(befores[2]!)).toBeLessThan(Date.parse(befores[1]!));
+    expect(whop.pages()).toBeLessThanOrEqual(58);
+  });
+
+  it('loses none of the payments created in the same instant as the one a carry-on starts from', async () => {
+    // Rows 1,990 to 2,029 (newest first) share one creation time: the 2,000th row falls among them.
+    const rows = Array.from({ length: 2500 }, (_, i) => ({ id: `pay_${i}`, created_at: createdAt(i >= 470 && i < 510 ? 470 * 30_000 : i * 30_000) }));
+    const paid = await whopPayments(cfg(listOf(rows).doFetch)).paidPayments!(since);
+    expect(paid).toHaveLength(2500);
+    expect(new Set(paid.map((p) => p.paymentId)).size).toBe(2500);
+  });
+
+  it('throws rather than answer with part of the list', async () => {
+    // More than 2,000 payments at one instant: time can't carry the list on.
+    const same = Array.from({ length: 2100 }, (_, i) => ({ id: `pay_${i}`, created_at: createdAt(0) }));
+    await expect(whopPayments(cfg(listOf(same).doFetch)).paidPayments!(since)).rejects.toThrow(/more than 2000 paid payments at one moment/);
+    // Whop says there is another page and gives no way to it.
+    const noCursor = fakeFetch(() => ({ data: [{ id: 'pay_1', status: 'paid', created_at: createdAt(0) }], page_info: { has_next_page: true } }));
+    await expect(whopPayments(cfg(noCursor.doFetch)).paidPayments!(since)).rejects.toThrow(/gave no cursor/);
   });
 });
 

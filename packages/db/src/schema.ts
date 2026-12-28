@@ -315,7 +315,13 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
   description: text('description'),
   metadata: json<Record<string, unknown>>('metadata').notNull().default(sql`'{}'`),
   createdAt: ts('created_at').notNull().default(NOW_MS),
-});
+}, (t) => [
+  // A deposit's reversals and restores are looked up by the deposit on every wallet read
+  // (clearingOf) and every reversal; without this each lookup reads the whole table.
+  index('ledger_transactions_deposit_reversal_idx')
+    .on(sql`(${t.metadata}->>'depositId')`)
+    .where(sql`${t.kind} IN ('deposit_reversed', 'deposit_restored')`),
+]);
 
 export const ledgerEntries = pgTable(
   'ledger_entries',
@@ -713,8 +719,9 @@ export const poolEntries = pgTable(
     addedAt: ts('added_at').notNull().default(NOW_MS),
     removedAt: ts('removed_at'),
     /**
-     * Why the rebalance job took it out: 'unpriced' (not in the price feed), 'out_of_stock', or
-     * 'held' (a price move too large to apply unreviewed). The job restores these on its own; a
+     * Why the rebalance job took it out: 'unpriced' (not in the price feed), 'held' (a price move
+     * too large to apply unreviewed), or 'out_of_stock' (only on entries from before 2026-12-27:
+     * sold-out items now stay in). The job restores these on its own; a
      * null reason is a manual removal and is never restored.
      */
     removedReason: text('removed_reason'),

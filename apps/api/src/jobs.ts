@@ -16,10 +16,12 @@ import {
   compactAllPullSnapshots,
   correctDrift,
   csvFeed,
+  DEMO_ACCOUNT_FLAG,
   pruneExpired,
   formatUsd,
   repriceAndRebalance,
   skuFeed,
+  STORE_CHECK_STALE_MS,
   type Actor,
   type AlertSink,
   type CoreContext,
@@ -220,7 +222,7 @@ export async function runTick(
 
 /** The store check (tools/stock-check) runs on a Mac each evening: a store whose newest reading is
  * this old was missed two evenings running (the check stopped, or that store blocks it). */
-export const STORE_CHECK_STALE_MS = 3 * 24 * 60 * 60 * 1000;
+export { STORE_CHECK_STALE_MS };
 
 const SOLD_OUT_WIN_LISTED = 20;
 const REASON_LABEL: Record<SoldOutWinReason, string> = {
@@ -229,19 +231,26 @@ const REASON_LABEL: Record<SoldOutWinReason, string> = {
   unverified_stock: 'unverified stock',
 };
 
+export interface SoldOutWinRecord extends SoldOutWinFlag {
+  location: string | null;
+  createdAt: Date;
+}
+
 /**
- * Flag active (unsold, unshipped) wins whose latest product_prices row shows the product is sold
+ * List active (unsold, unshipped) wins whose latest product_prices row shows the product is sold
  * out, stale (>= STORE_CHECK_STALE_MS for a store-check source), or has unverified store-check
- * stock. Akash's policy: items stay winnable with no wallet credit or substitute; ops source the
- * won product from another site and ship it. Alerts once when won and once if shipment is
- * requested, deduplicated in alert_reminders.
+ * stock. Shared by `watchSoldOutWins` and `ops launch` so alerts and ops reporting never drift.
  */
-export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag[]> {
-  const now = ctx.now();
-  const rows = await ctx.db
+export async function findSoldOutWins(
+  db: CoreContext['db'],
+  now: Date,
+  opts: { includeDemo?: boolean } = {},
+): Promise<SoldOutWinRecord[]> {
+  const rows = await db
     .select({
       pullId: schema.pulls.id,
       pullStatus: schema.pulls.status,
+      createdAt: schema.pulls.createdAt,
       itemId: schema.items.id,
       productKey: schema.items.productKey,
       title: schema.items.title,
@@ -256,10 +265,18 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
     .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
     .innerJoin(schema.productPrices, eq(schema.productPrices.productKey, schema.items.productKey))
     .leftJoin(schema.shipments, and(eq(schema.shipments.pullId, schema.pulls.id), eq(schema.shipments.status, 'requested')))
-    .where(inArray(schema.pulls.status, ['revealed', 'vaulted', 'ship_requested']))
+    .where(
+      and(
+        inArray(schema.pulls.status, ['revealed', 'vaulted', 'ship_requested']),
+        // A demo account's prize is never shipped: nothing to source.
+        opts.includeDemo
+          ? undefined
+          : sql`NOT EXISTS (SELECT 1 FROM ${schema.featureFlagUsers} WHERE ${schema.featureFlagUsers.flag} = ${DEMO_ACCOUNT_FLAG} AND ${schema.featureFlagUsers.userId} = ${schema.pulls.userId} AND ${schema.featureFlagUsers.enabled})`,
+      ),
+    )
     .orderBy(asc(schema.pulls.createdAt), asc(schema.items.productKey), asc(schema.pulls.id));
 
-  const flags: Array<SoldOutWinFlag & { location: string | null }> = [];
+  const flags: SoldOutWinRecord[] = [];
   for (const r of rows) {
     if (!r.productKey) continue;
     const asOfDate = new Date(r.asOf);
@@ -281,8 +298,22 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
       source: r.source,
       asOf: asOfDate.toISOString().slice(0, 10),
       location: r.city && r.region ? `${r.city}, ${r.region}` : null,
+      createdAt: new Date(r.createdAt),
     });
   }
+  return flags;
+}
+
+/**
+ * Flag active (unsold, unshipped) wins whose latest product_prices row shows the product is sold
+ * out, stale (>= STORE_CHECK_STALE_MS for a store-check source), or has unverified store-check
+ * stock. Akash's policy: items stay winnable with no wallet credit or substitute; ops source the
+ * won product from another site and ship it. Alerts once when won and once if shipment is
+ * requested, deduplicated in alert_reminders. Demo accounts' wins are left out.
+ */
+export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag[]> {
+  const now = ctx.now();
+  const flags = await findSoldOutWins(ctx.db, now);
 
   const due: typeof flags = [];
   const told: string[] = [];
@@ -310,7 +341,7 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
       code: 'SOLD_OUT_WIN',
       message,
       data: {
-        flags: due.map(({ location: _loc, ...rest }) => rest),
+        flags: due.map(({ location: _loc, createdAt: _createdAt, ...rest }) => rest),
       },
       text: [
         `${message}.`,
@@ -323,7 +354,7 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
     });
   }
 
-  return flags.map(({ location: _loc, ...rest }) => rest);
+  return flags.map(({ location: _loc, createdAt: _createdAt, ...rest }) => rest);
 }
 
 /**

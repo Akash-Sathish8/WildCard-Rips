@@ -261,6 +261,8 @@ export function postWithdrawalReturned(
   });
 }
 
+export const closedAccountForfeitKey = (userId: string, eventId: string): string => `account_closed:${userId}:${eventId}`;
+
 /**
  * Money that would go back to a deleted account (a withdrawal rejected or returned after the
  * account was deleted) is forfeited like the rest of its balance. One posting per event, since
@@ -272,7 +274,7 @@ export function postClosedAccountForfeit(
 ): Promise<PostedTransaction> {
   return postTransaction(tx, {
     kind: 'balance_forfeited',
-    idempotencyKey: `account_closed:${p.userId}:${p.eventId}`,
+    idempotencyKey: closedAccountForfeitKey(p.userId, p.eventId),
     description: 'Balance given up on account deletion',
     metadata: { userId: p.userId, eventId: p.eventId },
     lines: [debit(sys(p.from), p.amount), credit(sys('platform_revenue'), p.amount)],

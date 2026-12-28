@@ -37,6 +37,8 @@ import {
   withdrawalLimits,
   requestWithdrawal,
   listWithdrawals,
+  listWalletTransactions,
+  withdrawalsById,
   type GeoContext,
   type Payer,
   MIN_DEPOSIT_CENTS,
@@ -232,6 +234,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     return { label: a.label, kind: a.kind ?? 'bank', ...(readyAt ? { readyAt: readyAt.toISOString() } : {}) };
   };
   const kyc = deps.kyc ?? fakeKyc;
+  // GET /wallet never holds a player for a slow provider (Whop's calls time out after 20s): past
+  // this it answers from our database, and the provider's answer is recorded when it comes.
+  const walletProviderWaitMs = deps.walletProviderWaitMs ?? 1_000;
+  const answeredBy = <T>(work: Promise<T>, deadline: number, late: T): Promise<T> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(late), Math.max(0, deadline - Date.now()));
+      void work.then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
   // When GET /wallet last asked the ID-check provider about a player (kept in memory, per process).
   const kycLooks = {
     last: new Map<string, number>(),
@@ -258,6 +271,15 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const startPerIp = ipLimit('email-start');
   const verifyPerIp = ipLimit('email-verify');
   const resetStartPerIp = ipLimit('reset-start');
+
+  /** Whether this request gets its code back in the response (AppDeps.exposeDevCodes). */
+  const showsDevCodes = (req: FastifyRequest): boolean => {
+    const expose = deps.exposeDevCodes;
+    if (typeof expose === 'boolean') return expose;
+    const want = Buffer.from(expose.secret);
+    const got = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
+    return want.length === got.length && timingSafeEqual(want, got);
+  };
   const resetFinishPerIp = ipLimit('reset-finish');
   const socialPerIp = ipLimit('social');
   // Payout quotes and bank saves call Whop: a cap per signed-in user.
@@ -408,7 +430,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           });
         }
       }
-      return deps.exposeDevCodes && issued?.outcome === 'code' ? { ok: true, devCode: issued.code } : { ok: true };
+      return showsDevCodes(req) && issued?.outcome === 'code' ? { ok: true, devCode: issued.code } : { ok: true };
     },
   );
 
@@ -449,7 +471,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         hooks.emailDown(err, '/auth/password/reset/start');
       });
     }
-    return deps.exposeDevCodes && reset?.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
+    return showsDevCodes(req) && reset?.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
   });
 
   app.post(
@@ -844,7 +866,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     },
   );
 
-  app.get('/shipments', async (req) => ({ shipments: (await listShipments(ctx, requireUser(req).id)).map(shipmentDto) }));
+  app.get(
+    '/shipments',
+    { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).optional(), cursor: Uuid.optional() }) } },
+    async (req) => {
+      const { shipments, nextCursor } = await listShipments(ctx, requireUser(req).id, req.query);
+      return { shipments: shipments.map(shipmentDto), nextCursor };
+    },
+  );
 
   // -------------------------------------------------------------------------
   // Wallet
@@ -858,25 +887,56 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     method: 'card',
   });
 
+  const withdrawalIdsIn = (transactions: { detail: { withdrawalId?: string } }[]) => [
+    ...new Set(transactions.map((t) => t.detail.withdrawalId).filter((id): id is string => !!id)),
+  ];
+
+  // Activity older than what GET /wallet carries.
+  app.get(
+    '/wallet/transactions',
+    { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: Uuid.optional() }) } },
+    async (req) => {
+      const user = requireUser(req);
+      const page = await listWalletTransactions(ctx, user.id, req.query);
+      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto) };
+    },
+  );
+
   app.get('/wallet', async (req) => {
     const user = requireUser(req);
     const demo = await demoTopUp(req);
+    const deadline = Date.now() + walletProviderWaitMs;
     // A check that finishes later (whop): back from Whop's page, the player sees the result even if
-    // the webhook hasn't come yet. At most one look per player a minute.
+    // the webhook hasn't come yet. At most one look per player a minute. A slow answer is still
+    // recorded when it comes; this request doesn't wait for it.
     if (deps.withdrawalsEnabled && user.kycStatus === 'pending' && kyc.refresh && kycLooks.due(user.id)) {
-      const result = await kyc.refresh(user.id).catch((err: unknown) => {
-        req.log.warn({ err }, 'ID check refresh failed');
-        return null;
-      });
-      if (result && (await recordKycResult(ctx, kyc, user.id, result))) user.kycStatus = result.status;
+      const look = kyc
+        .refresh(user.id)
+        .then(async (result) => (result && (await recordKycResult(ctx, kyc, user.id, result)) ? result.status : null))
+        .catch((err: unknown) => {
+          req.log.warn({ err }, 'ID check refresh failed');
+          return null;
+        });
+      const status = await answeredBy(look, deadline, null);
+      if (status) user.kycStatus = status;
     }
+    // Asked now, so a slow answer is waited for alongside the database reads, not after them.
+    const options = answeredBy<('plaid' | 'bank')[]>(
+      payoutOptionsFor(user).catch((err: unknown) => {
+        req.log.warn({ err }, 'payout options check failed');
+        return ['bank'];
+      }),
+      deadline,
+      ['bank'],
+    );
     const [wallet, limits, withdrawals] = await Promise.all([
       getWallet(ctx, user.id),
       withdrawalLimits(ctx.db, user.id, ctx.now()),
       listWithdrawals(ctx.db, user.id),
     ]);
     const account = deps.withdrawalsEnabled && user.kycStatus === 'verified' ? await payouts.payoutAccount(user.id) : null;
-    const listed = new Set(wallet.transactions.map((t) => t.detail.withdrawalId).filter((id): id is string => !!id));
+    const latest = new Set(withdrawals.map((w) => w.id));
+    const older = await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(wallet.transactions).filter((id) => !latest.has(id)));
     return {
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
@@ -899,12 +959,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet.
       payoutAccount: account ? accountDto(account, user.payoutChangedAt) : null,
       // The ways to add one, best first: 'plaid' (sign in to the bank), 'bank' (typed in). No Venmo since 2026-12-20.
-      payoutOptions: await payoutOptionsFor(user),
+      // Plaid is offered once Whop has said our key may move money (asked in the background when slow).
+      payoutOptions: await options,
       // Who checks IDs: 'manual' means ops check it by email.
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in
       // Activity opens with its status and expected day.
-      withdrawals: withdrawals.filter((w, i) => i < 20 || listed.has(w.id)).map(withdrawalDto),
+      withdrawals: [...withdrawals, ...older].map(withdrawalDto),
     };
   });
 

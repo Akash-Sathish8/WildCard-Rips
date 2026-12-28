@@ -1,0 +1,1 @@
+CREATE INDEX "ledger_transactions_deposit_reversal_idx" ON "ledger_transactions" USING btree (("metadata"->>'depositId')) WHERE "ledger_transactions"."kind" IN ('deposit_reversed', 'deposit_restored');

@@ -30,8 +30,11 @@ export interface AppDeps {
   /** The web's Sign in with Apple Services ID (APPLE_WEB_CLIENT_ID), if Apple is offered on the web. */
   appleWebClientId?: string;
   sessionSecret: string;
-  /** Return login codes in the response (console email, non-production). */
-  exposeDevCodes: boolean;
+  /**
+   * Return login codes in the response (console email, non-production). `{ secret }`: only to a
+   * request carrying it as X-Ops-Secret (a deployed test copy, which anyone can reach).
+   */
+  exposeDevCodes: boolean | { secret: string };
   /** Whop's webhook signing secrets (`ws_…`). Empty: /webhooks/whop answers 404. */
   whopWebhookSecrets?: string[];
   /** Our Whop business (WHOP_ACCOUNT_ID). A payment, refund or dispute Whop reports on any other account (a player's sub-account) never moves a balance. */
@@ -50,6 +53,8 @@ export interface AppDeps {
   clientIp?: (req: FastifyRequest) => string;
   /** Email sign-in requests per IP per 15 minutes, across all addresses (start and verify each). */
   emailAuthPerIp?: number;
+  /** How long GET /wallet waits for Whop before answering from our database (default 1,000 ms). */
+  walletProviderWaitMs?: number;
   /** App Review's account: signs in with this fixed code instead of an emailed one. */
   reviewAccount?: { email: string; code: string } | null;
   /** The web app: its origins (CORS + CSRF) and whether session cookies are Secure. Default: none allowed. */

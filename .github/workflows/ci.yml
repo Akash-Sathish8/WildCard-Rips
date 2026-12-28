@@ -12,25 +12,12 @@ jobs:
     # recreates its own database (rip_test_db, rip_test_core, rip_test_api; packages/db/src/testing.ts),
     # so the role needs CREATEDB (the superuser here). PGUSER/PGPASSWORD fill in the default
     # postgres://localhost:5432/<suite db> URL; TEST_DATABASE_URL would replace the database name too.
-    services:
-      postgres:
-        # The official image, from AWS's public mirror: Docker Hub rate-limits GitHub's shared runners (429s blocked a deploy, 2026-12-16).
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
+      - run: tools/ci/postgres.sh
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -46,27 +33,14 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     # The API runs on its own Postgres database (rip_test_e2e, dropped and recreated by
-    # apps/web/e2e/start-api.ts), on the same service as the check job.
-    services:
-      postgres:
-        # The official image, from AWS's public mirror: Docker Hub rate-limits GitHub's shared runners (429s blocked a deploy, 2026-12-16).
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    # apps/web/e2e/start-api.ts), on the same kind of server as the check job (tools/ci/postgres.sh).
     env:
       E2E_WORKERS: 2
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
+      - run: tools/ci/postgres.sh
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -86,7 +60,7 @@ jobs:
 
   # The native SwiftUI iOS unit test suite (RipTests) on macOS Simulator with XcodeGen.
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -100,7 +74,10 @@ jobs:
             spm-${{ runner.os }}-
       - name: Generate Xcode project
         working-directory: apps/ios
-        run: xcodegen generate
+        run: |
+          # BottlesDev is gitignored; XcodeGen still adds `type: folder` + `optional: true` to CpResource.
+          mkdir -p Rip/Resources/BottlesDev
+          xcodegen generate
       - name: Select iOS Simulator
         id: sim
         run: |

@@ -1,6 +1,6 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { buildApp } from './app';
-import { googleAudiences, list, loadEnv } from './env';
+import { devCodes, googleAudiences, list, loadEnv } from './env';
 import { appleTokenClient, jwtIdentityVerifier } from './identity';
 import {
   cloudflareClientIp,
@@ -29,14 +29,16 @@ import { watchShipments } from './shipment-watch';
 import { openDatabase, verifyLedger } from './database';
 import { defaultOpsActorEmail } from './ops/commands';
 import { opsRunner } from './ops/run';
-import { RequestMetrics, startMetricsLog, trafficAlerts } from './metrics';
+import { AlertHistory, RequestMetrics, startMetricsLog, trackAlerts, trafficAlerts } from './metrics';
 import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
 // One pace for everything this process sends through Resend, with a share kept for alerts.
 const resendPace = resendPacers(env.RESEND_PER_SECOND);
+const alertHistory = new AlertHistory();
 function alertSink() {
-  return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL, fetch, Date.now, { smsTo: env.ALERT_SMS_EMAIL, pacer: resendPace.alerts }) : consoleAlerts;
+  const base = env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL, fetch, Date.now, { smsTo: env.ALERT_SMS_EMAIL, pacer: resendPace.alerts }) : consoleAlerts;
+  return trackAlerts(base, alertHistory);
 }
 const whop = whopConfigFromEnv(env);
 const { db, close } = await openDatabase(env);
@@ -101,14 +103,14 @@ const app = await buildApp({
       : null,
   appleWebClientId: env.APPLE_WEB_CLIENT_ID,
   sessionSecret: env.SESSION_SECRET,
-  exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
+  exposeDevCodes: devCodes(env),
   whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRET),
   whopAccountId: whop?.accountId,
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
   payoutLinking: env.PAYOUT_LINKING,
   payouts,
   kyc: kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts, whop, ctx }),
-  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, actor: opsActor, run: opsRunner(env, ctx, email, { actor: opsActor }) } : undefined,
+  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, actor: opsActor, run: opsRunner(env, ctx, email, { actor: opsActor, metrics, alertHistory }) } : undefined,
   jobs: env.JOB_SECRET
     ? {
         secret: env.JOB_SECRET,

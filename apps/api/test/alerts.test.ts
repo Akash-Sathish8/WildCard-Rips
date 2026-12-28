@@ -230,6 +230,9 @@ describe('Alert emails', () => {
       expect(subjects.at(-1)).toContain('KYC_REJECTED');
       await sink.send({ severity: 'warning', code: 'KYC_ACTION_REQUIRED', message: 'Whop needs a document' });
       expect(subjects.at(-1)).toContain('KYC_ACTION_REQUIRED');
+      // Nor a shipment canceled by an account deletion: ops must not buy or send it (F4).
+      await sink.send({ severity: 'warning', code: 'SHIPMENT_CANCELLED_BY_DELETION', message: 'Shipment s1 was canceled' });
+      expect(subjects.at(-1)).toContain('SHIPMENT_CANCELLED_BY_DELETION');
     } finally {
       console.log = log;
     }

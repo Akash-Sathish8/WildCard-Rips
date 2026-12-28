@@ -98,6 +98,15 @@
   overflow-wrap: anywhere;
 }
 
+/* Outside the US: said before the form, a little louder than the line above it. */
+.acct-abroad {
+  margin: 8px 0 0;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-1-subheadline);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .acct-spacer {
   flex: 1;
   min-height: 32px;

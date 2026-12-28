@@ -153,6 +153,33 @@ export const list = (v: string | undefined): string[] => (v ?? '').split(',').ma
 /** Every Google audience the API accepts (iOS + web). */
 export const googleAudiences = (env: Env): string[] => [...new Set([...list(env.GOOGLE_IOS_CLIENT_ID), ...list(env.GOOGLE_CLIENT_IDS)])];
 
+const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
+
+/**
+ * Whether the `postgres` driver connects to this machine. Reads the URL the way the driver does
+ * (its parseUrl and hosts): `?host=` wins, else what follows the last @ before the path.
+ */
+function connectsLocally(databaseUrl: string): boolean {
+  const rest = databaseUrl.slice(databaseUrl.indexOf('://') + 3);
+  const end = rest.search(/[/?]/);
+  const authority = end === -1 ? rest : rest.slice(0, end);
+  if (end !== -1 && new URL(`postgres://x${rest.slice(end)}`).searchParams.has('host')) return false;
+  const host = authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d+$/, '');
+  return ['localhost', '127.0.0.1', '[::1]'].includes(host);
+}
+
+/**
+ * Who gets a sign-in or reset code back in the response instead of by email. Never production or
+ * a real email provider. A copy on a local database: everyone (dev, e2e). A deployed test copy
+ * (soak) is on the internet, so only a request carrying its OPS_SECRET (the load scripts), and
+ * nobody when it has none.
+ */
+export function devCodes(env: Pick<Env, 'NODE_ENV' | 'EMAIL_PROVIDER' | 'DATABASE_URL' | 'OPS_SECRET'>): boolean | { secret: string } {
+  if (env.NODE_ENV === 'production' || env.EMAIL_PROVIDER !== 'console') return false;
+  if (connectsLocally(env.DATABASE_URL)) return true;
+  return env.OPS_SECRET ? { secret: env.OPS_SECRET } : false;
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = EnvSchema.safeParse({ ...source, API_PORT: source.API_PORT || source.PORT || undefined });
   if (!parsed.success) {
@@ -165,7 +192,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     env.WEB_ORIGINS ??= 'http://localhost:5173';
     env.WHOP_RETURN_URL_WEB ??= 'http://localhost:5173/wallet/return';
   }
-  if (env.NODE_ENV === 'production' && /localhost|127\.0\.0\.1/.test(env.DATABASE_URL)) throw new Error('production needs DATABASE_URL (the managed Postgres)');
+  if (env.NODE_ENV === 'production' && LOCAL_DATABASE.test(env.DATABASE_URL)) throw new Error('production needs DATABASE_URL (the managed Postgres)');
   if (env.NODE_ENV === 'production' && env.GEOIP_PROVIDER === 'header') {
     throw new Error('GEOIP_PROVIDER=header trusts a client header and is not allowed in production');
   }

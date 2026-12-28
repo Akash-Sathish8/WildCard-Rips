@@ -4,41 +4,197 @@
  * their durations. Under load, read these first: DB_BUSY and a long queue mean writes are the limit.
  */
 import type { WriterStats } from '@rip/db';
-import type { AlertSink } from '@rip/core';
+import type { Alert, AlertSink } from '@rip/core';
+import type { DeliverableAlertSink } from './providers';
 
 const MAX_SAMPLES = 20_000;
+const MAX_RECENT_ALERTS = 10;
 
-export class RequestMetrics {
-  private count = 0;
-  private s4xx = 0;
-  private s429 = 0;
-  private s5xx = 0;
-  private slow = 0;
-  private samples: number[] = [];
+interface MetricsBucket {
+  count: number;
+  s4xx: number;
+  s429: number;
+  s5xx: number;
+  slow: number;
+  samples: number[];
+}
 
-  record(status: number, ms: number) {
-    this.count++;
-    if (status >= 500) this.s5xx++;
-    else if (status === 429) this.s429++;
-    else if (status >= 400) this.s4xx++;
-    if (ms > 1000) this.slow++;
-    if (this.samples.length < MAX_SAMPLES) this.samples.push(ms);
-    else this.samples[Math.floor(Math.random() * MAX_SAMPLES)] = ms;
-  }
+const emptyBucket = (): MetricsBucket => ({ count: 0, s4xx: 0, s429: 0, s5xx: 0, slow: 0, samples: [] });
 
-  /** The minute's numbers, then reset. */
-  take() {
-    const sorted = this.samples.sort((a, b) => a - b);
-    const at = (q: number) => (sorted.length ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!) : 0);
-    const out = { requests: this.count, s4xx: this.s4xx, s429: this.s429, s5xx: this.s5xx, slow: this.slow, p50: at(0.5), p95: at(0.95), p99: at(0.99) };
-    this.count = this.s4xx = this.s429 = this.s5xx = this.slow = 0;
-    this.samples = [];
-    return out;
+function recordBucket(b: MetricsBucket, status: number, ms: number) {
+  b.count++;
+  if (status >= 500) b.s5xx++;
+  else if (status === 429) b.s429++;
+  else if (status >= 400) b.s4xx++;
+  if (ms > 1000) b.slow++;
+  if (b.samples.length < MAX_SAMPLES) {
+    b.samples.push(ms);
+  } else {
+    // Algorithm R reservoir sampling: uniform sample over the full window in constant memory.
+    const j = Math.floor(Math.random() * b.count);
+    if (j < MAX_SAMPLES) b.samples[j] = ms;
   }
 }
 
+function summarizeBucket(b: MetricsBucket, mutate = false): Minute {
+  const sorted = (mutate ? b.samples : [...b.samples]).sort((a, c) => a - c);
+  const at = (q: number) => (sorted.length ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!) : 0);
+  return { requests: b.count, s4xx: b.s4xx, s429: b.s429, s5xx: b.s5xx, slow: b.slow, p50: at(0.5), p95: at(0.95), p99: at(0.99) };
+}
+
+const utcDayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+export interface Minute {
+  requests: number;
+  s4xx: number;
+  s429: number;
+  s5xx: number;
+  slow: number;
+  p50: number;
+  p95: number;
+  p99: number;
+}
+
+export interface LaunchRequestMetrics {
+  sinceUtcDay: string;
+  today: Minute;
+  lastMinute: Minute | null;
+  currentMinute: Minute;
+}
+
+export class RequestMetrics {
+  private minute = emptyBucket();
+  private day = emptyBucket();
+  private dayKey: string;
+  private lastMinute: Minute | null = null;
+
+  constructor(private readonly now: () => number = Date.now) {
+    this.dayKey = utcDayKey(now());
+  }
+
+  private rollDay() {
+    const key = utcDayKey(this.now());
+    if (key !== this.dayKey) {
+      this.dayKey = key;
+      this.day = emptyBucket();
+    }
+  }
+
+  record(status: number, ms: number) {
+    this.rollDay();
+    recordBucket(this.minute, status, ms);
+    recordBucket(this.day, status, ms);
+  }
+
+  /** The minute's numbers, then reset. */
+  take(): Minute {
+    const out = summarizeBucket(this.minute, true);
+    this.lastMinute = out;
+    this.minute = emptyBucket();
+    return out;
+  }
+
+  /** Non-destructive snapshot for ops launch: today (UTC), last completed minute, and current minute. */
+  summary(): LaunchRequestMetrics {
+    this.rollDay();
+    return {
+      sinceUtcDay: this.dayKey,
+      today: summarizeBucket(this.day),
+      lastMinute: this.lastMinute,
+      currentMinute: summarizeBucket(this.minute),
+    };
+  }
+}
+
+export interface AlertRecord {
+  at: string;
+  severity: Alert['severity'];
+  code: string;
+  message: string;
+}
+
+export interface AlertSummary {
+  sinceUtcDay: string;
+  total: number;
+  critical: number;
+  warning: number;
+  info: number;
+  byCode: Record<string, number>;
+  recent: AlertRecord[];
+}
+
+/**
+ * In-process UTC-day alert counter for `ops launch`. Counts every alert emitted by this API
+ * process since UTC midnight (or process boot) and keeps the latest critical/warning entries.
+ */
+export class AlertHistory {
+  private dayKey: string;
+  private total = 0;
+  private critical = 0;
+  private warning = 0;
+  private info = 0;
+  private byCode: Record<string, number> = {};
+  private recent: AlertRecord[] = [];
+
+  constructor(private readonly now: () => number = Date.now) {
+    this.dayKey = utcDayKey(now());
+  }
+
+  private rollDay() {
+    const key = utcDayKey(this.now());
+    if (key !== this.dayKey) {
+      this.dayKey = key;
+      this.total = this.critical = this.warning = this.info = 0;
+      this.byCode = {};
+      this.recent = [];
+    }
+  }
+
+  record(alert: Alert) {
+    this.rollDay();
+    this.total++;
+    if (alert.severity === 'critical') this.critical++;
+    else if (alert.severity === 'warning') this.warning++;
+    else this.info++;
+    this.byCode[alert.code] = (this.byCode[alert.code] ?? 0) + 1;
+    if (alert.severity !== 'info') {
+      this.recent.unshift({ at: new Date(this.now()).toISOString(), severity: alert.severity, code: alert.code, message: alert.message });
+      if (this.recent.length > MAX_RECENT_ALERTS) this.recent.length = MAX_RECENT_ALERTS;
+    }
+  }
+
+  summary(): AlertSummary {
+    this.rollDay();
+    return {
+      sinceUtcDay: this.dayKey,
+      total: this.total,
+      critical: this.critical,
+      warning: this.warning,
+      info: this.info,
+      byCode: { ...this.byCode },
+      recent: [...this.recent],
+    };
+  }
+}
+
+/** Wrap an AlertSink so every emitted alert is counted in AlertHistory without changing delivery semantics. */
+export function trackAlerts(sink: AlertSink, history: AlertHistory): DeliverableAlertSink {
+  const hasDelivered = 'sendDelivered' in sink && typeof (sink as DeliverableAlertSink).sendDelivered === 'function';
+  return {
+    async sendDelivered(alert: Alert): Promise<boolean> {
+      history.record(alert);
+      if (hasDelivered) return (sink as DeliverableAlertSink).sendDelivered(alert);
+      await sink.send(alert);
+      return true;
+    },
+    async send(alert: Alert): Promise<void> {
+      history.record(alert);
+      await sink.send(alert);
+    },
+  };
+}
+
 type Writer = WriterStats & { queued: number; holdMsAvg: number };
-export type Minute = ReturnType<RequestMetrics['take']>;
 
 /**
  * When the minute's numbers page ops. Before 2026-12-15 they were only logged: a crowd could

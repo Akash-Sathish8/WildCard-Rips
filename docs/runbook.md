@@ -144,6 +144,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   Each minute logs a `[metrics]` line. `LOG_LEVEL` is `warn`, so failures show and routine lines don't.
   The Worker's own refusals never reach the API: an `[edge]` line per isolate per minute counts its 429s
   (by limit: email, catalog, general) and its `BUSY` 503s (reason `edge`). Add them up across isolates.
+- **Launch snapshot:** `ops launch` (`--json` for scripts; `--with-demo` to include demo accounts) — deposits today/pending/failed, first-time and repeat depositors, withdrawals waiting, open sold-out/stale wins, API errors/p95, and alerts today.
 - **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
   `ops stats 1`, `ops ship:list`.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
@@ -289,8 +290,13 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   same deposit stays taken back, also one that came after the dispute and found nothing left to take (a
   $100 dispute, then a $30 refund: the dispute won gives back $70). A refund or dispute that took nothing
   can be named the same way when it is won or undone: it gives back what it alone still holds back, which
-  may be $0, and stops counting against later restores. Run it with a wrong id and it lists the deposit's reversals. A reversal made
-  by hand (`deposit:reverse`) has no dispute id: name it by the ledger transaction id from that list. The hold
+  may be $0, and stops counting against later restores. The same holds for one that took money while others
+  still cover all of it (a $100 refund and a $100 dispute, both undone: the first says $0.00 given back, the
+  second gives back the $100). Run it with a wrong id and it lists the deposit's reversals. A reversal made
+  by hand (`deposit:reverse`) has no dispute id: name it by the ledger transaction id from that list, or
+  `by_hand` when it found the deposit already taken back in full and took nothing (it prints the name; once
+  that one is restored, a new `deposit:reverse` is a new claim and takes what is there; a Whop webhook
+  with no id never is, so reverse a real second one by hand). The hold
   stays: `user:release` after a look.
 - `DEPOSIT_PAID_TWICE`, `DEPOSIT_SUCCEEDED_AFTER_FAILED`, `DEPOSIT_REFUND_FAILED`: a payment that won't be
   credited, which we refund automatically. Read the end of the alert: "refunded" means nothing to do;
@@ -377,12 +383,16 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 
 ### 5.2 A prize is sold out at its store, or can't be shipped
 - Decided 2026-12-19, reaffirmed 2026-12-27: when a won product is out of stock or has stale/unverified
-  stock (e.g., won between stock checks), we find it at another site and ship it — no wallet credit
-  and no substitute.
+  stock, we find it at another site and ship it — no wallet credit and no substitute.
+- Since 2026-12-27 a sold-out item stays in its packs at its last good price and can be won on
+  purpose, so expect `SOLD_OUT_WIN` every time one is won, not only between stock checks. It still
+  leaves its packs with no price, a move over 50%, a reading over 3 days old, or when the product is
+  gone for good.
 - `SOLD_OUT_WIN`: a player won (or requested shipping for) a product whose latest stock reading is
   out of stock, stale (3+ days), or unverified. Source the exact item from another site and ship it:
   `ops ship:list` for the address, then `ops ship:mark <id> <carrier> <tracking>` (that emails the
-  player). Always emailed (exempt from the hourly cap) and retried on delivery failure.
+  player). Always emailed (exempt from the hourly cap) and retried on delivery failure. A demo account's
+  win sends nothing: a demo prize is never shipped.
 - Last resort only (if Akash confirms it truly cannot be had anywhere): `ops ship:cancel <id> <reason>`
   (refunds the $9.99 fee, item back in their collection), then `ops pull:buyout <shipment id> <reason>`:
   100% of its value at the reveal goes to their balance, booked like a sell-back. Tell the player first.
@@ -390,8 +400,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   bought the item, keep it for stock; nothing goes to the player.
 - `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
   `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
-- Fewer of these: the evening store check (`docs/stock-check.md`) takes sold-out items out of their
-  packs. `store_check_stale` means it hasn't run, or couldn't read a store it names, for two evenings;
+- The evening store check (`docs/stock-check.md`) is what knows an item is sold out; it no longer
+  takes it out of its packs. `store_check_stale` means it hasn't run, or couldn't read a store it names, for two evenings;
   `store_check_stale_products` names individual products unread for 3+ days. Run the check on the Mac
   or inspect its run log (`docs/stock-check.md`).
 

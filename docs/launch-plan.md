@@ -157,11 +157,11 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   shapes from H7 into the fake. *Done when* paycheck and the wallet e2e pass on four browsers.
 - [ ] **M15 (P2) Record declined payments** (`payment_declines` is never written).
 - [ ] **M16 (P2) A partial refund takes back the right amount** (today it includes tax).
-- [ ] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments.
-- [ ] **M18 (P2) GET /wallet stops waiting on Whop** (20s timeouts): serve from our DB, refresh in the
+- [x] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments. *(2026-12-27: `paidPayments` in `apps/api/src/whop.ts` lists by creation, newest first, and after every 20 pages carries on with `created_before` set just over the oldest payment read, so the whole 48 hours is read however busy; each payment is kept once, and it throws rather than answer with part of the list. Before, it stopped at 2,000 without a word, dropping the oldest payments, the ones a missed webhook had left longest. Tested on a fake Whop that pages as the real one does, in `whop-client.test.ts` and through the watch in `apple-pay.test.ts`; not proven live.)*
+- [x] **M18 (P2) GET /wallet stops waiting on Whop** *(2026-12-27: its two Whop reads, the pending ID check and whether Plaid is offered, get 1 second between them; past that the wallet answers from our database (`pending`, bank only) and Whop's answer is recorded when it comes, so the next read has it. The saved bank already came from our database. `own-payouts.test.ts`, "GET /wallet does not wait for Whop".)* (20s timeouts): serve from our DB, refresh in the
   background.
 - [ ] **M19 (P2) Sell-back is booked as revenue, not inventory**, so the books show the house edge.
-- [ ] **M20 (P2) Demo money is blocked in `packages/core`**, not only in the routes.
+- [x] **M20 (P2) Demo money is blocked in `packages/core`**, not only in the routes. *(2026-12-27: `startDeposit`, `requestWithdrawal`, `requestShipment` and `forfeitHoldings` (account deletion) refuse a demo account themselves (`assertNotDemoAccount` in `accounts/demo.ts`). Withdrawal, shipment and forfeiture check again inside the transaction, right after `lockUserCash`: demo funding takes that lock, so an account flagged and funded while a request waits is refused too, with no row or ledger entry. A deposit is checked before its row is written and again just before the processor is asked. The routes' lock stays in front. `packages/core/test/demo-money.test.ts`, including the waiting-on-the-lock race. Not covered: operations on rows created before an account was flagged (ops paying an already requested withdrawal).)*
 
 ### Engine (packs and odds)
 
@@ -179,11 +179,20 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 - [x] *(2026-12-17)* **F1 (P1) The ship email fits the item**: the retailer link and specs, not a FragranceNet
   search for LEGO or Tech (D16; `shipments.ts:213-215`).
-- [ ] **F2 (P1) ID check rejections and "needs a document" alert ops, and the player gets Whop's link
-  to fix it** (D16; `kyc.ts:137-148, 248-264`). Treat these as money alerts (never capped).
+- [x] *(2026-12-27)* **F2 (P1) ID check rejections and "needs a document" alert ops, and the player gets Whop's link
+  to fix it** (D16). Treat these as money alerts (never capped). Evidence: `tellOps` in
+  `apps/api/src/kyc.ts` sends `KYC_REJECTED` (once) and `KYC_ACTION_REQUIRED` (daily while it lasts) from
+  start, refresh and the webhook; `whopKycResult` passes Whop's `session_url` on for `action_required`
+  (a rejection has no page: Whop's is final, the player is told to contact support); `KYC_` is in
+  `ALWAYS_EMAILED` (`providers.ts`). Tests: `apps/api/test/whop-kyc.test.ts`, `kyc.test.ts`,
+  `alerts.test.ts`. Not proven live (`docs/gaps.md`).
 - [~] *(2026-12-17: both done for shipped; no email yet when one is canceled.)* **F3 (P1) Shipments
   waiting over 24 hours alert ops; players get an email when theirs ships or is canceled** (D16).
-- [ ] **F4 (P1) Deleting an account with pending shipments alerts ops** (D16).
+- [x] *(2026-12-27)* **F4 (P1) Deleting an account with pending shipments alerts ops** (D16). Evidence:
+  `forfeitHoldings` (`packages/core/src/accounts/closure.ts`) cancels each requested shipment and
+  `deleteAccount` (`apps/api/src/auth.ts`) sends one `SHIPMENT_CANCELLED_BY_DELETION` per shipment, which the
+  hourly email cap never holds back (`ALWAYS_EMAILED`, added 2026-12-27). Tests:
+  `apps/api/test/money-integrity.test.ts` ("a prize waiting to ship"), `alerts.test.ts`. Not proven live.
 - [ ] **F5 (P0 before the first real shipment) Prove one shipment end to end**: a real order bought,
   shipped and delivered. Zero shipments so far.
 
@@ -232,6 +241,13 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **S4 (P2) `/ops/*` behind Cloudflare Access** as well as the shared secret.
 - [x] **S5 (P2) Apple sign-in trusts only verified emails**, like Google. *(Iteration 7: and joins an existing account only for Apple's own addresses, iCloud and Hide My Email, as Google only for Gmail and Workspace.)*
 - [ ] **S6 (P2) Sessions extend while in use.**
+- [x] **S7 (P1) The soak copy never hands out sign-in codes** (Finding #20). *(2026-12-27: it runs
+  console email outside production on a public workers.dev address, so `/auth/email/start` and
+  `/auth/password/reset/start` gave anyone the code for any account. Now a copy that isn't on a
+  local database returns a code only to a request carrying its `OPS_SECRET` (`soak.ts` and `load.ts`
+  send it), and to nobody without one: `devCodes` in `apps/api/src/env.ts`, tested in
+  `apps/api/test/auth.test.ts`. Local dev and e2e are unchanged. In force on the soak copy from its
+  next deploy.)*
 - [x] **Iteration 3 (security, 2026-12-15):** wallet quotes are signed with their amount and player; per-player limits on ID checks (20/15 min) and withdrawals (30/15 min); wrong-code lockouts are a warning, not a text; the sign-in email's Resend key fits 256; the Worker limits by the decoded path; a password reset emails the player.
 - [x] **Iterations 8 and 9 (phone UX, first-time player, 2026-12-15):** Apple/Google Pay deposits closed mid-payment are still credited and say "Adding your funds…"; "Send a new code"; Add funds asks state and 18+ first; "Pay $X + tax" until the quote; Try again after a declined card returns to the pack; a blocked state's pack link says "No packs in your area yet"; wallet-sheet cancel by Whop's code only (rule 1).
 - [x] **Iteration 10 (accessibility, 2026-12-16):** the reveal is read out by VoiceOver/TalkBack (it sat inside a `role="img"`); after Sell back/Keep/Ship focus lands on what happened; the balance reads "Balance $X".
@@ -268,7 +284,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   to the log line.
 - [x] **O5 (P0) Deploy freeze from 2h before the post to 4h after** (D13). *(`tools/deploy/freeze.sh <hours>|off|status`;
   `api.sh`/`web.sh` refuse while it lasts unless `FREEZE_OVERRIDE=1`; the evening store check skips. Runbook section 7.)*
-- [ ] **O6 (P1) A launch dashboard**: deposits, first-time depositors, withdrawals waiting, 5xx, p95,
+- [x] **O6 (P1) A launch dashboard** *(2026-12-27: `ops launch [--with-demo] [--json]` in `apps/api/src/ops/launch.ts` and `apps/api/src/ops/commands.ts`, wired to live `RequestMetrics` UTC-day rollup + `AlertHistory` in `apps/api/src/server.ts` and `apps/api/src/ops/run.ts`: reports deposits today/pending/failed/all-time, first-time and returning depositors today plus all-time unique and repeat (2+) depositors, withdrawals waiting with funds/hold breakdown and oldest age, open sold-out/stale/unverified wins via shared `findSoldOutWins`, API 5xx/429/4xx and p50/p95/p99, and alerts today; tested in `apps/api/test/launch-ops.test.ts`.)*: deposits, first-time depositors, withdrawals waiting, 5xx, p95,
   alerts today. Also the memo's two kill numbers (strangers who deposited; strangers who deposited
   twice), counted daily.
 

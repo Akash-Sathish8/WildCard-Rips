@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { schema, type Tx } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import { assertNotDemoAccount } from '../accounts/demo';
 import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
@@ -181,6 +182,7 @@ export async function startDeposit(
       maxCents: MAX_DEPOSIT_CENTS.toString(),
     });
   }
+  await assertNotDemoAccount(ctx.db, input.userId);
   await assertRegionAllows(ctx, input.geo, { feature: 'deposits' });
 
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>
@@ -193,6 +195,7 @@ export async function startDeposit(
         request: { amountCents: input.amountCents },
       },
       async () => {
+        await assertNotDemoAccount(tx, input.userId);
         const [row] = await tx
           .insert(schema.deposits)
           .values({
@@ -215,6 +218,9 @@ export async function startDeposit(
   // providerRef is set once the processor has taken the money (or authorized it); until then the
   // deposit is unpaid and each retry gets a fresh checkout link for it.
   if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
+    // The last look before real money is asked for: a retry of a deposit begun before the account
+    // became a demo account is refused here.
+    await assertNotDemoAccount(ctx.db, input.userId);
     const payment = await provider.createPayment({
       depositId: deposit.id,
       userId: input.userId,

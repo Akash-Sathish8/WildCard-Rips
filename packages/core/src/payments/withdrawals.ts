@@ -11,9 +11,10 @@
  *    (Akash, 2026-12-13: yes, take it out of the next withdrawal).
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
+import { assertNotDemoAccount } from '../accounts/demo';
 import { writeAudit } from '../audit';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
@@ -45,16 +46,25 @@ export function withdrawableFrom(balance: Cents, heldBack: Cents): Cents {
   return w > 0n ? w : 0n;
 }
 
+/** clearingOf's query. Its lookup of each deposit's reversals and restores is on ledger_transactions_deposit_reversal_idx: keep the two in step. */
+export function clearingQuery(db: DbOrTx, userId: string, now: Date) {
+  // What is still credited of each: the deposit less what refunds and disputes took back (and restores gave back).
+  const credited = sql`GREATEST(${schema.deposits.amountCents} - COALESCE((
+    SELECT SUM(CASE WHEN t.kind = 'deposit_reversed' THEN (t.metadata->>'fromCashCents')::bigint + (t.metadata->>'owedCents')::bigint ELSE -(t.metadata->>'amountCents')::bigint END)
+    FROM ledger_transactions t WHERE t.kind IN ('deposit_reversed', 'deposit_restored') AND t.metadata->>'depositId' = ${schema.deposits.id}::text), 0), 0)`;
+  return db
+    .select({ cents: sql<string>`COALESCE(SUM(${credited}), 0)::text`, until: sql<Date | null>`MAX(${schema.deposits.clearsAt}) FILTER (WHERE ${credited} > 0)` })
+    .from(schema.deposits)
+    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'succeeded'), gt(schema.deposits.clearsAt, now)));
+}
+
 /**
  * Card deposits still clearing: the processor can pull that money back until it settles, so it can
  * be played but not withdrawn (a stolen card ripped, sold back and cashed out is the case this
  * closes). A refund or dispute meanwhile reverses the deposit and holds the account anyway.
  */
 export async function clearingOf(db: DbOrTx, userId: string, now: Date): Promise<{ cents: Cents; until: Date | null }> {
-  const [row] = await db
-    .select({ cents: sql<string>`COALESCE(SUM(${schema.deposits.amountCents}), 0)::text`, until: sql<Date | null>`MAX(${schema.deposits.clearsAt})` })
-    .from(schema.deposits)
-    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'succeeded'), gt(schema.deposits.clearsAt, now)));
+  const [row] = await clearingQuery(db, userId, now);
   const cents = BigInt(row?.cents ?? '0');
   return { cents, until: cents > 0n && row?.until ? new Date(row.until) : null };
 }
@@ -123,6 +133,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
   if (input.amountCents < MIN_WITHDRAWAL_CENTS) {
     throw new DomainError('VALIDATION', 'The minimum withdrawal is $10', { minCents: MIN_WITHDRAWAL_CENTS.toString() });
   }
+  await assertNotDemoAccount(ctx.db, input.userId);
   await assertRegionAllows(ctx, input.geo, { feature: 'withdrawals' });
 
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>
@@ -136,6 +147,9 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
       },
       async () => {
         const cash = await lockUserCash(tx, input.userId);
+        // Again under the lock: demo funding takes this lock, so an account flagged and funded
+        // while this request waited is refused too.
+        await assertNotDemoAccount(tx, input.userId);
         // One at a time to the player's own account: the sub-account's balance is one pool, and each
         // withdrawal's money must be told apart in it. Checked under the lock above, so two sent at once
         // can't both pass (the route's earlier check only spares the Whop quote).
@@ -227,8 +241,19 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
   return { withdrawal, replayed };
 }
 
-export async function listWithdrawals(db: DbOrTx, userId: string): Promise<WithdrawalRow[]> {
-  return db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, userId)).orderBy(desc(schema.withdrawals.createdAt));
+/** The player's latest withdrawals, newest first. */
+export async function listWithdrawals(db: DbOrTx, userId: string, limit = 20): Promise<WithdrawalRow[]> {
+  return db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, userId)).orderBy(desc(schema.withdrawals.createdAt)).limit(limit);
+}
+
+/** These withdrawals of the player's, newest first. */
+export async function withdrawalsById(db: DbOrTx, userId: string, ids: string[]): Promise<WithdrawalRow[]> {
+  if (ids.length === 0) return [];
+  return db
+    .select()
+    .from(schema.withdrawals)
+    .where(and(eq(schema.withdrawals.userId, userId), inArray(schema.withdrawals.id, ids)))
+    .orderBy(desc(schema.withdrawals.createdAt));
 }
 
 async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {
@@ -280,9 +305,12 @@ async function ownerDeleted(tx: Tx, userId: string): Promise<boolean> {
   return Boolean(u?.deletedAt);
 }
 
+/** Where a withdrawal's money went when it came back: the player's balance, or revenue when their account was already deleted. */
+export type ReturnedTo = 'balance' | 'revenue';
+
 /** Written in the transaction that moves the money back, and only by the call that moves it (not a repeat). */
 interface WithMoney {
-  withMoney?: (tx: Tx) => Promise<void>;
+  withMoney?: (tx: Tx, to: ReturnedTo) => Promise<void>;
 }
 
 /**
@@ -299,7 +327,8 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
     if (!opts.duringSend && row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
       throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
     }
-    const posted = (await ownerDeleted(tx, row.userId))
+    const deleted = await ownerDeleted(tx, row.userId);
+    const posted = deleted
       ? await postClosedAccountForfeit(tx, { userId: row.userId, eventId: id, amount: row.amountCents, from: 'pending_withdrawals' })
       : await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
     const [updated] = await tx
@@ -308,7 +337,7 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.rejected', entityType: 'withdrawal', entityId: id, reason });
-    await opts.withMoney?.(tx);
+    await opts.withMoney?.(tx, deleted ? 'revenue' : 'balance');
     return updated!;
   });
 }
@@ -334,7 +363,7 @@ export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: 
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.returned', entityType: 'withdrawal', entityId: id, reason, after: { forfeited: deleted } });
-    await opts.withMoney?.(tx);
+    await opts.withMoney?.(tx, deleted ? 'revenue' : 'balance');
     return updated!;
   });
 }

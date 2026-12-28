@@ -14,6 +14,7 @@ import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2'
 import { schema, type DbOrTx } from '@rip/db';
 import {
   DEMO_ACCOUNT_FLAG,
+  demoLocked,
   DomainError,
   ensureUserCashAccount,
   getUserCashBalance,
@@ -50,10 +51,7 @@ export const demoEmail = (login: string) => `${normalizeDemoLogin(login)}@${DEMO
 
 export const isDemoUser = (db: DbOrTx, userId: string): Promise<boolean> => isDemoAccount(db, userId);
 
-/** Refused for demo accounts: what would move real money or real bottles, or end the account. */
-export function demoLocked(): DomainError {
-  return new DomainError('FORBIDDEN', "This is a demo account: shipping, withdrawals, deposits and account changes are off.", { demo: true });
-}
+export { demoLocked };
 
 async function ensureDemoFundingAccount(db: DbOrTx): Promise<void> {
   await db

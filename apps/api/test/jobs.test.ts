@@ -16,6 +16,7 @@ import {
   loadActivePool,
   postDepositSettled,
   purchasePack,
+  repriceAndRebalance,
   requestShipment,
   sellBack,
   solveWeights,
@@ -282,7 +283,8 @@ describe('watchSoldOutWins', () => {
   const actor = { type: 'system', name: 'test' } as const;
   const geo = { ipRegion: 'US-NC', addressRegion: null };
 
-  async function winProduct(productKey: string, titleSuffix: string) {
+  async function winProduct(productKey: string, titleSuffix: string, opts: { valueCents?: bigint; priceCents?: bigint; beforePurchase?: (packId: string) => Promise<void> } = {}) {
+    const valueCents = opts.valueCents ?? 2250n;
     const [user] = await handle.db.insert(schema.users).values({ email: `win-${titleSuffix}@rip.local`, displayName: 'Winner' }).returning();
     await handle.db.insert(schema.addresses).values({
       userId: user!.id,
@@ -314,9 +316,9 @@ describe('watchSoldOutWins', () => {
         fillPercent: 100,
         family: 'woody',
         discontinued: false,
-        guideValueCents: '2250',
+        guideValueCents: valueCents.toString(),
       },
-      costBasisCents: 1125n,
+      costBasisCents: valueCents / 2n,
     });
     await handle.db.update(schema.items).set({ productKey }).where(eq(schema.items.id, item.id));
     const pack = await createPack(ctx, actor, {
@@ -324,16 +326,63 @@ describe('watchSoldOutWins', () => {
       name: `Pack ${titleSuffix}`,
       categoryId: 'fragrances',
       tier: 'starter',
-      priceCents: 2500n,
+      priceCents: opts.priceCents ?? 2500n,
       targetEvBps: 9000,
       evBandLowBps: 8500,
       evBandHighBps: 9500,
     });
     await addToPool(ctx, actor, pack.id, [{ itemId: item.id, weight: 100 }]);
     await activatePack(ctx, actor, pack.id);
+    await opts.beforePurchase?.(pack.id);
     const { pullId } = await purchasePack(ctx, { userId: user!.id, packId: pack.id, idempotencyKey: randomUUID(), geo });
     return { userId: user!.id, pullId };
   }
+
+  it('a product the store check reports sold out stays in its pack, is won, and sends one SOLD_OUT_WIN', async () => {
+    const feed = {
+      name: 'store-check',
+      rows: [{ productKey: 'prod-kept', retailCents: 2700n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: clock.now }],
+    };
+    // $27 in a $30 pack: a whole-dollar value at the 90% target, so the reprice leaves the pack live.
+    const win = await winProduct('prod-kept', 'kept', { valueCents: 2700n, priceCents: 3000n, beforePurchase });
+    async function beforePurchase(packId: string) {
+      const report = await repriceAndRebalance(ctx, actor, { feed });
+      expect(report.packs.find((p) => p.packId === packId)!.pulled).toEqual([]);
+      const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+      expect(pack!.status).toBe('active');
+    }
+    const [pull] = await handle.db.select().from(schema.pulls).where(eq(schema.pulls.id, win.pullId));
+    const [won] = await handle.db.select().from(schema.items).where(eq(schema.items.id, pull!.itemId));
+    expect(won!.productKey).toBe('prod-kept');
+
+    const flags = await watchSoldOutWins(ctx);
+    expect(flags.map((w) => [w.productKey, w.reason, w.stage])).toEqual([['prod-kept', 'sold_out', 'won']]);
+    const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain('prod-kept');
+    expect(sent[0]!.text).toContain('Policy: source the won product from another site and ship it (no wallet credit or substitute).');
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+  });
+
+  it('a demo account\'s win of a sold-out product sends nothing (a demo prize is never shipped); a real win of the same product still sends one SOLD_OUT_WIN', async () => {
+    const demo = await winProduct('prod-demo', 'demowin');
+    await handle.db.insert(schema.featureFlagUsers).values({ flag: 'demo_account', userId: demo.userId, enabled: true });
+    await handle.db.insert(schema.productPrices).values({ productKey: 'prod-demo', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: clock.now });
+
+    expect(await watchSoldOutWins(ctx)).toEqual([]);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
+
+    const real = await winProduct('prod-demo', 'realwin');
+    const flags = await watchSoldOutWins(ctx);
+    expect(flags.map((w) => [w.pullId, w.productKey, w.reason, w.stage])).toEqual([[real.pullId, 'prod-demo', 'sold_out', 'won']]);
+    const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain(real.pullId);
+    expect(sent[0]!.text).not.toContain(demo.pullId);
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+  });
 
   it('flags sold-out, stale-stock, and unverified-stock wins on every tick, re-flags on shipment request, deduplicates, and ignores sold/fresh wins', async () => {
     const soldOut = await winProduct('prod-soldout', 'soldout');

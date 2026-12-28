@@ -13,13 +13,15 @@ if (!base || /api\.ripwildcard\.com/.test(base)) throw new Error('SOAK_URL must 
 const minutes = Number(process.argv[2] ?? 10);
 const players = Number(process.argv[3] ?? 8);
 const REGION = { 'x-dev-region': 'US-NC' };
+/** A deployed test copy returns sign-in codes only to its OPS_SECRET. */
+const DEV_CODES: Record<string, string> = process.env.OPS_SECRET ? { 'x-ops-secret': process.env.OPS_SECRET } : {};
 
 const stats = new Map<string, number>();
 const bump = (k: string) => stats.set(k, (stats.get(k) ?? 0) + 1);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose JSON from many endpoints
 async function call(token: string | null, method: string, path: string, body?: unknown, idem?: string): Promise<{ status: number; json: any }> {
-  const headers: Record<string, string> = { ...REGION };
+  const headers: Record<string, string> = path === '/auth/email/start' ? { ...REGION, ...DEV_CODES } : { ...REGION };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (idem) headers['idempotency-key'] = idem;

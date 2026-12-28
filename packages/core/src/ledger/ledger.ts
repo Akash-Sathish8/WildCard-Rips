@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { runtimeOf, schema, type DbOrTx, type Tx } from '@rip/db';
 import { DomainError } from '../errors';
 import type { Cents } from '../money';
@@ -198,7 +198,18 @@ export interface LedgerHistoryRow {
   createdAt: Date;
 }
 
-export async function getUserCashHistory(db: DbOrTx, userId: string, limit = 50): Promise<LedgerHistoryRow[]> {
+/** Newest first. `before` (a transaction id from an earlier row) continues with the rows older than it. */
+export async function getUserCashHistory(db: DbOrTx, userId: string, limit = 50, before?: string): Promise<LedgerHistoryRow[]> {
+  let olderThan: bigint | undefined;
+  if (before !== undefined) {
+    const [row] = await db
+      .select({ id: schema.ledgerEntries.id })
+      .from(schema.ledgerEntries)
+      .innerJoin(schema.ledgerAccounts, eq(schema.ledgerAccounts.id, schema.ledgerEntries.accountId))
+      .where(and(eq(schema.ledgerEntries.transactionId, before), eq(schema.ledgerAccounts.code, userCashAccountCode(userId))));
+    if (!row) throw new DomainError('VALIDATION', 'Unknown cursor');
+    olderThan = row.id;
+  }
   const rows = await db
     .select({
       transactionId: schema.ledgerTransactions.id,
@@ -211,7 +222,7 @@ export async function getUserCashHistory(db: DbOrTx, userId: string, limit = 50)
     .from(schema.ledgerEntries)
     .innerJoin(schema.ledgerAccounts, eq(schema.ledgerAccounts.id, schema.ledgerEntries.accountId))
     .innerJoin(schema.ledgerTransactions, eq(schema.ledgerTransactions.id, schema.ledgerEntries.transactionId))
-    .where(eq(schema.ledgerAccounts.code, userCashAccountCode(userId)))
+    .where(and(eq(schema.ledgerAccounts.code, userCashAccountCode(userId)), olderThan === undefined ? undefined : lt(schema.ledgerEntries.id, olderThan)))
     .orderBy(sql`${schema.ledgerEntries.id} DESC`)
     .limit(limit);
   return rows.map((r) => ({ ...r, amount: -r.amount }));

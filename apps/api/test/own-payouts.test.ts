@@ -1506,3 +1506,84 @@ describe('payoutWithdrawalId', () => {
     expect(payoutWithdrawalId(null)).toBeNull();
   });
 });
+
+describe('GET /wallet does not wait for Whop', () => {
+  // Whop takes the request and doesn't answer until release(): what a 20-second timeout looks like.
+  const slowWhop = () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const asked: string[] = [];
+    const slow = (async (url: string, init: RequestInit) => {
+      asked.push(`${init.method ?? 'GET'} ${new URL(url).pathname.replace(/^\/api\/v1/, '')}`);
+      await held;
+      return fakeWhop(url, init);
+    }) as unknown as typeof fetch;
+    return { cfg: { ...cfg, fetch: slow }, release, asked };
+  };
+  const slowApp = (slow: WhopConfig) =>
+    buildApp({ ...base, payoutLinking: true, walletProviderWaitMs: 50, payouts: whopPayouts(slow, dbPayoutMethodStore(ctx)), kyc: whopKyc(slow, dbWhopKycStore(ctx), { alerts: ctx.alerts }) });
+  /** The wallet as answered within 1.5 seconds, or null: still waiting. */
+  const walletSoon = (on: FastifyInstance, token: string) =>
+    Promise.race([
+      on.inject({ method: 'GET', url: '/wallet', headers: auth(token) }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_500)),
+    ]);
+  const until = async (ok: () => Promise<boolean>) => {
+    for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await ok()).toBe(true);
+  };
+
+  it('a verified player gets their wallet while Whop is slow to say whether Plaid is on; Plaid shows once Whop has answered', async () => {
+    const { token } = await verifiedPlayer();
+    const before = await wallet(token);
+    const slow = slowWhop();
+    const on = await slowApp(slow.cfg);
+    try {
+      const res = await walletSoon(on, token);
+      expect(res).not.toBeNull();
+      expect(res!.statusCode).toBe(200);
+      expect(slow.asked).toContain('GET /permissions');
+      // Everything from our database is there and unchanged; only Plaid waits for Whop's answer.
+      expect(res!.json()).toEqual({ ...before, payoutOptions: ['bank'] });
+      slow.release();
+      await until(async () => (await on.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().payoutOptions.length === 2);
+      expect((await on.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json()).toEqual(before);
+    } finally {
+      slow.release();
+      await on.close();
+    }
+  });
+
+  it("a player whose ID check is pending gets their wallet while Whop is slow; Whop's answer is recorded when it comes", async () => {
+    const token = await signIn();
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} })).json().status).toBe('pending');
+    const u = await rowOfUser(token);
+    checks.set(u.kycReference!, 'approved'); // Whop passed the check; its webhook hasn't come.
+    const slow = slowWhop();
+    const on = await slowApp(slow.cfg);
+    try {
+      const res = await walletSoon(on, token);
+      expect(res).not.toBeNull();
+      expect(res!.statusCode).toBe(200);
+      expect(slow.asked).toEqual([`GET /verifications/${u.kycReference}`]);
+      expect(res!.json()).toMatchObject({ kycStatus: 'pending', balanceCents: '0', payoutAccount: null, payoutOptions: ['bank'] });
+      slow.release();
+      await until(async () => (await rowOfUser(token)).kycStatus === 'verified');
+      expect((await on.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().kycStatus).toBe('verified');
+    } finally {
+      slow.release();
+      await on.close();
+    }
+  });
+
+  it('a Whop that answers in time is still waited for: the pending check shows as passed on the first read', async () => {
+    const token = await signIn();
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} })).json().status).toBe('pending');
+    checks.set((await rowOfUser(token)).kycReference!, 'approved');
+    expect(await wallet(token)).toMatchObject({ kycStatus: 'verified', payoutOptions: ['plaid', 'bank'] });
+  });
+});

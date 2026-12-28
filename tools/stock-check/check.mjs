@@ -2,7 +2,7 @@
 /**
  * The daily store check: reads today's price and stock for every product of the store-bought
  * categories (tech, golf, LEGO, makeup, wallets) from the store itself, writes the feed, and hands
- * it to `ops reprice`. Sold-out items leave their packs until they're back; prices follow the store.
+ * it to `ops reprice`. Sold-out items stay in their packs (a win is bought elsewhere); prices follow the store.
  *
  *   node tools/stock-check/check.mjs [--upload dry|apply] [--only target,lego] [--limit 5]
  *

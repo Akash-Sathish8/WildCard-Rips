@@ -379,22 +379,41 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       return paidFrom(await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`), cfg.accountId);
     },
     async paidPayments(since) {
-      type Row = PaymentRow;
-      const out: PaidPayment[] = [];
-      let after: string | null = null;
-      // Newest first, a hundred a page; 20 pages is far past two days of deposits.
-      for (let page = 0; page < 20; page++) {
-        const query = new URLSearchParams({ account_id: cfg.accountId, 'statuses[]': 'paid', created_after: since.toISOString(), order: 'paid_at', direction: 'desc', first: '100' });
-        if (after) query.set('after', after);
-        const res: { data?: Row[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call('GET', `/payments?${query.toString()}`);
-        for (const r of res.data ?? []) {
-          const p = paidFrom(r, cfg.accountId);
-          if (p) out.push(p);
+      const out = new Map<string, PaidPayment>();
+      // Newest first by creation, a hundred a page. A window with more than PAID_PAGES pages is
+      // carried on from the oldest payment read so far, so the oldest in the window (the ones a
+      // missed webhook has left longest) are never cut off by a busy two days.
+      let before: number | null = null;
+      for (;;) {
+        let after: string | null = null;
+        let oldest: number | null = null;
+        let more = false;
+        for (let page = 0; page < PAID_PAGES; page++) {
+          const query = new URLSearchParams({ account_id: cfg.accountId, 'statuses[]': 'paid', created_after: since.toISOString() });
+          if (before !== null) query.set('created_before', new Date(before).toISOString());
+          query.set('order', 'created_at');
+          query.set('direction', 'desc');
+          query.set('first', '100');
+          if (after) query.set('after', after);
+          const res: { data?: PaymentRow[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call('GET', `/payments?${query.toString()}`);
+          for (const r of res.data ?? []) {
+            const created = dateOrNull(r.created_at)?.getTime() ?? null;
+            if (created !== null && (oldest === null || created < oldest)) oldest = created;
+            const p = paidFrom(r, cfg.accountId);
+            if (p && !out.has(p.paymentId)) out.set(p.paymentId, p);
+          }
+          more = res.page_info?.has_next_page === true;
+          if (!more) break;
+          after = res.page_info?.end_cursor ?? null;
+          if (!after) throw new Error('Whop says there are more payments but gave no cursor');
         }
-        after = res.page_info?.has_next_page ? (res.page_info.end_cursor ?? null) : null;
-        if (!after) break;
+        if (!more) return [...out.values()];
+        // One millisecond over the oldest read: a payment created in the same instant is not skipped
+        // (whichever way Whop reads "before"), and one read twice is kept once.
+        const next: number | null = oldest === null ? null : oldest + 1;
+        if (next === null || (before !== null && next >= before)) throw new Error(`more than ${PAID_PAGES * 100} paid payments at one moment: Whop's list can't be read through`);
+        before = next;
       }
-      return out;
     },
     async reversals(since) {
       const out: PaymentReversal[] = [];
@@ -419,6 +438,9 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
 type RefundRow = { id?: string; account_id?: string | null; payment_id?: string | null; status?: string; amount?: Money; created_at?: string | null };
 /** A dispute as Whop lists it (GET /disputes): `amount` is a number in whole dollars here, not a money object. */
 type DisputeRow = { id?: string; account_id?: string | null; payment?: { id?: string } | null; status?: string; inquiry?: boolean; amount?: number | string | null; created_at?: string | null };
+
+/** Pages of a hundred of paid payments read before the list is carried on by time (paidPayments). */
+const PAID_PAGES = 20;
 
 /** Pages of a hundred looked through by listAll before it gives up (throws: "none" must mean none). */
 const LIST_PAGES = 20;

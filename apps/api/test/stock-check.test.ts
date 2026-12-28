@@ -110,6 +110,15 @@ describe('page readers', () => {
     expect(readNordstrom([], '<html>nothing</html>')).toMatchObject({ status: 'error' });
   });
 
+  it("Nordstrom: never another colour's price when the page doesn't say which colour is ours", () => {
+    // Sold out, so no JSON-LD: two colours at different regular prices, ours is the $70 one.
+    const two = [nordOffer('SOLD_OUT', false, '48.00', '48.00'), nordOffer('SOLD_OUT', false, '70.00', '70.00')].join(',');
+    expect(readNordstrom([], two)).toMatchObject({ status: 'error' });
+    expect(readNordstrom([], [nordOffer('SOLD_OUT', false, '70.00', '70.00'), nordOffer('SELLABLE', true, '48.00', '48.00')].join(','))).toMatchObject({ status: 'error' });
+    // The same regular price on sale in one colour only: the regular price is not in doubt.
+    expect(readNordstrom([], [nordOffer('SOLD_OUT', false, '49.00', '70.00'), nordOffer('SOLD_OUT', false, '70.00', '70.00')].join(','))).toMatchObject({ status: 'ok', regularCents: 7000, inStock: false });
+  });
+
   it('Sephora: our sku, its list and sale price, and stock', () => {
     const store = {
       page: {

@@ -80,9 +80,9 @@ export async function collectLaunchMetrics(
   const perUser = db
     .select({
       userId: schema.deposits.userId,
-      firstAt: sql<Date>`min(${schema.deposits.createdAt})`.as('first_at'),
+      firstAt: sql<Date>`min(${schema.deposits.updatedAt})`.as('first_at'),
       totalCount: sql<number>`count(*)::int`.as('total_count'),
-      todayCount: sql<number>`count(*) filter (where ${schema.deposits.createdAt} >= ${startOfDay})::int`.as('today_count'),
+      todayCount: sql<number>`count(*) filter (where ${schema.deposits.updatedAt} >= ${startOfDay})::int`.as('today_count'),
     })
     .from(schema.deposits)
     .where(and(eq(schema.deposits.status, 'succeeded'), realUser(schema.deposits.userId)))
@@ -93,7 +93,7 @@ export async function collectLaunchMetrics(
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
-      .where(and(eq(schema.deposits.status, 'succeeded'), gte(schema.deposits.createdAt, startOfDay), realUser(schema.deposits.userId))),
+      .where(and(eq(schema.deposits.status, 'succeeded'), gte(schema.deposits.updatedAt, startOfDay), realUser(schema.deposits.userId))),
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
@@ -101,7 +101,7 @@ export async function collectLaunchMetrics(
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.deposits)
-      .where(and(eq(schema.deposits.status, 'failed'), gte(schema.deposits.createdAt, startOfDay), realUser(schema.deposits.userId))),
+      .where(and(eq(schema.deposits.status, 'failed'), gte(schema.deposits.updatedAt, startOfDay), realUser(schema.deposits.userId))),
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)

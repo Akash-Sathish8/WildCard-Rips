@@ -138,7 +138,13 @@ describe('ops launch (O6)', () => {
     return u!;
   }
 
-  async function insertDeposit(userId: string, amountCents: bigint, status: 'pending' | 'succeeded' | 'failed', createdAt: Date) {
+  async function insertDeposit(
+    userId: string,
+    amountCents: bigint,
+    status: 'pending' | 'succeeded' | 'failed',
+    createdAt: Date,
+    updatedAt: Date = createdAt,
+  ) {
     await handle.db.insert(schema.deposits).values({
       userId,
       provider: 'whop',
@@ -147,7 +153,7 @@ describe('ops launch (O6)', () => {
       status,
       idempotencyKey: `dep:${randomUUID()}`,
       createdAt,
-      updatedAt: createdAt,
+      updatedAt,
     });
   }
 
@@ -359,6 +365,29 @@ describe('ops launch (O6)', () => {
     expect(withDemo.deposits.today).toEqual({ count: 4, totalCents: '111400' });
     expect(withDemo.withdrawalsWaiting.count).toBe(3);
     expect(withDemo.soldOutWins.openTotal).toBe(3);
+  });
+
+  it('counts checkouts opened before UTC midnight on the day they settle', async () => {
+    const dave = await createUser('dave@example.com');
+    const openedYesterday = new Date('2026-12-19T23:59:00.000Z');
+    const settledToday = new Date('2026-12-20T00:01:00.000Z');
+    await insertDeposit(dave.id, 3500n, 'succeeded', openedYesterday, settledToday);
+    await insertDeposit(dave.id, 1500n, 'failed', openedYesterday, settledToday);
+
+    const lines: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    await ops.launch!(['--json']);
+    const data = JSON.parse(lines.join('\n'));
+
+    expect(data.deposits.today).toEqual({ count: 1, totalCents: '3500' });
+    expect(data.deposits.failedToday).toBe(1);
+    expect(data.depositors).toEqual({
+      firstTimeToday: 1,
+      returningToday: 0,
+      depositorsToday: 1,
+      totalAllTime: 1,
+      repeatAllTime: 0,
+    });
   });
 
   it('reports live API errors, p95, and alerts today over POST /ops/run', async () => {

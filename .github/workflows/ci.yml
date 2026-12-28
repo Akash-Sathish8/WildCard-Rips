@@ -10,8 +10,34 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
+  # What needs testing. A merge whose files are exactly the ones its pull request passed with isn't
+  # tested a second time, and the iPhone tests run only when the iPhone app changed (GitHub often has
+  # no Mac free for 15 minutes or more). Anything unsure runs everything.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.plan.outputs.tests }}
+      ios: ${{ steps.plan.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: tools/ci/plan.sh | tee -a "$GITHUB_OUTPUT"
+
   check:
+    needs: plan
+    if: needs.plan.outputs.tests == 'true'
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     # The db, core and api suites run against a real Postgres. Each suite's global setup drops and
     # recreates its own database (rip_test_db, rip_test_core, rip_test_api; packages/db/src/testing.ts),
@@ -39,6 +65,9 @@ jobs:
   # its own API and database): one machine took 50 to 65 minutes, the slowest part here about 10.
   # All eight must pass: the deploy guard reads the whole run's result.
   e2e:
+    needs: plan
+    if: needs.plan.outputs.tests == 'true'
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
       # A failure in one part doesn't hide what the others would find.
@@ -60,7 +89,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @rip/web exec playwright install --with-deps chromium webkit
+      # Usually one minute. On 2026-12-28 it hung for 50 and held up a release: stopped at 4, tried again.
+      - run: |
+          for try in 1 2 3; do
+            timeout -k 10 240 pnpm --filter @rip/web exec playwright install --with-deps chromium webkit && exit 0
+            echo "::warning::browser install failed or hung (try $try)"
+          done
+          exit 1
       - run: pnpm --filter @rip/web e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -73,6 +108,9 @@ jobs:
 
   # The native SwiftUI iOS unit test suite (RipTests) on macOS Simulator with XcodeGen.
   ios:
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    timeout-minutes: 40
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4

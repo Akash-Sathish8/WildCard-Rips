@@ -56,6 +56,11 @@ export function likelyState(root: { dataset: DOMStringMap } = document.documentE
   return US_STATES.some((s) => s.code === code) ? code : null;
 }
 
+/** The visit comes from outside the US, as deploy/worker.ts wrote it into the page. Unknown: false. */
+export function isAbroad(root: { dataset: DOMStringMap } = document.documentElement): boolean {
+  return root.dataset.abroad === 'true';
+}
+
 /** A state code from a code or full name ("nc", "North Carolina"), or null. */
 export function stateCode(input: string): string | null {
   const n = input.trim().toLowerCase();

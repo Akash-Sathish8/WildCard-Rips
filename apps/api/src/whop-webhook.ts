@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { reverseDeposit, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { recordPaymentDecline, reverseDeposit, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment, depositShares, isOwnRefund, shareRoundingSlackCents } from './deposit-credit';
 import { centsFromDecimal, payoutWithdrawalId, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
 import { applyPayoutState } from './payout-watch';
@@ -115,9 +115,9 @@ export async function handleWhopEvent(
   if (type === 'payment.failed') {
     // The checkout stays open: the player can try another card on the same deposit.
     const dep = await depositById(ctx, uuidOrNull(d.metadata?.deposit_id));
-    if (dep?.status === 'pending') {
-      const reason = (d.failure_message ?? d.decline_code ?? 'declined').slice(0, 500);
-      await ctx.db.update(schema.deposits).set({ failureReason: reason, updatedAt: ctx.now() }).where(eq(schema.deposits.id, dep.id));
+    if (dep) {
+      // Once per payment, however often Whop sends it (and when the wallet charge's own answer already recorded it).
+      await recordPaymentDecline(ctx, { depositId: dep.id, provider: payments.name, attempt: d.id ?? event.id ?? 'unknown', reason: d.failure_message ?? d.decline_code ?? null });
     }
     return;
   }

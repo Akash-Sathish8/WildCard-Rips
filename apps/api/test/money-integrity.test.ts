@@ -201,6 +201,9 @@ describe('Whop webhooks credit deposits', () => {
     const id = await openDeposit(u);
     await whopWebhook('payment.failed', { id: 'pay_fail', status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
     expect(await depositRow(id)).toMatchObject({ status: 'pending', failureReason: 'Your card was declined.' });
+    // The decline is kept (payment_declines), once however often Whop sends the event.
+    await whopWebhook('payment.failed', { id: 'pay_fail', status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
+    expect(await handle.db.select().from(schema.paymentDeclines).where(eq(schema.paymentDeclines.depositId, id))).toEqual([expect.objectContaining({ userId: u.id, provider: 'whop', reason: 'Your card was declined.' })]);
     await whopWebhook('payment.succeeded', paid(id, 'pay_ok'));
     expect(await balance(u)).toBe(2500n);
   });

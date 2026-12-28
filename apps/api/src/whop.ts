@@ -82,6 +82,13 @@ export class WhopError extends Error {
   }
 }
 
+/**
+ * Payment statuses that are final with nothing taken: Whop can answer a charge with one of these
+ * and HTTP 200. The same list the web reads as declined (apps/web/src/lib/walletPayStatus.ts).
+ */
+const DECLINED_PAYMENT_STATUSES = ['failed', 'canceled', 'cancelled', 'void', 'uncollectible', 'declined', 'requires_payment_method'];
+export const isDeclinedPaymentStatus = (status: string | null | undefined): boolean => DECLINED_PAYMENT_STATUSES.includes((status ?? '').toLowerCase());
+
 type Method = 'GET' | 'POST';
 
 /** Whop takes an Idempotency-Key of 1 to 255 bytes and answers 400 to anything longer. */
@@ -318,7 +325,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       return { quoteId: quote.id, totalCents: total, sheet: { accountId: cfg.accountId, environment: cfg.env === 'production' ? 'production' : 'sandbox' } };
     },
     async payWallet({ depositId, userId, amount, payer, quoteId, confirmationToken }) {
-      const payment = await call<{ id?: string; status?: string; client_secret?: string | null }>('POST', '/payments', {
+      const payment = await call<{ id?: string; status?: string; client_secret?: string | null; failure_message?: string | null; decline_code?: string | null }>('POST', '/payments', {
         // One charge per token: a retried request can't charge the same sheet twice.
         idempotencyKey: `wallet:${depositId}:${confirmationToken}`,
         body: {
@@ -334,7 +341,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
         },
       });
       if (!payment.id) throw new Error('Whop returned no payment');
-      return { paymentId: payment.id, status: payment.status ?? 'pending', clientSecret: payment.client_secret ?? null };
+      return { paymentId: payment.id, status: payment.status ?? 'pending', clientSecret: payment.client_secret ?? null, declineReason: payment.failure_message ?? payment.decline_code ?? null };
     },
     async refundPayment(paymentId) {
       const path = `/payments/${encodeURIComponent(paymentId)}`;

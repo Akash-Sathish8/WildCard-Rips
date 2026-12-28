@@ -18,8 +18,13 @@ const BUDGET = {
   /** From the link to a button that takes a tap, ms. About 3 s on a quiet machine. */
   tappableMs: 5_000,
   layoutShift: 0.05,
-  /** Canvas pixels repainted per frame of an opening on a phone that can't keep up, in millions. */
-  paintedPerFrame: 0.6,
+  /**
+   * Canvas pixels repainted by an opening on a phone that can't keep up, in millions. The heaviest frame
+   * is 2.05 on any machine. The average is 0.45 to 0.63: a slower machine has fewer frames with nothing
+   * to repaint, so it only catches a scene that never rests.
+   */
+  heaviestFrame: 2.2,
+  averageFrame: 0.9,
   /**
    * Only the floor under a disaster: with no graphics card it is 15 to 30 on a quiet machine and 8 on
    * GitHub's. What we control is what a frame paints, above, the same everywhere.
@@ -78,10 +83,12 @@ test('the opening stays light on a phone that can’t keep up', async ({ page, c
   await deposit(user, 100);
   await signIn(context, user);
   await page.addInitScript(() => {
-    const w = window as unknown as { seen: { frames: number; painted: number } };
-    w.seen = { frames: 0, painted: 0 };
+    const w = window as unknown as { seen: { frames: number; painted: number; now: number; most: number } };
+    w.seen = { frames: 0, painted: 0, now: 0, most: 0 };
     const tick = () => {
       w.seen.frames++;
+      w.seen.most = Math.max(w.seen.most, w.seen.now);
+      w.seen.now = 0;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -89,6 +96,7 @@ test('the opening stays light on a phone that can’t keep up', async ({ page, c
     const clear = CanvasRenderingContext2D.prototype.clearRect;
     CanvasRenderingContext2D.prototype.clearRect = function (...args) {
       w.seen.painted += this.canvas.width * this.canvas.height;
+      w.seen.now += this.canvas.width * this.canvas.height;
       clear.apply(this, args);
     };
   });
@@ -101,15 +109,17 @@ test('the opening stays light on a phone that can’t keep up', async ({ page, c
   await expect(offer).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: /^Keep/ }).click();
   // It knows the phone now: this one is drawn for it from the start.
-  await page.evaluate(() => Object.assign((window as unknown as { seen: object }).seen, { frames: 0, painted: 0 }));
+  await page.evaluate(() => Object.assign((window as unknown as { seen: object }).seen, { frames: 0, painted: 0, now: 0, most: 0 }));
   const from = Date.now();
   await page.getByRole('button', { name: /^Rip another ·/ }).click();
   await expect(offer).toBeVisible({ timeout: 60_000 });
-  const seen = await page.evaluate(() => (window as unknown as { seen: { frames: number; painted: number } }).seen);
+  const seen = await page.evaluate(() => (window as unknown as { seen: { frames: number; painted: number; most: number } }).seen);
   const fps = seen.frames / ((Date.now() - from) / 1000);
-  const painted = seen.painted / seen.frames / 1e6;
-  test.info().annotations.push({ type: 'measured', description: `${fps.toFixed(1)} fps, ${painted.toFixed(2)} million pixels a frame` });
-  expect.soft(painted, 'million canvas pixels a frame').toBeLessThanOrEqual(BUDGET.paintedPerFrame);
+  const average = seen.painted / seen.frames / 1e6;
+  const heaviest = seen.most / 1e6;
+  test.info().annotations.push({ type: 'measured', description: `${fps.toFixed(1)} fps, million pixels a frame: ${average.toFixed(2)}, at most ${heaviest.toFixed(2)}` });
+  expect.soft(heaviest, 'million canvas pixels in the heaviest frame').toBeLessThanOrEqual(BUDGET.heaviestFrame);
+  expect.soft(average, 'million canvas pixels a frame').toBeLessThanOrEqual(BUDGET.averageFrame);
   expect(fps, 'frames a second').toBeGreaterThanOrEqual(BUDGET.framesPerSecond);
 });
 

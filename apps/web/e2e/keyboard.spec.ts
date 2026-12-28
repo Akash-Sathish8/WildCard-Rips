@@ -77,6 +77,29 @@ for (const phone of PHONES)
       for (const name of ['First name', 'Street address', 'ZIP code']) await typing(page, `4 ${name}`, details.getByRole('textbox', { name }), details.getByRole('button', { name: 'Continue', exact: true }));
     });
 
+    test('the keyboard stays up from the password to the code: the code starts at its top', async ({ page }) => {
+      const email = uniqueEmail('kb-on');
+      ops('invite:add', email);
+      await page.goto('/packs/daily-wear');
+      await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
+      const sheet = gate(page);
+      await sheet.getByRole('textbox', { name: 'Email' }).focus();
+      await keyboard(page, phone.keyboard);
+      await submitEmailAndPassword(page, email, 'a long password');
+      const field = sheet.getByRole('textbox', { name: '6-digit code' });
+      await expect(field).toBeFocused();
+      const visible = phone.viewport.height - phone.keyboard;
+      await expect(async () => {
+        const [title, code, next] = await Promise.all([sheet.getByRole('heading', { name: 'Check your email' }), field, sheet.getByRole('button', { name: 'Sign in', exact: true })].map(async (l) => (await l.boundingBox())!));
+        expect(title!.y).toBeGreaterThanOrEqual(12);
+        expect(code!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+        expect(next!.y + next!.height).toBeLessThanOrEqual(visible);
+      }).toPass({ timeout: 5_000 });
+      // Still so once everything has settled.
+      await page.waitForTimeout(600);
+      expect((await sheet.getByRole('heading', { name: 'Check your email' }).boundingBox())!.y).toBeGreaterThanOrEqual(12);
+    });
+
     test('adding funds, another amount', async ({ page, context }) => {
       const user = createUser({ tag: 'kb' });
       await deposit(user, 50);

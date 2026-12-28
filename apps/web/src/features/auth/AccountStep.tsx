@@ -356,6 +356,11 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     }
   };
 
+  // Each step from its top: with the keyboard up, one scrolled to its button left the next one half out of sight.
+  useLayoutEffect(() => {
+    if (sheet) columnRef.current?.closest('.sheet')?.scrollTo(0, 0);
+  }, [mode, sheet]);
+
   const submit = (fn: () => Promise<void>) => (e: FormEvent) => {
     e.preventDefault();
     void fn();

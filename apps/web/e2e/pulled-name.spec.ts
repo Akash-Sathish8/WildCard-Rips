@@ -18,7 +18,7 @@ for (const phone of PHONES)
   test.describe(phone.name, () => {
     test.use(process.env.WALK_SHOTS ? { viewport: phone.viewport, deviceScaleFactor: 2 } : { viewport: phone.viewport });
 
-    test('the pull’s whole name is there, with the choices and after one', async ({ page, context }) => {
+    for (const long of [false, true]) test(`the pull’s whole name is there, with the choices and after one${long ? ': the longest name' : ''}`, async ({ page, context }) => {
       test.skip(!test.info().project.name.endsWith('phone'), 'small phones');
       await page.addInitScript((px) => {
         new MutationObserver((_, o) => {
@@ -30,6 +30,14 @@ for (const phone of PHONES)
       await deposit(user, 60);
       await signIn(context, user);
       await page.goto('/packs/daily-wear');
+      // The longest in the catalog takes two lines, and the draw rarely gives it.
+      if (long)
+        await page.route('**/purchase', async (route) => {
+          const res = await route.fetch();
+          const body = await res.json();
+          body.pull.item.display.name = 'La Nuit De L’Homme Yves Saint Laurent Le Parfum';
+          await route.fulfill({ response: res, json: body });
+        });
       await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
       const stage = page.getByRole('dialog', { name: 'Opening Jack' });
       await skipOpening(stage);
@@ -49,7 +57,7 @@ for (const phone of PHONES)
     async function named(page: Page, step: string) {
       if (process.env.WALK_SHOTS) {
         await page.waitForTimeout(1_500);
-        await page.screenshot({ path: `${process.env.WALK_SHOTS}/${phone.name}-${step}.png` });
+        await page.screenshot({ path: `${process.env.WALK_SHOTS}/${phone.name}-${test.info().title.endsWith("longest name") ? "long-" : ""}${step}.png` });
       }
       await expect(async () => {
         const at = async (css: string) => (await page.locator(css).boundingBox())!;

@@ -232,6 +232,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     return { label: a.label, kind: a.kind ?? 'bank', ...(readyAt ? { readyAt: readyAt.toISOString() } : {}) };
   };
   const kyc = deps.kyc ?? fakeKyc;
+  // GET /wallet never holds a player for a slow provider (Whop's calls time out after 20s): past
+  // this it answers from our database, and the provider's answer is recorded when it comes.
+  const walletProviderWaitMs = deps.walletProviderWaitMs ?? 1_000;
+  const answeredBy = <T>(work: Promise<T>, deadline: number, late: T): Promise<T> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(late), Math.max(0, deadline - Date.now()));
+      void work.then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
   // When GET /wallet last asked the ID-check provider about a player (kept in memory, per process).
   const kycLooks = {
     last: new Map<string, number>(),
@@ -848,15 +859,30 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   app.get('/wallet', async (req) => {
     const user = requireUser(req);
     const demo = await demoTopUp(req);
+    const deadline = Date.now() + walletProviderWaitMs;
     // A check that finishes later (whop): back from Whop's page, the player sees the result even if
-    // the webhook hasn't come yet. At most one look per player a minute.
+    // the webhook hasn't come yet. At most one look per player a minute. A slow answer is still
+    // recorded when it comes; this request doesn't wait for it.
     if (deps.withdrawalsEnabled && user.kycStatus === 'pending' && kyc.refresh && kycLooks.due(user.id)) {
-      const result = await kyc.refresh(user.id).catch((err: unknown) => {
-        req.log.warn({ err }, 'ID check refresh failed');
-        return null;
-      });
-      if (result && (await recordKycResult(ctx, kyc, user.id, result))) user.kycStatus = result.status;
+      const look = kyc
+        .refresh(user.id)
+        .then(async (result) => (result && (await recordKycResult(ctx, kyc, user.id, result)) ? result.status : null))
+        .catch((err: unknown) => {
+          req.log.warn({ err }, 'ID check refresh failed');
+          return null;
+        });
+      const status = await answeredBy(look, deadline, null);
+      if (status) user.kycStatus = status;
     }
+    // Asked now, so a slow answer is waited for alongside the database reads, not after them.
+    const options = answeredBy<('plaid' | 'bank')[]>(
+      payoutOptionsFor(user).catch((err: unknown) => {
+        req.log.warn({ err }, 'payout options check failed');
+        return ['bank'];
+      }),
+      deadline,
+      ['bank'],
+    );
     const [wallet, limits, withdrawals] = await Promise.all([
       getWallet(ctx, user.id),
       withdrawalLimits(ctx.db, user.id, ctx.now()),
@@ -886,7 +912,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet.
       payoutAccount: account ? accountDto(account, user.payoutChangedAt) : null,
       // The ways to add one, best first: 'plaid' (sign in to the bank), 'bank' (typed in). No Venmo since 2026-12-20.
-      payoutOptions: await payoutOptionsFor(user),
+      // Plaid is offered once Whop has said our key may move money (asked in the background when slow).
+      payoutOptions: await options,
       // Who checks IDs: 'manual' means ops check it by email.
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in

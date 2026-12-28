@@ -50,6 +50,8 @@ export interface AppDeps {
   clientIp?: (req: FastifyRequest) => string;
   /** Email sign-in requests per IP per 15 minutes, across all addresses (start and verify each). */
   emailAuthPerIp?: number;
+  /** How long GET /wallet waits for Whop before answering from our database (default 1,000 ms). */
+  walletProviderWaitMs?: number;
   /** App Review's account: signs in with this fixed code instead of an emailed one. */
   reviewAccount?: { email: string; code: string } | null;
   /** The web app: its origins (CORS + CSRF) and whether session cookies are Secure. Default: none allowed. */

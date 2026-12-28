@@ -244,8 +244,10 @@ export async function applyWhopDispute(ctx: CoreContext, payments: PaymentsProvi
     // Whop's amount is of the whole charge, tax included: the dispute is for its part of the deposit.
     const shares = r.amountCents === null ? null : await depositShares(payments, dep, paymentId!);
     const disputed = r.amountCents === null ? dep.amountCents : shares!(r.amountCents, 'dispute');
+    // What reading a whole-dollar dispute as the whole charge added (disputedChargeCents): ops can give it back.
+    const rounded = r.amountCents === null ? 0n : disputed - shares!(r.amountCents);
     // Without an amount from Whop the dispute is for the whole deposit, and is recorded as that.
-    const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: disputed, eventKey: disputeId ?? undefined });
+    const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: disputed, eventKey: disputeId ?? undefined, roundedCents: rounded > 0n ? rounded : undefined });
     // Part or all of it refunded already: the player owes nothing more for that part, but the bank
     // may take it a second time. Ops answer the dispute with the refund. A re-delivered dispute
     // reads back what it took (replayed, not nothing): quiet.

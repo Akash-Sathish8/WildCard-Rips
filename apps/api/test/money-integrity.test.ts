@@ -1199,6 +1199,96 @@ describe('a refund of part of a charge that had sales tax on top (M16)', () => {
     await expectBalancedBooks();
   });
 
+  describe('giving back what a whole-dollar dispute was rounded up by (dispute:round-back)', () => {
+    const dispute = (id: string, paymentId: string, amount: number) => whopWebhook('dispute.created', { id, payment: { id: paymentId }, amount, status: 'needs_response' });
+    const depositOfPayment = async (userId: string) => (await handle.db.select().from(schema.deposits).where(eq(schema.deposits.userId, userId)))[0]!.id;
+    async function opsForRounding() {
+      await handle.db.insert(schema.users).values({ email: 'restore-admin@rip.local', role: 'admin', displayName: 'Admin' }).onConflictDoNothing();
+      return makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, 'restore-admin@rip.local');
+    }
+
+    it('gives back 23 cents of a $107 dispute on $107.25, once, even asked twice at once; winning it later gives the rest', async () => {
+      const u = await creditedWithTax('pay_rb_a', 10_725n);
+      const id = await depositOfPayment(u.id);
+      const ops = await opsForRounding();
+      await dispute('dspt_rb_a', 'pay_rb_a', 107);
+      expect(await balance(u)).toBe(0n);
+      expect(alerts[0]!.message).toContain(`$0.23 more than it says`);
+      expect(alerts[0]!.message).toContain(`ops dispute:round-back ${id} dspt_rb_a `);
+      const both = await Promise.allSettled([ops['dispute:round-back']!([id, 'dspt_rb_a', 'partial']), ops['dispute:round-back']!([id, 'dspt_rb_a', 'partial'])]);
+      expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(await balance(u)).toBe(23n);
+      expect((await userRow(u.id)).unplayedDepositCents).toBe(23n);
+      expect((await userRow(u.id)).paymentsHoldAt).not.toBeNull();
+      // The same dispute delivered again takes nothing back.
+      await dispute('dspt_rb_a', 'pay_rb_a', 107);
+      expect(await balance(u)).toBe(23n);
+      await ops['deposit:restore']!([id, 'dspt_rb_a', 'won']);
+      expect(await balance(u)).toBe(10_000n);
+      await expect(ops['dispute:round-back']!([id, 'dspt_rb_a', 'again'])).rejects.toThrow(/restored already/);
+      expect(await balance(u)).toBe(10_000n);
+      await expectBalancedBooks();
+    });
+
+    it('refuses a dispute that was not rounded, a refund, an unknown one, and one already won', async () => {
+      const u = await creditedWithTax('pay_rb_b', 10_725n);
+      const id = await depositOfPayment(u.id);
+      const ops = await opsForRounding();
+      await refund('rf_rb_b', 'pay_rb_b', '10.00');
+      await dispute('dspt_rb_b', 'pay_rb_b', 50);
+      const before = await balance(u);
+      for (const name of ['dspt_rb_b', 'rf_rb_b']) await expect(ops['dispute:round-back']!([id, name, 'x'])).rejects.toThrow(/not rounded up/);
+      await expect(ops['dispute:round-back']!([id, 'dspt_nope', 'x'])).rejects.toThrow(/No dispute/);
+      expect(await balance(u)).toBe(before);
+
+      const v = await creditedWithTax('pay_rb_c', 10_725n);
+      const vid = await depositOfPayment(v.id);
+      await dispute('dspt_rb_c', 'pay_rb_c', 107);
+      await ops['deposit:restore']!([vid, 'dspt_rb_c', 'won']);
+      await expect(ops['dispute:round-back']!([vid, 'dspt_rb_c', 'x'])).rejects.toThrow(/restored already/);
+      expect(await balance(v)).toBe(10_000n);
+      await expectBalancedBooks();
+    });
+
+    it('a refund that covers the cents keeps them; once that refund is undone, both orders end the same', async () => {
+      const ops = await opsForRounding();
+      for (const [n, roundFirst] of [['d', true], ['e', false]] as const) {
+        const u = await creditedWithTax(`pay_rb_${n}`, 10_725n);
+        const id = await depositOfPayment(u.id);
+        await refund(`rf_rb_${n}`, `pay_rb_${n}`, '53.63');
+        await dispute(`dspt_rb_${n}`, `pay_rb_${n}`, 107);
+        expect(await balance(u)).toBe(0n);
+        // The refund and what the dispute says are together more than the deposit: nothing is free.
+        await expect(ops['dispute:round-back']!([id, `dspt_rb_${n}`, 'x'])).rejects.toThrow(/cover it/);
+        if (roundFirst) {
+          await ops['deposit:restore']!([id, `rf_rb_${n}`, 'refund never went through']);
+          await ops['dispute:round-back']!([id, `dspt_rb_${n}`, 'x']);
+          expect(await balance(u)).toBe(23n);
+          await ops['deposit:restore']!([id, `dspt_rb_${n}`, 'won']);
+        } else {
+          await ops['deposit:restore']!([id, `dspt_rb_${n}`, 'won']);
+          await ops['deposit:restore']!([id, `rf_rb_${n}`, 'refund never went through']);
+        }
+        expect(await balance(u)).toBe(10_000n);
+      }
+      await expectBalancedBooks();
+    });
+
+    it('a player who had spent the money owes less, and gets nothing in cash', async () => {
+      const u = await creditedWithTax('pay_rb_f', 10_725n);
+      const id = await depositOfPayment(u.id);
+      const ops = await opsForRounding();
+      await makeWithdrawable(u);
+      expect((await withdraw(u, '10000')).statusCode).toBe(200); // all of it is on its way out
+      await dispute('dspt_rb_f', 'pay_rb_f', 107);
+      expect(await getUserReceivable(handle.db, u.id)).toBe(10_000n);
+      await ops['dispute:round-back']!([id, 'dspt_rb_f', 'x']);
+      expect(await getUserReceivable(handle.db, u.id)).toBe(9_977n);
+      expect(await balance(u)).toBe(0n);
+      await expectBalancedBooks();
+    });
+  });
+
   it('the dispute the reversal watch reads from the list in whole dollars takes the whole deposit too', async () => {
     const u = await creditedWithTax('pay_tax_k', 10_725n);
     const rev = await applyWhopDispute(ctx, whopLike, { disputeId: 'dspt_tax_k', paymentId: 'pay_tax_k', amountCents: 10_700n });

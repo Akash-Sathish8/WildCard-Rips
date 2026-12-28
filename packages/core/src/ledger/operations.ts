@@ -185,7 +185,7 @@ export function postShippingFeeRefunded(
  */
 export function postDepositReversed(
   tx: Tx,
-  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string; eventKey?: string; asked?: Cents },
+  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string; eventKey?: string; asked?: Cents; rounded?: Cents },
 ): Promise<PostedTransaction> {
   const owed = p.amount - p.fromCash;
   const lines: PostingLine[] = [credit(sys('processor_clearing'), p.amount)];
@@ -198,7 +198,8 @@ export function postDepositReversed(
     description: 'Deposit reversed',
     // `askedCents`: what the refund or dispute was for, which is more than it took when part of it was
     // taken back already. A restore of another reversal must leave that much taken back.
-    metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString(), askedCents: (p.asked ?? p.amount).toString() },
+    // `roundedCents`: how much of that came from reading a whole-dollar dispute as the whole charge.
+    metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString(), askedCents: (p.asked ?? p.amount).toString(), ...(p.rounded ? { roundedCents: p.rounded.toString() } : {}) },
     lines,
   });
 }
@@ -213,7 +214,7 @@ export const depositRestoreKey = (depositId: string, reversalTransactionId: stri
  */
 export function postDepositRestored(
   tx: Tx,
-  p: { depositId: string; userId: string; amount: Cents; forgiven: Cents; reason: string; reversalTransactionId: string; reversalKey: string },
+  p: { depositId: string; userId: string; amount: Cents; forgiven: Cents; reason: string; reversalTransactionId: string; reversalKey: string; roundingOf?: { reversalId: string; rounded: Cents } },
 ): Promise<PostedTransaction> {
   const toCash = p.amount - p.forgiven;
   const lines: PostingLine[] = [debit(sys('processor_clearing'), p.amount)];
@@ -231,6 +232,8 @@ export function postDepositRestored(
       amountCents: p.amount.toString(),
       toCashCents: toCash.toString(),
       forgivenCents: p.forgiven.toString(),
+      // Only the cents a whole-dollar dispute was rounded up by (giveBackRounding): the dispute still stands.
+      ...(p.roundingOf ? { roundingOf: p.roundingOf.reversalId, roundedCents: p.roundingOf.rounded.toString() } : {}),
     },
     lines,
   });

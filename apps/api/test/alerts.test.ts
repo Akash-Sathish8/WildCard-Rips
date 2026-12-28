@@ -58,6 +58,119 @@ describe('alerts while a crowd’s sign-in emails are booked a minute ahead', ()
   });
 });
 
+describe('a sign-in crowd, then routine ops emails, then critical alerts (the reviewer’s table)', () => {
+  // A clock the test moves: a sleep ends when the clock reaches it, so the order of sends is the real one.
+  const world = () => {
+    let t = 1_800_000_000_000;
+    const start = t;
+    let timers: { at: number; done: () => void }[] = [];
+    const flush = () => new Promise((done) => setImmediate(done));
+    const sleep = (ms: number) => new Promise<void>((done) => void timers.push({ at: t + ms, done }));
+    const advance = async (ms: number) => {
+      const end = t + ms;
+      await flush();
+      for (;;) {
+        const due = timers.filter((x) => x.at <= end).sort((x, y) => x.at - y.at)[0];
+        if (!due) break;
+        timers = timers.filter((x) => x !== due);
+        t = Math.max(t, due.at);
+        due.done();
+        await flush();
+      }
+      t = end;
+    };
+    const sent: { at: number; to: string; subject: string }[] = [];
+    const doFetch = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { to: string[]; subject: string };
+      sent.push({ at: t - start, to: body.to[0]!, subject: body.subject });
+      return new Response('{"id":"1"}', { status: 200 });
+    }) as typeof fetch;
+    return { now: () => t, sleep, advance, flush, sent, doFetch };
+  };
+
+  const run = async (n: number, code: 'SHIPMENT_REQUESTED' | 'WITHDRAWAL_REQUESTED', pace: (w: ReturnType<typeof world>) => { players: SendPacer; alerts: Turns }) => {
+    const w = world();
+    const p = pace(w);
+    const sender = resendEmailSender('key', 'from@x', w.doFetch, 0, p.players);
+    const sink = emailAlerts('key', 'from@x', 'ops@x', w.doFetch, w.now, { smsTo: 'sms@x', pacer: p.alerts });
+    const quiet = { log: console.log, warn: console.warn, error: console.error };
+    console.log = console.warn = console.error = () => {};
+    try {
+      for (let i = 0; i < 450; i++) void sender.sendLoginCode(`p${i}@x.test`, '123456', EMAIL_QUEUE_WAIT_MS).catch(() => {});
+      await w.flush();
+      // As the app sends them: nobody waits for these.
+      for (let i = 0; i < n; i++) {
+        void sink.send(code === 'SHIPMENT_REQUESTED' ? { severity: 'info', code, message: `Ship item ${i}` } : { severity: 'warning', code, message: `Withdrawal ${i}` });
+      }
+      await w.flush();
+      const criticalAt = w.sent.at(-1)?.at ?? 0;
+      const critical = Promise.all([
+        sink.sendDelivered({ severity: 'critical', code: 'LEDGER_DRIFT', message: 'the books do not add up' }),
+        sink.sendDelivered({ severity: 'critical', code: 'CHARGEBACK_OPENED', message: 'a chargeback' }),
+      ]);
+      await w.advance(10 * 60_000);
+      const delivered = await critical;
+      const of = (to: string, word: string) => w.sent.filter((x) => x.to === to && x.subject.includes(word));
+      const texts = w.sent.filter((x) => x.to === 'sms@x');
+      const perSecond = new Map<number, number>();
+      for (const x of w.sent) perSecond.set(Math.floor(x.at / 1000), (perSecond.get(Math.floor(x.at / 1000)) ?? 0) + 1);
+      return {
+        delivered,
+        routine: of('ops@x', code).length,
+        drift: of('ops@x', 'LEDGER_DRIFT').length,
+        chargeback: of('ops@x', 'CHARGEBACK_OPENED').length,
+        texts: texts.length,
+        // How long after it was raised the last critical email or text went out.
+        criticalWithinMs: Math.max(...w.sent.filter((x) => x.to === 'sms@x' || /LEDGER_DRIFT|CHARGEBACK_OPENED/.test(x.subject)).map((x) => x.at), 0) - criticalAt,
+        lastRoutineAt: Math.max(...of('ops@x', code).map((x) => x.at), 0),
+        codes: w.sent.filter((x) => x.to.endsWith('@x.test')).length,
+        busiestSecond: Math.max(...perSecond.values()),
+      };
+    } finally {
+      Object.assign(console, quiet);
+    }
+  };
+  const real = (w: ReturnType<typeof world>) => resendPacers(8, w.now, w.sleep);
+
+  for (const code of ['SHIPMENT_REQUESTED', 'WITHDRAWAL_REQUESTED'] as const) {
+    for (const n of [10, 20, 50, 100]) {
+      it(`450 sign-in codes, ${n} ${code}, then LEDGER_DRIFT and CHARGEBACK_OPENED: every one is sent, the critical ones first`, async () => {
+        const r = await run(n, code, real);
+        expect(r.delivered).toEqual([true, true]);
+        expect(r.drift).toBe(1);
+        expect(r.chargeback).toBe(1);
+        expect(r.texts).toBe(2);
+        // Two emails and two texts on the alerts' own turn a second: out within 5 s of being raised.
+        expect(r.criticalWithinMs).toBeLessThanOrEqual(5_000);
+        // No routine email is dropped; in a crowd it is late (one a second) instead.
+        expect(r.routine).toBe(n);
+        // The sign-in crowd lost nothing to the alerts: the same codes go out as with no alerts at all.
+        expect(r.codes).toBe((await run(0, code, real)).codes);
+        expect(r.codes).toBeGreaterThan(400);
+        expect(r.busiestSecond).toBeLessThanOrEqual(8);
+      });
+    }
+  }
+
+  it('100 routine emails are still going out after the critical alerts have gone', async () => {
+    const r = await run(100, 'SHIPMENT_REQUESTED', real);
+    expect(r.lastRoutineAt).toBeGreaterThan(60_000);
+  });
+
+  it('with alerts booked in arrival order on their own lane, as before, 21 routine emails used up every turn', async () => {
+    // The lanes of the commit before: an alert books the sooner of the players' lane and a lane of its own.
+    const before = (w: ReturnType<typeof world>) => {
+      const players = new SendPacer(7, w.now, w.sleep);
+      const own = new SendPacer(1, w.now, w.sleep);
+      return { players, alerts: { take: (maxWaitMs: number) => (players.turnInMs() < own.turnInMs() ? players : own).take(maxWaitMs) } };
+    };
+    const r = await run(100, 'SHIPMENT_REQUESTED', before);
+    expect(r.delivered).toEqual([false, false]);
+    expect(r.drift + r.chargeback + r.texts).toBe(0);
+    expect(r.routine).toBe(21);
+  });
+});
+
 describe('Alert emails', () => {
   it('stop after the hourly cap with one notice, then resume an hour later', async () => {
     const subjects: string[] = [];

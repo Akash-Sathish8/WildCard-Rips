@@ -273,21 +273,82 @@ export class SendPacer {
 /** Of our pace for Resend, what is kept for alerts, so emails to players can never use it. */
 export const ALERTS_PER_SECOND = 1;
 
-/** Something that hands out turns to call Resend. */
-export type Turns = Pick<SendPacer, 'take'>;
+/**
+ * Something that hands out turns to call Resend. `news` marks routine ops news (a shipment to
+ * pack, a withdrawal asked for): it waits behind every other alert, however long, and is never refused.
+ */
+export interface Turns {
+  take(maxWaitMs: number, news?: boolean): Promise<boolean>;
+}
+
+/**
+ * The alerts' own turns: a line, not a booking, so an alert that matters can step in front of
+ * routine news already waiting. News goes out in order behind it, late rather than not at all.
+ */
+export class AlertLane {
+  private nextAt = 0;
+  private line: { news: boolean; go: () => void }[] = [];
+  private running = false;
+  constructor(
+    readonly perSecond: number,
+    private readonly now: () => number = Date.now,
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+  ) {}
+
+  /** How long a new arrival would wait: news behind the whole line, anything else behind non-news only. */
+  turnInMs(news: boolean): number {
+    const ahead = news ? this.line.length : this.line.filter((w) => !w.news).length;
+    return Math.max(0, this.nextAt - this.now()) + (ahead * 1000) / this.perSecond;
+  }
+
+  take(maxWaitMs: number, news = false): Promise<boolean> {
+    if (!news && this.turnInMs(false) > maxWaitMs) return Promise.resolve(false);
+    return new Promise((done) => {
+      const waiter = { news, go: () => done(true) };
+      const firstNews = news ? -1 : this.line.findIndex((w) => w.news);
+      if (firstNews === -1) this.line.push(waiter);
+      else this.line.splice(firstNews, 0, waiter);
+      void this.run();
+    });
+  }
+
+  private async run(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      while (this.line.length) {
+        const wait = this.nextAt - this.now();
+        if (wait > 0) await this.sleep(wait);
+        const next = this.line.shift()!;
+        this.nextAt = Math.max(this.now(), this.nextAt) + 1000 / this.perSecond;
+        next.go();
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+}
 
 /**
  * Our pace for Resend, split in two lanes: sign-in emails may now be booked a minute ahead
  * (EMAIL_QUEUE_WAIT_MS) and an alert waits 20 s at most, so alerts have a lane players never use.
  * An alert takes whichever lane's turn is sooner: its own when players are queued, the players'
  * too when they are not (a rush of shipment alerts goes out at the whole pace, as before).
+ * On the alerts' own lane routine news (`Turns`) lets every other alert go first, so twenty
+ * shipments asked for in a crowd cannot use up the turns a LEDGER_DRIFT needs.
  * Together the lanes never ask Resend for more than `perSecond`.
  */
 export function resendPacers(perSecond: number, now?: () => number, sleep?: (ms: number) => Promise<void>): { players: SendPacer; alerts: Turns } {
   const kept = Math.min(ALERTS_PER_SECOND, perSecond / 2);
   const players = new SendPacer(perSecond - kept, now, sleep);
-  const own = new SendPacer(kept, now, sleep);
-  return { players, alerts: { take: (maxWaitMs) => (players.turnInMs() < own.turnInMs() ? players : own).take(maxWaitMs) } };
+  const own = new AlertLane(kept, now, sleep);
+  return {
+    players,
+    alerts: {
+      take: (maxWaitMs, news = false) =>
+        players.turnInMs() < own.turnInMs(news) ? players.take(news ? Number.POSITIVE_INFINITY : maxWaitMs) : own.take(maxWaitMs, news),
+    },
+  };
 }
 
 /** How long an answer waits for its email's turn. */
@@ -413,6 +474,13 @@ const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_
 /** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
 const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);
 
+/**
+ * Routine ops news, sent on every ship and withdrawal request and never capped: it waits for a
+ * Resend turn behind every other alert instead of being refused (`Turns`). Both are sent without
+ * the request waiting for them, so a long wait holds nothing up.
+ */
+const OPS_NEWS = new Set(['SHIPMENT_REQUESTED', 'WITHDRAWAL_REQUESTED']);
+
 /** Texts per rolling hour (a phone is a worse place for a burst than a mailbox); then one "paused" text. */
 export const ALERT_TEXTS_PER_HOUR = 12;
 /**
@@ -444,12 +512,12 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   let textedAt: { at: number; code: string }[] = [];
   let textsPausedAt = Number.NEGATIVE_INFINITY;
   /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
-  const deliver = async (label: string, payload: Record<string, unknown>): Promise<boolean> => {
+  const deliver = async (label: string, payload: Record<string, unknown>, news = false): Promise<boolean> => {
     const body = JSON.stringify({ from, ...payload });
     let why = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       // Alerts never wait behind queued sign-in emails (resendPacers).
-      if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS))) {
+      if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS, news))) {
         why = 'too many emails going out right now (our own pace for Resend)';
         break;
       }
@@ -541,7 +609,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       to: [to],
       subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
       text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
-    });
+    }, OPS_NEWS.has(alert.code));
     if (emailSlot && !ok) {
       const idx = sentAt.indexOf(emailSlot);
       if (idx !== -1) sentAt.splice(idx, 1);

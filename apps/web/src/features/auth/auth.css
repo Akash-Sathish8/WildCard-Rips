@@ -708,3 +708,39 @@
     padding-top: 5px;
   }
 }
+
+/*
+ * The keyboard up on a small phone (data-short, design/components.tsx): about 280px is left. The pack and the steps
+ * wait behind it, and the title sits beside the (x), so the fields and Continue are what's on screen.
+ */
+@media (max-width: 767px) {
+  :root[data-short] .gate-pack,
+  :root[data-short] .acct.in-sheet .acct-spacer {
+    display: none;
+  }
+  :root[data-short] .acct.in-sheet .acct-title {
+    position: relative;
+    z-index: 6;
+    margin-top: -32px;
+    padding-right: 44px;
+    font-size: var(--text-title3);
+    line-height: 28px;
+  }
+  :root[data-short] .acct.in-sheet .acct-subtitle {
+    margin: 4px 0 10px;
+    font-size: var(--text-footnote);
+    line-height: var(--lh-1-footnote);
+  }
+  /* Outside the US, that line instead of this one: there's room for one. */
+  :root[data-short] .acct.in-sheet .acct-subtitle:has(+ .acct-abroad) {
+    display: none;
+  }
+  :root[data-short] .acct.in-sheet .acct-abroad {
+    margin: 4px 0 10px;
+    font-size: var(--text-footnote);
+    line-height: var(--lh-1-footnote);
+  }
+  :root[data-short] .acct.in-sheet .acct-stack {
+    gap: 8px;
+  }
+}

@@ -220,7 +220,12 @@ export function trapTab(e: KeyboardEvent, container: HTMLElement | null): void {
  * iOS Safari doesn't shrink the layout viewport for its keyboard (and ignores
  * interactive-widget), so a sheet at the bottom would sit under it; the stylesheet lifts sheets by
  * `--kb` with `translate`, which doesn't touch the sheet's own transform animations.
+ *
+ * `data-short` on the root: what's left above the keyboard is less than a small phone's sheet needs
+ * (either platform; Android shrinks the page itself). Sheets then drop what isn't the form, and the
+ * field being typed in is kept clear of the button under it.
  */
+const SHORT = 440;
 let keyboardWatchers = 0;
 function updateKeyboard() {
   const vv = window.visualViewport;
@@ -228,6 +233,14 @@ function updateKeyboard() {
   const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
   // Under 80 px is a toolbar or a rounding, not a keyboard.
   document.documentElement.style.setProperty('--kb', `${kb >= 80 ? kb : 0}px`);
+  // Zoomed in, the visible part is small with no keyboard up.
+  document.documentElement.toggleAttribute('data-short', vv.height * vv.scale < SHORT);
+  keepFieldInView();
+}
+/** The field being typed in, scrolled clear of what's pinned over and under it (scroll-margin, components.css). */
+function keepFieldInView() {
+  const field = document.activeElement;
+  if (document.documentElement.hasAttribute('data-short') && field?.matches('.sheet :is(input, textarea)')) field.scrollIntoView({ block: 'nearest' });
 }
 function watchKeyboard(): () => void {
   const vv = window.visualViewport;
@@ -237,12 +250,15 @@ function watchKeyboard(): () => void {
   if (keyboardWatchers++ === 0) {
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
+    document.addEventListener('focusin', keepFieldInView);
     update();
   }
   return () => {
     if (--keyboardWatchers === 0) {
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
+      document.removeEventListener('focusin', keepFieldInView);
+      root.removeAttribute('data-short');
       root.style.removeProperty('--kb');
     }
   };

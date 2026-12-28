@@ -361,6 +361,12 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     if (sheet) columnRef.current?.closest('.sheet')?.scrollTo(0, 0);
   }, [mode, sheet]);
 
+  // What went wrong, brought into view: how far the sheet was scrolled differs by browser, and by the reader.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (sheet && error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, sheet]);
+
   const submit = (fn: () => Promise<void>) => (e: FormEvent) => {
     e.preventDefault();
     void fn();
@@ -397,7 +403,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
   // Right under the button they pressed, not under the other choices below it: there, with the keyboard up, it was behind it.
   const inForm = mode === 'code' || mode === 'forgot' || mode === 'reset';
   const errorLine = error && (
-    <p className="acct-error" role="alert">
+    <p ref={errorRef} className="acct-error" role="alert">
       <ExclamationCircleFill size={13} />
       <span>{error}</span>
     </p>

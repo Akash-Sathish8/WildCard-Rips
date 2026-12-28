@@ -65,6 +65,9 @@ test.describe('with the keyboard up on a small iPhone', () => {
     const sheet = gate(page);
     await sheet.getByRole('textbox', { name: 'Email' }).fill('someone@example.com');
     await sheet.getByLabel('Password', { exact: true }).fill('a long password');
+    // From the sheet's top, as in Safari: Chrome had scrolled it to the password, where the line happened to fit.
+    await page.waitForTimeout(600);
+    await sheet.getByRole('textbox', { name: 'Email' }).evaluate((el) => el.closest('.sheet')!.scrollTo(0, 0));
     // The keyboard's own Go.
     await page.keyboard.press('Enter');
     await seen(page, /\w/, 'no-connection');

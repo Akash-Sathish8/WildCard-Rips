@@ -4,7 +4,7 @@
  * sign-in, signed everyone out on Safari).
  */
 import { describe, expect, it } from 'vitest';
-import worker, { stateOf } from '../deploy/worker';
+import worker, { abroad, stateOf } from '../deploy/worker';
 import { likelyState } from '../src/lib/rules';
 
 const html = () =>
@@ -30,6 +30,13 @@ describe('the state "Before you rip" starts on', () => {
     expect(stateOf(visit({ country: 'CA', regionCode: 'ON' }))).toBeNull();
     expect(stateOf(visit({ country: 'US' }))).toBeNull();
     expect(stateOf(visit())).toBeNull();
+  });
+  it('outside the US, the page is told so before anyone signs up', () => {
+    expect(abroad(visit({ country: 'GB', regionCode: 'ENG' }))).toBe(true);
+    expect(abroad(visit({ country: 'CA', regionCode: 'ON' }))).toBe(true);
+    expect(abroad(visit({ country: 'US', regionCode: 'NC' }))).toBe(false);
+    // Unknown, or Tor: say nothing rather than guess.
+    for (const cf of [undefined, {}, { country: 'XX' }, { country: 'T1' }]) expect(abroad(visit(cf))).toBe(false);
   });
   it('is only ever a state the form lists', () => {
     expect(likelyState({ dataset: { state: 'NC' } })).toBe('NC');

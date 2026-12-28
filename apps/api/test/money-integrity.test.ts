@@ -31,6 +31,7 @@ import { checkWebhookCoverage } from '../src/deposit-credit';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
 import { watchSentPayouts } from '../src/payout-watch';
+import { applyWhopDispute } from '../src/whop-webhook';
 import { manualPayouts, type PayoutsProvider } from '../src/payouts';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -200,6 +201,9 @@ describe('Whop webhooks credit deposits', () => {
     const id = await openDeposit(u);
     await whopWebhook('payment.failed', { id: 'pay_fail', status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
     expect(await depositRow(id)).toMatchObject({ status: 'pending', failureReason: 'Your card was declined.' });
+    // The decline is kept (payment_declines), once however often Whop sends the event.
+    await whopWebhook('payment.failed', { id: 'pay_fail', status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
+    expect(await handle.db.select().from(schema.paymentDeclines).where(eq(schema.paymentDeclines.depositId, id))).toEqual([expect.objectContaining({ userId: u.id, provider: 'whop', reason: 'Your card was declined.' })]);
     await whopWebhook('payment.succeeded', paid(id, 'pay_ok'));
     expect(await balance(u)).toBe(2500n);
   });
@@ -1124,6 +1128,83 @@ describe('a refund of part of a charge that had sales tax on top (M16)', () => {
   it('a chargeback of the whole charge takes the whole deposit and does not say part was already refunded', async () => {
     const u = await creditedWithTax('pay_tax_c', 10_725n);
     expect((await whopWebhook('dispute.created', { id: 'dspt_tax_c', payment: { id: 'pay_tax_c' }, amount: 107.25, status: 'needs_response' })).statusCode).toBe(200);
+    expect(await balance(u)).toBe(0n);
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    await expectBalancedBooks();
+  });
+
+  it('seven partial refunds of one charge: the last asks six cents more than is left, which is rounding, not an alarm (follow-up to #58)', async () => {
+    const u = await creditedWithTax('pay_tax_f', 10_725n);
+    // Each share rounds up by nearly a cent: 511 + 525 + 580 + 594 + 649 + 663 = 3522, then 6484 asked of the 6478 left.
+    const parts = ['5.47', '5.62', '6.21', '6.36', '6.95', '7.10', '69.54'];
+    for (const [i, amount] of parts.entries()) expect((await refund(`rf_tax_f${i}`, 'pay_tax_f', amount)).statusCode).toBe(200);
+    expect(await balance(u)).toBe(0n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    // Until 2026-12-28 the slack was five cents flat and the seventh refund raised CHARGEBACK_OPENED.
+    expect(codes()).toEqual(Array(7).fill('DEPOSIT_REVERSED'));
+    // The last one again, and twice at once: nothing more, and still quiet.
+    await Promise.all([refund('rf_tax_f6', 'pay_tax_f', '69.54'), refund('rf_tax_f6', 'pay_tax_f', '69.54')]);
+    expect(await balance(u)).toBe(0n);
+    expect(codes()).toEqual(Array(7).fill('DEPOSIT_REVERSED'));
+    await expectBalancedBooks();
+  });
+
+  it('a last one-cent refund that rounding left nothing for is quiet; a real second take of the money still alarms', async () => {
+    const u = await creditedWithTax('pay_tax_g', 10_725n);
+    // The first seven are a cent short of the whole charge and their shares already take the whole deposit.
+    const parts = ['5.47', '5.62', '6.21', '6.36', '6.95', '7.10', '69.53'];
+    for (const [i, amount] of parts.entries()) await refund(`rf_tax_g${i}`, 'pay_tax_g', amount);
+    expect(await balance(u)).toBe(0n);
+    expect((await refund('rf_tax_g7', 'pay_tax_g', '0.01')).statusCode).toBe(200);
+    expect((await refund('rf_tax_g7', 'pay_tax_g', '0.01')).statusCode).toBe(200);
+    expect(codes()).toEqual(Array(7).fill('DEPOSIT_REVERSED'));
+    // A chargeback of the whole charge on top of those refunds is the money going out twice: ops hear.
+    alerts.length = 0;
+    await whopWebhook('dispute.created', { id: 'dspt_tax_g', payment: { id: 'pay_tax_g' }, amount: 107.25, status: 'needs_response' });
+    expect(codes()).toEqual(['CHARGEBACK_OPENED']);
+    // And so is a refund of real size after the deposit is gone.
+    alerts.length = 0;
+    await refund('rf_tax_g8', 'pay_tax_g', '20.00');
+    expect(codes()).toEqual(['CHARGEBACK_OPENED']);
+    expect(await balance(u)).toBe(0n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    await expectBalancedBooks();
+  });
+
+  it('a chargeback listed in whole dollars ($107 on a $107.25 charge) takes the whole deposit, once (follow-up to #58)', async () => {
+    const u = await creditedWithTax('pay_tax_h', 10_725n);
+    const dispute = () => whopWebhook('dispute.created', { id: 'dspt_tax_h', payment: { id: 'pay_tax_h' }, amount: 107, status: 'needs_response' });
+    // Until 2026-12-28 it took $99.77 and the player kept $0.23 of a full chargeback.
+    expect((await dispute()).statusCode).toBe(200);
+    expect(await balance(u)).toBe(0n);
+    await Promise.all([dispute(), dispute()]);
+    expect(await balance(u)).toBe(0n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    await expectBalancedBooks();
+  });
+
+  it('a whole-dollar chargeback of a charge with no tax on top ($25 on $25.50) takes the whole deposit; one a dollar or more under is partial', async () => {
+    const u = await newUser();
+    const depositId = await openDeposit(u, '2550');
+    chargesShown.set('pay_tax_i', 2_550n);
+    await whopWebhook('payment.succeeded', paid(depositId, 'pay_tax_i', '25.50'));
+    await whopWebhook('dispute.created', { id: 'dspt_tax_i', payment: { id: 'pay_tax_i' }, amount: 25, status: 'needs_response' });
+    expect(await balance(u)).toBe(0n);
+
+    const v = await creditedWithTax('pay_tax_j', 10_725n);
+    // $106 is $1.25 under the charge: a dispute of part of it, and it takes its part ($98.84).
+    await whopWebhook('dispute.created', { id: 'dspt_tax_j', payment: { id: 'pay_tax_j' }, amount: 106, status: 'needs_response' });
+    expect(await balance(v)).toBe(10_000n - 9_884n);
+    await expectBalancedBooks();
+  });
+
+  it('the dispute the reversal watch reads from the list in whole dollars takes the whole deposit too', async () => {
+    const u = await creditedWithTax('pay_tax_k', 10_725n);
+    const rev = await applyWhopDispute(ctx, whopLike, { disputeId: 'dspt_tax_k', paymentId: 'pay_tax_k', amountCents: 10_700n });
+    expect(rev.reversal?.amountCents).toBe(10_000n);
+    // Then its webhook arrives: the same dispute, nothing more.
+    await whopWebhook('dispute.created', { id: 'dspt_tax_k', payment: { id: 'pay_tax_k' }, amount: 107, status: 'needs_response' });
     expect(await balance(u)).toBe(0n);
     expect(codes()).toEqual(['DEPOSIT_REVERSED']);
     await expectBalancedBooks();

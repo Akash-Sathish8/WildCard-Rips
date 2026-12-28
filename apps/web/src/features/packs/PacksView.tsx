@@ -48,7 +48,7 @@ import { loadImage, useReducedMotion } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
 import { packsToPrefetch, prefetchPackDetails } from './prefetch';
 import { onHome, takeHome } from '../../lib/home';
-import { SHORT_SCREEN, shelfHeight, useSmallViewportHeight } from '../../design/viewport';
+import { SHORT_SCREEN, shelfHeight, smallViewportHeight, tightScreen, useSmallViewportHeight } from '../../design/viewport';
 import './packs.css';
 
 // Not needed to draw the shelf: fetched once it is up.
@@ -113,17 +113,22 @@ function useShelfKey(home: boolean): [string | null, (key: string) => void] {
 /** At most this tall (100svh) on a wide screen: a phone on its side. */
 const LANDSCAPE_HEIGHT = 520;
 
-function useWide(): boolean {
-  const query = '(min-width: 768px)';
-  const [wide, setWide] = useState(() => window.matchMedia(query).matches);
+/** A small phone on its side (packs.css, data-side). 560px: an upright phone with its keyboard up also counts as landscape. */
+const SMALL_ON_ITS_SIDE = '(orientation: landscape) and (max-height: 520px) and (min-width: 560px) and (max-width: 767px)';
+const useSmallOnItsSide = () => useMedia(SMALL_ON_ITS_SIDE);
+
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const m = window.matchMedia(query);
-    const on = () => setWide(m.matches);
+    const on = () => setMatches(m.matches);
+    on();
     m.addEventListener('change', on);
     return () => m.removeEventListener('change', on);
-  }, []);
-  return wide;
+  }, [query]);
+  return matches;
 }
+const useWide = () => useMedia('(min-width: 768px)');
 
 export default function PacksView() {
   const navigate = useNavigate();
@@ -286,11 +291,13 @@ export default function PacksView() {
   // A phone on its side: the wide layout, but the box beside its name, price and View pack, all on
   // the first screen (sizes-02, first-timer-12).
   const landscape = useWide() && screenHeight <= LANDSCAPE_HEIGHT;
+  // The same on a phone too narrow for the wide layout, which keeps its tab bar and its carousel.
+  const side = useSmallOnItsSide();
   // Someone who hasn't signed in can ask what this is: How It Works opens the tour (first-timer-01).
   const signedOut = useApp().phase === 'signedOut';
 
   return (
-    <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
+    <main className="page pk-shelf-page" data-short={short || undefined} data-tight={(short && tightScreen(screenHeight)) || undefined} data-landscape={landscape || undefined} data-side={side || undefined} data-visitor={signedOut || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
       <ShelfGlow shelf={all} current={current} />
       <h1 className="page-title">Packs</h1>
       <div className="page-toolbar pk-toolbar">
@@ -479,6 +486,8 @@ function useShelfRoom(frame: RefObject<HTMLElement | null>, width: number, packs
   const screen = useSmallViewportHeight();
   // The signed-out line above the shelf comes and goes with the session.
   const phase = useApp().phase;
+  // On its side the name stands beside the shelf, not under it.
+  const beside = useSmallOnItsSide();
   useLayoutEffect(() => {
     const measure = () => {
       const el = frame.current;
@@ -488,13 +497,13 @@ function useShelfRoom(frame: RefObject<HTMLElement | null>, width: number, packs
       const head = el.parentElement?.querySelector<HTMLElement>('.pk-xfade-head .pk-xfade-in');
       const chip = head?.querySelector<HTMLElement>('.pk-restocking');
       const chipRoom = 28;
-      const under = (head ? head.offsetHeight - (chip ? chipRoom : 0) : 136) + (anyPaused ? chipRoom : 0);
+      const under = beside ? 0 : (head ? head.offsetHeight - (chip ? chipRoom : 0) : 136) + (anyPaused ? chipRoom : 0);
       const bar = document.querySelector<HTMLElement>('.tabbar');
       const barRoom = bar ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).bottom) || 0) : 82;
-      setRoom(Math.round(screen - barRoom - top - under - shelfGap(screen)));
+      setRoom(Math.round(screen - barRoom - top - under - (beside ? 4 : shelfGap(screen))));
     };
     measure();
-  }, [frame, width, anyPaused, screen, phase]);
+  }, [frame, width, anyPaused, screen, phase, beside]);
   return room;
 }
 
@@ -535,7 +544,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
   // under it stay above the tab bar, and the box shrinks with the shelf (same proportions).
   const room = useShelfRoom(frame, width, packs);
   const slot = wide ? width / (width >= 960 ? 5 : 3) : width * 0.5;
-  const phoneHeight = shelfHeight(width / 1.3, room);
+  const phoneHeight = shelfHeight(width / 1.3, room, tightScreen(smallViewportHeight()) ? 104 : undefined);
   const box = wide ? Math.min(slot * 1.08, 250) : Math.min(width * 0.54, 250, phoneHeight * BOX_PER_SHELF);
   const height = wide ? (box / 0.8) * 1.14 : phoneHeight;
   /** How many slots away a pack is fully shrunk: 1 on phones, 2 when five show. */

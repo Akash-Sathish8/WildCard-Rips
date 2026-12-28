@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Cancel superseded PR runs so older pushes do not hold scarce macOS arm64 runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -64,6 +69,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - name: Cache SwiftPM packages
         uses: actions/cache@v4
@@ -107,6 +115,10 @@ jobs:
         working-directory: apps/ios
         run: |
           set -o pipefail
+          # Boot the simulator in parallel with build-for-testing so test-without-building
+          # does not stall waiting on a cold simulator boot.
+          xcrun simctl boot "${{ steps.sim.outputs.udid }}" >/dev/null 2>&1 &
+          BOOT_PID=$!
           xcodebuild \
             -project Rip.xcodeproj \
             -scheme Rip \
@@ -114,8 +126,12 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             -clonedSourcePackagesDirPath .spm-cache \
+            -only-testing:RipTests \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             build-for-testing \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-build.log
+          wait "$BOOT_PID" || true
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
           xcodebuild \
             -project Rip.xcodeproj \
             -scheme Rip \

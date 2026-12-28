@@ -123,12 +123,112 @@ async function pageProcessor(page: Page, cdp: CDPSession): Promise<Processor> {
 }
 
 /**
- * The whole browser: also what draws the page (painting, blurs, putting layers together), on threads of
- * its own. The system counts it in steps of 10 ms, hence the longer yardstick.
+ * Processor time of the whole browser so far, ms: also what draws the page (painting, shaders, putting layers
+ * together), in processes of its own. The system counts it in steps of 10 ms. As it is, not against the
+ * yardstick: that is arithmetic, and what drawing costs beside it differs by half from one machine to the next.
  */
-export async function browserProcessor(browser: Browser, page: Page): Promise<Processor> {
+export async function browserProcessor(browser: Browser): Promise<() => Promise<number>> {
   const cdp = await browser.newBrowserCDPSession();
-  return against(page, async () => ((await cdp.send('SystemInfo.getProcessInfo')).processInfo as { cpuTime: number }[]).reduce((s, p) => s + p.cpuTime, 0) * 1000, 10);
+  return async () => ((await cdp.send('SystemInfo.getProcessInfo')).processInfo as { cpuTime: number }[]).reduce((s, p) => s + p.cpuTime, 0) * 1000;
+}
+
+/**
+ * `frames` of a fixed drawing the size of a phone's screen, made the way the opening is: two canvases of soft
+ * light and a shader over them. None of the site's code, so only the machine changes what it costs.
+ */
+const fixedDrawing = (frames: number) =>
+  new Promise<void>((done) => {
+    const root = document.documentElement;
+    root.style.background = '#000';
+    const layer = (scale: number) => {
+      const c = document.createElement('canvas');
+      c.width = 390 * scale;
+      c.height = 844 * scale;
+      c.style.cssText = 'position:fixed;inset:0;width:390px;height:844px;will-change:transform';
+      root.append(c);
+      return c;
+    };
+    const flat = [layer(2), layer(2)];
+    const lit = layer(1);
+    lit.style.mixBlendMode = 'screen';
+
+    const soft = document.createElement('canvas');
+    soft.width = soft.height = 256;
+    const s = soft.getContext('2d')!;
+    const glow = s.createRadialGradient(128, 128, 0, 128, 128, 128);
+    glow.addColorStop(0, '#fff');
+    glow.addColorStop(1, '#fff0');
+    s.fillStyle = glow;
+    s.fillRect(0, 0, 256, 256);
+
+    const gl = lit.getContext('webgl2')!;
+    const program = gl.createProgram()!;
+    const shader = (type: number, source: string) => {
+      const it = gl.createShader(type)!;
+      gl.shaderSource(it, `#version 300 es\nprecision highp float;\n${source}`);
+      gl.compileShader(it);
+      gl.attachShader(program, it);
+    };
+    shader(gl.VERTEX_SHADER, 'in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }');
+    shader(
+      gl.FRAGMENT_SHADER,
+      `uniform float t; out vec4 c;
+      void main() {
+        vec2 u = gl_FragCoord.xy / 390.0;
+        float v = 0.0;
+        for (int i = 0; i < 3; i++) { v += sin(u.x * float(i + 3) + t) * cos(u.y * float(i + 5) - t); u = u * 1.3 + v * 0.05; }
+        c = vec4(vec3(v * 0.1), 0.5);
+      }`,
+    );
+    gl.bindAttribLocation(program, 0, 'p');
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('the fixed drawing has no shader');
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const time = gl.getUniformLocation(program, 't');
+
+    let n = 0;
+    const frame = () => {
+      if (n++ >= frames) {
+        for (const c of [...flat, lit]) c.remove();
+        done();
+        return;
+      }
+      gl.uniform1f(time, n / 20);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      for (const [k, c] of flat.entries()) {
+        const x = c.getContext('2d')!;
+        x.globalCompositeOperation = 'source-over';
+        x.clearRect(0, 0, c.width, c.height);
+        if (k === 0) {
+          const wash = x.createRadialGradient(390, 700, 0, 390, 700, 700);
+          wash.addColorStop(0, '#465');
+          wash.addColorStop(1, '#0000');
+          x.fillStyle = wash;
+          x.fillRect(0, 300, 780, 800);
+        }
+        x.globalCompositeOperation = 'lighter';
+        x.globalAlpha = 0.3;
+        for (let i = 0; i < 6; i++) x.drawImage(soft, 100 + 40 * i + n, 400 + 60 * i, 300, 300);
+        x.globalAlpha = 1;
+        c.style.transform = `translateY(${n % 3}px)`;
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+
+/** What one frame of the fixed drawing costs this machine now, ms of processor (`spent`, browserProcessor). Leaves the page blank. */
+export async function fixedFrame(page: Page, spent: () => Promise<number>): Promise<number> {
+  await page.goto('about:blank');
+  // The first few also start the drawing up.
+  await page.evaluate(fixedDrawing, 15);
+  const from = await spent();
+  await page.evaluate(fixedDrawing, 60);
+  return ((await spent()) - from) / 60;
 }
 
 export interface FirstVisit {

@@ -12,6 +12,7 @@ import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PrimaryButton } from '../../design/components';
+import { isAbroad } from '../../lib/rules';
 import { waapiEasing } from '../../design/motion';
 import { Motion } from '../vault/curves';
 import { BrandHero } from './BrandHero';
@@ -356,6 +357,17 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     }
   };
 
+  // Each step from its top: with the keyboard up, one scrolled to its button left the next one half out of sight.
+  useLayoutEffect(() => {
+    if (sheet) columnRef.current?.closest('.sheet')?.scrollTo(0, 0);
+  }, [mode, sheet]);
+
+  // What went wrong, brought into view: how far the sheet was scrolled differs by browser, and by the reader.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (sheet && error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, sheet]);
+
   const submit = (fn: () => Promise<void>) => (e: FormEvent) => {
     e.preventDefault();
     void fn();
@@ -389,6 +401,15 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     invite: invite || "Wildcard is invite-only for now. You're on the list, and we'll email you when it's your turn.",
   }[mode];
 
+  // Right under the button they pressed, not under the other choices below it: there, with the keyboard up, it was behind it.
+  const inForm = mode === 'code' || mode === 'forgot' || mode === 'reset';
+  const errorLine = error && (
+    <p ref={errorRef} className="acct-error" role="alert">
+      <ExclamationCircleFill size={13} />
+      <span>{error}</span>
+    </p>
+  );
+
   return (
     <div className={`acct ${sheet ? 'in-sheet' : mode === 'providers' ? 'has-hero' : ''}`}>
       {!sheet && (mode === 'providers' || heroLeaving) && (
@@ -411,6 +432,8 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         <p key={`s-${mode}`} className="acct-subtitle enter" style={stagger(2)}>
           {subtitle}
         </p>
+        {/* Before they sign up, not at "Where do you live?" after it. Only said: whether to stop them is Akash's call. */}
+        {(mode === 'providers' || mode === 'email') && isAbroad() && <p className="acct-abroad">You need to live in the US to use Wildcard.</p>}
 
         {/* The sign-in options sit at the bottom, in thumb reach; the space above flexes. */}
         <div className="acct-spacer" />
@@ -535,6 +558,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || code.length < 6}>
                 Sign in
               </PrimaryButton>
+              {errorLine}
               {/* The password is still here unless the tab was reloaded on this step: then Change email. */}
               {canSendCode && (
                 <button type="button" className="acct-text-btn" disabled={working !== null || resent} onClick={() => void resendCode()}>
@@ -576,6 +600,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !email.includes('@')}>
                 Send code
               </PrimaryButton>
+              {errorLine}
               <button type="button" className="acct-text-btn" onClick={() => switchTo('email')}>
                 Back to sign in
               </button>
@@ -612,6 +637,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canFinishReset}>
                 Set password
               </PrimaryButton>
+              {errorLine}
               <button
                 type="button"
                 className="acct-text-btn"
@@ -635,12 +661,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
           )}
         </div>
 
-        {error && (
-          <p className="acct-error" role="alert">
-            <ExclamationCircleFill size={13} />
-            <span>{error}</span>
-          </p>
-        )}
+        {!inForm && errorLine}
 
         {/* You agree on the next screen (one switch for 18+ and the Terms); the links are here to read first. */}
         <p className="acct-footer">

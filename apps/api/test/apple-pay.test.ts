@@ -38,6 +38,8 @@ const REGION = { 'x-dev-region': 'US-NC' };
 type Call = { method: string; path: string; headers: Record<string, string>; body: Record<string, unknown> };
 const calls: Call[] = [];
 let refuseCharge = false;
+/** Whop answers the charge with HTTP 200 and a payment whose status is `failed` (a decline that is not an error). */
+let failCharge: false | 'reason' | 'bare' = false;
 /** Whop is rate limiting quotes (600 a minute per operation, for the whole business). */
 let quotesLimited = false;
 /** Whop answers 200 to the charge but with no payment in it (a shape we can't read). */
@@ -118,6 +120,11 @@ const rawFakeWhop = async (url: string, init: RequestInit): Promise<Response> =>
   if (c.path === '/payments' && chargeTrouble === 'down') return json({ error: { type: 'api_error', message: 'Something went wrong' } }, 500);
   if (c.path === '/payments' && chargeTrouble === 'slow') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
   if (c.path === '/payments' && refuseCharge) return json({ error: { type: 'invalid_request', message: 'Your card was declined.' } }, 400);
+  if (c.path === '/payments' && failCharge) {
+    const made = { id: `pay_${calls.length}`, status: 'failed', client_secret: null, failure_message: failCharge === 'bare' ? null : 'Your card was declined.', refunded_amount: { amount: '0.00', currency: 'usd' } };
+    madeAtWhop.set(made.id, made);
+    return json(made);
+  }
   if (c.path === '/payments') {
     const made = { id: `pay_${calls.length}`, status: 'pending', client_secret: 'secret_1', refunded_amount: { amount: '0.00', currency: 'usd' } };
     madeAtWhop.set(made.id, made);
@@ -415,6 +422,90 @@ describe('Apple Pay deposits', () => {
     // Still pending: the card checkout (or Apple Pay again) can pay it.
     expect((await app.inject({ method: 'GET', url: `/wallet/deposits/${id}`, headers: p.h() })).json().deposit.status).toBe('pending');
     expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_again')).json().status).toBe('pending');
+  });
+
+  const declinesOf = (depositId: string) => handle.db.select().from(schema.paymentDeclines).where(eq(schema.paymentDeclines.depositId, depositId));
+  const failedWebhook = (paymentId: string, depositId: string, eventId = `evt_${randomUUID()}`, reason = 'Your card was declined.') => {
+    const body = JSON.stringify({ id: eventId, type: 'payment.failed', account_id: 'biz_ours', data: { id: paymentId, account_id: 'biz_ours', status: 'failed', metadata: { deposit_id: depositId }, failure_message: reason } });
+    return app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
+  };
+
+  it('a decline Whop answers as HTTP 200 with status failed is recorded once, with the webhook about it, and the deposit stays open', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    failCharge = 'reason';
+    let res;
+    try {
+      res = await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_failed200');
+    } finally {
+      failCharge = false;
+    }
+    // The app is told Whop's status, as before: it reads `failed` as declined.
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: 'failed', clientSecret: null });
+    const paymentId = [...madeAtWhop.keys()].at(-1)!;
+    const [dep] = await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id));
+    expect(dep).toMatchObject({ status: 'pending', failureReason: 'Your card was declined.', providerRef: null });
+    expect(await declinesOf(id)).toEqual([expect.objectContaining({ userId: dep!.userId, depositId: id, provider: 'whop', reason: 'Your card was declined.' })]);
+    // Whop's payment.failed webhook for the same payment, delivered three times, two of them at once: still one decline.
+    const again = await Promise.all([failedWebhook(paymentId, id, 'evt_same_failed200'), failedWebhook(paymentId, id, 'evt_same_failed200')]);
+    expect(again.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect((await failedWebhook(paymentId, id)).statusCode).toBe(200);
+    expect(await declinesOf(id)).toHaveLength(1);
+    // Nothing was credited, and the same deposit can still be paid.
+    expect(await balance(p)).toBe('0');
+    expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_after200')).json().status).toBe('pending');
+    // A second card declined on it (another payment) is a second decline.
+    expect((await failedWebhook('pay_secondcard', id, undefined, 'Insufficient funds.')).statusCode).toBe(200);
+    expect(await declinesOf(id)).toHaveLength(2);
+    // The first payment's webhook arriving late neither replaces the newer reason nor makes the decline look recent.
+    const [before] = await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id));
+    expect((await failedWebhook(paymentId, id)).statusCode).toBe(200);
+    const [after] = await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id));
+    expect(after).toMatchObject({ failureReason: 'Insufficient funds.', updatedAt: before!.updatedAt });
+    expect(await declinesOf(id)).toHaveLength(2);
+  });
+
+  it("a decline answered with a bare status takes Whop's reason from the webhook that follows, still as one decline", async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    failCharge = 'bare';
+    try {
+      expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_bare200')).json()).toEqual({ status: 'failed', clientSecret: null });
+    } finally {
+      failCharge = false;
+    }
+    const paymentId = [...madeAtWhop.keys()].at(-1)!;
+    expect(await declinesOf(id)).toEqual([expect.objectContaining({ reason: 'declined' })]);
+    for (let i = 0; i < 2; i++) expect((await failedWebhook(paymentId, id, undefined, 'Do not honor.')).statusCode).toBe(200);
+    expect(await declinesOf(id)).toEqual([expect.objectContaining({ reason: 'Do not honor.' })]);
+    const [dep] = await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id));
+    expect(dep).toMatchObject({ status: 'pending', failureReason: 'Do not honor.' });
+  });
+
+  it('a wallet charge Whop refuses outright (4xx) is recorded once per sheet, however often the request is retried', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    refuseCharge = true;
+    try {
+      for (let i = 0; i < 2; i++) expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_refused')).statusCode).toBe(402);
+    } finally {
+      refuseCharge = false;
+    }
+    expect(await declinesOf(id)).toEqual([expect.objectContaining({ provider: 'whop', reason: expect.stringContaining('Your card was declined.') })]);
+  });
+
+  it('a decline reported after the deposit was paid is kept, and changes nothing on the deposit', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    knownAtWhop('pay_paidthen', { subtotal: { amount: '10.00', currency: 'usd' }, total: { amount: '10.00', currency: 'usd' } });
+    const paidBody = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_paidthen', account_id: 'biz_ours', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '10.00', currency: 'usd' } } });
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(paidBody, SECRET), payload: paidBody })).statusCode).toBe(200);
+    expect((await failedWebhook('pay_firstcard', id)).statusCode).toBe(200);
+    const [dep] = await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id));
+    expect(dep).toMatchObject({ status: 'succeeded', failureReason: null, providerRef: 'pay_paidthen' });
+    expect(await declinesOf(id)).toHaveLength(1);
+    expect(await balance(p)).toBe('1000');
   });
 
   it('Whop rate limiting quotes reads as busy for a moment, not as a crash', async () => {

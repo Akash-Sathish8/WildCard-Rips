@@ -351,7 +351,7 @@
   /*
    * Above the on-screen keyboard (--kb, from Sheet's watchKeyboard): lifted with translate, which
    * composes with the transforms the sheet animates with, as the keyboard comes and goes. A large
-   * sheet already reaches the top; it stays, and Safari scrolls the field into view in it.
+   * sheet's top stays where it is: it ends at the keyboard, with its button (below).
    */
   .sheet:not(.detent-large) {
     translate: 0 calc(-1 * var(--kb, 0px));
@@ -363,15 +363,20 @@
       translate var(--dur-exit) var(--ease-drawer);
   }
   .sheet.detent-large {
-    height: calc(100vh - var(--safe-top));
-    height: calc(100dvh - var(--safe-top));
+    height: calc(100vh - var(--safe-top) - var(--kb, 0px));
+    height: calc(100dvh - var(--safe-top) - var(--kb, 0px));
+    translate: 0 calc(-1 * var(--kb, 0px));
     max-height: none;
     padding-bottom: 0;
     border-radius: 39px 39px 0 0;
   }
   .nested > .sheet.detent-large {
-    height: calc(100vh - var(--safe-top) - 10px);
-    height: calc(100dvh - var(--safe-top) - 10px);
+    height: calc(100vh - var(--safe-top) - 10px - var(--kb, 0px));
+    height: calc(100dvh - var(--safe-top) - 10px - var(--kb, 0px));
+  }
+  /* Little room above the keyboard: the field stays clear of the bar over it and the button under it. */
+  :root[data-short] .sheet :is(input, textarea) {
+    scroll-margin: 68px 0 100px;
   }
   /*
    * Medium: laid out at the screen's width, drawn scaled by (W - 16) / W and floating 8pt above

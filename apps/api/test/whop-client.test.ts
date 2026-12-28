@@ -74,7 +74,7 @@ describe('Whop checkout', () => {
     expect(requests[0]!.body).toMatchObject({ account_id: 'biz_ours', variant, shipping_address: where });
 
     const paid = await payments.payWallet!({ depositId: 'dep-1', userId: 'user-1', amount: 1000n, payer: home, quoteId: 'pq_1', confirmationToken: 'ctok_abc' });
-    expect(paid).toEqual({ paymentId: 'pay_1', status: 'pending', clientSecret: 'pay_1_secret' });
+    expect(paid).toEqual({ paymentId: 'pay_1', status: 'pending', clientSecret: 'pay_1_secret', declineReason: null });
     const r = requests[1]!;
     expect(path(r)).toBe('/payments');
     expect(r.headers['idempotency-key']).toBe('wallet:dep-1:ctok_abc');

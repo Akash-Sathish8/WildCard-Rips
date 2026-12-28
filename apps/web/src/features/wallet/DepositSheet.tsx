@@ -41,6 +41,8 @@ export interface DepositSheetProps {
   resumeTo?: string;
   /** The pack in view: the suggested amounts are what it takes to open it (depositAmounts.ts). */
   forPack?: { name: string; priceCents: string };
+  /** What the balance is short of, for something other than a pack (shipping): the smallest amount that covers it is picked. */
+  short?: Cents;
   /** The sheet's title. Default "Add funds" (PackDetailView passes the pack's name with fixedAmount). */
   title?: string;
 }
@@ -141,6 +143,7 @@ function DepositBody({
   onPaid,
   resumeTo,
   forPack,
+  short,
   title = 'Add funds',
   askDetails,
   onCheckout,
@@ -149,7 +152,7 @@ function DepositBody({
   // Fixed when the sheet opens, so the amounts don't change under a finger as the balance refreshes.
   const [suggested] = useState(() => (forPack ? amountsFor(cents(forPack.priceCents), app.balance) : []));
   const presets: { amount: Cents; packs?: number }[] = suggested.length > 0 ? suggested : PRESETS.map((amount) => ({ amount }));
-  const [amount, setAmount] = useState<Cents>(fixedAmount ?? suggested[0]?.amount ?? 10_000n);
+  const [amount, setAmount] = useState<Cents>(fixedAmount ?? suggested[0]?.amount ?? (short && PRESETS.find((p) => p >= short)) ?? 10_000n);
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);

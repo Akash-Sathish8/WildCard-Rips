@@ -127,6 +127,24 @@
   .pk-shelf-page[data-short] {
     padding-top: calc(var(--safe-top) + 4px);
   }
+  /* Tighter still (data-tight, design/viewport.ts): the picture and the name give way, never View pack. */
+  .pk-shelf-page[data-tight] .pk-intro {
+    row-gap: 2px;
+    margin-bottom: 6px;
+  }
+  .pk-shelf-page[data-tight] .pk-carousel {
+    margin-top: 0;
+  }
+  .pk-shelf-page[data-tight] .pk-info-name {
+    font-size: 30px;
+    line-height: 34px;
+  }
+  .pk-shelf-page[data-tight] .pk-info-head {
+    gap: 0;
+  }
+  .pk-shelf-page[data-tight] .pk-view-pack {
+    margin-top: 6px;
+  }
 }
 
 /* The page lit in the middle pack's colour: RadialGradient centred at (0.5, 0.34), radius 0.9 × width. */
@@ -746,6 +764,62 @@
     margin-top: 20px;
   }
   .pk-shelf-page[data-landscape] .pk-top ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
+ * A small phone on its side (data-side: under 768 wide): the shelf beside the pack's name, price and
+ * View pack. The title gives its row to "One random item per pack." for a visitor.
+ */
+@media (max-width: 767px) {
+  .pk-shelf-page[data-side][data-visitor] .page-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .pk-shelf-page[data-side] .page-title {
+    margin-bottom: 0;
+  }
+  .pk-shelf-page[data-side] .pk-intro {
+    align-items: center;
+    height: 40px;
+    margin: 0;
+  }
+  .pk-shelf-page[data-side] .pk-segmented:not(.pk-categories) {
+    margin-top: 6px;
+  }
+  .pk-shelf-page[data-side] .pk-segmented.pk-categories {
+    margin-top: 2px;
+  }
+  .pk-shelf-page[data-side] .pk-shelf-row {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    column-gap: 16px;
+  }
+  .pk-shelf-page[data-side] .pk-carousel {
+    margin: 0 0 0 -16px;
+  }
+  .pk-shelf-page[data-side] .pk-info-head {
+    gap: 0;
+  }
+  .pk-shelf-page[data-side] .pk-info-name {
+    font-size: 30px;
+    line-height: 34px;
+  }
+  .pk-shelf-page[data-side] .pk-info-price {
+    font-size: var(--text-headline);
+    line-height: 22px;
+  }
+  .pk-shelf-page[data-side] .pk-view-pack {
+    margin-top: 2px;
+  }
+  .pk-shelf-page[data-side] .pk-top ul {
     grid-template-columns: minmax(0, 1fr);
   }
 }

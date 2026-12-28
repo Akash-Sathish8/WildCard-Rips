@@ -39,6 +39,7 @@ import {
   setKycStatus,
   settleDeposit,
   depositShareOfCharge,
+  disputedChargeCents,
   settleDepositNetOfRefunds,
   withdrawalLimits,
   type DomainErrorCode,
@@ -1186,5 +1187,40 @@ describe('what a refund of part of a taxed charge takes off its deposit (M16)', 
         expect(sum - deposit < parts).toBe(true);
       }
     }
+  });
+  it('refunds of one charge never ask for more than is left by a cent for each one before', () => {
+    // 5.47 + 5.62 + 6.21 + 6.36 + 6.95 + 7.10 + 69.54 = 107.25: the seventh asks six cents over.
+    const refunds = [547n, 562n, 621n, 636n, 695n, 710n, 6_954n];
+    const shares = refunds.map((r) => depositShareOfCharge(r, 10_000n, 10_725n));
+    expect(shares.reduce((a, b) => a + b, 0n) - 10_000n).toBe(6n);
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) % n;
+    for (let t = 0; t < 2_000; t++) {
+      const deposit = BigInt(500 + rnd(200_000));
+      const charged = deposit + BigInt(1 + rnd(Math.floor(Number(deposit) / 8)));
+      let left = charged;
+      let taken = 0n;
+      for (let n = 0; left > 0n; n++) {
+        const r = n === 15 ? left : BigInt(1 + rnd(Number(left)));
+        left -= r;
+        const share = depositShareOfCharge(r, deposit, charged);
+        const over = taken + share - deposit;
+        expect(over <= BigInt(n)).toBe(true);
+        taken += share;
+      }
+      expect(taken >= deposit).toBe(true);
+    }
+  });
+
+  it('a dispute in whole dollars less than a dollar under the charge is for the whole charge; any other is what it says', () => {
+    expect(disputedChargeCents(10_700n, 10_725n)).toBe(10_725n);
+    expect(disputedChargeCents(10_700n, 10_799n)).toBe(10_799n);
+    expect(depositShareOfCharge(disputedChargeCents(10_700n, 10_725n), 10_000n, 10_725n)).toBe(10_000n);
+    expect(disputedChargeCents(10_700n, 10_800n)).toBe(10_700n);
+    expect(disputedChargeCents(10_700n, 10_700n)).toBe(10_700n);
+    expect(disputedChargeCents(10_710n, 10_725n)).toBe(10_710n);
+    expect(disputedChargeCents(5_000n, 10_725n)).toBe(5_000n);
+    expect(disputedChargeCents(10_800n, 10_725n)).toBe(10_800n);
+    expect(disputedChargeCents(0n, 50n)).toBe(0n);
   });
 });

@@ -102,7 +102,7 @@ async function previewPacks(): Promise<PreviewPack[] | null> {
 }
 
 /** The page's title, canonical address and preview lines, written into index.html's head. Any failure: the page as it was. */
-async function withPreview(res: Response, path: string, bot: boolean, state: string | null): Promise<Response> {
+async function withPreview(res: Response, path: string, bot: boolean, state: string | null, away: boolean): Promise<Response> {
   try {
     const packs = bot && /^\/packs\/[^/]+\/?$/.test(path) ? await previewPacks() : null;
     const p = previewFor(path, packs);
@@ -117,6 +117,8 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
       .on('meta[name="twitter:image"]', set('content', p.image));
     // Where the visitor is, so "Before you rip" starts on their state (src/lib/rules.ts likelyState).
     if (state) rw = rw.on('html', set('data-state', state));
+    // Or that they're outside the US, so the sign-up sheet says it's US only (src/lib/rules.ts isAbroad).
+    if (away) rw = rw.on('html', set('data-abroad', 'true'));
     if (p.description) {
       rw = rw.on('meta[property="og:description"]', set('content', p.description)).on('meta[name="description"]', set('content', p.description));
     }
@@ -130,6 +132,12 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
 export function stateOf(request: Request): string | null {
   const cf = (request as Request & { cf?: { country?: string; regionCode?: string } }).cf;
   return cf?.country === 'US' && /^[A-Z]{2}$/.test(cf.regionCode ?? '') ? cf.regionCode! : null;
+}
+
+/** Cloudflare puts the visit in another country. Not when it doesn't know (XX, or none) or can't (T1, Tor). */
+export function abroad(request: Request): boolean {
+  const country = (request as Request & { cf?: { country?: string } }).cf?.country ?? '';
+  return /^[A-Z]{2}$/.test(country) && country !== 'US' && country !== 'XX';
 }
 
 export default {
@@ -149,7 +157,7 @@ export default {
       const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
       if (!appPage) return res;
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
-      return withPreview(res, url.pathname, bot, stateOf(request));
+      return withPreview(res, url.pathname, bot, stateOf(request), abroad(request));
     }
     // Apple's files have no extension, so the asset server would call them text/html (and the
     // check below would 404 them); say what they are. A missing file is still a 404 below.

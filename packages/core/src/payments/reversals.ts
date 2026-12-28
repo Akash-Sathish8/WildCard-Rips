@@ -184,6 +184,28 @@ export function depositShareOfCharge(amountCents: Cents, depositCents: Cents, ch
   return (amountCents * depositCents + chargedCents - 1n) / chargedCents;
 }
 
+/**
+ * What a dispute of `amountCents` is of the charge. A dispute can be listed in whole dollars ($107
+ * on a $107.25 charge): taken as it reads, a chargeback of the whole charge would leave the player
+ * the cents it dropped. So a whole-dollar amount less than a dollar under the charge is the whole
+ * charge. Any other amount is what it says.
+ */
+export function disputedChargeCents(amountCents: Cents, chargedCents: Cents): Cents {
+  const short = chargedCents - amountCents;
+  return amountCents > 0n && amountCents % 100n === 0n && short > 0n && short < 100n ? chargedCents : amountCents;
+}
+
+/**
+ * How many reversals of a deposit moved money, each refund and dispute once (one that found
+ * nothing left is not among them).
+ */
+export async function depositReversalCount(db: CoreContext['db'], depositId: string): Promise<number> {
+  const [row] = await db.execute<{ n: string }>(
+    sql`SELECT COUNT(*)::text AS n FROM ledger_transactions WHERE kind = 'deposit_reversed' AND metadata->>'depositId' = ${depositId}`,
+  );
+  return Number(row?.n ?? '0');
+}
+
 /** What is taken back off a deposit now: every reversal of it, less every restore. */
 async function reversedSoFar(tx: Tx, depositId: string): Promise<Cents> {
   const [row] = await tx.execute<{ reversed: string; restored: string }>(

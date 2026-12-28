@@ -686,7 +686,8 @@
   --panel-safe: 0px;
   left: auto;
   top: 0;
-  width: 420px;
+  /* RipStage's dockWidth(). */
+  width: min(420px, 54vw);
   max-height: none;
   animation-name: rip-dock;
 }
@@ -716,15 +717,56 @@
 /*
  * A phone on its side: the docked panel is shorter than its contents. The whole panel scrolls
  * instead of squeezing the details (the bottle's name) into a 21px strip (sizes-11), and the
- * pack's name gives its room to the bottle's.
+ * pack's name gives its room to the bottle's. The balance stands over the vault, not the panel,
+ * and everything is a size smaller, so the name and all three choices fit without scrolling.
  */
 @media (max-height: 520px) {
+  .rip-docked .rip-top {
+    right: min(420px, 54vw);
+  }
   .rip-wide .decision {
     justify-content: flex-start;
-    gap: 14px;
+    gap: 8px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-top: calc(56px + var(--safe-top));
+    padding: calc(10px + var(--safe-top)) 16px calc(10px + var(--safe-bottom));
+  }
+  .rip-wide .decision-header {
+    gap: 6px;
+  }
+  .rip-wide .decision-name {
+    gap: 1px;
+  }
+  .rip-wide .decision-title {
+    font-size: var(--text-title3);
+    -webkit-line-clamp: 1;
+  }
+  .rip-wide .decision-stamp {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+  .rip-wide .decision-value {
+    padding: 7px 14px;
+  }
+  .rip-wide .decision-amount {
+    font-size: var(--text-title3);
+  }
+  .rip-wide .decision-delta {
+    padding: 2px 8px;
+    font-size: var(--text-footnote);
+  }
+  .rip-wide .decision-choices {
+    gap: 8px;
+  }
+  .rip-wide .sell {
+    min-height: 52px;
+  }
+  .rip-wide .outcome {
+    gap: 8px;
+  }
+  .rip-wide .outcome-card {
+    padding: 8px 14px;
   }
   .rip-wide .decision-scroll {
     flex: none;
@@ -835,6 +877,10 @@
  * value and the choices all fit without the details scrolling. The vault steps back above it.
  */
 @media (max-width: 767px) and (max-height: 700px) {
+  .rip {
+    /* The vault gives way when the panel needs it (larger text): the rarity and Share stay in view. */
+    --min-stage: 76px;
+  }
   .decision {
     gap: 12px;
     padding-top: 16px;
@@ -850,11 +896,8 @@
     height: 60px;
   }
 }
-/* Very short (an SE in Safari): the vault gives up more room, and the choices put their icons beside the words. */
+/* Very short (an SE in Safari): the choices put their icons beside the words. */
 @media (max-width: 767px) and (max-height: 620px) {
-  .rip {
-    --min-stage: 112px;
-  }
   .decision-value {
     padding: 12px 16px;
   }
@@ -870,5 +913,30 @@
   }
   .decision-title {
     font-size: var(--text-title2);
+  }
+}
+/* 320 wide: without their icons the choices, and what was chosen, take fewer lines, and the pull's name has the room. */
+@media (max-width: 340px) and (max-height: 620px) {
+  .decision-title {
+    font-size: var(--text-title3);
+    line-height: 1.15;
+  }
+  .tile-icon,
+  .outcome-badge {
+    display: none;
+  }
+  .outcome-card {
+    padding: 10px 14px !important;
+  }
+  .decision {
+    min-width: 0;
+    gap: 10px;
+  }
+  .decision-value {
+    padding: 10px 14px;
+  }
+  .decision-amount {
+    font-size: var(--text-title2);
+    line-height: var(--lh-title2);
   }
 }

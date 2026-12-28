@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { schema, type Tx } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
@@ -85,6 +86,8 @@ export interface PaymentsProvider {
     /** The processor's word: paid, or still going (pending, processing), or needing a step from the player. */
     status: string;
     clientSecret: string | null;
+    /** The processor's reason, when it answered that the charge was declined. */
+    declineReason?: string | null;
   }>;
   /**
    * Every payment the processor took (paid, by its own records) since `since`, newest first. For
@@ -319,4 +322,49 @@ export async function failDeposit(ctx: CoreContext, depositId: string, reason: s
     .update(schema.deposits)
     .set({ status: 'failed', failureReason: reason, updatedAt: ctx.now() })
     .where(and(eq(schema.deposits.id, depositId), eq(schema.deposits.status, 'pending')));
+}
+
+/**
+ * A charge the processor declined: kept in `payment_declines` with its raw reason, and written on
+ * the deposit while it is still unpaid (decline-watch reads it there). The deposit stays open, so
+ * the player can pay another way. No ledger movement.
+ *
+ * `attempt` names the declined charge (the processor's payment id when there is one): the same
+ * charge reported again (a webhook retried, or the webhook after the charge's own answer) is
+ * recorded once. Returns whether this call recorded it.
+ */
+export async function recordPaymentDecline(
+  ctx: CoreContext,
+  p: { depositId: string; provider: string; attempt: string; reason: string | null },
+): Promise<boolean> {
+  const detailed = !!p.reason;
+  const reason = (p.reason || 'declined').slice(0, 500);
+  return inTransaction(ctx.db, async (tx) => {
+    const [dep] = await tx.select({ id: schema.deposits.id, userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, p.depositId));
+    if (!dep) return false;
+    const stillOpen = eq(schema.deposits.status, 'pending');
+    const { result: first, replayed } = await withIdempotency(
+      tx,
+      { principal: 'system', scope: 'deposit.decline', key: createHash('sha256').update(`${dep.id}:${p.attempt}`).digest('hex'), request: {} },
+      async () => {
+        const [row] = await tx
+          .insert(schema.paymentDeclines)
+          .values({ userId: dep.userId, depositId: dep.id, provider: p.provider, reason, createdAt: ctx.now() })
+          .returning({ id: schema.paymentDeclines.id });
+        // Only the first report of a charge writes the deposit: one that arrives again later must
+        // not replace a newer charge's reason, or make an old decline look recent to decline-watch.
+        await tx.update(schema.deposits).set({ failureReason: reason, updatedAt: ctx.now() }).where(and(eq(schema.deposits.id, dep.id), stillOpen));
+        return { declineId: row!.id, detailed };
+      },
+    );
+    if (replayed && detailed && !first.detailed) {
+      // The first report carried no reason (a bare status); this one has the processor's words.
+      await tx.update(schema.paymentDeclines).set({ reason }).where(eq(schema.paymentDeclines.id, first.declineId));
+      await tx
+        .update(schema.deposits)
+        .set({ failureReason: reason })
+        .where(and(eq(schema.deposits.id, dep.id), stillOpen, eq(schema.deposits.failureReason, 'declined')));
+    }
+    return !replayed;
+  });
 }

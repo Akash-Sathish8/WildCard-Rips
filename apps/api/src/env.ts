@@ -163,7 +163,7 @@ const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
  */
 export function devCodes(env: Pick<Env, 'NODE_ENV' | 'EMAIL_PROVIDER' | 'DATABASE_URL' | 'OPS_SECRET'>): boolean | { secret: string } {
   if (env.NODE_ENV === 'production' || env.EMAIL_PROVIDER !== 'console') return false;
-  if (LOCAL_DATABASE.test(env.DATABASE_URL)) return true;
+  if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(env.DATABASE_URL).hostname)) return true;
   return env.OPS_SECRET ? { secret: env.OPS_SECRET } : false;
 }
 

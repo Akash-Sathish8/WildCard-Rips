@@ -941,6 +941,9 @@ describe('sign-in codes in the response', () => {
     expect(devCodes(base)).toBe(true);
     expect(devCodes({ ...base, NODE_ENV: 'test', DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/rip_test_1' })).toBe(true);
     expect(devCodes(deployed)).toBe(false);
+    // The host decides, not the word somewhere in the URL.
+    expect(devCodes({ ...base, DATABASE_URL: 'postgres://localhost:pw@ep-soak.neon.tech/localhost?options=127.0.0.1' })).toBe(false);
+    expect(devCodes({ ...base, DATABASE_URL: 'postgres://u:p@localhost.example.com/soak' })).toBe(false);
     expect(devCodes({ ...deployed, OPS_SECRET: OPS })).toEqual({ secret: OPS });
     expect(devCodes({ ...base, OPS_SECRET: OPS, NODE_ENV: 'production' })).toBe(false);
     expect(devCodes({ ...base, OPS_SECRET: OPS, EMAIL_PROVIDER: 'resend' })).toBe(false);

@@ -8,15 +8,41 @@ import { generateClientSeed, generateServerSeed, hashServerSeed, isValidClientSe
 
 type SeedRow = typeof schema.fairnessSeeds.$inferSelect;
 
+/**
+ * Who picked the active client seed. 'server': the random stand-in every new pair starts with, so
+ * apps that never send a seed can still draw. 'device': the player's device (or the player) sent it
+ * after the server seed's hash was committed.
+ */
+export type ClientSeedSource = 'device' | 'server';
+
 export interface PublicSeedState {
   seedId: string;
   serverSeedHash: string;
   clientSeed: string;
   nextNonce: number;
+  clientSeedSource: ClientSeedSource;
 }
 
-function toPublic(row: SeedRow): PublicSeedState {
-  return { seedId: row.id, serverSeedHash: row.serverSeedHash, clientSeed: row.clientSeed, nextNonce: row.nextNonce };
+const CLIENT_SEED_CHANGED = 'fairness.client_seed_changed';
+
+/** A pair's client seed came from the player's side exactly when a change to it was audited. */
+async function clientSeedSourceOf(db: DbOrTx, seedId: string): Promise<ClientSeedSource> {
+  const [changed] = await db
+    .select({ id: schema.auditLog.id })
+    .from(schema.auditLog)
+    .where(
+      and(
+        eq(schema.auditLog.entityType, 'fairness_seed'),
+        eq(schema.auditLog.entityId, seedId),
+        eq(schema.auditLog.action, CLIENT_SEED_CHANGED),
+      ),
+    )
+    .limit(1);
+  return changed ? 'device' : 'server';
+}
+
+function toPublic(row: SeedRow, clientSeedSource: ClientSeedSource): PublicSeedState {
+  return { seedId: row.id, serverSeedHash: row.serverSeedHash, clientSeed: row.clientSeed, nextNonce: row.nextNonce, clientSeedSource };
 }
 
 async function insertSeed(db: DbOrTx, key: Buffer, userId: string, clientSeed: string): Promise<SeedRow> {
@@ -41,13 +67,17 @@ async function insertSeed(db: DbOrTx, key: Buffer, userId: string, clientSeed: s
   return row;
 }
 
-/** The user's active seed pair, created on first use. */
+/**
+ * The user's active seed pair, created on first use. The server seed is committed (its hash stored
+ * and returned) here, before any client seed from the device is accepted for the pair.
+ */
 export async function getActiveSeed(ctx: CoreContext, userId: string): Promise<PublicSeedState> {
   const [row] = await ctx.db
     .select()
     .from(schema.fairnessSeeds)
     .where(and(eq(schema.fairnessSeeds.userId, userId), eq(schema.fairnessSeeds.status, 'active')));
-  return toPublic(row ?? (await insertSeed(ctx.db, ctx.seedKey, userId, generateClientSeed())));
+  const active = row ?? (await insertSeed(ctx.db, ctx.seedKey, userId, generateClientSeed()));
+  return toPublic(active, await clientSeedSourceOf(ctx.db, active.id));
 }
 
 /**
@@ -97,8 +127,23 @@ async function lockActiveSeed(tx: Tx, userId: string): Promise<{ row: SeedRow; r
   return again ? { row: again, rotated: true } : undefined;
 }
 
+export interface SetClientSeedOptions {
+  /**
+   * The commitment the device was shown. The seed is accepted only for that pair: if the active
+   * pair is another one by now (a rotate elsewhere), nothing changes and the call is INVALID_STATE.
+   */
+  serverSeedHash?: string;
+  /** The device's automatic first seed: keep a seed the player's side already set on this pair. */
+  onlyIfServerPicked?: boolean;
+}
+
 /** Change the client seed on the active pair. Future pulls use it; nonces keep counting. */
-export async function setClientSeed(ctx: CoreContext, userId: string, clientSeed: string): Promise<PublicSeedState> {
+export async function setClientSeed(
+  ctx: CoreContext,
+  userId: string,
+  clientSeed: string,
+  opts: SetClientSeedOptions = {},
+): Promise<PublicSeedState> {
   if (!isValidClientSeed(clientSeed)) {
     throw new DomainError('VALIDATION', 'Client seed must be 1-64 characters of A-Z, a-z, 0-9, _ or -');
   }
@@ -106,7 +151,10 @@ export async function setClientSeed(ctx: CoreContext, userId: string, clientSeed
   return inTransaction(ctx.db, async (tx) => {
     // A rotate that committed while we waited: set the seed on the pair that replaced it.
     const before = (await lockActiveSeed(tx, userId))?.row;
-    if (!before) throw new DomainError('INVALID_STATE', 'Your seed just changed. Refresh and try again.');
+    if (!before || (opts.serverSeedHash !== undefined && opts.serverSeedHash !== before.serverSeedHash)) {
+      throw new DomainError('INVALID_STATE', 'Your seed just changed. Refresh and try again.');
+    }
+    if (opts.onlyIfServerPicked && (await clientSeedSourceOf(tx, before.id)) === 'device') return toPublic(before, 'device');
     const [after] = await tx
       .update(schema.fairnessSeeds)
       .set({ clientSeed })
@@ -114,13 +162,13 @@ export async function setClientSeed(ctx: CoreContext, userId: string, clientSeed
       .returning();
     await writeAudit(tx, {
       actor: { type: 'user', userId },
-      action: 'fairness.client_seed_changed',
+      action: CLIENT_SEED_CHANGED,
       entityType: 'fairness_seed',
       entityId: before.id,
       before: { clientSeed: before.clientSeed },
       after: { clientSeed },
     });
-    return toPublic(after!);
+    return toPublic(after!, 'device');
   });
 }
 
@@ -136,9 +184,9 @@ export interface RotationResult {
 }
 
 /**
- * Reveal the active server seed and start a new pair with a fresh random client seed. Carrying the
- * old client seed over would let anyone who knows the next server seed work out the next pull in
- * advance; the player can still set their own seed on the new pair.
+ * Reveal the active server seed and start a new pair with a fresh random stand-in client seed.
+ * Carrying the old client seed over would let anyone who knows the next server seed work out the
+ * next pull in advance. The device sends its own seed for the new pair once it has the new hash.
  */
 export async function rotateSeed(ctx: CoreContext, userId: string): Promise<RotationResult> {
   await getActiveSeed(ctx, userId);
@@ -169,7 +217,7 @@ export async function rotateSeed(ctx: CoreContext, userId: string): Promise<Rota
         clientSeed: old.clientSeed,
         noncesUsed: old.nextNonce,
       },
-      next: toPublic(next),
+      next: toPublic(next, 'server'),
     };
   });
 }

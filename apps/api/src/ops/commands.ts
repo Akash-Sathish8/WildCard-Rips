@@ -3,6 +3,9 @@
  *
  *   pnpm --filter @rip/api ops <command> [args]   (prod: with OPS_URL + OPS_SECRET set, runs in the API)
  *
+ *   launch [--with-demo] [--json]             launch-day snapshot: deposits, first-time and repeat depositors,
+ *                                             withdrawals waiting, sold-out wins, sign-ups, first deposits and rips
+ *                                             per creator link, API errors/p95, and alerts today
  *   stats [days=7] [--with-demo]              the money: GMV (every pack opened, at its price), deposits, sell-backs,
  *                                             withdrawals and what the house kept, for today, the last <days> and all time.
  *                                             Demo accounts (play money) are left out unless --with-demo
@@ -53,8 +56,10 @@
  *                                            out of the balance, the rest owed; holds the user
  *   deposit:credit <whop payment id>         credit one payment Whop took, whatever its age (deposit:check looks back
  *                                            48 hours); reopens a deposit closed uncredited. Same amount check, once
- *   deposit:restore <depositId> <reason...>  undo a reversal (a dispute won): what's owed is cancelled, the rest goes
- *                                            back to the balance. The hold stays: user:release after a look
+ *   deposit:restore <depositId> <reversal> <reason...>  undo ONE reversal (a dispute won), named by its refund or
+ *                                            dispute id (or the reversal's ledger transaction id): only what it took
+ *                                            comes back, what's owed is cancelled first, the rest goes to the balance.
+ *                                            Other refunds and disputes stay taken back. The hold stays: user:release
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:restock --images <base> [--packs a,b] [--dry-run]  add catalog products packs on sale lack, sync descriptions, re-solve
  *   pool:remove --keys <file> [--packs a,b] <reason...>
@@ -99,6 +104,8 @@
  *   db:verify                                 recompute the ledger's invariants from every entry
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
+ * Over HTTP that is the API's own OPS_ACTOR_EMAIL, the one identity OPS_SECRET proves: a caller
+ * can't name another admin (app.ts /ops/run).
  */
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
@@ -148,18 +155,80 @@ import type { EmailSender } from '../providers';
 import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
+import type { AlertHistory, RequestMetrics } from '../metrics';
+import { collectLaunchMetrics, formatLaunchReport } from './launch';
 
 export interface OpsIO {
   out: (...parts: unknown[]) => void;
   err: (...parts: unknown[]) => void;
 }
 
+export interface OpsOptions {
+  readTextFile?: (path: string) => Promise<string>;
+  metrics?: RequestMetrics;
+  alertHistory?: AlertHistory;
+}
+
+export type OpsFileSlot =
+  | { kind: 'positional'; index: number; label: string }
+  | { kind: 'flag'; flags: readonly string[]; label: string };
+
+export interface OpsFileArg {
+  argIndex: number;
+  name: string;
+  label: string;
+}
+
+/** Explicit file-argument slots for ops commands that read a caller-supplied file. */
+export const OPS_FILE_SLOTS: Readonly<Record<string, readonly OpsFileSlot[]>> = {
+  'invite:import': [{ kind: 'positional', index: 0, label: '<file>' }],
+  reprice: [{ kind: 'flag', flags: ['--feed', '--sku-feed'], label: '--feed or --sku-feed' }],
+  'pool:remove': [{ kind: 'flag', flags: ['--keys'], label: '--keys' }],
+};
+
+/** Resolve the declared file-argument slots for one ops command, rejecting missing or ambiguous flags. */
+export function resolveOpsFileArgs(command: string, args: readonly string[]): OpsFileArg[] {
+  const slots = OPS_FILE_SLOTS[command];
+  if (!slots) return [];
+  const resolved: OpsFileArg[] = [];
+  for (const slot of slots) {
+    if (slot.kind === 'positional') {
+      const name = args[slot.index];
+      if (!name) throw new Error(`missing file argument for ${command} (${slot.label})`);
+      if (command === 'invite:import' && args.length > 1) throw new Error('usage: invite:import <file>');
+      resolved.push({ argIndex: slot.index, name, label: slot.label });
+      continue;
+    }
+    for (const arg of args) {
+      if (slot.flags.some((f) => arg.startsWith(`${f}=`))) {
+        throw new Error(`pass ${slot.label} as two arguments, not with "="`);
+      }
+    }
+    const matches: number[] = [];
+    for (let i = 0; i < args.length; i++) {
+      if (slot.flags.includes(args[i]!)) matches.push(i);
+    }
+    if (matches.length === 0) throw new Error(`missing file argument for ${command} (${slot.label})`);
+    if (matches.length > 1) throw new Error(`duplicate or conflicting file flag for ${command} (${slot.label})`);
+    const flagIndex = matches[0]!;
+    const argIndex = flagIndex + 1;
+    const name = args[argIndex];
+    if (!name) throw new Error(`missing file path after ${args[flagIndex]}`);
+    resolved.push({ argIndex, name, label: slot.label });
+  }
+  return resolved;
+}
+
+/** The admin ops act as where nothing else names one: this process's OPS_ACTOR_EMAIL. */
+export const defaultOpsActorEmail = () => (process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').trim().toLowerCase();
+
 /**
  * The ops commands, bound to a database. Run in the API process (see routes /ops) or locally in
  * development. `email`: how players are told; absent locally, where nothing is sent.
  */
-export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: string, email?: EmailSender): Record<string, (args: string[]) => Promise<void>> {
+export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: string, email?: EmailSender, opts?: OpsOptions): Record<string, (args: string[]) => Promise<void>> {
   const db = ctx.db;
+  const readTextFile = opts?.readTextFile ?? ((path: string) => readFile(path, 'utf8'));
 
   const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 
@@ -180,7 +249,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
   const day = (d: Date | null) => (d ? d.toISOString().slice(0, 16).replace('T', ' ') : '');
 
-  const opsActorEmail = () => (actorEmail ?? process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').toLowerCase();
+  const opsActorEmail = () => actorEmail?.trim().toLowerCase() ?? defaultOpsActorEmail();
 
   async function adminActor(): Promise<Actor> {
     const email = opsActorEmail();
@@ -266,8 +335,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'invite:import'(args) {
       need(args, 1, 'invite:import <file>');
-      const emails = parseEmails(await readFile(args[0]!, 'utf8'));
-      if (emails.length === 0) throw new Error(`No email addresses in ${args[0]}`);
+      if (args.length > 1) throw new Error('usage: invite:import <file>');
+      const emails = parseEmails(await readTextFile(args[0]!));
+      if (emails.length === 0) throw new Error(`No email addresses in ${basename(args[0]!)}`);
       printInvites(await addInvites(ctx, await adminActor(), `import:${basename(args[0]!)}`, emails));
     },
 
@@ -290,6 +360,25 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'invite:revoke'(args) {
       need(args, 1, 'invite:revoke <email>');
       io.out((await revokeInvite(ctx, await adminActor(), args[0]!)) ? 'Revoked.' : 'No live invite for that email.');
+    },
+
+    async launch(args) {
+      const allowed = new Set(['--with-demo', '--json']);
+      const unknown = args.filter((a) => !allowed.has(a));
+      if (unknown.length) throw new Error('usage: launch [--with-demo] [--json]');
+      const withDemo = args.includes('--with-demo');
+      const asJson = args.includes('--json');
+      const now = ctx.now?.() ?? new Date();
+      const metrics = await collectLaunchMetrics(db, now, {
+        withDemo,
+        metrics: opts?.metrics,
+        alertHistory: opts?.alertHistory,
+      });
+      if (asJson) {
+        io.out(jsonSafe(metrics));
+        return;
+      }
+      for (const line of formatLaunchReport(metrics)) io.out(line);
     },
 
     async stats(args) {
@@ -675,9 +764,11 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async reprice(args) {
       const at = args.indexOf('--feed');
       const skuAt = args.indexOf('--sku-feed');
+      if (at >= 0 && skuAt >= 0) throw new Error('Pass either --feed or --sku-feed, not both');
+      if (args.filter((a) => a === '--feed' || a === '--sku-feed').length > 1) throw new Error('Pass --feed or --sku-feed only once');
       const file = at >= 0 ? args[at + 1] : skuAt >= 0 ? args[skuAt + 1] : undefined;
       if (!file) throw new Error('Usage: reprice (--feed <our csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
-      const text = await readFile(file, 'utf8');
+      const text = await readTextFile(file);
       const rows =
         skuAt >= 0
           ? parseSkuFeed(text, { keysBySku: productKeysBySku(await loadCatalogs(ctx.registry)), source: basename(file), asOf: ctx.now() })
@@ -829,20 +920,23 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const whop = whopConfigFromEnv(env);
       if (!whop) throw new Error('Whop is not configured (WHOP_API_KEY)');
       const r = await creditPaymentByHand(ctx, whopPayments(whop), opsLog, await adminActor(), args[0]!);
-      io.out(r.outcome === 'already' ? `Deposit ${r.depositId} was already credited with ${args[0]} (${usd(r.amountCents)}): nothing done.` : `Deposit ${r.depositId} credited: ${usd(r.amountCents)} in the player's balance.`);
+      io.out(r.outcome === 'already' ? `Deposit ${r.depositId} was already credited with ${args[0]} (${usd(r.amountCents)}): nothing done.` : r.refundedCents > 0n ? `Deposit ${r.depositId} credited: Whop shows refunds that take ${usd(r.refundedCents)} of the ${usd(r.amountCents)} price before tax, so ${usd(r.amountCents - r.refundedCents)} is in the player's balance and they are on a payments hold (user:release when it's fine).` : `Deposit ${r.depositId} credited: ${usd(r.amountCents)} in the player's balance.`);
     },
 
     async 'deposit:restore'(args) {
-      need(args, 2, 'deposit:restore <depositId> <reason...>');
-      const r = await restoreDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      need(args, 3, 'deposit:restore <depositId> <refund or dispute id> <reason...>');
+      const r = await restoreDeposit(ctx, await adminActor(), args[0]!, args[1]!, args.slice(2).join(' '));
       io.out(
-        `Deposit ${r.depositId} restored: ${usd(r.amountCents)} given back, ${usd(r.toCashCents)} to the balance${r.forgivenCents > 0n ? `, ${usd(r.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays: user:release when it's fine.`,
+        `Deposit ${r.depositId}: reversal ${args[1]} restored: ${usd(r.amountCents)} given back, ${usd(r.toCashCents)} to the balance${r.forgivenCents > 0n ? `, ${usd(r.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays: user:release when it's fine.`,
       );
     },
 
     async 'deposit:reverse'(args) {
       need(args, 2, 'deposit:reverse <depositId> <reason...>');
-      const r = await reverseDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      const r = await reverseDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '), { byHand: true });
+      if (r.coveredAs) {
+        return io.out(`Deposit ${r.depositId} was already taken back in full, so nothing moved. This claim is on record as "${r.coveredAs}" and holds the money back until: deposit:restore ${r.depositId} ${r.coveredAs} <reason>`);
+      }
       if (r.replayed) return io.out(`Deposit ${r.depositId} was already reversed (${usd(r.amountCents)}).`);
       io.out(
         `Deposit ${r.depositId} reversed: ${usd(r.fromCashCents)} from the balance${r.owedCents > 0n ? `, ${usd(r.owedCents)} owed` : ''}. User on payments hold.`,
@@ -1024,6 +1118,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'pool:remove'(args) {
+      if (args.filter((a) => a === '--keys').length > 1) throw new Error('Pass --keys only once');
       const at = args.indexOf('--keys');
       const file = at >= 0 ? args[at + 1] : undefined;
       const pi = args.indexOf('--packs');
@@ -1032,7 +1127,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!file || !reason || (slugs && slugs.length === 0)) {
         throw new Error('Usage: pool:remove --keys <file: one product_key per line> [--packs a,b] <reason...>  (for good; then re-solves those packs)');
       }
-      const keys = (await readFile(file, 'utf8')).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
+      const keys = (await readTextFile(file)).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
       let packIds: string[] | undefined;
       if (slugs) {
         const found = await db.select({ id: schema.packs.id, slug: schema.packs.slug }).from(schema.packs).where(inArray(schema.packs.slug, slugs));

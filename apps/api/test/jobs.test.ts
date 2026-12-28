@@ -1,11 +1,32 @@
-import { randomBytes } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { activatePack, addToPool, checkEvBand, createPack, ensureSystemAccounts, intakeItem, loadActivePool, solveWeights, type Alert, type CoreContext, type PriceFeed } from '@rip/core';
+import {
+  activatePack,
+  addToPool,
+  cancelShipment,
+  checkEvBand,
+  createPack,
+  ensureSystemAccounts,
+  ensureUserCashAccount,
+  inTransaction,
+  intakeItem,
+  loadActivePool,
+  postDepositSettled,
+  purchasePack,
+  repriceAndRebalance,
+  requestShipment,
+  sellBack,
+  solveWeights,
+  type Alert,
+  type CoreContext,
+  type PriceFeed,
+} from '@rip/core';
 import { buildApp } from '../src/app';
-import { feedFromConfig, runTick, summarize } from '../src/jobs';
+import { createJobStepRunner, feedFromConfig, runDbVerifyTick, runTick, summarize, watchSoldOutWins } from '../src/jobs';
+import { ALERT_EMAILS_PER_HOUR, emailAlerts, type DeliverableAlertSink } from '../src/providers';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -29,7 +50,7 @@ beforeEach(async () => {
 });
 
 const SECRET = 's'.repeat(40);
-async function appWith(jobs?: { secret: string; tick: () => Promise<unknown> }) {
+async function appWith(jobs?: { secret: string; tick: () => Promise<unknown>; lanes?: Record<string, () => Promise<unknown>> }) {
   return buildApp({
     ctx,
     geo: headerGeoProvider,
@@ -58,6 +79,65 @@ describe('POST /internal/jobs/tick', () => {
     const ok = await app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
     expect(ok.statusCode).toBe(202);
     await new Promise((r) => setTimeout(r, 10));
+    expect(ticks).toBe(1);
+  });
+
+  // Fix plan #5: payout retries against a stuck provider used to hold the one tick, so every cron
+  // call after it was answered "already running" and no deposit, refund or ledger check ran.
+  it('a lane that is stuck never keeps the tick, or another lane, from running on the next calls', async () => {
+    const ran = { tick: 0, payouts: 0, other: 0 };
+    const app = await appWith({
+      secret: SECRET,
+      tick: async () => void ran.tick++,
+      lanes: { payouts: () => new Promise(() => void ran.payouts++), other: async () => void ran.other++ },
+    });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    const first = await cron();
+    expect(first.statusCode).toBe(202);
+    expect(first.json()).toEqual({ started: true, lanes: ['tick', 'payouts', 'other'] });
+    await new Promise((r) => setTimeout(r, 10));
+    for (let n = 2; n <= 3; n++) {
+      const res = await cron();
+      expect(res.statusCode).toBe(202);
+      // The stuck lane is not started a second time.
+      expect(res.json()).toEqual({ started: true, lanes: ['tick', 'other'] });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(ran).toEqual({ tick: n, payouts: 1, other: n });
+    }
+  });
+
+  it('a lane stuck for 15 minutes answers 503 so ops hear, and the tick is still started', async () => {
+    const ran = { tick: 0 };
+    const app = await appWith({ secret: SECRET, tick: async () => void ran.tick++, lanes: { payouts: () => new Promise(() => {}) } });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    expect((await cron()).statusCode).toBe(202);
+    await new Promise((r) => setTimeout(r, 10));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60_000);
+    try {
+      const res = await cron();
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error.message).toBe("The jobs tick's payouts has been running for 16 minutes");
+    } finally {
+      now.mockRestore();
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    expect(ran.tick).toBe(2);
+  });
+
+  it('a tick still running is not started again; one stuck for 15 minutes answers 503', async () => {
+    let ticks = 0;
+    const app = await appWith({ secret: SECRET, tick: () => new Promise(() => void ticks++) });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    expect((await cron()).json()).toEqual({ started: true, lanes: ['tick'] });
+    expect((await cron()).json()).toEqual({ started: false, reason: 'a tick is already running' });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
+    try {
+      const res = await cron();
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error.message).toBe('The jobs tick has been running for 15 minutes');
+    } finally {
+      now.mockRestore();
+    }
     expect(ticks).toBe(1);
   });
 });
@@ -131,10 +211,13 @@ describe('runTick', () => {
       // Another feed's fresher price says nothing about the store check.
       { productKey: 'frag-a', ...price, source: 'fragrancenet', asOf: new Date('2026-11-24T00:00:00.000Z') },
     ]);
-    // One evening missed: fine (readings carry over).
+    // One evening missed: fine (readings carry over), though lego-b (Nov 19 -> Nov 22 13:05, >3 days) is flagged as a stale product.
     clock.now = new Date('2026-11-22T13:05:00.000Z');
     await runTick(ctx, config, null);
     expect(alerts.filter((a) => a.code === 'store_check_stale')).toEqual([]);
+    const staleProducts = alerts.filter((a) => a.code === 'store_check_stale_products');
+    expect(staleProducts).toHaveLength(1);
+    expect(staleProducts[0]!.message).toContain('lego-b');
 
     // Two: say so.
     clock.now = new Date('2026-11-23T13:05:00.000Z');
@@ -196,10 +279,423 @@ describe('runTick', () => {
   });
 });
 
+describe('watchSoldOutWins', () => {
+  const actor = { type: 'system', name: 'test' } as const;
+  const geo = { ipRegion: 'US-NC', addressRegion: null };
+
+  async function winProduct(productKey: string, titleSuffix: string, opts: { valueCents?: bigint; priceCents?: bigint; beforePurchase?: (packId: string) => Promise<void> } = {}) {
+    const valueCents = opts.valueCents ?? 2250n;
+    const [user] = await handle.db.insert(schema.users).values({ email: `win-${titleSuffix}@rip.local`, displayName: 'Winner' }).returning();
+    await handle.db.insert(schema.addresses).values({
+      userId: user!.id,
+      recipientName: 'Winner Name',
+      line1: '123 Main St',
+      city: 'Raleigh',
+      region: 'US-NC',
+      postalCode: '27601',
+      country: 'US',
+    });
+    await inTransaction(handle.db, async (tx) => {
+      await ensureUserCashAccount(tx, user!.id);
+      const [dep] = await tx
+        .insert(schema.deposits)
+        .values({ userId: user!.id, amountCents: 10_000n, provider: 'fake', status: 'pending', idempotencyKey: randomUUID() })
+        .returning();
+      await postDepositSettled(tx, { depositId: dep!.id, userId: user!.id, amount: 10_000n, provider: 'fake' });
+    });
+
+    const { item } = await intakeItem(ctx, actor, {
+      categoryId: 'fragrances',
+      title: `Scent ${titleSuffix} EDP 100 ml`,
+      attributes: {
+        brand: 'House',
+        name: `Scent ${titleSuffix}`,
+        concentration: 'edp',
+        sizeMl: 100,
+        condition: 'sealed',
+        fillPercent: 100,
+        family: 'woody',
+        discontinued: false,
+        guideValueCents: valueCents.toString(),
+      },
+      costBasisCents: valueCents / 2n,
+    });
+    await handle.db.update(schema.items).set({ productKey }).where(eq(schema.items.id, item.id));
+    const pack = await createPack(ctx, actor, {
+      slug: `pack-${titleSuffix}`,
+      name: `Pack ${titleSuffix}`,
+      categoryId: 'fragrances',
+      tier: 'starter',
+      priceCents: opts.priceCents ?? 2500n,
+      targetEvBps: 9000,
+      evBandLowBps: 8500,
+      evBandHighBps: 9500,
+    });
+    await addToPool(ctx, actor, pack.id, [{ itemId: item.id, weight: 100 }]);
+    await activatePack(ctx, actor, pack.id);
+    await opts.beforePurchase?.(pack.id);
+    const { pullId } = await purchasePack(ctx, { userId: user!.id, packId: pack.id, idempotencyKey: randomUUID(), geo });
+    return { userId: user!.id, pullId };
+  }
+
+  it('a product the store check reports sold out stays in its pack, is won, and sends one SOLD_OUT_WIN', async () => {
+    const feed = {
+      name: 'store-check',
+      rows: [{ productKey: 'prod-kept', retailCents: 2700n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: clock.now }],
+    };
+    // $27 in a $30 pack: a whole-dollar value at the 90% target, so the reprice leaves the pack live.
+    const win = await winProduct('prod-kept', 'kept', { valueCents: 2700n, priceCents: 3000n, beforePurchase });
+    async function beforePurchase(packId: string) {
+      const report = await repriceAndRebalance(ctx, actor, { feed });
+      expect(report.packs.find((p) => p.packId === packId)!.pulled).toEqual([]);
+      const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+      expect(pack!.status).toBe('active');
+    }
+    const [pull] = await handle.db.select().from(schema.pulls).where(eq(schema.pulls.id, win.pullId));
+    const [won] = await handle.db.select().from(schema.items).where(eq(schema.items.id, pull!.itemId));
+    expect(won!.productKey).toBe('prod-kept');
+
+    const flags = await watchSoldOutWins(ctx);
+    expect(flags.map((w) => [w.productKey, w.reason, w.stage])).toEqual([['prod-kept', 'sold_out', 'won']]);
+    const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain('prod-kept');
+    expect(sent[0]!.text).toContain('Policy: source the won product from another site and ship it (no wallet credit or substitute).');
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+  });
+
+  it('a demo account\'s win of a sold-out product sends nothing (a demo prize is never shipped); a real win of the same product still sends one SOLD_OUT_WIN', async () => {
+    const demo = await winProduct('prod-demo', 'demowin');
+    await handle.db.insert(schema.featureFlagUsers).values({ flag: 'demo_account', userId: demo.userId, enabled: true });
+    await handle.db.insert(schema.productPrices).values({ productKey: 'prod-demo', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: clock.now });
+
+    expect(await watchSoldOutWins(ctx)).toEqual([]);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
+
+    const real = await winProduct('prod-demo', 'realwin');
+    const flags = await watchSoldOutWins(ctx);
+    expect(flags.map((w) => [w.pullId, w.productKey, w.reason, w.stage])).toEqual([[real.pullId, 'prod-demo', 'sold_out', 'won']]);
+    const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain(real.pullId);
+    expect(sent[0]!.text).not.toContain(demo.pullId);
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+  });
+
+  it('flags sold-out, stale-stock, and unverified-stock wins on every tick, re-flags on shipment request, deduplicates, and ignores sold/fresh wins', async () => {
+    const soldOut = await winProduct('prod-soldout', 'soldout');
+    await winProduct('prod-stale', 'stale');
+    await winProduct('prod-unverified', 'unverified');
+    await winProduct('prod-fresh', 'fresh');
+    const soldBack = await winProduct('prod-soldback', 'soldback');
+    await sellBack(ctx, { userId: soldBack.userId, pullId: soldBack.pullId, idempotencyKey: randomUUID(), geo });
+
+    await handle.db.insert(schema.productPrices).values([
+      { productKey: 'prod-soldout', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      { productKey: 'prod-stale', retailCents: 2250n, costCents: 1800n, inStock: true, source: 'store-check:lego', asOf: new Date('2026-11-16T00:00:00.000Z') },
+      { productKey: 'prod-unverified', retailCents: 2250n, costCents: 1800n, inStock: null, source: 'store-check:ulta', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      { productKey: 'prod-fresh', retailCents: 2250n, costCents: 1800n, inStock: true, source: 'store-check:lego', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      { productKey: 'prod-soldback', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
+    ]);
+
+    // Before daily reprice hour: runTick still checks sold-out/stale wins every 5-minute tick.
+    clock.now = new Date('2026-11-20T12:30:00.000Z');
+    const tick1 = await runTick(ctx, { priceFeed: undefined, repriceHourUtc: 13 }, null);
+    expect(tick1.daily.ran).toBe(false);
+    expect(tick1.soldOutWins.map((w) => [w.productKey, w.reason, w.stage])).toEqual([
+      ['prod-soldout', 'sold_out', 'won'],
+      ['prod-stale', 'stale_stock', 'won'],
+      ['prod-unverified', 'unverified_stock', 'won'],
+    ]);
+    const wonAlerts = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(wonAlerts).toHaveLength(1);
+    expect(wonAlerts[0]!.text).toContain('prod-soldout');
+    expect(wonAlerts[0]!.text).toContain('prod-stale');
+    expect(wonAlerts[0]!.text).toContain('prod-unverified');
+    expect(wonAlerts[0]!.text).not.toContain('prod-fresh');
+    expect(wonAlerts[0]!.text).not.toContain('prod-soldback');
+    expect(wonAlerts[0]!.text).toMatch(/source.*another site|buy.*elsewhere/i);
+
+    // Repeating the tick does not re-send the same alert.
+    alerts.length = 0;
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
+
+    // Requesting shipment for the sold-out win alerts again with the shipment id and manual-sourcing instructions.
+    const { shipment } = await requestShipment(ctx, { userId: soldOut.userId, pullId: soldOut.pullId, idempotencyKey: randomUUID(), geo });
+    alerts.length = 0;
+    const afterShip = await watchSoldOutWins(ctx);
+    expect(afterShip.find((w) => w.pullId === soldOut.pullId)).toMatchObject({
+      stage: 'ship_requested',
+      shipmentId: shipment.id,
+      reason: 'sold_out',
+    });
+    const shipAlerts = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(shipAlerts).toHaveLength(1);
+    expect(shipAlerts[0]!.text).toContain(shipment.id);
+    expect(shipAlerts[0]!.text).toContain('ops ship:mark');
+
+    // No duplicate alert on subsequent ticks after shipment request.
+    alerts.length = 0;
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
+  });
+
+  it('retries the SOLD_OUT_WIN alert on the next tick when alert delivery throws', async () => {
+    await winProduct('prod-retry', 'retry');
+    await handle.db.insert(schema.productPrices).values([
+      { productKey: 'prod-retry', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
+    ]);
+
+    const failingCtx: CoreContext = {
+      ...ctx,
+      alerts: {
+        send: async () => {
+          throw new Error('resend down');
+        },
+      },
+    };
+    await expect(watchSoldOutWins(failingCtx)).rejects.toThrow('resend down');
+
+    alerts.length = 0;
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+  });
+
+  it('batches over 20 due wins across ticks without losing overflow wins', async () => {
+    for (let i = 0; i < 22; i++) {
+      const key = `prod-overflow-${String(i).padStart(2, '0')}`;
+      await winProduct(key, `overflow-${i}`);
+      await handle.db.insert(schema.productPrices).values({
+        productKey: key,
+        retailCents: 2250n,
+        costCents: 1800n,
+        inStock: false,
+        source: 'store-check:target',
+        asOf: new Date('2026-11-20T00:00:00.000Z'),
+      });
+    }
+
+    await watchSoldOutWins(ctx);
+    const first = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(first).toHaveLength(1);
+    expect((first[0]!.data as { flags: unknown[] }).flags).toHaveLength(20);
+    expect(first[0]!.text).toContain('prod-overflow-00');
+    expect(first[0]!.text).toContain('prod-overflow-19');
+    expect(first[0]!.text).not.toContain('prod-overflow-20');
+
+    // Second tick sends the remaining 2 overflow wins, then third tick is silent.
+    await watchSoldOutWins(ctx);
+    const second = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(second).toHaveLength(2);
+    expect((second[1]!.data as { flags: unknown[] }).flags).toHaveLength(2);
+    expect(second[1]!.text).toContain('prod-overflow-20');
+    expect(second[1]!.text).toContain('prod-overflow-21');
+
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(2);
+  });
+
+  it('re-alerts when a canceled shipment is requested again and when a vault win transitions to a new sold-out reason', async () => {
+    const win = await winProduct('prod-recheck', 'recheck');
+    // Starts as unverified_stock in the vault.
+    await handle.db.insert(schema.productPrices).values({
+      productKey: 'prod-recheck',
+      retailCents: 2250n,
+      costCents: 1800n,
+      inStock: null,
+      source: 'store-check:ulta',
+      asOf: new Date('2026-11-20T00:00:00.000Z'),
+    });
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+
+    // Comes back in stock, then later goes sold_out in the vault: must re-alert for the new reason.
+    await handle.db
+      .update(schema.productPrices)
+      .set({ inStock: true })
+      .where(eq(schema.productPrices.productKey, 'prod-recheck'));
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+
+    await handle.db
+      .update(schema.productPrices)
+      .set({ inStock: false })
+      .where(eq(schema.productPrices.productKey, 'prod-recheck'));
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(2);
+    expect(alerts.at(-1)!.message).toContain('out of stock');
+
+    // Request shipment #1 -> alerts; cancel it and request shipment #2 -> must alert again with shipment #2's id.
+    const { shipment: ship1 } = await requestShipment(ctx, { userId: win.userId, pullId: win.pullId, idempotencyKey: randomUUID(), geo });
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(3);
+    expect(alerts.at(-1)!.text).toContain(ship1.id);
+
+    await cancelShipment(ctx, actor, ship1.id, 're-requesting');
+    const { shipment: ship2 } = await requestShipment(ctx, { userId: win.userId, pullId: win.pullId, idempotencyKey: randomUUID(), geo });
+    expect(ship2.id).not.toBe(ship1.id);
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(4);
+    expect(alerts.at(-1)!.text).toContain(ship2.id);
+  });
+
+  it('retries SOLD_OUT_WIN with real emailAlerts after Resend 500 until delivered, then deduplicates', async () => {
+    await winProduct('prod-resend-500', 'resend500');
+    await handle.db.insert(schema.productPrices).values({
+      productKey: 'prod-resend-500',
+      retailCents: 2250n,
+      costCents: 1800n,
+      inStock: false,
+      source: 'store-check:target',
+      asOf: new Date('2026-11-20T00:00:00.000Z'),
+    });
+
+    let fail = true;
+    const deliveredSubjects: string[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      if (fail) return new Response('upstream error', { status: 500 });
+      deliveredSubjects.push(JSON.parse(String(init.body)).subject);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    const realCtx: CoreContext = {
+      ...ctx,
+      alerts: emailAlerts('key', 'from@x', 'to@x', doFetch, () => ctx.now().getTime()),
+    };
+    const [origErr, origWarn] = [console.error, console.warn];
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      // Tick 1: Resend returns 500 (retried once inside emailAlerts, still fails). Reminder must NOT stick.
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects).toEqual([]);
+
+      // Tick 2: Resend recovers -> email goes out!
+      fail = false;
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects).toHaveLength(1);
+      expect(deliveredSubjects[0]).toContain('SOLD_OUT_WIN');
+
+      // Tick 3: Now deduplicated.
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects).toHaveLength(1);
+    } finally {
+      console.error = origErr;
+      console.warn = origWarn;
+    }
+  });
+
+  it('never drops SOLD_OUT_WIN under real emailAlerts after 41 routine warnings hit the hourly cap', async () => {
+    await winProduct('prod-over-cap', 'overcap');
+    await handle.db.insert(schema.productPrices).values({
+      productKey: 'prod-over-cap',
+      retailCents: 2250n,
+      costCents: 1800n,
+      inStock: false,
+      source: 'store-check:target',
+      asOf: new Date('2026-11-20T00:00:00.000Z'),
+    });
+
+    const deliveredSubjects: string[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      deliveredSubjects.push(JSON.parse(String(init.body)).subject);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    const sink = emailAlerts('key', 'from@x', 'to@x', doFetch, () => ctx.now().getTime());
+    const realCtx: CoreContext = { ...ctx, alerts: sink };
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR + 1; i++) {
+        await sink.send({ severity: 'warning', code: 'PRICE_FEED', message: `routine ${i}` });
+      }
+      expect(deliveredSubjects.at(-1)).toContain('ALERTS_SUPPRESSED');
+
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects.some((s) => s.includes('SOLD_OUT_WIN'))).toBe(true);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+});
+
 describe('summarize', () => {
   it('says nothing changed when nothing did', () => {
     const s = summarize({ feed: null, dryRun: false, startedAt: '', finishedAt: '', coverageBps: null, aborted: null, packs: [], held: [], otherItemsRepriced: 0 });
     expect(s.changed).toBe(false);
     expect(s.text).toMatch(/none/);
+  });
+});
+
+describe('createJobStepRunner & LEDGER_DRIFT retry on failed alert delivery', () => {
+  it('retries JOBS_FAILING on the next failing tick when alert delivery fails, then throttles hourly once delivered', async () => {
+    let canDeliver = false;
+    const delivered: Alert[] = [];
+    const sink: DeliverableAlertSink = {
+      send: async () => undefined,
+      sendDelivered: async (a) => {
+        if (!canDeliver) return false;
+        delivered.push(a);
+        return true;
+      },
+    };
+    const step = createJobStepRunner(sink, { error() {} });
+    const fail = () => Promise.reject(new Error('db timeout'));
+
+    // Ticks 1-2: below threshold (3). Tick 3: attempts alert, fails delivery -> does NOT record lastAlertedAt.
+    await step('payouts', fail);
+    await step('payouts', fail);
+    await step('payouts', fail);
+    expect(delivered).toHaveLength(0);
+
+    // Tick 4: Resend recovers -> retries immediately instead of waiting 12 ticks.
+    canDeliver = true;
+    await step('payouts', fail);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.code).toBe('JOBS_FAILING');
+
+    // Ticks 5..15 (11 more ticks): hourly cooldown holds. Tick 16 (12 after tick 4): alerts again.
+    for (let i = 0; i < 11; i++) await step('payouts', fail);
+    expect(delivered).toHaveLength(1);
+    await step('payouts', fail);
+    expect(delivered).toHaveLength(2);
+  });
+
+  it('runDbVerifyTick retries LEDGER_DRIFT across >6 failed deliveries without re-running verify()', async () => {
+    let canDeliver = false;
+    let verifyCalls = 0;
+    const delivered: Alert[] = [];
+    const sink: DeliverableAlertSink = {
+      send: async () => undefined,
+      sendDelivered: async (a) => {
+        if (!canDeliver) return false;
+        delivered.push(a);
+        return true;
+      },
+    };
+    const drift = async () => {
+      verifyCalls++;
+      return { ok: false, problems: ['unbalanced tx'], ms: 1 };
+    };
+    const at = new Date('2026-11-20T10:00:00.000Z');
+    const c: CoreContext = { ...ctx, alerts: sink, now: () => at };
+
+    // Tick 1 runs verify() and fails delivery; ticks 2..10 retry alerting without re-running verify() or hitting MAX_ATTEMPTS=6.
+    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: true, ok: false });
+    for (let i = 0; i < 9; i++) expect(await runDbVerifyTick(c, drift)).toEqual({ ran: false });
+    expect(verifyCalls).toBe(1);
+    expect(delivered).toHaveLength(0);
+
+    // Tick 11: delivery recovers -> LEDGER_DRIFT delivered once; tick 12 does not duplicate.
+    canDeliver = true;
+    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: false });
+    expect(delivered.filter((a) => a.code === 'LEDGER_DRIFT')).toHaveLength(1);
+    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: false });
+    expect(delivered.filter((a) => a.code === 'LEDGER_DRIFT')).toHaveLength(1);
+    expect(verifyCalls).toBe(1);
   });
 });

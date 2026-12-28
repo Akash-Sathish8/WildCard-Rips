@@ -350,3 +350,67 @@ test('an old sign-in is asked for again before the choice, in the words for it',
   await expect(sheet).toContainText('For your security, sign in again before you choose where withdrawals go.');
   await expect(sheet.locator('.wd-option')).toHaveCount(0);
 });
+
+test('full-balance withdrawal shows a clean confirmation state instead of $0.00 and Minimum $10.00', async ({ page, context }) => {
+  const user = createUser({ tag: 'fullwd' });
+  await signIn(context, user);
+  const real = await apiCall<Record<string, unknown>>(user, 'GET', '/wallet');
+  let withdrawn = false;
+  await page.route('**/wallet', (route) => {
+    if (route.request().method() !== 'GET' || route.request().resourceType() === 'document') return route.fallback();
+    return route.fulfill({
+      json: {
+        ...real,
+        withdrawalsEnabled: true,
+        kycStatus: 'verified',
+        balanceCents: withdrawn ? '0' : '5000',
+        withdrawableCents: withdrawn ? '0' : '5000',
+        payoutMode: 'whop',
+        payoutAccount: { label: 'Chase ••6789' },
+      },
+    });
+  });
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: { label: 'Chase ••6789' } } }));
+  await page.route('**/wallet/withdrawals/quote?*', (route) =>
+    route.fulfill({ json: { quote: { amountCents: '5000', feeCents: '250', receiveCents: '4750' } } }),
+  );
+  await page.route('**/wallet/withdrawals', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    withdrawn = true;
+    const now = new Date().toISOString();
+    return route.fulfill({
+      json: {
+        withdrawal: { id: 'w-full', amountCents: '5000', status: 'requested', createdAt: now, decidedAt: null },
+        balanceCents: '0',
+      },
+    });
+  });
+
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  // Empty input withdraws the full $50.00 balance.
+  await expect(sheet.getByRole('button', { name: 'Withdraw $50.00' })).toBeEnabled();
+  const refreshed = page.waitForResponse((r) => r.url().endsWith('/wallet') && r.request().method() === 'GET');
+  await sheet.getByRole('button', { name: 'Withdraw $50.00' }).click();
+  await refreshed;
+
+  await expect(sheet.getByRole('status')).toHaveText('Withdrawal in progress.');
+  await expect(sheet).toContainText('$50.00');
+  await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Chase ••6789');
+  await expect(sheet.getByTestId('withdraw-quote')).toContainText('You receive$47.50');
+  await expect(sheet).not.toContainText('$0.00');
+  await expect(sheet).not.toContainText('Minimum $10.00');
+  await expect(sheet).not.toContainText('More than you can withdraw');
+  await expect(sheet.getByRole('textbox', { name: 'Amount' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Change' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+  const done = sheet.getByRole('button', { name: 'Done' });
+  await expect(done).toBeVisible();
+  const box = await done.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await page.screenshot({ path: test.info().outputPath('withdraw-confirmation.png') });
+  await done.click();
+  await expect(sheet).toBeHidden();
+});

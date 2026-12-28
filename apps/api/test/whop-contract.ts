@@ -1,0 +1,268 @@
+/**
+ * Strict Whop API v1 wire-contract wrapper for test fakes (CLAUDE.md rule 3).
+ *
+ * Enforces the real limits and refusal semantics Whop enforces in production:
+ * - Bearer authorization and pinned `api-version-date` header on every request.
+ * - `content-type: application/json` on JSON POSTs.
+ * - `Idempotency-Key` 1..255 non-blank UTF-8 bytes, exact-body replay (`idempotent-replayed: true`),
+ *   stored 4xx replay (excluding 409/429), and `400 idempotency_key_mismatch` on parameter drift.
+ * - Required request fields, quote-to-charge variant parity, $10 payout minimum, sub-account
+ *   metadata refusal, and notes <= 255 characters.
+ * - Optional post-accept response drop to prove no duplicate side effect on ambiguous replies.
+ */
+import { WHOP_API_VERSION, WHOP_IDEMPOTENCY_KEY_MAX_BYTES } from '../src/whop';
+
+export interface WhopContractOptions {
+  apiKey: string;
+  primaryAccountId: string;
+  apiVersion?: string;
+}
+
+interface StoredIdempotent {
+  bodyKey: string;
+  status: number;
+  text: string;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
+}
+
+function whopErrorResponse(status: number, type: string, message: string, code?: string): Response {
+  return new Response(JSON.stringify({ error: { type, message, ...(code ? { code } : {}) } }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function readHeader(headers: RequestInit['headers'], name: string): string | undefined {
+  if (!headers) return undefined;
+  const target = name.toLowerCase();
+  if (headers instanceof Headers) return headers.get(target) ?? undefined;
+  if (Array.isArray(headers)) {
+    const found = headers.find(([k]) => k?.toLowerCase() === target);
+    return found?.[1];
+  }
+  for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+    if (k.toLowerCase() === target && typeof v === 'string') return v;
+  }
+  return undefined;
+}
+
+function apiPath(url: string): string {
+  return url.replace(/^https:\/\/(sandbox-)?api\.whop\.com\/api\/v1/, '').split('?')[0] ?? url;
+}
+
+function validateEndpointPayload(
+  method: string,
+  path: string,
+  body: Record<string, unknown> | undefined,
+  primaryAccountId: string,
+  quotedVariants: Map<string, string>,
+): Response | null {
+  if (method !== 'POST') return null;
+  if (path === '/checkout_configurations') {
+    const v = body?.variant as Record<string, unknown> | undefined;
+    const pmc = body?.payment_method_configuration as Record<string, unknown> | undefined;
+    if (
+      typeof body?.account_id !== 'string' ||
+      body.mode !== 'payment' ||
+      typeof body.redirect_url !== 'string' ||
+      !v ||
+      typeof v.initial_price !== 'number' ||
+      v.initial_price <= 0 ||
+      v.currency !== 'usd' ||
+      !Array.isArray(pmc?.enabled)
+    ) {
+      return whopErrorResponse(400, 'bad_request', 'Invalid checkout configuration payload', 'invalid_request');
+    }
+  }
+  if (path === '/payment_quotes') {
+    const v = body?.variant as Record<string, unknown> | undefined;
+    const addr = body?.shipping_address as Record<string, unknown> | undefined;
+    if (
+      typeof body?.account_id !== 'string' ||
+      !v ||
+      typeof v.initial_price !== 'number' ||
+      v.initial_price <= 0 ||
+      v.currency !== 'usd' ||
+      (v.override_tax_type !== 'exclusive' && v.override_tax_type !== 'inclusive') ||
+      !addr ||
+      typeof addr.line1 !== 'string' ||
+      typeof addr.postal_code !== 'string' ||
+      typeof addr.country !== 'string'
+    ) {
+      return whopErrorResponse(400, 'bad_request', 'Invalid payment quote payload', 'invalid_request');
+    }
+  }
+  if (path === '/payments') {
+    const v = body?.variant as Record<string, unknown> | undefined;
+    if (
+      typeof body?.account_id !== 'string' ||
+      typeof body.confirmation_token !== 'string' ||
+      body.confirmation_token.length === 0 ||
+      typeof body.quote_id !== 'string' ||
+      !v ||
+      typeof body.email !== 'string' ||
+      !body.shipping_address
+    ) {
+      return whopErrorResponse(400, 'bad_request', 'Invalid payment payload', 'invalid_request');
+    }
+    const quoted = quotedVariants.get(body.quote_id);
+    if (quoted && quoted !== stableStringify(v)) {
+      return whopErrorResponse(400, 'invalid_request', 'Payment variant does not match quote', 'quote_mismatch');
+    }
+  }
+  if (path === '/payouts') {
+    if (
+      typeof body?.account_id !== 'string' ||
+      typeof body.payout_method_id !== 'string' ||
+      typeof body.quote_token !== 'string' ||
+      body.quote_token.length === 0 ||
+      body.currency !== 'usd' ||
+      typeof body.amount !== 'number'
+    ) {
+      return whopErrorResponse(400, 'bad_request', 'Invalid payout payload', 'invalid_request');
+    }
+    if (body.account_id !== primaryAccountId && body.metadata !== undefined) {
+      return whopErrorResponse(400, 'bad_request', 'Metadata is not supported on this payout.');
+    }
+    if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== 'string' || body.notes.length > 255)) {
+      return whopErrorResponse(400, 'bad_request', 'Notes must be at most 255 characters');
+    }
+    if (Math.round(body.amount * 100) < 1000) {
+      return whopErrorResponse(400, 'invalid_request', 'Amount is below the minimum of $10.00 for this payout method', 'amount_below_minimum');
+    }
+  }
+  if (path === '/transfers') {
+    if (
+      body?.type !== 'balance' ||
+      body.currency !== 'usd' ||
+      typeof body.origin_id !== 'string' ||
+      typeof body.destination_id !== 'string' ||
+      typeof body.amount !== 'number' ||
+      body.amount <= 0 ||
+      typeof body.idempotence_key !== 'string' ||
+      Buffer.byteLength(body.idempotence_key) < 1 ||
+      Buffer.byteLength(body.idempotence_key) > WHOP_IDEMPOTENCY_KEY_MAX_BYTES
+    ) {
+      return whopErrorResponse(400, 'bad_request', 'Invalid transfer');
+    }
+  }
+  return null;
+}
+
+export function withWhopContract(
+  handler: (url: string, init: RequestInit) => Promise<Response>,
+  opts: WhopContractOptions,
+) {
+  const expectedVersion = opts.apiVersion ?? WHOP_API_VERSION;
+  const idempotency = new Map<string, StoredIdempotent>();
+  const quotedVariants = new Map<string, string>();
+  const dropOncePaths = new Set<string>();
+
+  const wrappedFetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init.method ?? 'GET').toUpperCase();
+    const path = apiPath(url);
+
+    // 1. Authorization & API version header contract.
+    if (readHeader(init.headers, 'authorization') !== `Bearer ${opts.apiKey}`) {
+      return whopErrorResponse(401, 'unauthorized', 'Invalid API key', 'invalid_api_key');
+    }
+    if (readHeader(init.headers, 'api-version-date') !== expectedVersion) {
+      return whopErrorResponse(400, 'bad_request', `Unsupported api-version-date (expected ${expectedVersion})`, 'invalid_api_version');
+    }
+
+    // 2. Content-Type & JSON parsing on POST.
+    let parsedBody: Record<string, unknown> | undefined;
+    if (init.body !== undefined) {
+      const ct = readHeader(init.headers, 'content-type') ?? '';
+      if (!ct.toLowerCase().startsWith('application/json')) {
+        return whopErrorResponse(415, 'bad_request', 'Content-Type must be application/json');
+      }
+      try {
+        parsedBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+      } catch {
+        return whopErrorResponse(400, 'bad_request', 'Invalid JSON body');
+      }
+    }
+
+    // 3. Idempotency-Key size limit and replay/mismatch contract.
+    const idem = readHeader(init.headers, 'idempotency-key');
+    const bodyKey = stableStringify(parsedBody ?? null);
+    if (idem !== undefined) {
+      const bytes = Buffer.byteLength(idem, 'utf8');
+      if (bytes < 1 || bytes > WHOP_IDEMPOTENCY_KEY_MAX_BYTES || idem.trim().length === 0) {
+        return whopErrorResponse(400, 'bad_request', 'Idempotency-Key must be 1-255 non-blank bytes', 'invalid_key');
+      }
+    }
+    const cacheKey = method === 'POST' && idem ? `${method} ${path} ${idem}` : null;
+    if (cacheKey) {
+      const prior = idempotency.get(cacheKey);
+      if (prior) {
+        if (prior.bodyKey !== bodyKey) {
+          return whopErrorResponse(400, 'invalid_request', 'Keys for idempotent requests can only be used with the same parameters', 'idempotency_key_mismatch');
+        }
+        return new Response(prior.text, {
+          status: prior.status,
+          headers: { 'content-type': 'application/json', 'idempotent-replayed': 'true' },
+        });
+      }
+    }
+
+    // 4. Endpoint payload contract checks.
+    const invalid = validateEndpointPayload(method, path, parsedBody, opts.primaryAccountId, quotedVariants);
+    if (invalid) {
+      if (cacheKey) {
+        idempotency.set(cacheKey, { bodyKey, status: invalid.status, text: await invalid.clone().text() });
+      }
+      return invalid;
+    }
+
+    // 5. Execute underlying fake handler.
+    const res = await handler(url, init);
+    const text = await res.clone().text();
+
+    // Record issued quote variants so POST /payments must match the quote.
+    if (method === 'POST' && path === '/payment_quotes' && res.ok && parsedBody?.variant) {
+      try {
+        const q = JSON.parse(text) as { id?: unknown };
+        if (typeof q.id === 'string') quotedVariants.set(q.id, stableStringify(parsedBody.variant));
+      } catch {
+        // Ignore non-JSON bodies.
+      }
+    }
+
+    // Store idempotent 2xx and cacheable 4xx (excluding 409/429).
+    if (cacheKey && ((res.status >= 200 && res.status < 300) || (res.status >= 400 && res.status < 500 && res.status !== 409 && res.status !== 429))) {
+      idempotency.set(cacheKey, { bodyKey, status: res.status, text });
+    }
+
+    // Optional post-accept timeout simulation: Whop accepted & stored the result, but the client timed out.
+    if (dropOncePaths.delete(`${method} ${path}`) || dropOncePaths.delete(path)) {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }
+
+    return res;
+  }) as typeof fetch;
+
+  return {
+    fetch: wrappedFetch,
+    /** Drop the next response for `'POST /path'` (or `'/path'`) AFTER Whop accepted and stored the idempotent result. */
+    dropNextResponse(methodAndPath: string) {
+      dropOncePaths.add(methodAndPath);
+    },
+    /** Reset idempotency and quote state between independent test cases. */
+    reset() {
+      idempotency.clear();
+      quotedVariants.clear();
+      dropOncePaths.clear();
+    },
+  };
+}

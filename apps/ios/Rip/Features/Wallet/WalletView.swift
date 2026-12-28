@@ -289,22 +289,10 @@ struct DepositSheet: View {
     @FocusState private var customFocused: Bool
     @State private var detent: PresentationDetent = .medium
     @State private var fittedHeight: CGFloat = 360
-    @State private var working = false
-    @State private var error: String?
-    @State private var key = IdempotencyKey.make("deposit")
-    @State private var checkout: Checkout?
-    @State private var paidAwaitingCredit = false
-    /// Deposits whose hosted checkout was opened here: only those can be "paid, waiting for the credit".
-    @State private var openedCheckouts: Set<String> = []
-    /// The first deposit needs the legal name, birthday and address; once saved, the deposit carries on.
-    @State private var askingDetails = false
-    @State private var detailsSaved = false
-    /// Which button started the deposit, so the details sheet hands back to the same one.
-    @State private var payingByApplePay = false
+    @State private var flow = DepositFlow()
+    @State private var showingProcessing = false
     /// This iPhone has Apple Pay set up: the sheet's Apple Pay button shows.
     @State private var applePayReady = false
-    /// Kept alive while Whop's Apple Pay sheet is up.
-    @State private var walletRequest: WhopPaymentRequest?
     @Namespace private var presetRing
 
 
@@ -324,6 +312,12 @@ struct DepositSheet: View {
     var body: some View {
         switch app.depositsEnabled {
         case false?: DepositsClosedSheet(title: title)
+        // A payment from before (this sheet closed, or the app did) is still going through. Once shown it
+        // stays until the sheet closes: it must not turn into a pay button the moment the money lands.
+        case true? where showingProcessing || (app.depositInFlight != nil && !flow.working && flow.awaitingNote == nil):
+            DepositProcessingSheet(title: title)
+                .onAppear { showingProcessing = true }
+                .onChange(of: app.depositInFlight) { _, held in if held == nil { dismiss() } }
         case true?: form
         case nil:
             // Not known yet (no wallet loaded this session): ask once.
@@ -370,7 +364,7 @@ struct DepositSheet: View {
                     }
                 }
                 if fixedAmount == nil { picker }
-                if let error {
+                if let error = flow.error {
                     Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
                 } else if !custom.isEmpty && amount < Cents.minDeposit {
                     Text("Minimum \(Cents.minDeposit.formatted)").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
@@ -378,26 +372,26 @@ struct DepositSheet: View {
                     Text("Up to \(Cents.maxDeposit.formattedCompact) at a time").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 }
             } footer: {
-                if paidAwaitingCredit {
-                    Text("Processing. Your balance updates when the payment clears.")
+                if let note = flow.awaitingNote {
+                    Text(note)
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
                 } else if applePayReady {
                     // Apple's own button; Whop's request opens the sheet.
-                    PayWithApplePayButton(.plain) { Task { await payWithApplePay() } }
+                    PayWithApplePayButton(.plain) { Task { await flow.payWithApplePay(amount: amount, app: app, sheet: showApplePay) } }
                         .payWithApplePayButtonStyle(.white)
                         .frame(height: 54)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                        .disabled(working || !amountAllowed)
-                        .opacity(working || !amountAllowed ? 0.5 : 1)
-                    Button("Pay by card") { payingByApplePay = false; Task { await submit() } }
+                        .disabled(flow.working || !amountAllowed)
+                        .opacity(flow.working || !amountAllowed ? 0.5 : 1)
+                    Button("Pay by card") { Task { await flow.payByCard(amount: amount, app: app) } }
                         .buttonStyle(.secondary)
-                        .disabled(working || !amountAllowed)
+                        .disabled(flow.working || !amountAllowed)
                 } else {
-                    Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
-                        .buttonStyle(.primary(loading: working))
-                        .disabled(working || !amountAllowed)
+                    Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await flow.payByCard(amount: amount, app: app) } }
+                        .buttonStyle(.primary(loading: flow.working))
+                        .disabled(flow.working || !amountAllowed)
                 }
             }
             .sheetChrome(title, role: .task) { dismiss() }
@@ -405,14 +399,23 @@ struct DepositSheet: View {
         }
         .fittedDetent(fittedHeight, selection: $detent)
         .task { applePayReady = PKPaymentAuthorizationController.canMakePayments() }
-        .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
-        .sheet(item: $checkout) { c in
-            HostedCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
+        .onChange(of: amount) { flow.amountChanged() }
+        .onChange(of: flow.credited) { _, credited in
+            guard credited else { return }
+            onPaid?()
+            dismiss()
+        }
+        .sheet(item: $flow.checkout) { c in
+            HostedCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { outcome in
+                Task { await flow.checkoutFinished(outcome, depositId: c.depositId, app: app) }
+            }
         }
         .background {
             // A second presenter, so the details sheet never competes with the checkout's.
-            Color.clear.sheet(isPresented: $askingDetails, onDismiss: onDetailsSheetGone) {
-                IdentityDetailsSheet(user: app.user) { detailsSaved = true }
+            Color.clear.sheet(isPresented: $flow.askingDetails, onDismiss: {
+                Task { await flow.detailsSheetGone(amount: amount, app: app, sheet: showApplePay) }
+            }) {
+                IdentityDetailsSheet(user: app.user) { flow.detailsSaved = true }
             }
         }
     }
@@ -440,196 +443,32 @@ struct DepositSheet: View {
                         }
                     }
                 }
-                .disabled(working || paidAwaitingCredit)
+                .disabled(flow.working || flow.awaitingNote != nil)
                 TextField("Other amount", text: $custom)
                     .keyboardType(.decimalPad)
                     .focused($customFocused)
                     .ripInput(focused: customFocused)
-                    .disabled(working || paidAwaitingCredit)
+                    .disabled(flow.working || flow.awaitingNote != nil)
                     .onChange(of: custom) { _, new in if let c = Cents.parse(new) { amount = c } }
     }
 
-    private func submit() async {
-        working = true
-        error = nil
-        do {
-            let res = try await app.api.deposit(amount: amount, idempotencyKey: key)
-            switch res.deposit.status {
-            case "succeeded":
-                finish(balance: res.balanceCents)
-            case "pending":
-                if let link = res.checkoutUrl, let url = URL(string: link) {
-                    openedCheckouts.insert(res.deposit.id)
-                    checkout = Checkout(url: url, depositId: res.deposit.id)
-                    working = false
-                } else if openedCheckouts.contains(res.deposit.id) {
-                    // Paid at the checkout opened here on an earlier try: wait for the credit.
-                    await waitForCredit(res.deposit.id)
-                } else {
-                    // Nothing to pay with: never call that paid.
-                    key = IdempotencyKey.make("deposit")
-                    fail("We couldn't start that payment. Try again.")
-                }
-            default:
-                key = IdempotencyKey.make("deposit")
-                fail("That payment didn't go through. Try again.")
-            }
-        } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
-            // The first deposit: legal name, birthday and address, then this same deposit carries on.
-            working = false
-            askingDetails = true
-        } catch {
-            fail(error.localizedDescription)
-        }
+    /// Whop's Apple Pay sheet at the quoted price. Throws when it's closed or can't open: nothing was charged.
+    private func showApplePay(_ quote: ApplePayQuote, for user: User?) async throws -> DepositFlow.ApplePayApproval {
+        let request = WhopPaymentRequest(
+            accountID: quote.accountId,
+            charge: .amount(minorUnits: Int(quote.totalCents.value), currency: .usd),
+            configuration: WhopElementsConfiguration(
+                environment: WhopEnvironment(rawValue: quote.environment) ?? .production,
+                returnURL: Links.site.appending(path: "wallet/return")
+            ),
+            // The server sends the email and home address: the sheet asks for nothing more.
+            options: .init(requestPayerEmail: false, requestBillingAddress: false, label: "Wildcard")
+        )
+        let name = user?.legalName.map { "\($0.first) \($0.last)" }
+        let token = try await request.show(billingDetails: WhopBillingDetails(email: user?.email, name: name))
+        // Holds the request until the charge is answered: it owns the sheet.
+        return .init(token: token.id) { request.complete(success: $0) }
     }
-
-    /// The details sheet is gone: saved, so carry on with the deposit (same key). Cancelled: nothing happened.
-    private func onDetailsSheetGone() {
-        guard detailsSaved else { return }
-        detailsSaved = false
-        Task { if payingByApplePay { await payWithApplePay() } else { await submit() } }
-    }
-
-    /// Apple Pay: the deposit as for the card, priced by Whop (tax inside the price), paid in Whop's Apple Pay
-    /// sheet, then credited by Whop's webhook like any deposit.
-    private func payWithApplePay() async {
-        payingByApplePay = true
-        working = true
-        error = nil
-        do {
-            let res = try await app.api.deposit(amount: amount, idempotencyKey: key)
-            switch res.deposit.status {
-            case "succeeded":
-                finish(balance: res.balanceCents)
-                return
-            case "pending":
-                break
-            default:
-                key = IdempotencyKey.make("deposit")
-                fail("That payment didn't go through. Try again.")
-                return
-            }
-            let depositId = res.deposit.id
-            let quote: ApplePayQuote
-            do {
-                quote = try await app.api.applePayQuote(depositId: depositId)
-            } catch {
-                // Whop can't price the sheet right now: the hosted checkout (which takes Apple Pay
-                // too) pays this same deposit instead.
-                if let link = res.checkoutUrl, let url = URL(string: link) {
-                    openedCheckouts.insert(depositId)
-                    checkout = Checkout(url: url, depositId: depositId)
-                    working = false
-                } else {
-                    fail("Apple Pay isn't available right now. Pay by card.")
-                }
-                return
-            }
-            let request = WhopPaymentRequest(
-                accountID: quote.accountId,
-                charge: .amount(minorUnits: Int(quote.totalCents.value), currency: .usd),
-                configuration: WhopElementsConfiguration(
-                    environment: WhopEnvironment(rawValue: quote.environment) ?? .production,
-                    returnURL: Links.site.appending(path: "wallet/return")
-                ),
-                // The server sends the email and home address: the sheet asks for nothing more.
-                options: .init(requestPayerEmail: false, requestBillingAddress: false, label: "Wildcard")
-            )
-            walletRequest = request
-            defer { walletRequest = nil }
-            let token: WhopConfirmationToken
-            do {
-                let name = app.user?.legalName.map { "\($0.first) \($0.last)" }
-                token = try await request.show(billingDetails: WhopBillingDetails(email: app.user?.email, name: name))
-            } catch {
-                working = false
-                // Closing the sheet is not an error: nothing was charged.
-                if Self.isCancel(error) { return }
-                fail("Apple Pay didn't open. Pay by card instead.")
-                return
-            }
-            do {
-                let charge = try await app.api.payWithApplePay(depositId: depositId, quoteId: quote.quoteId, confirmationToken: token.id)
-                let going = ["paid", "pending", "processing", "succeeded"].contains(charge.status)
-                request.complete(success: going)
-                if going {
-                    await waitForCredit(depositId)
-                } else {
-                    fail("That payment didn't go through. Try again or pay by card.")
-                }
-            } catch {
-                request.complete(success: false)
-                fail(error.localizedDescription)
-            }
-        } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
-            working = false
-            askingDetails = true
-        } catch {
-            fail(error.localizedDescription)
-        }
-    }
-
-    private static func isCancel(_ error: Error) -> Bool {
-        error is CancellationError || String(describing: error).localizedCaseInsensitiveContains("cancel")
-    }
-
-    private func onCheckout(_ outcome: HostedCheckoutSheet.Outcome, depositId: String) {
-        switch outcome {
-        case .paid:
-            Task { await waitForCredit(depositId) }
-        case .declined:
-            fail("That payment didn't go through. Try another card.")
-        case .closed:
-            // Same idempotency key: tapping Add again opens a fresh checkout for this deposit. If they
-            // did pay before closing, the balance updates on its own once the webhook lands.
-            app.watchDeposit(depositId)
-        }
-    }
-
-    /// Whop tells the server a moment after the checkout finishes. Check for up to ~20 s.
-    private func waitForCredit(_ id: String) async {
-        working = true
-        for attempt in 0..<20 {
-            if Task.isCancelled { return }
-            if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
-            guard let res = try? await app.api.depositStatus(id: id) else { continue }
-            switch res.deposit.status {
-            case "succeeded":
-                finish(balance: res.balanceCents)
-                return
-            case "failed":
-                key = IdempotencyKey.make("deposit")
-                fail("That payment didn't go through. Try again.")
-                return
-            default:
-                continue
-            }
-        }
-        working = false
-        paidAwaitingCredit = true
-        app.watchDeposit(id)
-    }
-
-    private func finish(balance: Cents) {
-        working = false
-        app.apply(balance: balance)
-        Haptics.shared.success()
-        onPaid?()
-        dismiss()
-    }
-
-    private func fail(_ message: String) {
-        working = false
-        Haptics.shared.error()
-        error = message
-    }
-}
-
-/// One checkout link for one deposit, shown as a sheet.
-private struct Checkout: Identifiable {
-    let id = UUID()
-    let url: URL
-    let depositId: String
 }
 
 /// An ID check waiting on the details sheet.
@@ -641,6 +480,43 @@ private struct DetailsRequest: Identifiable {
 /// amount. Same words as the web's DepositGate.
 struct DepositsClosedSheet: View {
     var title = "Add funds"
+
+    var body: some View {
+        DepositNoticeSheet(
+            title: title,
+            icon: "clock",
+            headline: "Adding funds opens soon",
+            message: "Card payments are almost ready. Until then, look around: every pack, what's in it and its odds are open.",
+            button: "Got it"
+        )
+    }
+}
+
+/// A payment that's still going through, or may be: said instead of offering a second one. Same words
+/// as the web's DepositSheet.
+struct DepositProcessingSheet: View {
+    var title = "Add funds"
+
+    var body: some View {
+        DepositNoticeSheet(
+            title: title,
+            icon: "hourglass",
+            headline: "Payment processing",
+            message: "Your balance updates when it goes through.",
+            button: "Done",
+            // Not "Cancel": closing the sheet doesn't cancel the payment.
+            dismissLabel: "Close"
+        )
+    }
+}
+
+private struct DepositNoticeSheet: View {
+    let title: String
+    let icon: String
+    let headline: String
+    let message: String
+    let button: String
+    var dismissLabel: String?
     @Environment(\.dismiss) private var dismiss
     @State private var detent: PresentationDetent = .medium
     @State private var fittedHeight: CGFloat = 320
@@ -649,16 +525,16 @@ struct DepositsClosedSheet: View {
         NavigationStack {
             SheetScaffold(onHeight: { fittedHeight = $0 }) {
                 VStack(spacing: 12) {
-                    Image(systemName: "clock")
+                    Image(systemName: icon)
                         .font(.system(size: 26, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(width: 56, height: 56)
                         .background(Theme.surfaceRaised, in: .circle)
                         .accessibilityHidden(true)
-                    Text("Adding funds opens soon")
+                    Text(headline)
                         .font(.ripHeadline)
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Card payments are almost ready. Until then, look around: every pack, what's in it and its odds are open.")
+                    Text(message)
                         .font(.ripSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -667,9 +543,9 @@ struct DepositsClosedSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
             } footer: {
-                Button("Got it") { dismiss() }.buttonStyle(.primary)
+                Button(button) { dismiss() }.buttonStyle(.primary)
             }
-            .sheetChrome(title, role: .task) { dismiss() }
+            .sheetChrome(title, role: .task, dismissLabel: dismissLabel) { dismiss() }
         }
         .fittedDetent(fittedHeight, selection: $detent)
     }

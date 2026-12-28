@@ -13,6 +13,13 @@
  * rampSeconds, and visitors arrive over it too (0 = everyone at once: the spike). Every rippable
  * category's packs are opened (GET /categories says which). About a tenth of visitors (signUpShare)
  * make an account partway through and keep browsing signed in.
+ *
+ * On this machine, against the API started with the Resend and Whop stand-ins (docs/load-test.md):
+ * set LOAD_FAKES_URL (http://127.0.0.1:4011). The sign-in code is then read from the "delivered"
+ * email, and a deposit is paid at the fake Whop checkout, whose webhook credits it.
+ *
+ * Signed-in players read the catalog as the web app does (R2): without their token once GET /me
+ * says `catalogShared`, so those reads are the ones the edge can answer from its copy.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -25,6 +32,10 @@ const rampSeconds = Number(process.argv[5] ?? 60);
 /** Share of visitors who sign up without adding funds (launch day's browsers who make an account). */
 const signUpShare = Number(process.argv[6] ?? 0.1);
 const REGION = { 'x-dev-region': 'US-NC' };
+const fakes = process.env.LOAD_FAKES_URL;
+if (fakes && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(fakes)) throw new Error('LOAD_FAKES_URL must be on this machine');
+/** A deployed test copy returns sign-in codes only to its OPS_SECRET. */
+const DEV_CODES: Record<string, string> = process.env.OPS_SECRET ? { 'x-ops-secret': process.env.OPS_SECRET } : {};
 
 const latencies = new Map<string, number[]>();
 const statuses = new Map<string, number>();
@@ -39,7 +50,7 @@ const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 type Res = { status: number; json: any };
 
 async function once(token: string | null, method: string, path: string, body?: unknown, idem?: string): Promise<Res> {
-  const headers: Record<string, string> = { ...REGION };
+  const headers: Record<string, string> = path === '/auth/email/start' ? { ...REGION, ...DEV_CODES } : { ...REGION };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (idem) headers['idempotency-key'] = idem;
@@ -80,8 +91,8 @@ async function need(r: Promise<Res>, step: string): Promise<Res> {
 async function signUp(i: number): Promise<string> {
   const email = `load-${i}-${randomUUID().slice(0, 8)}@soak.test`;
   const start = await call(null, 'POST', '/auth/email/start', { email, password: 'load-password-123' });
-  const code = start.json?.devCode;
-  if (!code) throw new Error(`no devCode: ${start.status} ${JSON.stringify(start.json)}`);
+  const code = start.json?.devCode ?? (start.status === 200 ? await deliveredCode(email) : null);
+  if (!code) throw new Error(`no sign-in code: ${start.status} ${JSON.stringify(start.json)}`);
   const v = await call(null, 'POST', '/auth/email/verify', { email, code });
   const token = v.json?.token as string;
   if (!token) throw new Error(`no token: ${v.status} ${JSON.stringify(v.json)}`);
@@ -93,6 +104,40 @@ async function signUp(i: number): Promise<string> {
   await need(call(token, 'PUT', '/me/address', { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' }), 'address');
   await need(call(token, 'POST', '/me/onboarding/complete'), 'onboarding');
   return token;
+}
+
+/**
+ * The code in the email the fake Resend accepted. In a crowd the email goes out in its turn, up
+ * to a minute behind the answer (EMAIL_QUEUE_WAIT_MS), so the player waits for it to arrive.
+ */
+async function deliveredCode(email: string): Promise<string | null> {
+  if (!fakes) return null;
+  for (const until = Date.now() + 75_000; Date.now() < until; await sleep(1_000)) {
+    const res = await fetch(`${fakes}/code?email=${encodeURIComponent(email)}`).catch(() => null);
+    if (res?.ok) return ((await res.json()) as { code: string | null }).code;
+  }
+  return null;
+}
+
+/** The token to read the catalog with: none when GET /me says this player's catalog is the shared one. */
+async function catalogToken(token: string): Promise<string | null> {
+  const me = await call(token, 'GET', '/me');
+  return me.json?.catalogShared === true ? null : token;
+}
+
+/** Add funds. With the fake Whop, pay at its checkout and wait, as the app does, for the webhook's credit. */
+async function deposit(token: string): Promise<Res> {
+  const res = await call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`);
+  const id = res.json?.deposit?.id as string | undefined;
+  if (res.status !== 200 || !fakes || !res.json?.checkoutId || !id) return res;
+  const paid = await fetch(`${fakes}/pay`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ checkoutId: res.json.checkoutId }) }).catch(() => null);
+  if (!paid?.ok) bump(reasons, `fake Whop's webhook was not accepted (${paid?.status ?? 'unreachable'})`);
+  for (let i = 0; i < 20; i++) {
+    const seen = await call(token, 'GET', `/wallet/deposits/${id}`);
+    if (seen.json?.deposit?.status === 'succeeded') return res;
+    await sleep(500);
+  }
+  return { status: 0, json: { error: 'deposit not credited 10 s after it was paid' } };
 }
 
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]!;
@@ -117,10 +162,14 @@ async function visitor(i: number, until: number) {
   // About one in ten signs up after a few pages and keeps browsing signed in, without adding funds.
   const signsUpAfter = Math.random() < signUpShare ? 2 + Math.floor(Math.random() * 4) : -1;
   let token: string | null = null;
+  let catalog: string | null = null;
   for (let page = 0; Date.now() < until; page++) {
-    if (page === signsUpAfter) token = await signUp(rippers + i).catch(() => null);
-    if (Math.random() < 0.2 || !packs.length) await call(token, 'GET', '/packs');
-    else await call(token, 'GET', `/packs/${pick(packs).id}`);
+    if (page === signsUpAfter) {
+      token = await signUp(rippers + i).catch(() => null);
+      if (token) catalog = await catalogToken(token);
+    }
+    if (Math.random() < 0.2 || !packs.length) await call(catalog, 'GET', '/packs');
+    else await call(catalog, 'GET', `/packs/${pick(packs).id}`);
     if (Math.random() < 0.05) await call(null, 'GET', '/categories');
     if (token && Math.random() < 0.1) await call(token, 'GET', '/me');
     await sleep(between(3_000, 6_000));
@@ -130,17 +179,18 @@ async function visitor(i: number, until: number) {
 async function ripper(i: number, until: number) {
   await sleep(rampSeconds > 0 ? (i / Math.max(1, rippers)) * rampSeconds * 1000 : 0);
   const token = await signUp(i);
-  const packs = await shelves(token);
+  const catalog = await catalogToken(token);
+  const packs = await shelves(catalog);
   if (!packs.length) throw new Error('no rippable packs');
-  await need(call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`), 'deposit');
+  await need(deposit(token), 'deposit');
   while (Date.now() < until) {
     const p = pick(packs);
-    await call(token, 'GET', `/packs/${p.id}`);
+    await call(catalog, 'GET', `/packs/${p.id}`);
     await sleep(between(1_000, 3_000));
     const buy = await call(token, 'POST', `/packs/${p.id}/purchase`, { expectedPriceCents: p.priceCents }, `buy-${randomUUID()}`);
     const pullId = buy.json?.pull?.id as string | undefined;
     if (buy.json?.error?.code === 'INSUFFICIENT_FUNDS') {
-      await call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`);
+      await deposit(token);
       continue;
     }
     await sleep(between(5_000, 7_000)); // the vault opening
@@ -183,6 +233,10 @@ console.log('\nserver errors by reason:');
 for (const [k, n] of [...reasons.entries()].sort((a, b) => b[1] - a[1])) console.log(`${String(n).padStart(7)}  ${k}`);
 const serverErrors = [...statuses.entries()].filter(([k]) => / 5\d\d$| 0$/.test(k)).reduce((s, [, n]) => s + n, 0);
 const writes = [...latencies.entries()].filter(([k]) => !k.startsWith('GET')).flatMap(([, l]) => l);
+const all = [...latencies.values()].flat();
+// An error is an answer the player did not get: 5xx (503 Busy included, retried or not) or no answer.
+console.log(`\nall requests: p50 ${pct(all, 0.5)} ms, p95 ${pct(all, 0.95)} ms, p99 ${pct(all, 0.99)} ms; error rate ${((100 * serverErrors) / Math.max(1, total)).toFixed(3)}% (${serverErrors} of ${total})`);
+if (fakes) console.log('fakes:', JSON.stringify(await fetch(`${fakes}/stats`).then((r) => r.json()).catch(() => null)));
 console.log(
   `\n${total} requests in ${seconds.toFixed(0)} s (${(total / seconds).toFixed(1)}/s); writes p95 ${pct(writes, 0.95)} ms; 503s ${busy} (retried ${retried}); 5xx/network ${serverErrors}; people failed ${failed.length}`,
 );

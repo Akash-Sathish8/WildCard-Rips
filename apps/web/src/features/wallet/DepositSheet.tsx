@@ -9,6 +9,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
+import { BeforeYouPay } from '../trust/BeforeYouPay';
+import { OpenInBrowser } from '../auth/OpenInBrowser';
+import { amountsFor } from './depositAmounts';
 import { useApp } from '../../app/model';
 import { payingNow } from '../../app/problems';
 import { waitForCredit as waitForDepositCredit } from '../../lib/creditWait';
@@ -36,6 +39,8 @@ export interface DepositSheetProps {
   onPaid?: (balance: Cents) => void;
   /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and rip". */
   resumeTo?: string;
+  /** The pack in view: the suggested amounts are what it takes to open it (depositAmounts.ts). */
+  forPack?: { name: string; priceCents: string };
   /** The sheet's title. Default "Add funds" (PackDetailView passes the pack's name with fixedAmount). */
   title?: string;
 }
@@ -60,7 +65,7 @@ const AWAITING_NOTE: Record<InFlight, string> = {
 export const DEPOSIT_RULE = 'Added funds are for rips. Sell-backs can be withdrawn.';
 
 /** The details sheet over this one, and what carries the deposit on once they're saved. */
-type DetailsRequest = { missing: IdentityDetail[]; resume: () => void };
+type DetailsRequest = { missing: IdentityDetail[]; resume: () => void; /** What it's for, when nothing on screen has said so yet. */ lead?: string };
 
 export function DepositSheet(props: DepositSheetProps) {
   const [details, setDetails] = useState<DetailsRequest | null>(null);
@@ -89,6 +94,7 @@ export function DepositSheet(props: DepositSheetProps) {
       <IdentityDetailsSheet
         open={details !== null}
         missing={details?.missing ?? null}
+        lead={details?.lead}
         onClose={() => setDetails(null)}
         onDone={() => {
           details?.resume();
@@ -134,12 +140,16 @@ function DepositBody({
   breakdown,
   onPaid,
   resumeTo,
+  forPack,
   title = 'Add funds',
   askDetails,
   onCheckout,
 }: BodyProps) {
   const app = useApp();
-  const [amount, setAmount] = useState<Cents>(fixedAmount ?? 10_000n);
+  // Fixed when the sheet opens, so the amounts don't change under a finger as the balance refreshes.
+  const [suggested] = useState(() => (forPack ? amountsFor(cents(forPack.priceCents), app.balance) : []));
+  const presets: { amount: Cents; packs?: number }[] = suggested.length > 0 ? suggested : PRESETS.map((amount) => ({ amount }));
+  const [amount, setAmount] = useState<Cents>(fixedAmount ?? suggested[0]?.amount ?? 10_000n);
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -308,6 +318,16 @@ function DepositBody({
     return res.deposit.id;
   };
 
+  // The first payment asks for a name and address before it can be priced: the button says what the tap does.
+  const detailsFirst = fixedAmount !== undefined && app.user != null && !(app.user.legalName && app.user.dateOfBirth && app.user.address);
+  // So it opens on them: the price page's one button only led there (first rip, W9). Saving comes back
+  // here with the tax and the total; nothing is paid before a tap on it.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!detailsFirst || asked.current || app.depositInFlight) return;
+    asked.current = true;
+    askDetails({ missing: missingDetails(null, app.user), resume: () => setPriceRound((r) => r + 1), lead: `${title}, ${formatMoney(amount)}.` });
+  }, [detailsFirst, app.depositInFlight, app.user, askDetails, title, amount]);
   const locked = working || paidAwaitingCredit;
 
   // A payment from before (this sheet closed, or the page reloaded) is still going through: say so,
@@ -393,8 +413,9 @@ function DepositBody({
         )}
         {fixedAmount === undefined && (
           <>
-            <div className="deposit-presets" role="group" aria-label="Amount">
-              {PRESETS.map((p) => (
+            {suggested.length > 0 && <p className="ios-sheet-note deposit-for">{forPack!.name}, {formatMoney(cents(forPack!.priceCents))} a pack</p>}
+            <div className="deposit-presets" role="group" aria-label="Amount" style={{ gridTemplateColumns: `repeat(${presets.length}, 1fr)` }}>
+              {presets.map(({ amount: p, packs }) => (
                 <SecondaryButton
                   key={p.toString()}
                   type="button"
@@ -407,6 +428,7 @@ function DepositBody({
                   }}
                 >
                   {formatMoneyCompact(p)}
+                  {packs !== undefined && <small> {packs === 1 ? '1 pack' : `${packs} packs`}</small>}
                 </SecondaryButton>
               ))}
             </div>
@@ -445,10 +467,16 @@ function DepositBody({
         {amountAllowed && !paidAwaitingCredit && (
           <dl className="deposit-summary" aria-live="polite">
             {fixedAmount === undefined && (
-              <div>
-                <dt>Balance</dt>
-                <dd>{formatMoney(amount)}</dd>
-              </div>
+              <>
+                <div>
+                  <dt>Balance now</dt>
+                  <dd>{formatMoney(app.balance)}</dd>
+                </div>
+                <div>
+                  <dt>After</dt>
+                  <dd>{formatMoney((app.balance + amount) as Cents)}</dd>
+                </div>
+              </>
             )}
             <div>
               <dt>Sales tax</dt>
@@ -468,6 +496,8 @@ function DepositBody({
             {DEPOSIT_RULE}
           </p>
         )}
+        {!locked && <BeforeYouPay className="trust-link" />}
+        {!locked && <OpenInBrowser paying />}
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>
@@ -510,7 +540,7 @@ function DepositBody({
                 </SecondaryButton>
               ) : (
                 <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-                  {fixedAmount !== undefined ? payLabel(amount, tax) : amountAllowed ? `Add ${formatMoney(amount)}` : 'Add funds'}
+                  {detailsFirst ? 'Continue' : fixedAmount !== undefined ? payLabel(amount, tax) : amountAllowed ? `Add ${formatMoney(amount)}` : 'Add funds'}
                 </PrimaryButton>
               )}
             </>

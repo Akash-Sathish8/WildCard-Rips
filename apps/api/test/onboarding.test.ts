@@ -64,7 +64,7 @@ const start = (email: string, password = PASSWORD) =>
 async function startAndVerify(email: string, password = PASSWORD) {
   const started = await start(email, password);
   expect(started.statusCode).toBe(200);
-  return app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: started.json().devCode }, headers: REGION });
+  return app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: started.json().devCode, password }, headers: REGION });
 }
 
 async function emailSignIn(email: string, password = PASSWORD) {
@@ -89,7 +89,7 @@ describe('Email and password', () => {
     expect(first.json()).toEqual({ ok: true, devCode: expect.stringMatching(/^\d{6}$/) });
     // Nothing is created until the code proves the inbox.
     expect(await handle.db.select().from(schema.users).where(eqEmail(email))).toHaveLength(0);
-    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: first.json().devCode }, headers: REGION });
+    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: first.json().devCode, password: PASSWORD }, headers: REGION });
     expect(verify.statusCode).toBe(200);
     const [row] = await handle.db.select().from(schema.users).where(eqEmail(email));
     expect(row!.passwordHash).toMatch(/^\$argon2id\$/);
@@ -127,11 +127,12 @@ describe('Email and password', () => {
   it('limits password guesses per address', async () => {
     const email = `${randomUUID()}@test.local`;
     await emailSignIn(email);
-    // Every start issues a code (right password or not), so the per-email code budget caps guesses.
-    for (let i = 0; i < 4; i++) expect((await start(email, `guess-${i}-wrong`)).statusCode).toBe(200);
-    const limited = await start(email);
-    expect(limited.statusCode).toBe(429);
-    expect(limited.json().error.code).toBe('RATE_LIMITED');
+    // A wrong password gets five codes per window. Past that a guess is answered the same and
+    // issues nothing; the owner's right password has its own five, so guesses can't lock them out.
+    for (let i = 0; i < 5; i++) expect((await start(email, `guess-${i}-wrong`)).json().devCode).toMatch(/^\d{6}$/);
+    const dropped = await start(email, 'guess-5-wrong');
+    expect([dropped.statusCode, dropped.json()]).toEqual([200, { ok: true }]);
+    expect((await startAndVerify(email)).statusCode).toBe(200);
   });
 });
 
@@ -674,8 +675,8 @@ describe('Production wiring', () => {
   it('gives App Review a fixed code, with the password still required and no email sent', async () => {
     const start = (email: string, password: string) =>
       prod.inject({ method: 'POST', url: '/auth/email/start', headers: viaCloudflare(), payload: { email, password } });
-    const verify = (email: string, code: string) =>
-      prod.inject({ method: 'POST', url: '/auth/email/verify', headers: viaCloudflare(), payload: { email, code } });
+    const verify = (email: string, code: string, password = PASSWORD) =>
+      prod.inject({ method: 'POST', url: '/auth/email/verify', headers: viaCloudflare(), payload: { email, code, password } });
 
     const first = await start('Review@WildCard.test', PASSWORD);
     expect(first.json()).toEqual({ ok: true }); // no devCode in production
@@ -683,7 +684,7 @@ describe('Production wiring', () => {
     expect((await verify(REVIEW.email, '000000')).statusCode).toBe(401);
     expect((await verify(REVIEW.email, REVIEW.code)).statusCode).toBe(200);
     expect((await start(REVIEW.email, 'not the password')).json()).toEqual({ ok: true });
-    expect((await verify(REVIEW.email, REVIEW.code)).json().error.code).toBe('WRONG_PASSWORD');
+    expect((await verify(REVIEW.email, REVIEW.code, 'not the password')).json().error.code).toBe('WRONG_PASSWORD');
 
     // Everyone else gets a random code by email.
     const other = `${randomUUID()}@test.local`;
@@ -745,6 +746,115 @@ describe('Production wiring', () => {
     for (let i = 0; i < 6; i++) await full.take(6_000);
     await expect(resendEmailSender('re_key', 'x@y.z', ok, 0, full).sendLoginCode('a@b.co', '123456')).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
     expect(calls).toBe(0);
+  });
+
+  describe('a crowd signing up at once (more sign-in emails than our pace for Resend sends in a few seconds)', () => {
+    // A pacer whose next turn is `secondsOut` away, on a clock the test moves; sleeping moves it.
+    const jammed = (secondsOut: number) => {
+      const at = { ms: 0 };
+      const pacer = new SendPacer(1, () => at.ms, async (ms) => void (at.ms += ms));
+      return pacer.take(0).then(async () => {
+        for (let i = 1; i < secondsOut; i++) await pacer.take(secondsOut * 1000);
+        at.ms = 0;
+        return pacer;
+      });
+    };
+    const crowded = async (secondsOut: number, resend: typeof fetch, inviteOnly = false) => {
+      const told: { code: string }[] = [];
+      const crowd = await buildApp({
+        ctx: { ...ctx, alerts: { send: (a) => void told.push(a) } },
+        geo: headerGeoProvider,
+        payments: fakePayments,
+        email: resendEmailSender('re_key', 'x@y.z', resend, 0, await jammed(secondsOut)),
+        identity: ids.verifier,
+        sessionSecret: 'x'.repeat(48),
+        signup: { inviteOnly },
+        exposeDevCodes: false,
+        emailAuthPerIp: 1000,
+        logger: false,
+      });
+      return { crowd, told };
+    };
+    const codesOut = (email: string) => handle.db.select().from(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, email));
+    const settled = () => new Promise((done) => setTimeout(done, 50));
+
+    it('an email whose turn is under a minute off: the answer is OK at once, the code goes out in its turn, and it signs in', async () => {
+      const sent: Array<{ to: string[]; subject: string }> = [];
+      const resend = (async (_url: string | URL | Request, init?: RequestInit) => (sent.push(JSON.parse(init!.body as string)), new Response('{"id":"1"}', { status: 200 }))) as typeof fetch;
+      const { crowd, told } = await crowded(30, resend);
+      const email = `crowd-${randomUUID()}@b.co`;
+      const res = await crowd.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+      expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
+      await settled();
+      expect(sent.map((m) => m.to)).toEqual([[email]]);
+      const code = /^(\d{6}) is your Wildcard code$/.exec(sent[0]!.subject)![1];
+      const verified = await crowd.inject({ method: 'POST', url: '/auth/email/verify', headers: REGION, payload: { email, code } });
+      expect(verified.statusCode).toBe(200);
+      expect(verified.json().token).toBeTruthy();
+      expect(told).toEqual([]);
+      await crowd.close();
+    });
+
+    it('answers the same for an address that gets the other email (no account, no invite)', async () => {
+      const sent: Array<{ to: string[]; subject: string }> = [];
+      const resend = (async (_url: string | URL | Request, init?: RequestInit) => (sent.push(JSON.parse(init!.body as string)), new Response('{"id":"1"}', { status: 200 }))) as typeof fetch;
+      const { crowd } = await crowded(30, resend, true);
+      const email = `uninvited-${randomUUID()}@b.co`;
+      const res = await crowd.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+      expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
+      await settled();
+      expect(sent.map((m) => m.to)).toEqual([[email]]);
+      expect(sent[0]!.subject).not.toMatch(/\d{6}/);
+      await crowd.close();
+    });
+
+    it('a code Resend then refuses in its turn is taken back, and ops hear', async () => {
+      let calls = 0;
+      const resend = (async () => (calls++, new Response('down', { status: 500 }))) as typeof fetch;
+      const { crowd, told } = await crowded(30, resend);
+      const email = `crowd-refused-${randomUUID()}@b.co`;
+      const res = await crowd.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+      expect(res.statusCode).toBe(200);
+      await settled();
+      // Tried, and once more: then the code is gone (it reached nobody, so it is not one of the five).
+      expect(calls).toBe(2);
+      expect(await codesOut(email)).toEqual([]);
+      expect(told.map((a) => a.code)).toEqual(['EMAIL_UNAVAILABLE']);
+      await crowd.close();
+    });
+
+    it('past a minute of emails waiting, the player is still told to try again, Resend is not asked, and the code is taken back', async () => {
+      let calls = 0;
+      const resend = (async () => (calls++, new Response('{"id":"1"}', { status: 200 }))) as typeof fetch;
+      const { crowd } = await crowded(90, resend);
+      const email = `crowd-full-${randomUUID()}@b.co`;
+      const res = await crowd.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+      expect([res.statusCode, res.json().error.code]).toEqual([503, 'EMAIL_UNAVAILABLE']);
+      await settled();
+      expect(calls).toBe(0);
+      expect(await codesOut(email)).toEqual([]);
+      await crowd.close();
+    });
+
+    it('an email Resend itself refuses is still told in the answer (an outage is not a crowd)', async () => {
+      const resend = (async () => new Response('down', { status: 500 })) as typeof fetch;
+      const quietPacer = await buildApp({
+        ctx: { ...ctx, alerts: { send() {} } },
+        geo: headerGeoProvider,
+        payments: fakePayments,
+        email: resendEmailSender('re_key', 'x@y.z', resend, 0, new SendPacer(8)),
+        identity: ids.verifier,
+        sessionSecret: 'x'.repeat(48),
+        exposeDevCodes: false,
+        emailAuthPerIp: 1000,
+        logger: false,
+      });
+      const email = `outage-${randomUUID()}@b.co`;
+      const res = await quietPacer.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+      expect([res.statusCode, res.json().error.code]).toEqual([503, 'EMAIL_UNAVAILABLE']);
+      expect(await codesOut(email)).toEqual([]);
+      await quietPacer.close();
+    });
   });
 
   it('a code the email service never sent does not count toward the five an address gets', async () => {

@@ -110,8 +110,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **H9 (P0) Rehearse the launch-day runbook** with Claude (O3): flip a category off and on, the
   kill switch, pausing a pack. *Done when* each was done once against production and undone.
 - [ ] **H10 (P1) The creator brief.** The creator uses a real, funded account on camera, never a demo
-  account (a demo balance shown as real money would be deceptive). The tracked link is ready. *Done
-  when* the creator has the brief and the link.
+  account (a demo balance shown as real money would be deceptive). The tracked link is ready
+  (`docs/creator-links.md`). *Done when* the creator has the brief and the link.
 - [ ] **H11 (P2) Update the Whop business description** (still says "Fragrance packs").
 
 ### Money (API)
@@ -155,13 +155,17 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **M14 (P1) Apple Pay and Google Pay: one shared quote per amount, quiet card fallback on 429,
   the quoteId cap set from the real size** (D17; `routes.ts:1124`). Record the real quote and payment
   shapes from H7 into the fake. *Done when* paycheck and the wallet e2e pass on four browsers.
+  *(Part done: the API shares one Whop quote per player, amount and address for 1 s and asks Whop for
+  none for 5 s after a 429, `apps/api/src/wallet-quotes.ts`; the web already drops to the card alone
+  when the quote is refused. Still open: the quoteId cap and the real quote and payment shapes, which
+  need a real quote from Whop to measure; paycheck and the four-browser e2e were not run.)*
 - [ ] **M15 (P2) Record declined payments** (`payment_declines` is never written).
-- [ ] **M16 (P2) A partial refund takes back the right amount** (today it includes tax).
-- [ ] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments.
-- [ ] **M18 (P2) GET /wallet stops waiting on Whop** (20s timeouts): serve from our DB, refresh in the
+- [x] **M16 (P2) A partial refund takes back the right amount** (today it includes tax). Done 2026-12-28: a refund or dispute of part of a charge takes the same part of the deposit (`depositShareOfCharge`), from the webhook, the reversal watch and the credit alike. Not proven live.
+- [x] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments. *(2026-12-27: `paidPayments` in `apps/api/src/whop.ts` lists by creation, newest first, and after every 20 pages carries on with `created_before` set just over the oldest payment read, so the whole 48 hours is read however busy; each payment is kept once, and it throws rather than answer with part of the list. Before, it stopped at 2,000 without a word, dropping the oldest payments, the ones a missed webhook had left longest. Tested on a fake Whop that pages as the real one does, in `whop-client.test.ts` and through the watch in `apple-pay.test.ts`; not proven live.)*
+- [x] **M18 (P2) GET /wallet stops waiting on Whop** *(2026-12-27: its two Whop reads, the pending ID check and whether Plaid is offered, get 1 second between them; past that the wallet answers from our database (`pending`, bank only) and Whop's answer is recorded when it comes, so the next read has it. The saved bank already came from our database. `own-payouts.test.ts`, "GET /wallet does not wait for Whop".)* (20s timeouts): serve from our DB, refresh in the
   background.
 - [ ] **M19 (P2) Sell-back is booked as revenue, not inventory**, so the books show the house edge.
-- [ ] **M20 (P2) Demo money is blocked in `packages/core`**, not only in the routes.
+- [x] **M20 (P2) Demo money is blocked in `packages/core`**, not only in the routes. *(2026-12-27: `startDeposit`, `requestWithdrawal`, `requestShipment` and `forfeitHoldings` (account deletion) refuse a demo account themselves (`assertNotDemoAccount` in `accounts/demo.ts`). Withdrawal, shipment and forfeiture check again inside the transaction, right after `lockUserCash`: demo funding takes that lock, so an account flagged and funded while a request waits is refused too, with no row or ledger entry. A deposit is checked before its row is written and again just before the processor is asked. The routes' lock stays in front. `packages/core/test/demo-money.test.ts`, including the waiting-on-the-lock race. Not covered: operations on rows created before an account was flagged (ops paying an already requested withdrawal).)*
 
 ### Engine (packs and odds)
 
@@ -169,9 +173,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   more than 10 bp off target fails. Refuse any pack at or above 100% EV. Alert when a live pack drifts
   50 bp (D15; `pool.ts:400`, pricing at `pricing.ts:56-57`). *Done when* a property test over every live
   pack holds, and a price override in a test triggers a re-solve.
-- [ ] **E2 (P1) Sold-out products leave packs, and a winner whose item can't be bought gets 100% of
-  its value** *(2026-12-19: the evening store check takes sold-out items out of packs; `ops pull:buyout` pays 100% of a won item's value after `ship:cancel`. Not proven live.)* (D15). A scheduled stock check; `ops ship:cancel --refund-value`. *Done when* tested and
-  the stock job has run once in production.
+- [ ] **E2 (P1) Sold-out and stale-stock wins are flagged for manual sourcing and shipping** *(2026-12-27: per Akash's policy, wins of sold-out or stale/unverified products — e.g. between stock checks — are sourced from another site and shipped with no wallet credit or substitute; `watchSoldOutWins` flags them with `SOLD_OUT_WIN` (exempt from the hourly cap, retrying on delivery failure), `store_check_stale` / `store_check_stale_products` track stock-check freshness, and existing stock-check pool rules remain intact so published odds don't shift. Not proven live.)* (D15). *Done when* tested and the stock job has run once in production.
 - [ ] **E3 (P1) Finish the one-odds-type trim** (D14): the server part is done in the original
   worktree (uncommitted); web copy, docs and tests remain. *Done when* nothing says Steady, Classic or
   Wild.
@@ -181,11 +183,20 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 - [x] *(2026-12-17)* **F1 (P1) The ship email fits the item**: the retailer link and specs, not a FragranceNet
   search for LEGO or Tech (D16; `shipments.ts:213-215`).
-- [ ] **F2 (P1) ID check rejections and "needs a document" alert ops, and the player gets Whop's link
-  to fix it** (D16; `kyc.ts:137-148, 248-264`). Treat these as money alerts (never capped).
+- [x] *(2026-12-27)* **F2 (P1) ID check rejections and "needs a document" alert ops, and the player gets Whop's link
+  to fix it** (D16). Treat these as money alerts (never capped). Evidence: `tellOps` in
+  `apps/api/src/kyc.ts` sends `KYC_REJECTED` (once) and `KYC_ACTION_REQUIRED` (daily while it lasts) from
+  start, refresh and the webhook; `whopKycResult` passes Whop's `session_url` on for `action_required`
+  (a rejection has no page: Whop's is final, the player is told to contact support); `KYC_` is in
+  `ALWAYS_EMAILED` (`providers.ts`). Tests: `apps/api/test/whop-kyc.test.ts`, `kyc.test.ts`,
+  `alerts.test.ts`. Not proven live (`docs/gaps.md`).
 - [~] *(2026-12-17: both done for shipped; no email yet when one is canceled.)* **F3 (P1) Shipments
   waiting over 24 hours alert ops; players get an email when theirs ships or is canceled** (D16).
-- [ ] **F4 (P1) Deleting an account with pending shipments alerts ops** (D16).
+- [x] *(2026-12-27)* **F4 (P1) Deleting an account with pending shipments alerts ops** (D16). Evidence:
+  `forfeitHoldings` (`packages/core/src/accounts/closure.ts`) cancels each requested shipment and
+  `deleteAccount` (`apps/api/src/auth.ts`) sends one `SHIPMENT_CANCELLED_BY_DELETION` per shipment, which the
+  hourly email cap never holds back (`ALWAYS_EMAILED`, added 2026-12-27). Tests:
+  `apps/api/test/money-integrity.test.ts` ("a prize waiting to ship"), `alerts.test.ts`. Not proven live.
 - [ ] **F5 (P0 before the first real shipment) Prove one shipment end to end**: a real order bought,
   shipped and delivered. Zero shipments so far.
 
@@ -193,19 +204,25 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 - [x] **R1 (P0) Prefetch only the packs on screen** (D8). Was about 36 requests per shelf view; now the
   pack in view and the next five on its shelf (`packsToPrefetch`, branch t3/traffic).
-- [ ] **R2 (P0) Pack reads go without cookies, so the edge cache serves signed-in players** (D8;
+- [x] **R2 (P0) Pack reads go without cookies, so the edge cache serves signed-in players** (D8;
   `apps/api/deploy/src/index.ts:262`). *Done when* a signed-in shelf shows `x-edge-cache: HIT`.
   Live since 2026-12-15 (API 3182c477, web 43f394fc, commit 9974d23): `/me` says `catalogShared`
   (not admin, no per-user flags) and the web asks for packs without the cookie. Checked live: a
   demo account gets `catalogShared: false` and keeps its cookie; cookie-less shelf reads HIT the
   edge. Not yet seen live: an ordinary player's shelf HIT (no non-demo test login).
+  *(2026-12-27, ticked on the code, not on a live reading: `apps/api/test/api.test.ts` "A signed-in
+  shelf through the edge" puts the real API behind the Worker's own cache code
+  (`edgeCatalogKey`, `serveCatalog`): a player whose `/me` says `catalogShared` reads the shelf
+  without credentials and gets `x-edge-cache: HIT`, the same catalog they get signed in; a read
+  that carries a session is never the copy and never becomes it. Still not seen live: an ordinary
+  player's shelf HIT on production.)*
 - [x] **R3 (P0) A statement timeout on Postgres; a 15-second client timeout; `/me` retries once on
   503** *(Iteration 5: the statement timeout held only inside transactions behind Neon's pooler; reads outside one are now bounded at 20 s too, and a dropped connection is 503 Busy, not 500.)* (D8). The statement timeout was already 20s (`database.ts:16`; the review was wrong). Reads
   now time out at 15s; `/me` retries once (t3/traffic).
 - [x] **R4 (P0) 5xx rate and p95 alerts; the DOWN check times out instead of hanging** (D8).
   `API_ERRORS` (critical, texted) and `API_SLOW` (warning) from the minute metrics; the 5-minute
   check gives up after 90s/20s/30s and alerts DOWN (t3/traffic).
-- [ ] **R5 (P0) A load test before the post.** *(Iteration 5: re-run with fakes that enforce Resend's 10/s and Whop's 429s; the code now paces Resend at 8/s and answers Whop's 429 as Busy.)* *Done when* 3x the expected peak holds with p95 under
+- [x] **R5 (P0) A load test before the post.** *(Iteration 5: re-run with fakes that enforce Resend's 10/s and Whop's 429s; the code now paces Resend at 8/s and answers Whop's 429 as Busy.)* *Done when* 3x the expected peak holds with p95 under
   1s and no 5xx. 2026-12-15 on the soak copy (same build 9974d23, same container size, its own
   Neon database): 150 players ripping and 400 visitors for 10 minutes, 83,798 requests (137/s),
   7,963 rips (~13/s), 0 5xx, 0 503s, writes p95 359 ms, reads p95 under 200 ms, ledger checks out.
@@ -220,6 +237,42 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   bigger than planned: INSTANCE_TYPE standard-4 in apps/api/deploy/wrangler.jsonc and deploy.
   Still open: a read-only check on production that an ordinary player's shelf is an edge HIT (every
   live-check login is a demo account, which is not shared on purpose).
+  2026-12-27, iteration 5 re-run on one machine (`docs/load-test.md`: API, Postgres and the crowd
+  share it, no edge in front, so these compare before and after, they are not production's
+  speed), same 1,500 + 300, with stand-ins that enforce Resend's 10/s and answer Whop with 429 past
+  20/s (**our guess; Whop's real limit is not known to us**). Before the fix, spike (all at once, 5
+  minutes): 362/s, p95 40 ms, error rate 0.288% (325 of 112,776: 236 `EMAIL_UNAVAILABLE` on
+  sign-up, 89 Busy on deposit), 260 people failed. Worst bottleneck: at 8 emails a second, a
+  sign-in email whose turn was over 6 s off was refused, so 236 of 450 people signing up at once
+  got an error from an inbox provider that was up. Now such an email goes out in its turn, up to
+  a minute behind an OK answer (`EMAIL_QUEUE_WAIT_MS`; past a minute it is still refused), and
+  alerts keep 1 of the 8 turns a second for themselves so that queue cannot hold them up (players
+  get 7 a second; an alert also uses a players' turn when none are waiting, so a rush of alerts
+  goes out at the whole 8). On the alerts' own turns a critical alert or money warning goes
+  before routine ops emails (`SHIPMENT_REQUESTED`, `WITHDRAWAL_REQUESTED`), which wait their
+  turn however long and are never dropped (`alerts.test.ts`: 450 sign-in codes, then 10 to 100
+  routine emails, then `LEDGER_DRIFT` and `CHARGEBACK_OPENED`, all sent, the critical ones
+  within 5 s). With that ordering, spike: 422/s, p95 514 ms, 0.131% (173 of 131,668, every one
+  Busy on deposit), 36 people failed; surge: 336/s, p95 379 ms, 1 error of 207,756 (Busy on
+  deposit, went through on retry), 0 people failed; ledger checks out in both. Before the
+  ordering, with the split only, spike: 420/s, p95 427 ms, error rate 0.122% (159 of
+  130,589, every one Busy on deposit from Whop's 429), 0 sign-up errors (447 of 447 emails sent),
+  50 people failed. Surge (arrivals over 5 minutes, 10 minutes): before 339/s, p95 317 ms, 0.001%
+  (3 of 207,306); after, two runs: 329/s, p95 868 ms and 335/s, p95 525 ms, 0 errors of 201,235 and
+  204,797, 0 people failed. Ledger checks out in every run. The surge's p95 moves a lot between
+  runs on this one machine (175 ms in a run before the alert split, which does not touch these
+  paths), and buying a pack was the slowest endpoint in each (p95 1.4 s before, 1.0 to 2.6 s
+  after): this machine cannot say whether a rip stays under 1 s, the soak run above can.
+  **Ticked for the surge** on errors, which is the arrival we plan for. Not held in the spike:
+  past the stand-in's 20/s Whop answers 429, deposits get Busy (132 of 159 went through on retry),
+  and 23 payments' webhooks were refused three times while reading the payment (Whop retries for
+  longer, and deposit-watch credits what is left). Open: Whop's real rate limit. A restart drops
+  the emails waiting their turn (the player asks again; a routine ops email waiting is lost, and
+  what covers it is `SHIPMENTS_WAITING` a day later and `WITHDRAWALS_NOT_PAID` after 30 minutes),
+  so do not deploy into a crowd. When Resend itself is down, routine ops emails are tried again
+  (after 5, 15, 30, then every 60 seconds, for up to a day) until it takes them: 40 of 40 sent
+  after a 3-minute outage in `alerts.test.ts`, none before that change. Other alerts still get
+  two tries and a loud log line, as before.
 - [x] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8). *(2026-12-20: `wildcard-prod`, scale to zero off, 1 to 8 CU, 7 days of history.)*
 - [ ] **R7 (P2) Cache the public collection page** at the edge with a short TTL.
 - [ ] **R8 (P3) More than one API instance.** One container behind one Durable Object means every
@@ -234,6 +287,13 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **S4 (P2) `/ops/*` behind Cloudflare Access** as well as the shared secret.
 - [x] **S5 (P2) Apple sign-in trusts only verified emails**, like Google. *(Iteration 7: and joins an existing account only for Apple's own addresses, iCloud and Hide My Email, as Google only for Gmail and Workspace.)*
 - [ ] **S6 (P2) Sessions extend while in use.**
+- [x] **S7 (P1) The soak copy never hands out sign-in codes** (Finding #20). *(2026-12-27: it runs
+  console email outside production on a public workers.dev address, so `/auth/email/start` and
+  `/auth/password/reset/start` gave anyone the code for any account. Now a copy that isn't on a
+  local database returns a code only to a request carrying its `OPS_SECRET` (`soak.ts` and `load.ts`
+  send it), and to nobody without one: `devCodes` in `apps/api/src/env.ts`, tested in
+  `apps/api/test/auth.test.ts`. Local dev and e2e are unchanged. In force on the soak copy from its
+  next deploy.)*
 - [x] **Iteration 3 (security, 2026-12-15):** wallet quotes are signed with their amount and player; per-player limits on ID checks (20/15 min) and withdrawals (30/15 min); wrong-code lockouts are a warning, not a text; the sign-in email's Resend key fits 256; the Worker limits by the decoded path; a password reset emails the player.
 - [x] **Iterations 8 and 9 (phone UX, first-time player, 2026-12-15):** Apple/Google Pay deposits closed mid-payment are still credited and say "Adding your funds…"; "Send a new code"; Add funds asks state and 18+ first; "Pay $X + tax" until the quote; Try again after a declined card returns to the pack; a blocked state's pack link says "No packs in your area yet"; wallet-sheet cancel by Whop's code only (rule 1).
 - [x] **Iteration 10 (accessibility, 2026-12-16):** the reveal is read out by VoiceOver/TalkBack (it sat inside a `role="img"`); after Sell back/Keep/Ship focus lands on what happened; the balance reads "Balance $X".
@@ -270,13 +330,15 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   to the log line.
 - [x] **O5 (P0) Deploy freeze from 2h before the post to 4h after** (D13). *(`tools/deploy/freeze.sh <hours>|off|status`;
   `api.sh`/`web.sh` refuse while it lasts unless `FREEZE_OVERRIDE=1`; the evening store check skips. Runbook section 7.)*
-- [ ] **O6 (P1) A launch dashboard**: deposits, first-time depositors, withdrawals waiting, 5xx, p95,
+- [x] **O6 (P1) A launch dashboard** *(2026-12-27: `ops launch [--with-demo] [--json]` in `apps/api/src/ops/launch.ts` and `apps/api/src/ops/commands.ts`, wired to live `RequestMetrics` UTC-day rollup + `AlertHistory` in `apps/api/src/server.ts` and `apps/api/src/ops/run.ts`: reports deposits today/pending/failed/all-time, first-time and returning depositors today plus all-time unique and repeat (2+) depositors, withdrawals waiting with funds/hold breakdown and oldest age, open sold-out/stale/unverified wins via shared `findSoldOutWins`, API 5xx/429/4xx and p50/p95/p99, and alerts today; tested in `apps/api/test/launch-ops.test.ts`.)*: deposits, first-time depositors, withdrawals waiting, 5xx, p95,
   alerts today. Also the memo's two kill numbers (strangers who deposited; strangers who deposited
   twice), counted daily.
+- [~] **O7 (P1) Which creator's link a player came from** *(2026-12-28, API side: `users.signup_creator` (migration `0016_signup_creator`, one nullable column) is written by the insert that creates the account and by nothing else, so a later sign-in, password reset or profile change never replaces it. No cookie, pixel or outside service. The contract for the website: send an optional `creator` string in the JSON body of `POST /auth/email/verify`, `POST /auth/apple` and `POST /auth/google` (the three calls that can create an account), on every such call while the visitor's link carried one; it is stored lower-cased when it is 1 to 64 of `a-z 0-9 . _ -` starting with a letter or digit, ignored otherwise (never a 400), and never sent back in a response. `ops launch` lists each creator's sign-ups, first deposits and rips, all time and today, demo accounts left out unless `--with-demo`. `apps/api/test/auth.test.ts`, `apps/api/test/launch-ops.test.ts`. Left: the website keeps the link's tag through sign-up and sends it (apps/web); which query parameter the creator's link uses is the website's choice.)*
 
 ### Web (the first look)
 
-- [ ] **W5 (P1) Pack pages say what's inside**: category, a one-line description, and "Most likely:
+- [x] **W5 (P1) Pack pages say what's inside** *(27 Dec 2026: the description, "Most likely $164 to $241, 60% of
+  pulls" from the real odds, and how many are worth less than the pack.)*: category, a one-line description, and "Most likely:
   $11 to $14" (76% of pulls) before the long tail (D9).
 - [x] **W6 (P0) Per-pack link previews** (image, title, price) for iMessage and Instagram (D9). The
   post's link preview is the first impression. *(2026-12-19: every pack has its own 1200x630 picture,
@@ -284,12 +346,18 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   `pnpm --filter @rip/web og` draws them from the live shelf into public/og and deploy/og-images.json;
   the worker sets og:image, og:image:alt and twitter:image. Re-run it after adding a pack or changing
   its top items, then deploy the web app.)*
-- [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
+- [x] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(27 Dec 2026: on the pack page, the sign-in sheet and the payment; not yet tried inside the real apps.)* *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
   sheet (D9).
-- [ ] **W8 (P1) Add funds shows the right balance** (D9).
-- [ ] **W9 (P1) Fewer steps to the first rip** (about 13 taps and 8 fields today). Run
-  `/plan-design-review` first; it owns the target.
-- [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision).
+- [x] **W8 (P1) Add funds shows the right balance** (D9). *(27 Dec 2026: it showed the amount being added as
+  the balance. Now: balance now, and after. From a pack, the amounts are what that pack takes. Not proven live.)*
+- [x] **W9 (P1) Fewer steps to the first rip**. *(27 Dec 2026, email sign-up from a pack link with $0:
+  9 taps and 11 fields became 7 and 10. The state starts on where they are, and the payment opens on
+  the details it needs. Not proven live. Left: the API could drop the password for new accounts.)*
+- [x] **First screen and home link (2026-12-27):** signed out, View pack is the one white button and Sign in is
+  quiet; the home page's link picture says what a pack is (`public/og-home.jpg`, `scripts/og-home.mjs`). The
+  words on the first screen are unchanged (Part 4).
+- [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision:
+  [two options as pictures](designs/w10-vault-options.md); A is recommended for launch).
 
 ### Legal and docs
 

@@ -1090,3 +1090,165 @@ export function drawTell(ctx: Ctx, d: number, amount: number, color: RGB) {
   }
   ctx.restore();
 }
+
+// MARK: - First Light
+
+/**
+ * What the player's light finds on the door: its engraving, bright, and the edges that catch.
+ * Drawn once; the stage shows only the part the light is on (cutToLight).
+ */
+export function drawDoorGlints(ctx: Ctx, d: number, finish: VaultFinish) {
+  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = rgba(finish.engrave, 0.42);
+  ctx.stroke(rosette(d - d * 0.14, 14, 8, 0.5, 0.12));
+  if (finish.guilloche) ctx.stroke(rosette(d * 0.8, 36, 3, 0.86, 0.035));
+  // The dial's plate isn't engraved: its ticks and rim stand on black.
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  circle(ctx, d * 0.31);
+  ctx.fill();
+  ctx.restore();
+  strokeBorder(ctx, d, Math.max(1, d * 0.006), rgba(finish.edge, 0.85));
+  strokeBorder(ctx, d * 0.62, Math.max(1, d * 0.006), rgba(finish.edge, 0.7));
+  ctx.lineWidth = Math.max(0.8, d * 0.004);
+  ctx.strokeStyle = rgba(C.white, 0.7);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    const r = d * 0.267;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.84 * Math.cos(a), r * 0.84 * Math.sin(a));
+    ctx.lineTo(r * Math.cos(a), r * Math.sin(a));
+    ctx.stroke();
+  }
+}
+
+/**
+ * The sheen of metal turned on a lathe: two opposite lobes of light, on the line through the
+ * center to the light. Drawn once pointing right; the stage turns it to face the light.
+ */
+export function drawSheen(ctx: Ctx, d: number) {
+  const g = ctx.createConicGradient(-Math.PI / 2, 0, 0);
+  for (const [at, a] of [[0, 0], [0.12, 0], [0.2, 0.12], [0.25, 0.46], [0.3, 0.12], [0.38, 0], [0.63, 0], [0.7, 0.07], [0.75, 0.24], [0.8, 0.07], [0.87, 0], [1, 0]] as const) g.addColorStop(at, rgba(C.white, a));
+  ctx.fillStyle = g;
+  circle(ctx, d * 0.478);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  circle(ctx, d * 0.31);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = g;
+  circle(ctx, d * 0.3);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/** Keeps only what the light at (x, y) reaches. */
+export function cutToLight(ctx: Ctx, x: number, y: number, r: number) {
+  ctx.globalCompositeOperation = 'destination-in';
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  for (const [at, a] of [[0, 1], [0.25, 0.8], [0.5, 0.4], [0.75, 0.11], [1, 0]] as const) g.addColorStop(at, rgba(C.black, a));
+  ctx.fillStyle = g;
+  const t = ctx.getTransform();
+  ctx.fillRect(-t.e / t.a, -t.f / t.d, ctx.canvas.width / t.a, ctx.canvas.height / t.d);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/** How many of its own light's radii the veil reaches (it must cover the stage wherever the light is). */
+export const VEIL_SPAN = 9;
+
+/** The dark, with the hole the light makes in it: black everywhere, clear at the center. */
+export function drawVeil(ctx: Ctx, px: number) {
+  const h = px / 2;
+  ctx.clearRect(0, 0, px, px);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, px, px);
+  ctx.globalCompositeOperation = 'destination-out';
+  const r = (h / VEIL_SPAN) * 2.6;
+  const g = ctx.createRadialGradient(h, h, 0, h, h, r);
+  for (let i = 0; i <= 12; i++) {
+    const k = i / 12;
+    const at = k * 2.6;
+    g.addColorStop(k, rgba(C.black, Math.max(0, Math.exp(-at * at * 0.9) - Math.exp(-6.08) * k)));
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, px, px);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/** Which of the eight bolts each pair is, top first: the pairs mirror, so the vault never looks lopsided. */
+const BOLT_PAIRS = [[0, 7], [3, 4], [1, 6], [2, 5]] as const;
+/** How far the bolts' canvas reaches from the vault's center, in door diameters. */
+export const BOLT_SPAN = 4.4;
+const SHAFT_W = 48;
+const SHAFT_L = 160;
+const shafts = new Map<string, HTMLCanvasElement>();
+
+/** One shaft of light, drawn once per colour: narrow at the bolt, spreading and fading as it goes. */
+function shaft(color: RGB): HTMLCanvasElement | null {
+  const key = color.map((c) => c.toFixed(3)).join(',');
+  const hit = shafts.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = SHAFT_L;
+  c.height = SHAFT_W;
+  const x = c.getContext('2d');
+  if (!x) return null;
+  const img = x.createImageData(SHAFT_L, SHAFT_W);
+  for (let i = 0; i < SHAFT_L; i++) {
+    const k = i / (SHAFT_L - 1);
+    const half = 0.16 + 0.62 * k;
+    const along = (1 - k) ** 1.7 * Math.min(1, k * 14);
+    // Paler at the source, the rarity's own colour as it spreads.
+    const pale = 0.6 * (1 - k) ** 3;
+    for (let j = 0; j < SHAFT_W; j++) {
+      const y = ((j + 0.5) / SHAFT_W) * 2 - 1;
+      const o = (j * SHAFT_L + i) * 4;
+      const across = Math.exp(-((y / half) ** 2) * 3.2) * (1 - y * y);
+      for (let n = 0; n < 3; n++) img.data[o + n] = 255 * (color[n]! + (1 - color[n]!) * pale);
+      img.data[o + 3] = 255 * along * across;
+    }
+  }
+  x.putImageData(img, 0, 0);
+  if (shafts.size > 8) shafts.clear();
+  shafts.set(key, c);
+  return c;
+}
+
+/**
+ * The vault's own answer to a pull: its bolts, lit in pairs, a pair for every tier above common.
+ * Each bolt glows in its socket and throws a shaft of light out over the stage. `lit` is how far
+ * each pair has come on (0…1).
+ */
+export function drawBolts(ctx: Ctx, d: number, lit: readonly number[], color: RGB) {
+  const img = shaft(color);
+  const glow = softSprite(color);
+  ctx.globalCompositeOperation = 'lighter';
+  lit.forEach((k, pair) => {
+    if (k <= 0.004) return;
+    for (const i of BOLT_PAIRS[pair]!) {
+      ctx.save();
+      ctx.rotate(rad(VaultMetrics.boltAngle(i)));
+      const at = d * 0.545;
+      if (img) {
+        // It strikes out from the bolt, then holds.
+        const reach = d * (0.5 + 1.0 * k);
+        const wide = d * 0.62;
+        ctx.globalAlpha = 0.5 * Math.min(1, k);
+        ctx.drawImage(img, at, -wide / 2, reach, wide);
+      }
+      ctx.globalAlpha = 1;
+      blot(ctx, glow, at, 0, d * 0.17, 0.9 * k);
+      capsule(ctx, at, 0, d * 0.088, d * 0.044);
+      ctx.fillStyle = rgba(mix(color, C.white, 0.35), k);
+      ctx.fill();
+      // The filament: the hottest of it is a line, not a pill.
+      capsule(ctx, at, 0, d * 0.06, d * 0.016);
+      ctx.fillStyle = rgba(C.white, k);
+      ctx.fill();
+      ctx.restore();
+    }
+  });
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}

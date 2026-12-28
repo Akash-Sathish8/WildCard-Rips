@@ -30,8 +30,11 @@ export interface AppDeps {
   /** The web's Sign in with Apple Services ID (APPLE_WEB_CLIENT_ID), if Apple is offered on the web. */
   appleWebClientId?: string;
   sessionSecret: string;
-  /** Return login codes in the response (console email, non-production). */
-  exposeDevCodes: boolean;
+  /**
+   * Return login codes in the response (console email, non-production). `{ secret }`: only to a
+   * request carrying it as X-Ops-Secret (a deployed test copy, which anyone can reach).
+   */
+  exposeDevCodes: boolean | { secret: string };
   /** Whop's webhook signing secrets (`ws_…`). Empty: /webhooks/whop answers 404. */
   whopWebhookSecrets?: string[];
   /** Our Whop business (WHOP_ACCOUNT_ID). A payment, refund or dispute Whop reports on any other account (a player's sub-account) never moves a balance. */
@@ -50,6 +53,8 @@ export interface AppDeps {
   clientIp?: (req: FastifyRequest) => string;
   /** Email sign-in requests per IP per 15 minutes, across all addresses (start and verify each). */
   emailAuthPerIp?: number;
+  /** How long GET /wallet waits for Whop before answering from our database (default 1,000 ms). */
+  walletProviderWaitMs?: number;
   /** App Review's account: signs in with this fixed code instead of an emailed one. */
   reviewAccount?: { email: string; code: string } | null;
   /** The web app: its origins (CORS + CSRF) and whether session cookies are Secure. Default: none allowed. */
@@ -64,9 +69,16 @@ export interface AppDeps {
   /** Per-request counters for the once-a-minute metrics line. */
   metrics?: { record(status: number, ms: number): void };
   /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
-  jobs?: { secret: string; tick: () => Promise<unknown> };
-  /** The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. */
-  ops?: { secret: string; run: (command: string, args: string[], files: Record<string, string>, actor?: string) => Promise<{ ok: boolean; output: string; error?: string }> };
+  /**
+   * `tick`: the jobs nothing may hold up (the money watches, the ledger check). `lanes`: jobs that
+   * can be slow (payout retries), each run beside the tick and never in its way.
+   */
+  jobs?: { secret: string; tick: () => Promise<unknown>; lanes?: Record<string, () => Promise<unknown>> };
+  /**
+   * The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. `actor` is the
+   * admin the secret acts as, the only one `run` audits its changes under.
+   */
+  ops?: { secret: string; actor: string; run: (command: string, args: string[], files: Record<string, string>) => Promise<{ ok: boolean; output: string; error?: string }> };
 }
 
 declare module 'fastify' {
@@ -230,8 +242,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.jobs) {
     const jobs = deps.jobs;
     const expected = Buffer.from(jobs.secret);
-    let running: Promise<unknown> | null = null;
-    let startedAt = 0;
+    // The tick, and each lane beside it, run one at a time each and apart from each other: a lane
+    // that is slow or stuck (payout retries against a struggling provider) never makes the cron's
+    // next call skip the others. Before, one serial tick held every job behind its slowest part.
+    const lanes = Object.entries({ tick: jobs.tick, ...jobs.lanes }).map(([name, run]) => ({ name, run, running: false, startedAt: 0 }));
     // The API Worker's cron calls this; the Worker refuses /internal/* from the internet, and the
     // secret proves the caller. It answers at once and runs the tick in the background.
     app.post('/internal/jobs/tick', async (req, reply) => {
@@ -239,22 +253,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));
       }
-      if (running) {
-        // A tick that never ends would stop every job (payout retries, the paid-deposit check) while
-        // each cron call got "already running". Past 15 minutes, say so: the Worker emails ops.
-        const minutes = Math.floor((Date.now() - startedAt) / 60_000);
-        if (minutes >= 15) return reply.status(503).send(errorBody('BUSY', `The jobs tick has been running for ${minutes} minutes`));
-        return reply.status(202).send({ started: false, reason: 'a tick is already running' });
+      const started: string[] = [];
+      const stuck: string[] = [];
+      for (const lane of lanes) {
+        if (lane.running) {
+          // A lane that never ends would stop its jobs while each cron call got "already running".
+          // Past 15 minutes, say so: the Worker emails ops. The other lanes are still started.
+          const minutes = Math.floor((Date.now() - lane.startedAt) / 60_000);
+          if (minutes >= 15) stuck.push(lane.name === 'tick' ? `The jobs tick has been running for ${minutes} minutes` : `The jobs tick's ${lane.name} has been running for ${minutes} minutes`);
+          continue;
+        }
+        lane.running = true;
+        lane.startedAt = Date.now();
+        started.push(lane.name);
+        void Promise.resolve()
+          .then(() => lane.run())
+          .catch((err: unknown) => req.log.error({ err, lane: lane.name }, 'job tick failed'))
+          .finally(() => (lane.running = false));
       }
-      startedAt = Date.now();
-      running = jobs.tick().catch((err: unknown) => req.log.error({ err }, 'job tick failed')).finally(() => (running = null));
-      return reply.status(202).send({ started: true });
+      if (stuck.length > 0) return reply.status(503).send(errorBody('BUSY', stuck.join('; ')));
+      if (started.length === 0) return reply.status(202).send({ started: false, reason: 'a tick is already running' });
+      return reply.status(202).send({ started: true, lanes: started });
     });
   }
 
   if (deps.ops) {
     const ops = deps.ops;
     const expected = Buffer.from(ops.secret);
+    const opsActor = ops.actor.trim().toLowerCase();
     let busy = false;
     // `pnpm ops` from a laptop (see src/scripts/ops.ts): the commands run here, next to the database
     // and its settings. A wrong secret looks like no route. One command at a time per container.
@@ -273,10 +299,26 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (typeof body?.command !== 'string' || !Array.isArray(body.args) || !body.args.every((a) => typeof a === 'string')) {
         return reply.status(400).send(errorBody('VALIDATION', 'command and args are required'));
       }
+      if (
+        body.files !== undefined &&
+        (typeof body.files !== 'object' ||
+          body.files === null ||
+          Array.isArray(body.files) ||
+          !Object.values(body.files as Record<string, unknown>).every((v) => typeof v === 'string'))
+      ) {
+        return reply.status(400).send(errorBody('VALIDATION', 'files must be a map of filename to text'));
+      }
+      // The secret is shared, so it proves one identity: the admin this API was started with. A
+      // request naming anyone else is refused, not run under a name the caller chose (the audit log
+      // said whichever admin the body named). Older clients that send the same name still work.
+      if (body.actor !== undefined && body.actor !== null && (typeof body.actor !== 'string' || body.actor.trim().toLowerCase() !== opsActor)) {
+        req.log.warn({ command: body.command }, 'ops command refused: named another actor');
+        return reply.status(403).send({ ok: false, output: '', error: `this ops secret acts as ${opsActor}: leave "actor" out (OPS_ACTOR_EMAIL is set on the API, not by the caller)` });
+      }
       busy = true;
       try {
-        const r = await ops.run(body.command, body.args as string[], (body.files ?? {}) as Record<string, string>, typeof body.actor === 'string' ? body.actor : undefined);
-        req.log.info({ command: body.command, ok: r.ok }, 'ops command');
+        const r = await ops.run(body.command, body.args as string[], (body.files ?? {}) as Record<string, string>);
+        req.log.info({ command: body.command, ok: r.ok, actor: opsActor }, 'ops command');
         return r;
       } finally {
         busy = false;

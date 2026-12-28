@@ -19,6 +19,8 @@ async function eligibility(page: Page, state: string): Promise<void> {
   const sheet = gate(page);
   await expect(sheet.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
   const cont = sheet.getByRole('button', { name: 'Continue', exact: true });
+  // It starts on the state they're in (the page is told by the worker; vite in development).
+  await expect(sheet.getByRole('combobox', { name: /State/ })).toHaveValue('NC');
   await expect(cont).toBeDisabled();
   await sheet.getByRole('combobox', { name: /State/ }).selectOption({ label: state });
   await sheet.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
@@ -39,6 +41,19 @@ test('signed out: browse packs and odds, personal tabs ask to sign in', async ({
   await expect(page.getByRole('button', { name: 'Rip pack' })).toBeVisible();
   await expect(page.getByText('Balance too low')).toBeHidden();
   await expect(page.getByText(/Every item/i).first()).toBeVisible();
+  // What a pack is, for someone a link brought here: one line, what it can hold, and what happens.
+  await expect(page.getByText(/^One bottle, picked at random\. \S/)).toBeInViewport();
+  // What most pulls are worth, and how many fall short, before any picture of the best of it (W5).
+  const facts = page.locator('.pk-facts > div');
+  await expect(facts.nth(0)).toHaveText(/^Most likely\$\d[\d,]*( to \$\d[\d,]*)?[\d.]+% of pulls$/);
+  await expect(facts.nth(0)).toBeInViewport();
+  await expect(facts.nth(1)).toHaveText(/^Below pack price[\d.]+%of pulls$/);
+  const inside = page.getByRole('list', { name: 'What could be inside' });
+  // Every tier the board lists is in its first cards, not only the best.
+  const tiers = await page.getByRole('list', { name: 'Odds by tier' }).getByRole('listitem').count();
+  const first = await inside.locator('.pk-inside-tier').allTextContents();
+  expect(new Set(first.slice(0, tiers)).size).toBe(tiers);
+  await expect(page.getByRole('list', { name: 'How it works' }).getByRole('listitem')).toHaveCount(3);
 
   // The personal tabs: one line and Sign in, nothing loaded.
   await page.goto('/packs');
@@ -54,6 +69,15 @@ test('signed out: browse packs and odds, personal tabs ask to sign in', async ({
   expect(calls.filter((p) => p !== '/me')).toEqual([]);
 });
 
+test('signed out, Collection shows its empty shelves, and Sign in there opens the sheet', async ({ page }) => {
+  await page.goto('/collection');
+  await expect(page.getByRole('heading', { level: 1, name: 'Collection' })).toBeVisible();
+  await expect(page.locator('.shelf-row').first()).toBeVisible();
+  await expect(page.getByText('Sign in to see your collection.')).toBeInViewport();
+  await page.locator('.shelves-empty').getByRole('button', { name: 'Sign in' }).click();
+  await expect(gate(page)).toBeVisible();
+});
+
 test('invite gate, then sign-up at Rip and back on the pack with the payment open', async ({ page }) => {
   const email = uniqueEmail('invite');
   await page.goto(`/packs/${PACK.slug}`);
@@ -61,11 +85,12 @@ test('invite gate, then sign-up at Rip and back on the pack with the payment ope
 
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const sheet = gate(page);
-  await expect(sheet.getByRole('heading', { name: 'Sign in to rip' })).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'Sign up or sign in' })).toBeVisible();
+  // The pack stays in sight, with how many steps there are.
+  await expect(sheet.getByText('$250.00')).toBeVisible();
+  await expect(sheet.getByRole('list', { name: 'Step 1 of 3' })).toBeVisible();
 
   // No invite yet: the API answers as for anyone (the inbox gets the invite-only note, no code).
-  await sheet.getByRole('button', { name: 'Continue with email' }).click();
-  await expect(sheet.getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
   const uninvited = await submitEmailAndPassword(page, email, PASSWORD);
   expect(uninvited.status()).toBe(200);
   expect(await uninvited.json()).toEqual({ ok: true });
@@ -80,12 +105,32 @@ test('invite gate, then sign-up at Rip and back on the pack with the payment ope
   expect(started.status()).toBe(200);
   await enterCode(page, email, started);
 
+  await expect(sheet.getByRole('list', { name: 'Step 2 of 3' })).toBeVisible();
   await eligibility(page, 'North Carolina');
 
   // Back on the same pack, the sheet gone, the payment for the pack open (the balance is $0).
   await expect(gate(page)).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/packs/${PACK.slug}`));
   await expect(page.getByRole('dialog', { name: PACK.name })).toBeVisible();
+
+  // It opens on what the first payment needs, saying what for; then the price, and nothing is paid
+  // before a tap on it (W9).
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await expect(details.getByTestId('identity-why')).toHaveText(`${PACK.name}, $250.00. Asked once, for card payments and withdrawals.`);
+  let charged = false;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/wallet/deposit') && r.method() === 'POST') charged = true;
+  });
+  await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
+  await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
+  await details.getByLabel('Birthday').fill('04121990');
+  await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
+  await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
+  await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
+  await details.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(details).toBeHidden();
+  await expect(page.getByRole('dialog', { name: PACK.name }).getByRole('button', { name: /^Pay \$250\.00/ })).toBeVisible();
+  expect(charged).toBe(false);
 
   // The session survives a reload (the httpOnly cookie), past sign-up.
   await page.reload();

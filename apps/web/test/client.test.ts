@@ -65,6 +65,26 @@ describe('the catalog asked for without the cookie', () => {
   });
 });
 
+describe('a purchase', () => {
+  const bought = () => ok({ pull: {}, balanceCents: '0', replayed: false });
+  const bodyOf = (call: { init: RequestInit }) => JSON.parse(call.init.body as string) as Record<string, unknown>;
+
+  it('sends the price, the odds version and the offer version the player was shown', async () => {
+    const calls = fakeFetch(bought);
+    await api.purchase('p', '1500', 'buy-shown-1', 'classic', 'a'.repeat(64), 'b'.repeat(64));
+    expect(bodyOf(calls[0]!)).toEqual({ expectedPriceCents: '1500', expectedOddsVersion: 'a'.repeat(64), expectedOfferVersion: 'b'.repeat(64) });
+    await api.purchase('p', '1500', 'buy-shown-2', 'wild', 'a'.repeat(64), 'b'.repeat(64));
+    expect(bodyOf(calls[1]!)).toEqual({ expectedPriceCents: '1500', volatility: 'wild', expectedOddsVersion: 'a'.repeat(64), expectedOfferVersion: 'b'.repeat(64) });
+  });
+
+  it('leaves out a version an older server did not give, rather than sending an empty one', async () => {
+    const calls = fakeFetch(bought);
+    await api.purchase('p', '1500', 'buy-old-1', 'classic', 'a'.repeat(64));
+    await api.purchase('p', '1500', 'buy-old-2', 'classic', null, null);
+    expect(calls.map(bodyOf)).toEqual([{ expectedPriceCents: '1500', expectedOddsVersion: 'a'.repeat(64) }, { expectedPriceCents: '1500' }]);
+  });
+});
+
 describe('after a purchase refused because the pack moved', () => {
   const refused = (code: string) => () => new Response(JSON.stringify({ error: { code, message: 'x' } }), { status: 409 });
 
@@ -131,16 +151,25 @@ describe('a read that never answers', () => {
     }
   });
 
-  it("leaves a write alone: it can be slow on purpose, and giving up wouldn't say whether it happened", async () => {
+  it("leaves a payout alone: Whop can be slow, and giving up wouldn't say whether it happened", async () => {
     const calls = fakeFetch('never');
     let settled = false;
-    void api.sell('pull-1', '2500', 'sell-key').then(
+    void api.withdraw('2500', 'withdraw-key').then(
       () => (settled = true),
       () => (settled = true),
     );
     await vi.advanceTimersByTimeAsync(SLOW_READ_TIMEOUT_MS * 4);
     expect(settled).toBe(false);
     expect(calls[0]!.init.signal ?? null).toBeNull();
+  });
+
+  it('a sale that never answers is sent again with the same key, then says so', async () => {
+    const calls = fakeFetch('never');
+    const sale = expect(api.sell('pull-1', '2500', 'sell-key')).rejects.toMatchObject({ code: 'NETWORK' });
+    await vi.advanceTimersByTimeAsync(90_000);
+    await sale;
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map((c) => (c.init.headers as Record<string, string>)['idempotency-key']))).toEqual(new Set(['sell-key']));
   });
 });
 

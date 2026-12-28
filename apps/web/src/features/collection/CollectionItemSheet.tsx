@@ -3,6 +3,7 @@
  * Port of CollectionItemSheet in apps/ios/Rip/Features/Collection/CollectionView.swift.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import type { PullStatus, PullView } from '../../api/types';
 import { useApp } from '../../app/model';
@@ -50,10 +51,13 @@ export function CollectionItemSheet({
   openShipAfter?: number;
 }) {
   const app = useApp();
+  const navigate = useNavigate();
   const [pull, setPull] = useState(initial);
   const noun = useCategoryNoun(pull.item.categoryId);
   const [selling, setSelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Sold from here: what it went for, said where the button was. */
+  const [soldFor, setSoldFor] = useState<bigint | null>(null);
   const [showProof, setShowProof] = useState(false);
   const [shipping, setShipping] = useState(false);
   // Reused across retries of the same sale until the server refuses it.
@@ -71,9 +75,11 @@ export function CollectionItemSheet({
     try {
       const res = await api.sell(pull.id, pull.buyback.offerCents, sellKey.current);
       app.applyBalance(cents(res.balanceCents));
-      // The sheet closes and the bottle leaves the shelf: say what happened.
+      // Said here, where the tap was; the shelf behind has closed the gap by the time this is closed.
       announce(`Sold back for ${formatMoney(cents(res.soldForCents))}.`);
-      onClose();
+      setError(null);
+      setPull(res.pull);
+      setSoldFor(cents(res.soldForCents));
     } catch (err) {
       if (err instanceof ApiError && err.isDefiniteRefusal) sellKey.current = newIdempotencyKey('sell');
       // PRICE_CHANGED and the like: show the offer as it is now and let them ask again.
@@ -98,6 +104,12 @@ export function CollectionItemSheet({
       () => {},
     );
   });
+
+  // The tapped button is gone: focus goes to what happened.
+  const soldRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (soldFor !== null) soldRef.current?.focus({ preventScroll: true });
+  }, [soldFor]);
 
   // Esc closes only the topmost sheet.
   const close = useStableCallback(() => {
@@ -166,9 +178,9 @@ export function CollectionItemSheet({
               </p>
             )}
             <div className="item-sheet-actions">
-              <p className="t-footnote tertiary">
+              {soldFor === null && <p className="t-footnote tertiary">
                 Sell back: {SELL_BACK_SCHEDULE} Shipping is {formatMoney(SHIPPING_FEE_CENTS)}.
-              </p>
+              </p>}
               {canAR && (
                 <SecondaryButton loading={arBusy} onClick={() => void viewInAR()}>
                   View in AR
@@ -181,6 +193,16 @@ export function CollectionItemSheet({
             </div>
           </div>
           {/* The two actions, pinned at the bottom of the sheet. */}
+          {soldFor !== null && (
+            <div className="sheet-cta item-sheet-cta item-sheet-sold">
+              <p ref={soldRef} tabIndex={-1}>
+                <strong>Sold back for {formatMoney(soldFor)}</strong>
+                <span>Balance {formatMoney(app.balance)}</span>
+              </p>
+              <PrimaryButton onClick={() => onClose()}>Done</PrimaryButton>
+              <SecondaryButton onClick={() => navigate('/packs')}>Rip a pack</SecondaryButton>
+            </div>
+          )}
           {canShip && (
           <div className="sheet-cta item-sheet-cta">
             <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>

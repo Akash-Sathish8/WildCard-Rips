@@ -2,6 +2,7 @@
  * Switches for parts of the opening that need a product (and legal) decision before they're on
  * for everyone. Read at build time from Vite env:
  *
+ *   VITE_VAULT_LIGHT=0    the vault opens by itself, as before First Light (by hand by default)
  *   VITE_VAULT_SECOND=0   turn off the legendary second vault (on by default)
  *   VITE_VAULT_TELL=1     turn on the tell (off by default)
  *
@@ -15,6 +16,7 @@
  * about, so it stays OFF until Akash decides, after counsel has weighed in.
  */
 export const VaultFlags = {
+  firstLight: import.meta.env.VITE_VAULT_LIGHT !== '0',
   secondVault: import.meta.env.VITE_VAULT_SECOND !== '0',
   tell: import.meta.env.VITE_VAULT_TELL === '1',
   /**

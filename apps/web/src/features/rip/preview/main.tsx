@@ -7,6 +7,7 @@
  *   &rarity=<rarity>   the pull's tier (default: the item's own in that pack)
  *   &freeze=<seconds>  hold the vault opening at that moment (DEMO_FREEZE_AT)
  *   &stage=error|sold|vaulted   as DEMO_RIP_STAGE
+ *   &balance=<cents>  the stand-in balance (default 100000), for many packs in a row
  *   &screen=vault      just the vault (VaultOpeningDemo), no top bar or panel
  *   &photo=<path|url>  show this dev photo for the pull (docs/bottle-images.json `path`, or a full CDN URL)
  *   &finish=steel|bronze|gold|obsidian   the vault's metal on screen=vault (default: the pack's)
@@ -15,7 +16,7 @@
  * the bottle come from the API's catalog (read-only); the purchase, sale and keep are answered
  * here, the way MockAPIClient answers them, with the mock's $1,000 balance.
  */
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '../../../design/base.css';
@@ -89,7 +90,7 @@ async function resolve(): Promise<Pick> {
 
 /** A stand-in server for the rip (MockAPIClient's rules), so the preview never buys anything. */
 function installMock(pick: Pick) {
-  let balance = stage === 'error' ? 0n : 100_000n;
+  let balance = stage === 'error' ? 0n : BigInt(q.get('balance') ?? 100_000);
   const created = frozen ? frozenEpochDate() : new Date();
   const price = BigInt(pick.pack.priceCents);
   const fmv = BigInt(pick.item.fmvCents);
@@ -164,7 +165,11 @@ function installMock(pick: Pick) {
 function Preview() {
   const [pick, setPick] = useState<Pick | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const asked = useRef(false);
   useEffect(() => {
+    // Once: Strict Mode runs this twice, and a second stand-in server never saw the purchase.
+    if (asked.current) return;
+    asked.current = true;
     resolve()
       .then((p) => {
         installMock(p);

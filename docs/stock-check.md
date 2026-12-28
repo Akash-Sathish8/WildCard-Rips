@@ -3,10 +3,21 @@
 Every evening at 6 PM, the Mac reads today's price and stock for every tech, golf, LEGO, makeup and
 wallet product from the store that sells it, and the site follows:
 
-- **Sold out** at the store: the item leaves its packs. It comes back on its own when the store has it.
+- **Sold out** at the store: the item stays in its packs at its last good price and can still be
+  won (decided 2026-12-27). A win of it, or of an item whose stock reading is stale or unverified,
+  triggers a `SOLD_OUT_WIN` alert so ops can buy it from another site and ship it (no wallet credit
+  or substitute). An item an earlier run took out as sold out comes back on the next reprice if it
+  still has a price.
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
   A move over 50% is held for a person (`reprice_held`), not applied.
 - Odds are re-solved so every pack keeps its numbers.
+
+Being sold out is the only one of these that keeps an item in. It still leaves its packs when it has
+no price in the feed (`unpriced`), when its price moved over 50% (`held`), when its reading is over 3
+days old (it drops out of the feed), and when the product is gone for good or its page was removed
+(`tools/catalog/apply_check.py`, `ops pool:remove`: never put back). A sold-out page that shows no
+price is unreadable: the item keeps its last reading, and a feed row without a positive price is
+ignored, so a value is never set to zero.
 
 Fragrances aren't in it (FragranceNet asks every visitor to prove they're human; we asked them for
 a reseller file instead, 2026-12-19). Apple's 9 products aren't read: their prices only change with
@@ -38,7 +49,8 @@ uploaded).
 ## When a store can't be read
 
 - A product its store didn't give (while giving the rest) keeps its last reading for 3 days, then
-  leaves its packs until it's read again.
+  leaves its packs until it's read again. Individual readings 3+ days old also trigger
+  `store_check_stale_products`, and any active win triggers `SOLD_OUT_WIN` for manual sourcing.
 - A store it read less than 70% of is treated as unread for the day (a changed or blocked site), and
   keeps all its readings, however old: emptying a category would be worse than old prices.
 - A store saying more than 40% is sold out isn't believed for stock that day (a misread page).
@@ -50,11 +62,16 @@ uploaded).
   leaves Target for the day. (On 2026-12-19, 30 reads a second apart got us refused for over an hour.)
 - Nordstrom sends a second read within the hour to its block page (`siteclosed.nordstrom.com`). Once
   a day is fine; don't rerun it by hand the same evening.
-- "Sold out" means we can't order it today. A LEGO back-order counts as in stock (LEGO takes the
+- A sold-out Nordstrom page doesn't say which colour is ours. When its colours have different regular
+  prices the read fails (never another colour's price) and the last good reading is carried.
+- "Sold out" means we can't order it from that store today (we buy a win elsewhere). A LEGO back-order counts as in stock (LEGO takes the
   order and ships when it's back); a pre-order or in-store-only item doesn't.
 
 If the check doesn't run for two evenings, or one store goes unread that long, the API emails
-`store_check_stale` (naming the stores) every day until it's read again.
+`store_check_stale` (naming the stores) every day until it's read again. Individual products whose
+readings go stale in an otherwise-fresh store trigger `store_check_stale_products`, and any active
+win or shipment request for a sold-out, stale, or unverified product triggers `SOLD_OUT_WIN` on the
+5-minute tick.
 
 ## Files
 

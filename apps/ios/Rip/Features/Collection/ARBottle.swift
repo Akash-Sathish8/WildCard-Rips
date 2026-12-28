@@ -142,7 +142,8 @@ nonisolated enum ARBottle {
         edge.diffuse.contents = UIColor(red: r + (1 - r) * 0.55, green: g + (1 - g) * 0.55, blue: b + (1 - b) * 0.55, alpha: 1)
         edge.roughness.contents = 0.05
         edge.transparency = 0.45
-        shape.materials = [face, back, edge, edge]
+        // A chamfered SCNShape (.both) has 5 geometry elements: front, back, extruded side, front chamfer, back chamfer.
+        shape.materials = [face, back, edge, edge, edge]
 
         let node = SCNNode(geometry: shape)
         node.name = "bottle"

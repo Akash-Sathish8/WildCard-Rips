@@ -31,6 +31,13 @@
   text-align: center;
   color: var(--text-primary);
 }
+.ship-version {
+  margin: -10px 0 0;
+  text-align: center;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
 .ship-summary {
   display: flex;
   flex-direction: column;
@@ -62,12 +69,6 @@
 .ship-retry {
   min-height: 44px;
   padding: 0 12px;
-}
-.shipments-error {
-  display: grid;
-  justify-items: start;
-  gap: 12px;
-  padding: 16px;
 }
 .ship-fee {
   display: flex;
@@ -191,29 +192,35 @@
   margin: 0;
   padding: 0;
 }
-.shipment-row {
+.shipments-list > .shipment-row {
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
-  padding-top: 15px;
-  padding-bottom: 15px;
-}
-.shipment-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
   gap: 8px;
+  padding: 16px;
 }
-.shipment-head .t-subheadline {
-  font-weight: 600;
+.shipments-list > .shipment-row + .shipment-row {
+  margin-top: 12px;
+}
+.shipments-list > .shipment-row::before {
+  content: none;
 }
 .shipment-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 2px 0;
+  gap: 14px;
 }
-.shipment-item .t-subheadline {
+.shipment-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.shipment-status {
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+}
+.shipment-title {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -223,10 +230,11 @@
 .shipment-thumb {
   flex: none;
   display: grid;
+  grid-template: 100% / 100%;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
   background: #16161a;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   color: rgb(255 255 255 / 0.35);
@@ -235,14 +243,32 @@
 .shipment-thumb img {
   width: 100%;
   height: 100%;
-  padding: 4px 0;
+  padding: 6px 0;
   object-fit: contain;
 }
+/* Getting ready, on its way, delivered: lit as far as it has got. The words above say which. */
+.shipment-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 6px 0 4px;
+}
+.shipment-steps > span {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-pressed);
+}
+.shipment-steps[data-step='1'] > :nth-child(-n + 1),
+.shipment-steps[data-step='2'] > :nth-child(-n + 2),
+.shipment-steps[data-step='3'] > span {
+  background: var(--accent);
+}
+.shipment-number {
+  overflow-wrap: anywhere;
+}
 .shipment-link {
-  align-self: flex-start;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  margin-top: 6px;
+  text-decoration: none;
 }
 
 /* ---------------------------------------------------------------- Address form (a system Form) */

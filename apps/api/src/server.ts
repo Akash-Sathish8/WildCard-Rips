@@ -1,6 +1,6 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { buildApp } from './app';
-import { googleAudiences, list, loadEnv } from './env';
+import { devCodes, googleAudiences, list, loadEnv } from './env';
 import { appleTokenClient, jwtIdentityVerifier } from './identity';
 import {
   cloudflareClientIp,
@@ -11,13 +11,13 @@ import {
   noPayments,
   headerGeoProvider,
   resendEmailSender,
-  SendPacer,
+  resendPacers,
 } from './providers';
 import { fakePayouts, manualPayouts, retryWithdrawalPayouts } from './payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopErrorAlerts, whopPayments, whopPayouts } from './whop';
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
-import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
+import { createJobStepRunner, runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { buyFrom } from './buy-from';
 import { loadCatalogs, productKeysBySku, supplierSkus } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
@@ -27,15 +27,18 @@ import { applyMissedReversals } from './reversal-watch';
 import { watchSentPayouts } from './payout-watch';
 import { watchShipments } from './shipment-watch';
 import { openDatabase, verifyLedger } from './database';
+import { defaultOpsActorEmail } from './ops/commands';
 import { opsRunner } from './ops/run';
-import { RequestMetrics, startMetricsLog, trafficAlerts } from './metrics';
+import { AlertHistory, RequestMetrics, startMetricsLog, trackAlerts, trafficAlerts } from './metrics';
 import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
-// One pace for everything this process sends through Resend: sign-in codes, notices and alerts.
-const resendPacer = new SendPacer(env.RESEND_PER_SECOND);
+// One pace for everything this process sends through Resend, with a share kept for alerts.
+const resendPace = resendPacers(env.RESEND_PER_SECOND);
+const alertHistory = new AlertHistory();
 function alertSink() {
-  return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL, fetch, Date.now, { smsTo: env.ALERT_SMS_EMAIL, pacer: resendPacer }) : consoleAlerts;
+  const base = env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL, fetch, Date.now, { smsTo: env.ALERT_SMS_EMAIL, pacer: resendPace.alerts }) : consoleAlerts;
+  return trackAlerts(base, alertHistory);
 }
 const whop = whopConfigFromEnv(env);
 const { db, close } = await openDatabase(env);
@@ -68,11 +71,13 @@ const activePayments =
 const payouts =
   env.PAYOUTS_PROVIDER === 'whop' ? whopPayouts(whop!, dbPayoutMethodStore(ctx)) : env.PAYOUTS_PROVIDER === 'manual' ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL! }) : fakePayouts;
 
-const email = env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!, fetch, 1_000, resendPacer) : consoleEmailSender((m) => app.log.info(m));
+const email = env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!, fetch, 1_000, resendPace.players) : consoleEmailSender((m) => app.log.info(m));
 
 const metrics = new RequestMetrics();
 startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(ctx.alerts));
 
+// The one admin OPS_SECRET acts as (/ops/run): set here, on the API, never taken from a request.
+const opsActor = defaultOpsActorEmail();
 const app = await buildApp({
   ctx,
   logLevel: env.LOG_LEVEL,
@@ -98,28 +103,24 @@ const app = await buildApp({
       : null,
   appleWebClientId: env.APPLE_WEB_CLIENT_ID,
   sessionSecret: env.SESSION_SECRET,
-  exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
+  exposeDevCodes: devCodes(env),
   whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRET),
   whopAccountId: whop?.accountId,
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
   payoutLinking: env.PAYOUT_LINKING,
   payouts,
   kyc: kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts, whop, ctx }),
-  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, run: opsRunner(env, ctx, email) } : undefined,
+  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, actor: opsActor, run: opsRunner(env, ctx, email, { actor: opsActor, metrics, alertHistory }) } : undefined,
   jobs: env.JOB_SECRET
     ? {
         secret: env.JOB_SECRET,
         tick: async () => {
           // A payment Whop took whose webhook never came: credited here, and ops told (deposit-watch.ts).
-          // First: a slow payout retry (Whop struggling) must not hold up crediting money already taken.
           for (const provider of paymentProviders) await step(`paid-deposit check (${provider.name})`, () => creditMissedDeposits(ctx, provider, app.log));
           // A refund or chargeback Whop made whose webhook never came: taken back here, and ops told (reversal-watch.ts).
           for (const provider of paymentProviders) await step(`refund and dispute check (${provider.name})`, () => applyMissedReversals(ctx, provider, app.log));
           // Many players' cards declined and nobody's paid: the money never arrives (decline-watch.ts).
           await step('declined-deposit check', () => watchDeclines(ctx));
-          await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));
-          // Sent withdrawals, followed to the bank: arrival dates, arrivals, bounces, late ones (payout-watch.ts).
-          await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
           // Shipments nobody has sent: ops hear after a day, then daily (shipment-watch.ts).
           await step('waiting-shipment check', () => watchShipments(ctx, app.log));
           await step('ledger check', () => runDbVerifyTick(ctx, () => verifyLedger(db)));
@@ -127,31 +128,21 @@ const app = await buildApp({
           // Prices, pausing and resuming packs: failing quietly would leave packs off sale.
           await step('pricing', () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) }));
         },
+        lanes: {
+          // Beside the tick, never in it: a slow or stuck payout provider, or a long backlog, used to
+          // hold the ledger check behind it and make the next ticks skip the money watches too.
+          payouts: async () => {
+            await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));
+            // Sent withdrawals, followed to the bank: arrival dates, arrivals, bounces, late ones (payout-watch.ts).
+            await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
+          },
+        },
       }
     : undefined,
 });
 
-/**
- * One part of the jobs tick. Its failure doesn't stop the rest, and is logged; failing three ticks
- * running (15 minutes) tells ops, and again hourly while it keeps failing. These parts are what
- * notice money that hasn't moved: one quietly failing would leave that unnoticed too.
- */
-const stepFailures = new Map<string, number>();
 const watchDeclines = declineWatch();
-async function step(name: string, run: () => Promise<unknown>): Promise<void> {
-  try {
-    await run();
-    stepFailures.delete(name);
-  } catch (err) {
-    const n = (stepFailures.get(name) ?? 0) + 1;
-    stepFailures.set(name, n);
-    app.log.error({ err, step: name, failures: n }, 'job tick step failed');
-    if (n === 3 || (n > 3 && (n - 3) % 12 === 0)) {
-      const message = err instanceof Error ? err.message : String(err);
-      await Promise.resolve(ctx.alerts.send({ severity: 'critical', code: 'JOBS_FAILING', message: `The jobs tick's ${name} has failed ${n} times in a row (every 5 minutes): ${message.slice(0, 300)}`, data: { step: name, failures: n } })).catch(() => undefined);
-    }
-  }
-}
+const step = createJobStepRunner(ctx.alerts, app.log);
 
 const shutdown = async () => {
   await app.close();

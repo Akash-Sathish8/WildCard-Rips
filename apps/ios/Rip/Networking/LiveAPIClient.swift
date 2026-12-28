@@ -50,8 +50,10 @@ final class LiveAPIClient: APIClient {
         return res
     }
 
-    func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {
-        signedIn(try await send("POST", "/auth/email/verify", body: ["email": email, "code": code], authed: false))
+    func verifyEmailAuth(email: String, code: String, password: String?) async throws -> AuthVerifyResponse {
+        var body = ["email": email, "code": code]
+        if let password, !password.isEmpty { body["password"] = password }
+        return signedIn(try await send("POST", "/auth/email/verify", body: body, authed: false))
     }
 
     func startPasswordReset(email: String) async throws -> AuthStartResponse {
@@ -155,11 +157,17 @@ final class LiveAPIClient: APIClient {
     }
 
     func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?) async throws -> PurchaseResponse {
+        try await purchase(packId: packId, expectedPrice: expectedPrice, idempotencyKey: idempotencyKey, volatility: volatility, expectedOddsVersion: expectedOddsVersion, expectedOfferVersion: nil)
+    }
+
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?, expectedOfferVersion: String?) async throws -> PurchaseResponse {
         var body: [String: String] = [:]
         if let expectedPrice { body["expectedPriceCents"] = String(expectedPrice.value) }
         // Classic goes unsent: the same request as before volatility, so older servers accept it.
         if volatility != .classic { body["volatility"] = volatility.rawValue }
         if let expectedOddsVersion { body["expectedOddsVersion"] = expectedOddsVersion }
+        // Unsent when the server gave none (an older server): the same request as before.
+        if let expectedOfferVersion { body["expectedOfferVersion"] = expectedOfferVersion }
         return try await send("POST", "/packs/\(packId)/purchase", body: body, idempotencyKey: idempotencyKey)
     }
 

@@ -1,6 +1,6 @@
 /**
  * OWNER: profile (fairness). Port of apps/ios/Rip/Features/Fairness/PullFairnessSheet.swift: the
- * three checks for one pull, verified in the browser with @rip/fairness once the seed is revealed,
+ * checks for one pull (three for the draw, two more on pulls that recorded the award and odds shown), verified in the browser with @rip/fairness once the seed is revealed,
  * plus the raw proof values (wrapped every 32 characters, with copy buttons).
  *
  * Pull lists (the Collection) come without the pool, and a seed revealed after the list was loaded
@@ -113,6 +113,16 @@ function PullProof({ pull: given }: { pull: PullView }) {
         <VerifyRow ok={report.commitmentMatches} text="Seed matches the hash shown before purchase" />
         <VerifyRow ok={report.hmacMatches === null ? null : report.hmacMatches && report.rollMatches} text={`Draw recomputed: ${f.roll} of ${f.totalWeight}`} />
         <VerifyRow ok={report.winnerMatches} text={`This draw picks this item from ${f.poolSize} in the pool`} />
+        {report.scope === 'award-and-odds' ? (
+          <>
+            <VerifyRow ok={report.awardMatches} text="The item you got is the product drawn" />
+            <VerifyRow ok={report.oddsShownMatch} text={`Drawn from the odds shown for this pull${f.provenance ? ` (revision ${f.provenance.display.revision})` : ''}`} />
+          </>
+        ) : (
+          <div className="ls-row no-icon verify-row pf-incomplete pf-scope" role="note">
+            <span className="verify-text">Older pull: this proof covers the draw only. It did not record the item handed over or the odds shown.</span>
+          </div>
+        )}
         {report.status === 'incomplete' && (
           <div className="ls-row no-icon verify-row pf-incomplete" role="status">
             <span className="verify-text">{failed ? "Couldn't load this pull to re-run the draw." : "This pull's pool isn't loaded, so the draw wasn't re-run."}</span>
@@ -135,12 +145,21 @@ function PullProof({ pull: given }: { pull: PullView }) {
         <ProofRow label="HMAC-SHA256" value={f.hmacHex} />
         <ProofRow label="Draw" value={`${f.roll} mod ${f.totalWeight}`} />
         <ProofRow label="Odds" value={VOLATILITY_LABEL[pull.volatility ?? 'classic']} />
+        {f.provenance && (
+          <>
+            <ProofRow label="Odds version" value={f.provenance.display.oddsVersion} />
+            <ProofRow label="Drawn item" value={f.provenance.source.itemId} />
+            <ProofRow label="Your item" value={f.provenance.award.itemId} />
+            <ProofRow label="Product hash" value={f.provenance.award.product.hash} />
+          </>
+        )}
       </ListSection>
 
       <ListSection header="How it works">
         <p className="ls-row no-icon pf-explainer">
           We publish the server seed&apos;s hash before you buy. Your draw is HMAC-SHA256(server seed, &quot;client seed:nonce&quot;) mod the pool&apos;s total
-          weight, which picks the item. The weights are the odds shown on the pack. Starting a new seed reveals this one so you can confirm the result.
+          weight, which picks the item. Starting a new seed reveals this one so you can re-run the draw. New pulls also
+          record the item you got and the odds version you were shown, and the check compares both. Older pulls prove the draw only.
         </p>
       </ListSection>
     </div>

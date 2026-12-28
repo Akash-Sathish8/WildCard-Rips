@@ -22,6 +22,17 @@ const top = (): Entry => (window.history.state ?? {}) as Entry;
 /** Entries closed from inside this commit, by index, taken off together once it's done. */
 const closing = new Map<string, number>();
 let flushing = false;
+/** Being taken off: the browser does it a moment later, and says so with a popstate. */
+let removing: Promise<void> | null = null;
+
+/**
+ * Runs a Back button once the layers closed just before it have left the history. Tapped sooner, it
+ * read their entry as a page to go back to, and did nothing or left the site (2026-12-28).
+ */
+export function afterLayers(go: () => void): void {
+  if (removing) void removing.then(go);
+  else go();
+}
 
 function scheduleRemoval(id: string, idx: number) {
   closing.set(id, idx);
@@ -40,7 +51,19 @@ function scheduleRemoval(id: string, idx: number) {
       n += 1;
       at -= 1;
     }
-    if (n > 0) window.history.go(-n);
+    if (n === 0) return;
+    const done = (removing = new Promise<void>((resolve) => {
+      const end = () => {
+        window.removeEventListener('popstate', end);
+        clearTimeout(late);
+        if (removing === done) removing = null;
+        resolve();
+      };
+      // Never left waiting: a browser that says nothing.
+      const late = setTimeout(end, 1_000);
+      window.addEventListener('popstate', end);
+    }));
+    window.history.go(-n);
   });
 }
 

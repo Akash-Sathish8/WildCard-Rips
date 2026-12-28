@@ -109,15 +109,30 @@ import UIKit
         #expect(simple.count == 4)
     }
 
-    /// The real pipeline on a real photo: maps → outline → extruded bottle → USDZ, read back.
+    /// The real pipeline on a bottle cutout (dev photo when present, else a synthetic bottle
+    /// silhouette so CI without gitignored dev photos exercises the full maps → USDZ → SCNScene path).
     @Test func buildsALifeSizeBottleFromAPhoto() throws {
-        guard let url = Bundle.main.url(forResource: "chanel-bleu-de-chanel-edp-100", withExtension: "png", subdirectory: "BottlesDev"),
-              let image = UIImage(contentsOfFile: url.path) else {
-            Issue.record("dev photo missing from the Debug bundle")
-            return
+        let image: UIImage
+        if let url = Bundle.main.url(forResource: "chanel-bleu-de-chanel-edp-100", withExtension: "png", subdirectory: "BottlesDev"),
+           let photo = UIImage(contentsOfFile: url.path) {
+            image = photo
+        } else {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = false
+            image = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 260), format: format).image { ctx in
+                let cg = ctx.cgContext
+                cg.setFillColor(UIColor(red: 0.14, green: 0.22, blue: 0.34, alpha: 1).cgColor)
+                // Cap, neck, and body centred with transparent padding on all sides.
+                cg.fill(CGRect(x: 68, y: 20, width: 44, height: 34))
+                cg.fill(CGRect(x: 78, y: 54, width: 24, height: 18))
+                cg.fill(CGRect(x: 34, y: 72, width: 112, height: 168))
+            }
         }
         let maps = try #require(GlassMaps.maps(for: image))
         let node = try #require(ARBottle.node(image: image, maps: maps, heightCm: 13))
+        let shape = try #require(node.geometry as? SCNShape)
+        #expect(shape.materials.count >= 5, "chamfered SCNShape has 5 geometry elements (front, back, side, front/back chamfers)")
         let file = try #require(ARBottle.usdz(node, name: "test-bottle"))
         print("AR_TEST_USDZ \(file.path)")
         let scene = try SCNScene(url: file, options: nil)

@@ -1,12 +1,19 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from '../deploy/src/edge-cache';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { inTransaction, openDb, rawAll } from '@rip/db';
 import { createTestDb, testDatabaseUrl, truncateAll } from '@rip/db/testing';
-import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
+import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, forgetCatalog, intakeItem, type CoreContext } from '@rip/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app';
+import type { Env } from '../src/env';
+import { makeOps } from '../src/ops/commands';
+import { opsRunner } from '../src/ops/run';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -198,6 +205,62 @@ describe('API main flow', () => {
     expect(wallet.json().transactions.map((t: { kind: string }) => t.kind)).toEqual(['buyback', 'pack_purchase', 'deposit']);
   });
 
+  it('fairness: the device seed is taken only for the committed hash, and no server seed leaks before a rotate', async () => {
+    const token = await signIn();
+    const post = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/fairness/client-seed', headers: auth(token), payload });
+    const me = await app.inject({ method: 'GET', url: '/me', headers: auth(token) });
+    const committed = me.json().fairness as { serverSeedHash: string; clientSeed: string; clientSeedSource: string };
+    // A new pair starts on the server's stand-in seed, and says so.
+    expect(committed.clientSeedSource).toBe('server');
+    expect(me.body).not.toContain('serverSeed"');
+    expect(me.body).not.toContain('serverSeedEnc');
+
+    // A seed for some other commitment is refused and changes nothing.
+    const stale = await post({ clientSeed: 'device-seed-1', serverSeedHash: 'a'.repeat(64), onlyIfServerPicked: true });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe('INVALID_STATE');
+    expect((await post({ clientSeed: 'device-seed-1', serverSeedHash: 'not-a-hash' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().fairness).toMatchObject({ clientSeed: committed.clientSeed, clientSeedSource: 'server' });
+
+    const set = await post({ clientSeed: 'device-seed-1', serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toEqual({ serverSeedHash: committed.serverSeedHash, clientSeed: 'device-seed-1', nextNonce: 0, clientSeedSource: 'device' });
+    // A second device launching later does not replace it.
+    const second = await post({ clientSeed: 'device-seed-2', serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true });
+    expect(second.json()).toMatchObject({ clientSeed: 'device-seed-1', clientSeedSource: 'device' });
+    // An app from before this sends only the seed: still accepted.
+    expect((await post({ clientSeed: 'typed_by_hand' })).json()).toMatchObject({ clientSeed: 'typed_by_hand', clientSeedSource: 'device', serverSeedHash: committed.serverSeedHash });
+
+    // Reset: the old seed is revealed, the new pair is sealed and back on a stand-in until the device answers its hash.
+    const rotate = await app.inject({ method: 'POST', url: '/fairness/rotate', headers: auth(token) });
+    const { revealed, next } = rotate.json();
+    expect(revealed.serverSeedHash).toBe(committed.serverSeedHash);
+    expect(createHash('sha256').update(revealed.serverSeed, 'utf8').digest('hex')).toBe(committed.serverSeedHash);
+    expect(next.clientSeedSource).toBe('server');
+    expect(next.serverSeedHash).not.toBe(committed.serverSeedHash);
+    expect(Object.keys(next).sort()).toEqual(['clientSeed', 'clientSeedSource', 'nextNonce', 'serverSeedHash']);
+    expect((await post({ clientSeed: 'device-seed-3', serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true })).statusCode).toBe(409);
+    const reset = await post({ clientSeed: 'device-seed-3', serverSeedHash: next.serverSeedHash, onlyIfServerPicked: true });
+    expect(reset.json()).toEqual({ serverSeedHash: next.serverSeedHash, clientSeed: 'device-seed-3', nextNonce: 0, clientSeedSource: 'device' });
+    expect(reset.body).not.toContain('serverSeed"');
+  });
+
+  it('fairness: concurrent first purchases from an app that sends no seed claim nonces 0..n-1 on one pair', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-first-race' }), payload: { amountCents: '10000' } });
+    const buy = (key: string) => app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': key }), payload: {} });
+    // No /me first: the purchases create the pair. One key is sent twice.
+    const res = await Promise.all([buy('first-race-1'), buy('first-race-2'), buy('first-race-3'), buy('first-race-3')]);
+    expect(res.map((r) => r.statusCode)).toEqual([200, 200, 200, 200]);
+    expect(res[2]!.json().pull.id).toBe(res[3]!.json().pull.id);
+    const proofs = res.slice(0, 3).map((r) => r.json().pull.fairness as { nonce: number; serverSeedHash: string; serverSeed: string | null });
+    expect(proofs.map((f) => f.nonce).sort()).toEqual([0, 1, 2]);
+    expect(new Set(proofs.map((f) => f.serverSeedHash)).size).toBe(1);
+    for (const f of proofs) expect(f.serverSeed).toBeNull();
+    const me = await app.inject({ method: 'GET', url: '/me', headers: auth(token) });
+    expect(me.json().fairness).toMatchObject({ serverSeedHash: proofs[0]!.serverSeedHash, nextNonce: 3, clientSeedSource: 'server' });
+  });
+
   it('vault, pull history and seed rotation reveal', async () => {
     const token = await signIn();
     await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-vault-1' }), payload: { amountCents: '5000' } });
@@ -277,6 +340,65 @@ describe('Whose catalog is the shared one (GET /me catalogShared)', () => {
   });
 });
 
+describe('A signed-in shelf through the edge (launch plan R2), with the real API behind the Worker’s own cache code', () => {
+  /** The Worker's catalog branch (deploy/src/index.ts), one cache slot per key, this API as origin. */
+  function edge() {
+    const copies = new Map<string, Response>();
+    const gate = new RefreshGate();
+    const inFlight = new InFlight<EdgeAnswer>();
+    const calls = { api: 0 };
+    const ask = async (path: string, headers: Headers) => {
+      calls.api++;
+      const res = await app.inject({ method: 'GET', url: path, headers: Object.fromEntries(headers) });
+      return new Response(res.body, { status: res.statusCode, headers: Object.entries(res.headers).map(([k, v]) => [k, String(v)] as [string, string]) });
+    };
+    const get = (path: string, headers: Record<string, string>) => {
+      const h = new Headers({ ...REGION, ...headers });
+      const key = edgeCatalogKey('GET', new URL(`https://api.test${path}`), h, undefined, true);
+      if (!key) return ask(path, h);
+      return serveCatalog(
+        { key, match: async () => copies.get(key)?.clone(), put: async (c) => void copies.set(key, c), ask: () => ask(path, sharedAskHeaders(h, true)), waitUntil: () => undefined, busy: () => new Response(null, { status: 503 }), now: Date.now },
+        gate,
+        inFlight,
+      );
+    };
+    return { get, calls, copies };
+  }
+
+  it('a player reads the shelf without credentials, as the web does once /me says catalogShared, and gets the edge’s copy: HIT, the same catalog they get signed in', async () => {
+    const token = await signIn();
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().catalogShared).toBe(true);
+    const own = (await app.inject({ method: 'GET', url: '/packs', headers: auth(token) })).json();
+    const e = edge();
+    expect((await e.get('/packs', {})).headers.get('x-edge-cache')).toBe('MISS');
+    const shelf = await e.get('/packs', {});
+    expect(shelf.headers.get('x-edge-cache')).toBe('HIT');
+    expect(e.calls.api).toBe(1);
+    expect(await shelf.json()).toEqual(own);
+  });
+
+  it('a read that carries a session (a demo account, an admin, anyone before /me answers) is never the copy and never becomes it', async () => {
+    const tester = await signIn();
+    const testerId = (await app.inject({ method: 'GET', url: '/me', headers: auth(tester) })).json().user.id as string;
+    await handle.db.insert(schema.featureFlagUsers).values({ flag: 'demo_account', userId: testerId, enabled: true });
+    const e = edge();
+    for (const creds of [{ authorization: `Bearer ${tester}` }, { cookie: `rip_session=${tester}` }] as Array<Record<string, string>>) {
+      for (let i = 0; i < 2; i++) {
+        const res = await e.get('/packs', creds);
+        expect([res.status, res.headers.get('x-edge-cache'), res.headers.get('cache-control')]).toEqual([200, null, 'no-store']);
+      }
+    }
+    expect(e.calls.api).toBe(4);
+    expect(e.copies.size).toBe(0);
+    // And the copy made for everyone else is not the demo account's catalog.
+    const demo = (await app.inject({ method: 'GET', url: '/packs', headers: auth(tester) })).json();
+    await e.get('/packs', {});
+    const shared = await (await e.get('/packs', {})).json();
+    expect(shared).not.toEqual(demo);
+    expect((await e.get('/packs', { authorization: `Bearer ${tester}` })).headers.get('x-edge-cache')).toBeNull();
+  });
+});
+
 describe('A purchase refused because the pack moved', () => {
   it('drops the cached pack, so going back to it shows it as it is now', async () => {
     const token = await signIn();
@@ -303,6 +425,65 @@ describe('A purchase refused because the pack moved', () => {
       expect(shelf.find((p) => p.id === packId)!.priceCents).toBe(now);
     } finally {
       await handle.db.update(schema.packs).set({ priceCents: before!.priceCents }).where(eq(schema.packs.id, packId));
+      ctx.catalogCacheMs = undefined;
+    }
+  });
+
+  it('refuses an item value that changed under the same odds, charges nothing, and still serves an app that sends no versions', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-offer-0001' }), payload: { amountCents: '50000' } });
+    const userId = (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id as string;
+    const balance = async () => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents as string;
+    const pulls = async () => (await handle.db.select().from(schema.pulls).where(eq(schema.pulls.userId, userId))).length;
+    const nonces = async () => (await handle.db.select().from(schema.fairnessSeeds).where(eq(schema.fairnessSeeds.userId, userId))).reduce((n, s) => n + s.nextNonce, 0);
+    const classicOf = (detail: { volatilities: { id: string; oddsVersion: string; offerVersion: string }[] }) => detail.volatilities.find((v) => v.id === 'classic')!;
+    const buyWith = (key: string, payload: Record<string, string>) =>
+      app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': key }), payload });
+
+    // Start from the pack as it is, not a copy an earlier test left cached.
+    forgetCatalog(ctx, packId);
+    ctx.catalogCacheMs = 60_000;
+    const [entry] = await handle.db.select().from(schema.poolEntries).where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.status, 'active')));
+    const [item] = await handle.db.select().from(schema.items).where(eq(schema.items.id, entry!.itemId));
+    try {
+      const seen = (await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) })).json();
+      const shown = classicOf(seen);
+      expect(shown.offerVersion).toMatch(/^[0-9a-f]{64}$/);
+      expect(shown.offerVersion).not.toBe(shown.oddsVersion);
+      const shelf = (await app.inject({ method: 'GET', url: '/packs', headers: auth(token) })).json().packs as { id: string; volatilities: { id: string; oddsVersion: string; offerVersion: string }[] }[];
+      expect(classicOf(shelf.find((p) => p.id === packId)!).offerVersion).toBe(shown.offerVersion);
+      const before = { balance: await balance(), pulls: await pulls(), nonces: await nonces() };
+
+      // One item is now shown at a different value; no weight moved.
+      await handle.db.update(schema.items).set({ fmvOverrideCents: item!.fmvCents! + 1n, fmvOverrideReason: 'test', fmvOverrideAt: new Date() }).where(eq(schema.items.id, item!.id));
+      const sent = { expectedPriceCents: seen.priceCents as string, expectedOddsVersion: shown.oddsVersion, expectedOfferVersion: shown.offerVersion };
+      const stale = await buyWith('buy-offer-0001', sent);
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json().error).toMatchObject({ code: 'ODDS_CHANGED', details: { oddsVersion: shown.oddsVersion } });
+      // The same request again is refused again, and nothing was charged, claimed or created.
+      expect((await buyWith('buy-offer-0001', sent)).statusCode).toBe(409);
+      expect({ balance: await balance(), pulls: await pulls(), nonces: await nonces() }).toEqual(before);
+      expect((await buyWith('buy-offer-bad1', { expectedOfferVersion: 'nope' })).statusCode).toBe(400);
+
+      // The refusal dropped the cached pack: going back shows the offer as it is now, and that buys.
+      const fresh = classicOf((await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) })).json());
+      expect(fresh.oddsVersion).toBe(shown.oddsVersion);
+      expect(fresh.offerVersion).toBe(stale.json().error.details.offerVersion);
+      expect(fresh.offerVersion).not.toBe(shown.offerVersion);
+      const ok = await buyWith('buy-offer-0001', { ...sent, expectedOfferVersion: fresh.offerVersion });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json().replayed).toBe(false);
+      const replay = await buyWith('buy-offer-0001', { ...sent, expectedOfferVersion: fresh.offerVersion });
+      expect(replay.json()).toMatchObject({ replayed: true, pull: { id: ok.json().pull.id } });
+      expect({ pulls: await pulls(), nonces: await nonces() }).toEqual({ pulls: before.pulls + 1, nonces: before.nonces + 1 });
+
+      // An older app: no price, no versions. It buys.
+      const legacy = await buyWith('buy-offer-0002', {});
+      expect(legacy.statusCode).toBe(200);
+      expect(await pulls()).toBe(before.pulls + 2);
+      expect(BigInt(await balance())).toBe(BigInt(before.balance) - 2n * BigInt(seen.priceCents as string));
+    } finally {
+      await handle.db.update(schema.items).set({ fmvOverrideCents: item!.fmvOverrideCents, fmvOverrideReason: item!.fmvOverrideReason, fmvOverrideAt: item!.fmvOverrideAt }).where(eq(schema.items.id, item!.id));
       ctx.catalogCacheMs = undefined;
     }
   });
@@ -398,8 +579,11 @@ describe('API errors and guards', () => {
     const wrong = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: '000000' } });
     expect(wrong.statusCode).toBe(401);
     for (let i = 0; i < 4; i++) await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD } });
+    // A sixth in the window is answered like the rest (so it says nothing about the email) and issues no code.
     const limited = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD } });
-    expect(limited.statusCode).toBe(429);
+    expect(limited.statusCode).toBe(200);
+    expect(limited.json().devCode).toBeUndefined();
+    expect(await handle.db.select().from(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, email))).toHaveLength(5);
   });
 
   it('logout revokes the token', async () => {
@@ -519,7 +703,7 @@ describe('ops', () => {
   it('takes a price feed over the 64 KB the other routes allow', async () => {
     const secret = 's'.repeat(32);
     let got = 0;
-    const opsApp = await buildApp({ ...appDeps, ops: { secret, run: async (_c, _a, files) => ((got = files['feed.csv']!.length), { ok: true, output: '' }) } });
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, actor: 'admin@rip.local', run: async (_c, _a, files) => ((got = files['feed.csv']!.length), { ok: true, output: '' }) } });
     try {
       const payload = { command: 'reprice', args: ['--feed', 'feed.csv'], files: { 'feed.csv': 'x'.repeat(200_000) } };
       const res = await opsApp.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload });
@@ -528,6 +712,290 @@ describe('ops', () => {
       expect((await opsApp.inject({ method: 'POST', url: '/auth/email/start', payload, headers: REGION })).statusCode).toBe(413);
     } finally {
       await opsApp.close();
+    }
+  });
+
+  it('contains remote ops file arguments to declared uploads and preserves local CLI reads', async () => {
+    const secret = 's'.repeat(32);
+    const adminEmail = `ops-admin-${randomUUID()}@test.local`;
+    await signIn(adminEmail);
+    await handle.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.email, adminEmail));
+
+    const fixtureDir = await mkdtemp(join(tmpdir(), 'ops-fixture-'));
+    const outsideInvites = join(fixtureDir, 'outside-invites.txt');
+    const outsideFeed = join(fixtureDir, 'outside-feed.csv');
+    const outsideKeys = join(fixtureDir, 'outside-keys.txt');
+    const outsideEmail = `outside-${randomUUID()}@test.local`;
+    const validFeedCsv = 'product_key,retail_cents,cost_cents,in_stock,source,as_of\n';
+    await writeFile(outsideInvites, `${outsideEmail}\n`);
+    await writeFile(outsideFeed, validFeedCsv);
+    await writeFile(outsideKeys, 'nonexistent-key\n');
+
+    const env = { NODE_ENV: 'test' } as Env;
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, actor: adminEmail, run: opsRunner(env, ctx, undefined, { actor: adminEmail }) } });
+    const post = (payload: Record<string, unknown>) =>
+      opsApp.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload });
+
+    try {
+      // Malformed files payloads are rejected at the HTTP boundary.
+      for (const badFiles of ['nope', ['a.txt'], { 'a.txt': 123 }, null]) {
+        const res = await post({ command: 'invite:import', args: ['a.txt'], files: badFiles, actor: adminEmail });
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error.code).toBe('VALIDATION');
+      }
+
+      // Unmatched local paths are rejected before reading or dispatching.
+      const unuploadedInvite = await post({ command: 'invite:import', args: [outsideInvites], files: {}, actor: adminEmail });
+      expect(unuploadedInvite.statusCode).toBe(200);
+      expect(unuploadedInvite.json().ok).toBe(false);
+      const [leak] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, outsideEmail));
+      expect(leak).toBeUndefined();
+
+      const unuploadedFeed = await post({ command: 'reprice', args: ['--feed', outsideFeed, '--dry-run'], files: {}, actor: adminEmail });
+      expect(unuploadedFeed.json().ok).toBe(false);
+
+      const unuploadedSkuFeed = await post({ command: 'reprice', args: ['--sku-feed', outsideFeed, '--dry-run'], files: {}, actor: adminEmail });
+      expect(unuploadedSkuFeed.json().ok).toBe(false);
+
+      const unuploadedKeys = await post({ command: 'pool:remove', args: ['--keys', outsideKeys, 'test reason'], files: {}, actor: adminEmail });
+      expect(unuploadedKeys.json().ok).toBe(false);
+
+      // Unexpected files on non-file and file commands are rejected.
+      const extraOnNonFile = await post({ command: 'stats', args: [], files: { 'extra.txt': 'hi' }, actor: adminEmail });
+      expect(extraOnNonFile.json().ok).toBe(false);
+
+      const extraOnFile = await post({
+        command: 'invite:import',
+        args: ['list.txt'],
+        files: { 'list.txt': `extra-${randomUUID()}@test.local\n`, 'other.txt': 'unused' },
+        actor: adminEmail,
+      });
+      expect(extraOnFile.json().ok).toBe(false);
+
+      // Duplicate/conflicting file flags and invalid upload names are rejected.
+      const conflictingFlags = await post({
+        command: 'reprice',
+        args: ['--feed', 'a.csv', '--sku-feed', 'b.csv', '--dry-run'],
+        files: { 'a.csv': 'product_key,retail_cents\n', 'b.csv': 'sku,price\n' },
+        actor: adminEmail,
+      });
+      expect(conflictingFlags.json().ok).toBe(false);
+
+      const duplicateFeed = await post({
+        command: 'reprice',
+        args: ['--feed', 'a.csv', '--feed', 'b.csv', '--dry-run'],
+        files: { 'a.csv': 'product_key,retail_cents\n', 'b.csv': 'product_key,retail_cents\n' },
+        actor: adminEmail,
+      });
+      expect(duplicateFeed.json().ok).toBe(false);
+
+      const duplicateKeys = await post({
+        command: 'pool:remove',
+        args: ['--keys', 'a.txt', '--keys', 'b.txt', 'reason'],
+        files: { 'a.txt': 'k1\n', 'b.txt': 'k2\n' },
+        actor: adminEmail,
+      });
+      expect(duplicateKeys.json().ok).toBe(false);
+
+      for (const badName of ['..', '.', 'dir/..', 'dir/', 'bad\0name']) {
+        const res = await post({ command: 'invite:import', args: [badName], files: { [badName]: 'ok@test.local\n' }, actor: adminEmail });
+        expect(res.json().ok).toBe(false);
+      }
+
+      // Valid uploads work for invite:import, reprice, and pool:remove.
+      const uploadedEmail = `uploaded-${randomUUID()}@test.local`;
+      const okInvite = await post({
+        command: 'invite:import',
+        args: ['sub/invites.txt'],
+        files: { 'sub/invites.txt': `${uploadedEmail}\n` },
+        actor: adminEmail,
+      });
+      expect(okInvite.json().ok).toBe(true);
+      const [invited] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, uploadedEmail));
+      expect(invited?.invitedBy).toBe('import:invites.txt');
+
+      const okReprice = await post({
+        command: 'reprice',
+        args: ['--feed', 'feeds/today.csv', '--dry-run'],
+        files: { 'feeds/today.csv': validFeedCsv },
+        actor: adminEmail,
+      });
+      expect(okReprice.json().ok).toBe(true);
+
+      const okRemove = await post({
+        command: 'pool:remove',
+        args: ['--keys', 'keys.txt', 'keys.txt'],
+        files: { 'keys.txt': 'no-such-product-key\n' },
+        actor: adminEmail,
+      });
+      expect(okRemove.json().ok).toBe(true);
+
+      // Temp upload dir is cleaned up even when a handler throws.
+      const beforeTmp = new Set((await readdir(tmpdir())).filter((n) => n.startsWith('ops-')));
+      const errRun = await post({
+        command: 'invite:import',
+        args: ['empty.txt'],
+        files: { 'empty.txt': 'not-an-email\n' },
+        actor: adminEmail,
+      });
+      expect(errRun.json().ok).toBe(false);
+      const afterTmp = (await readdir(tmpdir())).filter((n) => n.startsWith('ops-') && !beforeTmp.has(n));
+      expect(afterTmp).toEqual([]);
+
+      // Local CLI (makeOps directly) still reads local files on disk.
+      const out: string[] = [];
+      const localOps = makeOps(env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, adminEmail);
+      await localOps['invite:import']!([outsideInvites]);
+      const [localInvited] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, outsideEmail));
+      expect(localInvited?.invitedBy).toBe('import:outside-invites.txt');
+    } finally {
+      await opsApp.close();
+      await rm(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects bad uploads without dispatching and guards file reads to declared slots only', async () => {
+    const fixtureDir = await mkdtemp(join(tmpdir(), 'ops-guard-'));
+    const outsideFile = join(fixtureDir, 'outside.txt');
+    await writeFile(outsideFile, 'synthetic-outside-content\n');
+
+    let dispatched = 0;
+    let receivedArgs: string[] = [];
+    let outsideReadError = '';
+    const runner = opsRunner({ NODE_ENV: 'test' } as Env, ctx, undefined, {
+      makeCommands: (_env, _ctx, _io, _actor, _email, opts) => ({
+        stats: async (args) => {
+          dispatched++;
+          receivedArgs = args;
+        },
+        'invite:import': async (args) => {
+          dispatched++;
+          receivedArgs = args;
+          try {
+            await opts!.readTextFile!(outsideFile);
+          } catch (err) {
+            outsideReadError = err instanceof Error ? err.message : String(err);
+          }
+          expect(await opts!.readTextFile!(args[0]!)).toBe('a@test.local\n');
+        },
+        reprice: async (args) => {
+          dispatched++;
+          receivedArgs = args;
+        },
+        'pool:remove': async (args) => {
+          dispatched++;
+          receivedArgs = args;
+        },
+      }),
+    });
+
+    try {
+      // Every invalid request is rejected before the handler runs.
+      expect((await runner('invite:import', [outsideFile], {})).ok).toBe(false);
+      expect((await runner('invite:import', ['a.txt'], { 'a.txt': 'x', 'b.txt': 'y' })).ok).toBe(false);
+      expect((await runner('stats', [], { 'a.txt': 'x' })).ok).toBe(false);
+      expect((await runner('reprice', ['--feed', 'a.csv', '--sku-feed', 'b.csv'], { 'a.csv': '1', 'b.csv': '2' })).ok).toBe(false);
+      expect((await runner('reprice', ['--feed=a.csv'], { 'a.csv': '1' })).ok).toBe(false);
+      expect((await runner('pool:remove', ['--keys', 'a.txt', '--keys', 'b.txt', 'why'], { 'a.txt': '1', 'b.txt': '2' })).ok).toBe(false);
+      expect((await runner('invite:import', ['../..'], { '../..': 'x' })).ok).toBe(false);
+      expect(dispatched).toBe(0);
+
+      // Only the declared file slot is rewritten; matching non-file args stay untouched.
+      const removeRes = await runner('pool:remove', ['--keys', 'keys.txt', 'keys.txt'], { 'keys.txt': 'k1\n' });
+      expect(removeRes.ok).toBe(true);
+      expect(dispatched).toBe(1);
+      expect(receivedArgs[0]).toBe('--keys');
+      expect(receivedArgs[1]).not.toBe('keys.txt');
+      expect(receivedArgs[2]).toBe('keys.txt');
+
+      // Guarded readTextFile allows only the uploaded temp file and refuses paths outside it.
+      const importRes = await runner('invite:import', ['list.txt'], { 'list.txt': 'a@test.local\n' });
+      expect(importRes.ok).toBe(true);
+      expect(outsideReadError).toMatch(/outside ops uploads/i);
+    } finally {
+      await rm(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  it('audits remote ops as the admin the secret acts as, never one the caller names', async () => {
+    const secret = 's'.repeat(32);
+    const makeAdmin = async (label: string) => {
+      const email = `ops-${label}-${randomUUID()}@test.local`;
+      await signIn(email);
+      const [u] = await handle.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.email, email)).returning({ id: schema.users.id });
+      return { email, id: u!.id };
+    };
+    const bound = await makeAdmin('bound');
+    const other = await makeAdmin('other');
+    const flag = `test-switch-${randomUUID()}`;
+    const env = { NODE_ENV: 'test' } as Env;
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, actor: bound.email, run: opsRunner(env, ctx, undefined, { actor: bound.email }) } });
+    const post = (payload: Record<string, unknown>, headers: Record<string, string> = { 'x-ops-secret': secret }) =>
+      opsApp.inject({ method: 'POST', url: '/ops/run', headers, payload });
+    const audits = () =>
+      handle.db
+        .select({ actorUserId: schema.auditLog.actorUserId, actorType: schema.auditLog.actorType, after: schema.auditLog.after })
+        .from(schema.auditLog)
+        .where(and(eq(schema.auditLog.action, 'ops.flag_set'), eq(schema.auditLog.entityId, `${flag}@US`)))
+        .orderBy(schema.auditLog.id);
+    const flagRow = async () => (await handle.db.select().from(schema.featureFlags).where(eq(schema.featureFlags.flag, flag)))[0];
+
+    try {
+      // Naming another real admin (or anything that isn't the bound one) runs nothing and writes nothing.
+      for (const actor of [other.email, other.email.toUpperCase(), `nobody-${randomUUID()}@test.local`, '', 7, { email: bound.email }, [bound.email]]) {
+        const res = await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor });
+        expect(res.statusCode).toBe(403);
+        expect(res.json()).toMatchObject({ ok: false, output: '' });
+        expect(res.json().error).toContain(bound.email);
+      }
+      expect(await flagRow()).toBeUndefined();
+      expect(await audits()).toEqual([]);
+      // A refused command doesn't leave the route busy, and a read-only one is refused the same way.
+      expect((await post({ command: 'flag:list', args: [], actor: other.email })).statusCode).toBe(403);
+
+      // The emergency switch with no actor at all (the new CLI, the runbook's curl without one).
+      const off = await post({ command: 'flag:set', args: [flag, 'US', 'off'] });
+      expect(off.statusCode).toBe(200);
+      expect(off.json().ok).toBe(true);
+      expect((await flagRow())?.enabled).toBe(false);
+
+      // An older CLI that still sends the bound admin's own name, in any letter case.
+      const on = await post({ command: 'flag:set', args: [flag, 'US', 'on'], actor: ` ${bound.email.toUpperCase()} ` });
+      expect(on.statusCode).toBe(200);
+      expect(on.json().ok).toBe(true);
+      expect((await flagRow())?.enabled).toBe(true);
+      expect((await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor: null })).json().ok).toBe(true);
+
+      // Every row names the bound admin, never the other one.
+      const rows = await audits();
+      expect(rows.map((r) => r.after)).toEqual(['off', 'on', 'off']);
+      for (const r of rows) expect(r).toMatchObject({ actorUserId: bound.id, actorType: 'admin' });
+      const byOther = await handle.db.select({ id: schema.auditLog.id }).from(schema.auditLog).where(and(eq(schema.auditLog.actorUserId, other.id), sql`${schema.auditLog.action} like 'ops.%'`));
+      expect(byOther).toEqual([]);
+
+      // The runner has no per-call actor to pass: a fourth argument changes nothing.
+      const runner = opsRunner(env, ctx, undefined, { actor: bound.email }) as unknown as (c: string, a: string[], f: Record<string, string>, actor?: string) => Promise<{ ok: boolean }>;
+      expect((await runner('flag:set', [flag, 'US', 'on'], {}, other.email)).ok).toBe(true);
+      expect((await audits()).at(-1)).toMatchObject({ actorUserId: bound.id, after: 'on' });
+
+      // No secret, or a wrong one: still no route, whoever is named.
+      expect((await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor: bound.email }, {})).statusCode).toBe(404);
+      expect((await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor: bound.email }, { 'x-ops-secret': 'w'.repeat(32) })).statusCode).toBe(404);
+      expect((await flagRow())?.enabled).toBe(true);
+    } finally {
+      await opsApp.close();
+    }
+
+    // The bound identity must itself be an admin: one that isn't changes nothing.
+    await handle.db.update(schema.users).set({ role: 'user' }).where(eq(schema.users.id, bound.id));
+    const demoted = await buildApp({ ...appDeps, ops: { secret, actor: bound.email, run: opsRunner(env, ctx, undefined, { actor: bound.email }) } });
+    try {
+      const res = await demoted.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload: { command: 'flag:set', args: [flag, 'US', 'off'] } });
+      expect(res.json().ok).toBe(false);
+      expect(res.json().error).toMatch(/not an admin/);
+      expect((await flagRow())?.enabled).toBe(true);
+    } finally {
+      await demoted.close();
     }
   });
 });

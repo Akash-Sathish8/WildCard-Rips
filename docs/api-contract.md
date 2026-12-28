@@ -53,6 +53,10 @@ interface FairnessState {
   serverSeedHash: string;      // sha256 hex of the active server seed
   clientSeed: string;
   nextNonce: number;
+  // Who picked clientSeed. 'server': the random stand-in every new pair starts with (apps that
+  // never send a seed draw with it). 'device': sent by the player's side for this pair's hash.
+  // On GET /me, POST /fairness/client-seed and rotate's `next`; not on a pack page's copy.
+  clientSeedSource?: 'device' | 'server';
 }
 
 interface FairnessProof {
@@ -76,7 +80,36 @@ interface FairnessProof {
   // The pool entry the draw landed on (poolSnapshot[selectedIndex].itemId). Packs draw with
   // replacement, so the pull's own item is a new unit of it with a different id.
   selectedItemId: string;
+  // The unit the buyer received (the pull's item).
+  awardedItemId: string;
+  // 'award-and-odds' when the pull recorded `provenance`. 'draw' for pulls made before that:
+  // their proof shows the draw was fair and which pool unit it picked, and nothing more.
+  scope: 'draw' | 'award-and-odds';
+  // Written once, in the purchase transaction, and never changed. Null on older pulls. The
+  // verifier adds two checks from it, each on its own: the unit awarded is the product drawn
+  // (source.itemId is the recomputed winner, award.itemId is awardedItemId, and the two product
+  // hashes are equal), and the pool drawn from is the odds revision shown (sha256 of the pool's
+  // itemId:weight lines equals display.oddsVersion and display.revisionOddsVersion, and the
+  // versions the app sent with the purchase, when it sent any, equal the ones recorded).
+  provenance: {
+    v: 1;
+    source: { entryId: string; itemId: string; product: ProvenanceProduct };
+    award: { itemId: string; product: ProvenanceProduct };
+    display: {
+      revisionId: string;          // the pack's odds revision in force at the pull
+      revision: number;
+      oddsVersion: string;         // of the level drawn, worked out by the server at the draw
+      offerVersion: string;
+      acceptedOddsVersion: string | null;   // what the app sent with the purchase; null if none
+      acceptedOfferVersion: string | null;
+      revisionOddsVersion: string | null;   // read from the stored revision for the level drawn
+    };
+  } | null;
 }
+
+// product.hash = sha256_hex("product-v1\n" + JSON of { attributes, categoryId, productKey, title }
+// with object keys sorted). Two units with the same hash are the same product.
+interface ProvenanceProduct { categoryId: string; productKey: string | null; title: string; hash: string }
 
 type PullStatus = 'revealed' | 'vaulted' | 'sold' | 'ship_requested' | 'shipped';
 
@@ -156,6 +189,7 @@ interface PackSummary {
     id: Volatility; label: string; available: boolean;   // available false until that level is solved for the pool
     evRatioBps: number; chanceAtLeastPricePpm: number;
     oddsVersion: string | null;  // sha256 hex of the level's `itemId:weight\n` lines in ascending itemId order; null when not offered
+    offerVersion: string | null; // sha256 hex of `offer-v1\nprice:<priceCents>\n` then the level's `itemId:weight:fmvCents\n` lines in the same order (empty value when unpriced): everything shown, not only the odds; null when not offered
   }[];
 }
 
@@ -177,6 +211,39 @@ interface PackDetail extends PackSummary {
 }
 ```
 
+### Odds history
+
+No endpoint: this is the database record behind the odds above. `pack_odds_revisions` holds one row
+each time what a pack offers changes (a rebalance, a pool or weight edit, an item taken out or put
+back, a price or payout-target change, a pause or resume), written in the same transaction as the
+change, so a change that rolls back leaves no row and a repeat that changes nothing adds none. Rows
+are never updated or deleted, and a revision nobody bought is kept like any other.
+
+```ts
+{
+  packId: string; revision: number;            // 1, 2, 3, … per pack; in force from createdAt until the next one
+  status: 'draft' | 'active' | 'paused' | 'archived';   // only 'active' revisions were on sale
+  priceCents: string; targetEvBps: number; evBandLowBps: number; evBandHighBps: number; classicShape: string;
+  oddsVersions: Record<Volatility, string | null>;      // the `oddsVersion` each level showed
+  entries: {                                   // the active pool, ascending itemId
+    entryId: string; itemId: string;
+    weight: number; weightSteady: number | null; weightWild: number | null;
+    fmvCents: string | null; fmvSource: string | null;  // the value shown, and where it came from
+    categoryId: string; title: string; attributes: unknown; photos: unknown; photoCredit: string | null;
+  }[];
+  cause: string;                               // 'pack.rebalanced', 'pool.weights_changed', 'purchase', …
+  createdAt: string;
+}
+```
+
+A level's odds for a revision are its entries with that level's weight: chance = weight / total
+weight, and `[{ entryId, itemId, weight }]` is the pool a draw at that level used
+(`pulls.pool_snapshot_hash`). `pulls.odds_revision_id` names the revision a pull was bought from.
+History starts when the table was added: earlier offers are not reconstructed, and pulls from
+before it have no revision (their own pool snapshot still verifies them). A pack already on sale
+gets its first revision at its next change or purchase. Changes made outside a rebalance, a pool
+edit or a purchase (a manual price override, a title or photo edit) are recorded at the next of those.
+
 ### Fragrance item cards
 
 Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"` sends:
@@ -195,7 +262,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | Method | Path | Body | Response |
 |---|---|---|---|
 | POST | `/auth/email/start` | `{ email, password }` | `{ ok: true, devCode?: string }`, the same for every email (`devCode` only when `EMAIL_PROVIDER=console`, not production, and a code was sent). See Email and password. |
-| POST | `/auth/email/verify` | `{ email, code }` | `{ token, user: User }` (web: `{ user }` + session cookie). `401 WRONG_PASSWORD` when the code is right but the password typed with it wasn't. `403 INVITE_REQUIRED` for a new account while invite-only. |
+| POST | `/auth/email/verify` | `{ email, code, password? }` | `{ token, user: User }` (web: `{ user }` + session cookie). `401 WRONG_PASSWORD` when the code is right but the password typed with it wasn't. `password` is the one the code was asked for with. An email with no password yet (a new account, or one made with Apple or Google) gets its password saved only when `password` matches the one the entered code was asked for with: a different one is `401 WRONG_PASSWORD` and ends the email's codes, and without `password` (older apps) the code signs in and no password is saved. `403 INVITE_REQUIRED` for a new account while invite-only. |
 | POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
@@ -215,7 +282,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/categories` | none | `{ categories: CategoryManifest[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
-| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and odds version; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`) when the price or that level's odds moved since the app showed them) | `{ pull: PullView, balanceCents, replayed: boolean }` |
+| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion?, expectedOfferVersion? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and versions; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`, `details.offerVersion`) when the price, that level's odds, or an item value shown beside them moved since the app showed them, with nothing charged; each expected field is checked only when sent, so apps that send none still buy) | `{ pull: PullView, balanceCents, replayed: boolean }` |
 | GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
 | GET | `/pulls/:id` | none | `PullView` |
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |
@@ -223,8 +290,9 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/vault?include=pool` | none | `{ items: PullView[], totalValueCents }` (status `revealed` or `vaulted`; `poolSnapshot` only with `include=pool`) |
 | GET | `/pulls/:id/ship-quote` | none | `{ quote: { pullId, valueCents, feeCents, address: { recipientName, line1, line2, city, region, postalCode } \| null, blockedReason: 'ADDRESS_REQUIRED' \| 'SHIP_REGION_BLOCKED' \| null, blockedMessage: string \| null, hazmat: boolean } }` (`blockedMessage`: the category's reason, e.g. "Fragrance ships by ground only"; `hazmat`: ground shipping only) |
 | POST | `/pulls/:id/ship` | `{ expectedFeeCents? }` + `Idempotency-Key` | `{ shipment: Shipment, pull: PullView, balanceCents }`. See Shipping. |
-| GET | `/shipments` | none | `{ shipments: Shipment[] }` newest first |
-| GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt, detail: { packName?, itemTitle?, pullId?, shipmentId?, depositId?, withdrawalId? } }[], withdrawableCents, unplayedCents, clearingCents, clearsAt: string \| null, kycStatus, withdrawalsEnabled: boolean, depositsEnabled: boolean, depositMethods: ['card'] \| [], payoutMode, payoutAccount: { label } \| null, kycMode, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). `payoutMode`: how withdrawals are paid (`whop` = to the bank saved in the app, sent at once; `manual` = bank transfer by ops). `kycMode`: who checks IDs (`whop` = Whop's hosted page, `manual` = by email, `fake`). While `kycStatus` is `pending` with `whop`, this reads the check back from Whop (at most once a minute per player), so a player back from Whop's page sees the result. See Withdrawals. |
+| GET | `/shipments?limit=&cursor=` | none | `{ shipments: Shipment[], nextCursor: string \| null }` newest first. `limit` 1 to 100; without it, the newest 1,000. Pass `nextCursor` back as `cursor` for the next page; null on the last one. A `cursor` that isn't one of the caller's shipments is `400 VALIDATION`. |
+| GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt, detail: { packName?, itemTitle?, pullId?, shipmentId?, depositId?, withdrawalId? } }[], nextCursor: string \| null, withdrawableCents, unplayedCents, clearingCents, clearsAt: string \| null, kycStatus, withdrawalsEnabled: boolean, depositsEnabled: boolean, depositMethods: ['card'] \| [], payoutMode, payoutAccount: { label } \| null, kycMode, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). `payoutMode`: how withdrawals are paid (`whop` = to the bank saved in the app, sent at once; `manual` = bank transfer by ops). `kycMode`: who checks IDs (`whop` = Whop's hosted page, `manual` = by email, `fake`). While `kycStatus` is `pending` with `whop`, this reads the check back from Whop (at most once a minute per player), so a player back from Whop's page sees the result. `transactions` is the newest 50; `nextCursor` continues them in `GET /wallet/transactions` (null: there are no more). `withdrawals` is the latest 20, plus any older one a listed transaction points at. See Withdrawals. |
+| GET | `/wallet/transactions?limit=&cursor=` | none | `{ transactions, withdrawals: Withdrawal[], nextCursor: string \| null }`: activity as in `GET /wallet`, newest first, and the withdrawals those rows point at. `limit` 1 to 100, default 50. Start from `GET /wallet`'s `nextCursor`, or without `cursor` from the newest. A `cursor` that isn't one of the caller's transactions is `400 VALIDATION`. |
 | POST | `/wallet/withdrawals` | `{ amountCents }` + `Idempotency-Key` | `{ withdrawal: Withdrawal, balanceCents }`. With Whop payouts it is paid before the answer (`status: 'paid'`), or `rejected` (Whop refused it; the money is back in the balance), or still `requested` (retried by the server). `451 FEATURE_DISABLED` while switched off, `403 KYC_REQUIRED`, `409 PAYOUT_ACCOUNT_REQUIRED` with no bank saved, `400 VALIDATION` under $10, `402 INSUFFICIENT_FUNDS` over `withdrawableCents` |
 | GET | `/wallet/withdrawals/quote?amountCents=` | none | `{ quote: { amountCents, feeCents, receiveCents } \| null }`: Whop's transfer fee for that amount (it comes out of the amount) and what reaches the bank. Null without Whop payouts or a saved bank. |
 | POST | `/me/identity/session` | none | `{ status: 'verified' \| 'pending' \| 'rejected', verificationUrl: string \| null }`. Starts or re-checks the ID check (`KYC_PROVIDER`, see `kycMode`) on the legal name, birthday and address: `whop` returns `pending` with `verificationUrl`, Whop's page (ID, selfie, SSN), and records the result from Whop's `identity_profile.updated` webhook; `manual` alerts ops, who check the ID by email. `409 IDENTITY_DETAILS_REQUIRED` with `details.missing` (any of `name`, `birthday`, `address`) until `PUT /me/profile` and `PUT /me/address` are saved. A `rejected` check stays rejected (ops reopen it). `451 FEATURE_DISABLED` while withdrawals are off. |
@@ -233,8 +301,8 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/me/payout-account/link` | | `{ url }`: manual payouts only: a `mailto:` link for sending bank details to support. `403 KYC_REQUIRED` before the ID check; `409 INVALID_STATE` with Whop payouts (save the bank in the app). |
 | POST | `/wallet/deposit` | `{ amountCents }` + `Idempotency-Key` | `{ deposit: { id, status, amountCents, method }, checkoutUrl: string \| null, checkoutId?: string, balanceCents }`. $10 to $10,000. The fake provider settles instantly (`checkoutUrl` null). Whop returns `pending` plus a checkout for exactly that amount (sales tax added on top where it applies): `checkoutId` for the web's embedded checkout, `checkoutUrl` for the hosted page (iOS). When it's done Whop sends the browser to `WHOP_RETURN_URL_WEB` / `WHOP_RETURN_URL` with `status=succeeded\|failed\|canceled`. Only Whop's `payment.succeeded` webhook credits the deposit, once, on the pre-tax subtotal. Repeating the request with the same key returns the same deposit and checkout. `451 FEATURE_DISABLED` while deposits are closed (`depositsEnabled: false`). First deposit: until one has gone through, `409 IDENTITY_DETAILS_REQUIRED` with `details.missing` (any of `name`, `birthday`, `address`) while the legal name, birthday or home address is missing, and no deposit is made; the app saves them (`PUT /me/profile`, `PUT /me/address`) and repeats the request with the same key. A blocked region gets `451` first. |
 | GET | `/wallet/deposits/:id` | none | `{ deposit: { id, status, amountCents }, balanceCents }` (the caller's own deposits only; the app checks this after paying until `status` is `succeeded`) |
-| POST | `/fairness/client-seed` | `{ clientSeed }` | `FairnessState`. Racing a rotate from another device, it applies to the new active seed. |
-| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }` (the new pair gets a fresh random client seed); `409 INVALID_STATE` when another rotate for the same user committed while this one waited (refetch `/me` and the pulls) |
+| POST | `/fairness/client-seed` | `{ clientSeed, serverSeedHash?, onlyIfServerPicked? }` | `FairnessState` with `clientSeedSource: 'device'`. `serverSeedHash` is the commitment the device was shown: the seed is taken only for that pair, else `409 INVALID_STATE` (refetch `/me`). `onlyIfServerPicked: true` (the app's automatic seed for a new pair) leaves a seed the player's side already set in place and returns it. Without `serverSeedHash` (apps from before 2026-12-27), it applies to whichever pair is active, including a new one after a rotate from another device. |
+| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }` (the new pair starts on a random stand-in client seed the server picked, `clientSeedSource: 'server'`; the app then sends its own for `next.serverSeedHash`); `409 INVALID_STATE` when another rotate for the same user committed while this one waited (refetch `/me` and the pulls) |
 
 ```ts
 interface User {
@@ -280,7 +348,7 @@ interface Address {
 - Email sign-in is a password, then a 6-digit code sent to the inbox. `/auth/email/start` answers `{ ok: true }` for every email, so it never says whether an account exists, needs an invite, or the password was right. The inbox gets the code, or an "invite-only for now" note (no account, no invite).
 - An account with a password must match it. The password is checked at start but reported only at verify, once the right code proves the inbox: `401 WRONG_PASSWORD`, and that code is used up (try again from start).
 - A password under 8 characters is refused at start for every email (`400 VALIDATION`). A new email (or an Apple/Google account with no password yet) chooses its password there; it is saved, hashed with argon2id, only when the code is verified, and the account itself is created then too.
-- Limits: 5 codes per address per 15 minutes (every start issues one), 10 starts per address per IP and 20 password checks per address from any IP per 15 minutes (`429 RATE_LIMITED`). Per-IP limits count an IPv6 client by its /64.
+- Limits: 10 starts per address per IP per 15 minutes (`429 RATE_LIMITED`); per-IP limits count an IPv6 client by its /64. No limit is keyed on the address alone, so a stranger can't lock its owner out. Codes per address per 15 minutes: 5 for starts with the right password and, separately, 5 for starts with a wrong one; 5 reset codes. Past that a start answers `200 { ok: true }` like any other and sends nothing, except that the right-password and reset budgets send a new code when none sent so far can still be entered, up to 10.
 - **No lockout** (since 2026-12-17: a stranger who knew an email could lock its player out). Each code takes 5 tries. At 20 wrong guesses for one address within 24 hours (sign-in and reset codes together) the team gets an `AUTH_CODE_GUESSING` warning; codes keep working.
 - **Forgot password**: `/auth/password/reset/start` emails an 8-digit reset code (same 10-minute life, same per-address and per-IP limits) to an existing, unblocked account, and answers `{ ok: true }` either way. `/auth/password/reset/finish` checks it (5 attempts), sets the new password (at least 8 characters), ends every other session and signs this device in. A reset code can't sign in and a sign-in code can't reset.
 - **Invite-only** (`INVITE_ONLY=true`): a new account needs its email in the invites list (`ops invite:add` / `invite:import`). `/auth/email/start` answers as usual and emails the address how to request an invite instead of a code. Apple and Google sign-ups get `403 INVITE_REQUIRED`. Existing accounts sign in as usual.

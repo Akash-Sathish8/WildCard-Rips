@@ -258,7 +258,8 @@ const SheetArrival = createContext<Arrival | null>(null);
 /**
  * Runs `fn` once the sheet this is in has finished sliding in (at once outside a sheet, or in one
  * already up): a field focused then opens the keyboard over a still sheet, not one mid-slide.
- * Returns a cancel.
+ * Not at all if they're in a field by then: on a slow phone the cursor jumped from City to First
+ * name as they typed, and the rest of the word went there. Returns a cancel.
  */
 export function useWhenSheetSettles(): (fn: () => void) => () => void {
   const arrival = useContext(SheetArrival);
@@ -267,8 +268,11 @@ export function useWhenSheetSettles(): (fn: () => void) => () => void {
       fn();
       return () => undefined;
     }
-    arrival.waiting.add(fn);
-    return () => arrival.waiting.delete(fn);
+    const run = () => {
+      if (!document.activeElement?.matches('input, select, textarea')) fn();
+    };
+    arrival.waiting.add(run);
+    return () => arrival.waiting.delete(run);
   };
 }
 
@@ -375,8 +379,11 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
     const onKey = (e: KeyboardEvent) => {
       // Esc closes only the topmost sheet; Tab stays inside it.
       if (coveredRef.current) return;
-      if (e.key === 'Escape') closeRef.current();
-      else trapTab(e, ref.current);
+      if (e.key === 'Escape') {
+        // Used up here: whatever the sheet is over must not close on the same press.
+        e.preventDefault();
+        closeRef.current();
+      } else trapTab(e, ref.current);
     };
     document.addEventListener('keydown', onKey);
     return () => {
@@ -497,7 +504,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
       m.resize?.cancel();
       const shift = current + (wide ? delta / 2 : delta);
       // Shrinking lifts a bottom sheet off the bottom for a moment: its own colour fills under it.
-      if (!wide && shift < 0) panel.style.boxShadow = `0 ${Math.ceil(-shift) + 24}px 0 var(--sheet-surface)`;
+      if (!wide && shift < 0) panel.style.boxShadow = `0 ${Math.ceil(-shift) + 24}px 0 var(--sheet-surface), var(--sheet-edge)`;
       const a = panel.animate([{ transform: `translateY(${shift}px) ${rest}`.trim() }, { transform: rest || 'none' }], curveTiming(Motion.sheet()));
       m.resize = a;
       a.onfinish = a.oncancel = () => {

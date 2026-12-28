@@ -90,6 +90,25 @@ test('each rapid arrow press advances one pack', async ({ page }) => {
   await expect(boxes.nth(3)).toHaveAttribute('tabindex', '0');
 });
 
+test('Sign in on a slow phone: the sheet is its full height before its code is in', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/AccountStep\.tsx/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(packs);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(gate(page).getByRole('status', { name: 'Loading' })).toBeVisible();
+  const before = (await gate(page).boundingBox())!;
+  release();
+  await expect(gate(page).getByRole('textbox', { name: 'Email' })).toBeVisible();
+  const after = (await gate(page).boundingBox())!;
+  expect(Math.abs(after.height - before.height), 'the sheet stays put').toBeLessThanOrEqual(24);
+});
+
 for (const reducedMotion of ['reduce', 'no-preference'] as const) {
   test(`drag dismissal never darkens the backdrop on release (${reducedMotion})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
@@ -98,6 +117,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     const bar = gate(page).locator('.sheet-bar');
     await bar.waitFor({ state: 'visible' });
+    await expect(gate(page).getByRole('textbox', { name: 'Email' })).toBeVisible();
     await gate(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const rect = (await bar.boundingBox())!;
     const x = rect.x + rect.width / 2;

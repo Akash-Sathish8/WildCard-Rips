@@ -21,7 +21,7 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await expect(chips.getByRole('radio')).toHaveText(['All', 'Fragrances', 'Makeup', 'Wallets', 'Tech', 'Golf', 'LEGO', 'Bags', 'Gold & Silver']);
   await expect(page.getByRole('region', { name: 'Fragrances' })).toBeVisible();
   const soon = page.getByRole('region', { name: 'Coming soon' });
-  await expect(soon.getByRole('button', { name: 'Gold & Silver, coming soon' })).toBeVisible();
+  await expect(soon.getByRole('button', { name: 'Gold & Silver Coming soon' })).toBeVisible();
 
   // No For Him / For Her filter (13 Dec 2026).
   await expect(page.getByLabel('Show packs for')).toHaveCount(0);

@@ -13,7 +13,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
 import { API_PORT } from './env';
-import { gate, openEmailSignIn } from './support/ui';
+import { gate, openEmailSignIn, skipOpening } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
 const JACK = { slug: 'daily-wear', name: 'Jack' };
@@ -37,10 +37,7 @@ async function ripWithValue(page: Page, fmv: (price: bigint) => bigint, rarity?:
   await page.goto(`/packs/${JACK.slug}`);
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const stage = page.getByRole('dialog', { name: `Opening ${JACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
-  const box = (await vault.boundingBox())!;
-  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  await skipOpening(stage);
   await expect(stage.getByText('Retail value')).toBeVisible();
   // The value has run up and the result has landed.
   await expect(stage.locator('.decision-verdict.landed')).toBeVisible();
@@ -186,7 +183,7 @@ test('each page has its own tab title', async ({ page }) => {
   await page.goto('/packs');
   await expect(page).toHaveTitle('Packs · Wildcard');
   await page.goto(`/packs/${KING.slug}`);
-  await expect(page).toHaveTitle('King · For Him · Wildcard');
+  await expect(page).toHaveTitle('King · Fragrances · For Him · Wildcard');
   await page.getByRole('button', { name: 'Back to packs' }).click();
   await expect(page).toHaveTitle('Packs · Wildcard');
   await page.goto('/collection');

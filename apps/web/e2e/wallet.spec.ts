@@ -3,7 +3,7 @@
  * home address → the deposit carries on → the balance and the activity show it.
  */
 import { expect, test } from '@playwright/test';
-import { createUser, signIn } from './support/backend';
+import { createUser, deposit, signIn } from './support/backend';
 import { API_PORT } from './env';
 import { expectPacks, openTab } from './support/ui';
 
@@ -29,16 +29,14 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   expect((await asked).status()).toBe(409);
   const key = (await asked).request().headers()['idempotency-key'];
 
-  // The first deposit: legal name and birthday, then the home address.
+  // The first deposit: legal name, birthday and home address, on one page.
   const details = page.getByRole('dialog', { name: 'Your details' });
-  await expect(details.getByRole('heading', { name: 'About you' })).toBeVisible();
+  await expect(details.getByRole('heading', { name: 'Your details' })).toBeVisible();
   // Why it asks, before a stranger is asked for their name as on their ID.
   await expect(details.getByTestId('identity-why')).toHaveText('Asked once, for card payments and withdrawals.');
   await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await details.getByLabel('Birthday').fill('1990-04-12');
-  await details.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(details.getByRole('heading', { name: 'Home address' })).toBeVisible();
   await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
   await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
   // The state picked at sign-up is already there.
@@ -65,6 +63,57 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   // Still there after a reload (it's the server's balance, not local state).
   await page.reload();
   await expect(page.getByRole('region', { name: 'Balance' })).toContainText('$100.00');
+});
+
+test('wallet activity filter chips meet the 44x44px touch target rule on phone', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(context, createUser({ tag: 'wallet-filter-chips' }));
+  const now = new Date().toISOString();
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const res = await route.fetch().catch(() => null);
+      const body = res && ((await res.json().catch(() => null)) as Record<string, unknown> | null);
+      if (!res || !body) return;
+      await route
+        .fulfill({
+          response: res,
+          json: {
+            ...body,
+            balanceCents: '11500',
+            transactions: [
+              { id: 'tx-1', kind: 'deposit', description: 'Added funds', amountCents: '10000', createdAt: now },
+              { id: 'tx-2', kind: 'pack_purchase', description: 'Jack pack', amountCents: '-2500', createdAt: now, detail: { itemTitle: 'Creed Aventus' } },
+              { id: 'tx-3', kind: 'buyback', description: 'Sold back', amountCents: '5000', createdAt: now, detail: { itemTitle: 'Creed Aventus' } },
+              { id: 'tx-4', kind: 'shipping_fee', description: 'Shipping', amountCents: '-1000', createdAt: now },
+            ],
+          },
+        })
+        .catch(() => undefined);
+    },
+  );
+
+  await page.goto('/wallet');
+  const filters = page.getByRole('radiogroup', { name: 'Show activity' });
+  const chips = filters.getByRole('radio');
+  await expect(chips).toHaveText(['All', 'Funds', 'Rips', 'Sales', 'Shipping']);
+
+  const count = await chips.count();
+  for (let i = 0; i < count; i++) {
+    const chip = chips.nth(i);
+    await chip.scrollIntoViewIfNeeded();
+    const box = await chip.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await chips.filter({ hasText: 'Rips' }).click();
+  await expect(chips.filter({ hasText: 'Rips' })).toHaveAttribute('aria-checked', 'true');
+  const activity = page.getByRole('region', { name: 'Activity' });
+  await expect(activity.getByRole('listitem')).toHaveCount(1);
+  await expect(activity.getByRole('listitem').first()).toContainText('Jack pack');
 });
 
 test('with Apple Pay / Google Pay on, the first deposit comes back priced after the details, not straight to the card', async ({ page, context }) => {
@@ -111,7 +160,6 @@ test('with Apple Pay / Google Pay on, the first deposit comes back priced after 
   await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await details.getByLabel('Birthday').fill('1990-04-12');
-  await details.getByRole('button', { name: 'Continue', exact: true }).click();
   await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
   await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
   await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
@@ -153,8 +201,8 @@ test("Add funds from a pack's balance pill comes back to that pack after a hoste
   await page.goto('/packs/her-niche-reserve');
   await page.getByRole('button', { name: /^Balance .*Add funds$/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Add funds' });
-  await sheet.getByRole('button', { name: '$100', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+  await sheet.getByRole('button', { name: '$250 1 pack' }).click();
+  await sheet.getByRole('button', { name: 'Add $250.00' }).click();
   await page.waitForURL((u) => u.pathname === '/terms.html');
   const stored = await page.evaluate(() => ({ pending: sessionStorage.getItem('wallet.pendingDeposit'), resume: sessionStorage.getItem('wallet.resumeOpen') }));
   expect(JSON.parse(stored.pending ?? '{}')).toMatchObject({ depositId: 'dep-hosted', resumeTo: '/packs/her-niche-reserve' });
@@ -241,4 +289,111 @@ test("Whop's checkout that never loads stops spinning after 20 s, says so with T
   await alert.getByRole('button', { name: 'Try again' }).click();
   await expect(sheet.getByRole('alert')).toHaveCount(0);
   await expect(sheet.locator('.deposit-checkout-loading')).toBeVisible();
+});
+
+test('when GET /wallet returns 500, Balance shows an unavailable state instead of fake $0.00 and recovers on Try again', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'wallet-500' }));
+  let failWallet = true;
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      if (!failWallet) return route.fallback();
+      return route.fulfill({
+        status: 500,
+        json: { error: { code: 'INTERNAL', message: 'Internal server error' } },
+      });
+    },
+  );
+
+  await page.goto('/wallet');
+
+  const activity = page.getByRole('region', { name: 'Activity' });
+  const retry = activity.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+
+  const balance = page.getByRole('region', { name: 'Balance' });
+  await expect(balance).not.toContainText('$0.00');
+  await expect(balance).toContainText('—');
+  await expect(balance).toContainText('Balance unavailable.');
+  await expect(balance.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+
+  failWallet = false;
+  await retry.click();
+
+  await expect(balance).toContainText('$0.00');
+  await expect(balance).not.toContainText('Balance unavailable.');
+  await expect(activity.getByText('No activity yet')).toBeVisible();
+});
+
+test('Your details: typing before the sheet has stopped, the cursor stays where they put it', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'early-typing' }));
+  // A quick thumb: in City two frames after the form appears, while the sheet is still sliding.
+  await page.addInitScript(() => {
+    const look = new MutationObserver(() => {
+      const city = document.querySelector<HTMLInputElement>('input[aria-label="City"]');
+      if (!city) return;
+      look.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(() => city.focus()));
+    });
+    look.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto('/packs/her-niche-reserve');
+  await page.getByRole('button', { name: 'Rip pack', exact: true }).or(page.getByRole('button', { name: /^Add funds/ })).last().click();
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await expect(details.getByRole('textbox', { name: 'City' })).toBeFocused();
+  // Longer than the slide.
+  await page.waitForTimeout(1_500);
+  await page.keyboard.type('Chapel Hill');
+  await expect(details.getByRole('textbox', { name: 'City' })).toHaveValue('Chapel Hill');
+  await expect(details.getByRole('textbox', { name: 'First name' })).toHaveValue('');
+});
+
+test('Your details: a missing birthday is pointed at, and a refused address keeps what was typed', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'details' }));
+  await page.goto('/wallet?sheet=deposit');
+  await page.getByRole('dialog', { name: 'Add funds' }).getByRole('button', { name: 'Add $100.00' }).click();
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
+  await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
+  await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
+  await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
+  await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
+  const saves: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT') saves.push(new URL(r.url()).pathname);
+  });
+  const go = details.getByRole('button', { name: 'Continue', exact: true });
+  await go.click();
+  await expect(details.getByText('Enter your date of birth.')).toBeVisible();
+  await expect(details.getByLabel('Birthday')).toBeFocused();
+  expect(saves).toEqual([]);
+
+  // The address fails once: the name isn't sent again, and nothing has to be typed twice.
+  await page.route('**/me/address', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"Try that again."}}' }), { times: 1 });
+  await details.getByLabel('Birthday').fill('1990-04-12');
+  await go.click();
+  await expect(details.getByRole('alert')).toContainText('Try that again.');
+  await expect(details.getByRole('textbox', { name: 'Street address' })).toHaveValue('100 E Franklin St');
+  await go.click();
+  await expect(details).toBeHidden();
+  expect(saves).toEqual(['/me/profile', '/me/address', '/me/address']);
+});
+
+test('Add funds: the real balance, before and after, and amounts that fit the pack in view', async ({ page, context }) => {
+  const user = createUser({ tag: 'presets' });
+  await deposit(user, 100);
+  await signIn(context, user);
+  await page.goto('/wallet?sheet=deposit');
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await sheet.getByRole('button', { name: '$25', exact: true }).click();
+  await expect(sheet).toContainText('Balance now$100.00');
+  await expect(sheet).toContainText('After$125.00');
+
+  // Ace is $250: $150 more opens one, counting the $100 already there.
+  await page.goto('/packs/her-niche-reserve');
+  await page.getByRole('button', { name: /^Balance .*Add funds$/ }).click();
+  await expect(sheet.getByRole('group', { name: 'Amount' }).getByRole('button')).toHaveText(['$150 1 pack', '$400 2 packs', '$650 3 packs']);
+  await expect(sheet.getByRole('button', { name: '$150 1 pack' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheet).toContainText('After$250.00');
 });

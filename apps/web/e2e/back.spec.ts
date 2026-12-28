@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
-import { expectPacks } from './support/ui';
+import { expectPacks, skipOpening } from './support/ui';
 
 const path = (page: Page) => new URL(page.url()).pathname;
 
@@ -47,3 +47,25 @@ test('Back closes the rip stage and stays on the pack', async ({ page }) => {
   await expect(stage).toBeHidden();
   expect(path(page)).toBe('/packs/minis');
 });
+
+// Someone who came straight to the pack by a link: nothing of ours is behind it, so a Back that still
+// counted the opening's own entry did nothing, or left the site (for the 0.3 s of its fade, 2026-12-28).
+for (const wait of [0, 150, 250])
+  test(`Done, then Back ${wait} ms later: the packs, not nothing and not off the site`, async ({ page }) => {
+    await page.goto('/packs/minis?c=maya');
+    await page.getByRole('button', { name: /^Rip pack/i }).first().click();
+    const stage = page.getByRole('dialog', { name: /^Opening / });
+    await skipOpening(stage);
+    await stage.getByRole('button', { name: /^Keep/ }).click();
+    await expect(stage.getByRole('button', { name: 'Done' })).toBeVisible();
+    // In the page: a test's own taps are too slow to land this close together.
+    await page.evaluate(async (ms) => {
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Done')!.click();
+      await new Promise((r) => setTimeout(r, ms));
+      // Not waited for: this click may change the page under it.
+      setTimeout(() => document.querySelector<HTMLElement>('[aria-label="Back to packs"]')!.click());
+    }, wait);
+    await expectPacks(page);
+    expect(path(page)).toBe('/packs');
+    await expect(stage).toHaveCount(0);
+  });

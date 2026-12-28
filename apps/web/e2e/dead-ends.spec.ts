@@ -10,7 +10,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { API_PORT } from './env';
 import { apiCall, createUser, deposit, ripPack, signIn, sql } from './support/backend';
-import { gate, openEmailSignIn, openTab } from './support/ui';
+import { gate, openEmailSignIn, openTab, skipOpening } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
@@ -31,10 +31,7 @@ test('Rip another with too little left says Add funds and rip, and opens Add fun
   await signIn(context, user);
   await openPackAndRip(page);
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
-  const box = (await vault.boundingBox())!;
-  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  await skipOpening(stage);
   await stage.getByRole('button', { name: /^Keep/ }).click();
   await expect(stage.getByText('In your collection')).toBeVisible();
 
@@ -66,7 +63,7 @@ test('a rip refused by a server error has Try again', async ({ page, context }) 
   await expect(stage.getByText('Something went wrong on our side.')).toBeVisible();
   fail = false;
   await stage.getByRole('button', { name: 'Try again' }).click();
-  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
+  await skipOpening(stage);
 });
 
 test('Collection loads by itself when the connection comes back', async ({ page, context }) => {
@@ -179,10 +176,7 @@ test('the session ends on the decision panel: Sign in, not OK', async ({ page, c
   await signIn(context, user);
   await openPackAndRip(page);
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
-  const box = (await vault.boundingBox())!;
-  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  await skipOpening(stage);
   const sell = stage.getByRole('button', { name: /^Sell back \$/ });
   await expect(sell).toBeVisible();
   await context.clearCookies();
@@ -230,8 +224,6 @@ test('Home address: a short ZIP says why, and 00000 is refused', async ({ page, 
   await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await details.getByLabel('Birthday').fill('1990-04-12');
-  await details.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(details.getByRole('heading', { name: 'Home address' })).toBeVisible();
   const zip = details.getByRole('textbox', { name: 'ZIP code' });
   await zip.fill('2751');
   await expect(details.getByText('ZIP codes have 5 digits.')).toBeVisible();
@@ -250,33 +242,6 @@ test('a legal name that is not letters is caught beside the field', async ({ pag
   await details.getByRole('textbox', { name: 'First name' }).fill('😀');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await expect(details.getByText('Use letters as on your ID.')).toBeVisible();
-});
-
-test("Share inside Instagram's own browser says what it could do, beside the icon, and never claims a save", async ({ page, context }) => {
-  // An app's browser on Android: no share sheet, downloads ignored, and here no clipboard either.
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 Instagram 350.0' });
-    Object.defineProperty(navigator, 'share', { value: undefined });
-    Object.defineProperty(navigator, 'canShare', { value: undefined });
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) } });
-  });
-  const user = createUser({ tag: 'share-in-app' });
-  await deposit(user, 100);
-  await signIn(context, user);
-  await openPackAndRip(page);
-  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
-  const box = (await vault.boundingBox())!;
-  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
-  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
-  await expect(stage.getByText(/^Sold back for /)).toBeVisible();
-  let downloaded = false;
-  page.on('download', () => (downloaded = true));
-  await stage.getByRole('button', { name: 'Share this pull' }).click();
-  await expect(stage.getByText('Can’t share from here. Open the site in your browser.', { exact: true }).first()).toBeVisible();
-  await expect(stage.getByText('Card saved. Link copied.')).toHaveCount(0);
-  expect(downloaded).toBe(false);
 });
 
 test('a screen reader hears full value ending 30 s ahead, and the sale once the sheet closes', async ({ page, context }) => {

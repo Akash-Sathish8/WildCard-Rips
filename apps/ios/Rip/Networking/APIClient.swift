@@ -41,7 +41,8 @@ protocol APIClient: AnyObject {
     /// Emails a 6-digit code if the email can sign in; answers the same for every email.
     func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse
     /// A wrong password (for an account that has one) is reported here, as `WRONG_PASSWORD`, once the code is right.
-    func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse
+    /// `password` is the one the code was asked for with: a new account's password is saved only when it matches.
+    func verifyEmailAuth(email: String, code: String, password: String?) async throws -> AuthVerifyResponse
     /// Forgot password: emails an 8-digit reset code if the account exists; answers the same either way.
     func startPasswordReset(email: String) async throws -> AuthStartResponse
     /// Sets the new password with the emailed code, ends every other session, and signs in.
@@ -82,6 +83,8 @@ protocol APIClient: AnyObject {
     func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility) async throws -> PurchaseResponse
     /// With the odds version the player saw: the server refuses with ODDS_CHANGED if the odds moved since.
     func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?) async throws -> PurchaseResponse
+    /// And with the offer version (price, odds and item values) the player saw: refused the same way if any of it moved.
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?, expectedOfferVersion: String?) async throws -> PurchaseResponse
     func pulls(limit: Int) async throws -> [PullView]
     func pull(id: String) async throws -> PullView
     func sell(pullId: String, expectedOffer: Cents?, idempotencyKey: String) async throws -> SellResponse
@@ -130,6 +133,11 @@ extension APIClient {
     /// Clients that don't check odds versions ignore it.
     func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?) async throws -> PurchaseResponse {
         try await purchase(packId: packId, expectedPrice: expectedPrice, idempotencyKey: idempotencyKey, volatility: volatility)
+    }
+
+    /// Clients that don't check offer versions ignore it.
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?, expectedOfferVersion: String?) async throws -> PurchaseResponse {
+        try await purchase(packId: packId, expectedPrice: expectedPrice, idempotencyKey: idempotencyKey, volatility: volatility, expectedOddsVersion: expectedOddsVersion)
     }
 }
 

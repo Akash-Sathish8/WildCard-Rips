@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { and, eq, isNull } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { and, eq, like, sql } from 'drizzle-orm';
+import { inTransaction, schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
   activatePack,
@@ -15,6 +15,8 @@ import {
   intakeItem,
   markShipmentShipped,
   markWithdrawalPaid,
+  postDemoFunding,
+  postWithdrawalRequested,
   setKycStatus,
   type CoreContext,
 } from '@rip/core';
@@ -28,7 +30,7 @@ import { dbPayoutMethodStore, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
-import { fakePayments, headerGeoProvider, noPayments, noticeEmail, type AccountNotice } from '../src/providers';
+import { ALERT_EMAILS_PER_HOUR, emailAlerts, fakePayments, headerGeoProvider, noPayments, noticeEmail, type AccountNotice } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -95,8 +97,10 @@ const testPayouts: PayoutsProvider = {
     return b ? { token: `potk_${userId.slice(0, 8)}`, label: `Test Bank ••${b.bank.accountNumber.slice(-4)}` } : null;
   },
   async saveBank({ userId, bank, recipient }) {
+    const changedAt = banks.has(userId) ? new Date() : null;
+    if (changedAt) await handle.db.update(schema.users).set({ payoutChangedAt: changedAt }).where(eq(schema.users.id, userId));
     banks.set(userId, { bank, holder: `${recipient.firstName} ${recipient.lastName}` });
-    return (await this.payoutAccount(userId))!;
+    return { account: (await this.payoutAccount(userId))!, changedAt };
   },
   async quote({ amount }) {
     return { amountCents: amount, feeCents: 250n, receiveCents: amount - 250n };
@@ -1042,8 +1046,21 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   /** Earlier tests' sent withdrawals, out of the way: arrived long ago, so the watch leaves them be. */
   const settleEarlierPayouts = async () => {
     await resetPayoutWatch(handle.db);
-    await handle.db.update(schema.withdrawals).set({ payoutArrivedAt: new Date(0) }).where(and(eq(schema.withdrawals.status, 'paid'), isNull(schema.withdrawals.payoutArrivedAt)));
+    await handle.db.delete(schema.alertReminders).where(like(schema.alertReminders.key, 'withdrawal_payout_unread:%'));
+    // Not asked about again ("untracked", as one paid by hand): arrived payouts are watched whatever their age.
+    await handle.db.update(schema.withdrawals).set({ payoutArrivedAt: new Date(0), payoutStatus: 'untracked' }).where(eq(schema.withdrawals.status, 'paid'));
   };
+  const DAY = 24 * 60 * 60_000;
+  /** A sent withdrawal Whop finished `days` ago, last asked about `checkedDays` ago. */
+  const arrivedLongAgo = async (payouts: ReturnType<typeof whopPayouts>, days: number, checkedDays: number) => {
+    const w = await waitingWithdrawal();
+    await retryWithdrawalPayouts({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + 60_000) }, payouts, { info() {}, error() {}, warn() {} } as never);
+    const payout = payoutFor(w.id);
+    payout.status = 'completed';
+    await handle.db.update(schema.withdrawals).set({ payoutStatus: 'completed', payoutArrivedAt: new Date(Date.now() - days * DAY), payoutCheckedAt: new Date(Date.now() - checkedDays * DAY) }).where(eq(schema.withdrawals.id, w.id));
+    return { ...w, payout };
+  };
+  const reversed = { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } };
   const rowOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!;
   const balanceOf = async (token: string) => BigInt((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents);
   const walletWithdrawal = async (token: string, id: string) => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === id);
@@ -1223,6 +1240,184 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
+  it('a payout the bank sends back more than 7 days after it arrived, with no webhook: the tick finds it and the money returns once', async () => {
+    await settleEarlierPayouts();
+    const alerts: { code: string; severity: string }[] = [];
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const a = await arrivedLongAgo(payouts, 9, 2);
+    const old = await arrivedLongAgo(payouts, 200, 8); // past the daily watch: weekly
+    const fresh = await arrivedLongAgo(payouts, 200, 2); // asked two days ago: not yet
+    const before = await balanceOf(a.token);
+    const beforeOld = await balanceOf(old.token);
+    alerts.length = 0;
+
+    // Still completed at Whop: asked, nothing changes.
+    expect(await watchSentPayouts(at(1), payouts, quiet)).toMatchObject({ asked: 2, bounced: 0, failed: 0 });
+    expect(await rowOf(a.id)).toMatchObject({ status: 'paid', payoutStatus: expect.stringMatching(/^completed/) });
+    // Asked a moment ago: not again for a day.
+    expect((await watchSentPayouts(at(60), payouts, quiet)).asked).toBe(0);
+
+    // The bank sends all three back. No webhook reaches us.
+    for (const w of [a, old, fresh]) Object.assign(w.payout, reversed);
+    // A status nobody can act on yet (Whop unreadable): nothing is put back.
+    const unreadable = { ...payouts, payoutState: async () => { throw new Error('Whop error 503'); } };
+    expect(await watchSentPayouts(at(DAY / 60_000 + 5), unreadable, quiet)).toMatchObject({ asked: 0, bounced: 0, failed: 1 });
+    expect(await rowOf(a.id)).toMatchObject({ status: 'paid', payoutStatus: expect.stringMatching(/^completed/) });
+    expect(await balanceOf(a.token)).toBe(before);
+
+    // Readable again: two ticks at once (two containers) and a third after put it back once.
+    const t = DAY / 60_000 + 30;
+    const both = await Promise.all([watchSentPayouts(at(t), payouts, quiet), watchSentPayouts(at(t), payouts, quiet)]);
+    expect(both[0].failed + both[1].failed).toBe(0);
+    expect(both[0].bounced + both[1].bounced).toBe(1);
+    await watchSentPayouts(at(t + 30), payouts, quiet, { all: true });
+    expect(await rowOf(a.id)).toMatchObject({ status: 'returned', payoutStatus: expect.stringMatching(/^reversed/) });
+    expect(await balanceOf(a.token)).toBe(before + 1000n);
+    // { all: true } (ops wd:check) reached the other two as well; each once.
+    expect(await balanceOf(old.token)).toBe(beforeOld + 1000n);
+    expect((await rowOf(fresh.id)).status).toBe('returned');
+    expect(alerts.filter((x) => x.code === 'WITHDRAWAL_RETURNED')).toHaveLength(3);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('a late return on a payout past 90 days is found within a week, and one for a deleted account goes to revenue, not to the player', async () => {
+    await settleEarlierPayouts();
+    const alerts: { code: string; severity: string }[] = [];
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const old = await arrivedLongAgo(payouts, 200, 6);
+    const gone = await arrivedLongAgo(payouts, 30, 2);
+    const cash = async (userId: string) => (await handle.db.select({ b: schema.ledgerAccounts.balance }).from(schema.ledgerAccounts).where(and(eq(schema.ledgerAccounts.userId, userId), eq(schema.ledgerAccounts.kind, 'user_cash'))))[0]!.b;
+    const goneBefore = await cash(gone.userId);
+    await handle.db.update(schema.users).set({ deletedAt: new Date() }).where(eq(schema.users.id, gone.userId));
+    const before = await balanceOf(old.token);
+    for (const w of [old, gone]) Object.assign(w.payout, reversed);
+    alerts.length = 0;
+
+    // Asked six days ago: the weekly one is not due yet; the deleted account's (daily) is.
+    expect(await watchSentPayouts(at(1), payouts, quiet)).toMatchObject({ asked: 1, bounced: 1 });
+    expect((await rowOf(gone.id)).status).toBe('returned');
+    expect(await cash(gone.userId)).toBe(goneBefore);
+    expect(alerts.map((x) => `${x.severity} ${x.code}`)).toEqual(['critical WITHDRAWAL_RETURNED_TO_REVENUE']);
+    expect(await balanceOf(old.token)).toBe(before);
+
+    expect(await watchSentPayouts(at((1.1 * DAY) / 60_000), payouts, quiet)).toMatchObject({ asked: 1, bounced: 1 });
+    expect(await balanceOf(old.token)).toBe(before + 1000n);
+    // Again, and from ops: nothing more moves.
+    await watchSentPayouts(at((9 * DAY) / 60_000), payouts, quiet, { all: true });
+    expect(await balanceOf(old.token)).toBe(before + 1000n);
+    expect(await cash(gone.userId)).toBe(goneBefore);
+    expect(alerts).toHaveLength(2);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('long-arrived payouts take a bounded share of each tick, and ones Whop can\'t answer for never hold up the rest', async () => {
+    await settleEarlierPayouts();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    // 27 that arrived weeks ago; the 25 asked longest ago can't be read at Whop.
+    const all: Awaited<ReturnType<typeof arrivedLongAgo>>[] = [];
+    for (let i = 0; i < 27; i++) all.push(await arrivedLongAgo(payouts, 20, 5 - i / 100));
+    const stuck = new Set(all.slice(0, 25).map((w) => w.payout.id));
+    const last = all[26]!;
+    const before = await balanceOf(last.token);
+    Object.assign(last.payout, reversed);
+    // One on its way keeps its place whatever the backlog.
+    const onItsWay = await waitingWithdrawal();
+    await retryWithdrawalPayouts(at(1), payouts, quiet);
+    const asked: string[] = [];
+    const flaky = { ...payouts, payoutState: async (ref: string) => { asked.push(ref); if (stuck.has(ref)) throw new Error('Whop error 500'); return payouts.payoutState!(ref); } };
+
+    // Tick 1: the on-its-way one and 25 of the long-arrived, no more.
+    expect(await watchSentPayouts(at(6), flaky, quiet)).toMatchObject({ asked: 1, failed: 25, bounced: 0 });
+    expect(asked).toHaveLength(26);
+    expect(asked).toContain(payoutFor(onItsWay.id).id);
+    // Tick 2: the 25 that failed wait their turn; the two behind them are asked (with the one on its way), and the return is found.
+    asked.length = 0;
+    expect(await watchSentPayouts(at(11), flaky, quiet)).toMatchObject({ asked: 3, failed: 0, bounced: 1 });
+    expect(asked.sort()).toEqual([all[25]!.payout.id, last.payout.id, payoutFor(onItsWay.id).id].sort());
+    expect(await balanceOf(last.token)).toBe(before + 1000n);
+    // Tick 3: nothing due.
+    asked.length = 0;
+    await watchSentPayouts(at(13), flaky, quiet);
+    expect(asked.filter((ref) => ref !== payoutFor(onItsWay.id).id)).toEqual([]);
+    // Later the 25 are tried again; readable now, each is asked once and none again that day.
+    stuck.clear();
+    asked.length = 0;
+    expect(await watchSentPayouts(at(30), flaky, quiet)).toMatchObject({ failed: 0 });
+    await watchSentPayouts(at(35), flaky, quiet);
+    const late = asked.filter((ref) => ref !== payoutFor(onItsWay.id).id);
+    expect(late).toHaveLength(25);
+    expect(new Set(late).size).toBe(25);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('25 returns that can\'t be settled (the database fails) wait their turn, and the returns behind them are still found', async () => {
+    await settleEarlierPayouts();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    // 27 that arrived weeks ago; the 25 asked longest ago were sent back, and so was the last.
+    const all: Awaited<ReturnType<typeof arrivedLongAgo>>[] = [];
+    for (let i = 0; i < 27; i++) all.push(await arrivedLongAgo(payouts, 20, 5 - i / 100));
+    const first = all.slice(0, 25);
+    const last = all[26]!;
+    for (const w of [...first, last]) Object.assign(w.payout, reversed);
+    const balances = await Promise.all([...first, last].map((w) => balanceOf(w.token)));
+    const asked: string[] = [];
+    const listening = { ...payouts, payoutState: async (ref: string) => { asked.push(ref); return payouts.payoutState!(ref); } };
+    let failing = true;
+    const brokenDb = new Proxy(ctx.db, {
+      get(target, prop, receiver) {
+        if (failing && prop === 'transaction') return () => Promise.reject(new Error('connection lost'));
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+
+    // Tick 1: Whop answers for all 25, and none can be settled. Nobody is credited.
+    expect(await watchSentPayouts({ ...at(6), db: brokenDb }, listening, quiet)).toMatchObject({ asked: 25, failed: 25, bounced: 0 });
+    expect(asked.sort()).toEqual(first.map((w) => w.payout.id).sort());
+    expect(await Promise.all([...first, last].map((w) => balanceOf(w.token)))).toEqual(balances);
+    // Tick 2, the database still failing for them: the 25 wait their turn and the two behind them are asked.
+    asked.length = 0;
+    expect(await watchSentPayouts({ ...at(11), db: brokenDb }, listening, quiet)).toMatchObject({ asked: 2, failed: 1 });
+    expect(asked.sort()).toEqual([all[25]!.payout.id, last.payout.id].sort());
+    // The database is back. All 26 are still waiting their turn; once it comes, each is settled, once.
+    failing = false;
+    asked.length = 0;
+    expect(await watchSentPayouts(at(16), listening, quiet)).toMatchObject({ asked: 0, failed: 0, bounced: 0 });
+    const both = await Promise.all([watchSentPayouts(at(30), listening, quiet), watchSentPayouts(at(30), listening, quiet)]);
+    expect(both[0].failed + both[1].failed).toBe(0);
+    await watchSentPayouts(at(50), listening, quiet);
+    expect(await Promise.all([...first, last].map((w) => balanceOf(w.token)))).toEqual(balances.map((b) => b + 1000n));
+    for (const w of [...first, last]) expect((await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id)))[0]).toMatchObject({ status: 'returned' });
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('a long-arrived payout whose answer names another withdrawal takes its turn again instead of being asked every tick', async () => {
+    await settleEarlierPayouts();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const w = await arrivedLongAgo(payouts, 20, 5);
+    const before = await balanceOf(w.token);
+    Object.assign(w.payout, reversed);
+    const asked: string[] = [];
+    const wrong = { ...payouts, payoutState: async (ref: string) => { asked.push(ref); const s = await payouts.payoutState!(ref); return s && { ...s, withdrawalId: 'wd_someone_elses' }; } };
+    expect(await watchSentPayouts(at(6), wrong, quiet)).toMatchObject({ asked: 1, failed: 0, bounced: 0 });
+    await watchSentPayouts(at(11), wrong, quiet);
+    expect(asked).toEqual([w.payout.id]);
+    expect(await balanceOf(w.token)).toBe(before);
+    // The next day it is asked again; answered properly now, the return is put back once.
+    expect(await watchSentPayouts(at(DAY / 60_000 + 10), payouts, quiet)).toMatchObject({ bounced: 1 });
+    expect(await balanceOf(w.token)).toBe(before + 1000n);
+  });
+
   it('a transfer recorded by hand is not asked about at Whop, and reads as paid', async () => {
     await settleEarlierPayouts();
     const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
@@ -1240,5 +1435,276 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
 
   it('ignores an identity webhook for a check it does not know', async () => {
     expect((await identityWebhook('idpf_unknown')).statusCode).toBe(200);
+  });
+
+  it('retries failed ops alerts under real emailAlerts without double-sending or breaking payout settlement', async () => {
+    await settleEarlierPayouts();
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const [origErr, origWarn] = [console.error, console.warn];
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      // 1. watchShipments: Resend 500 does NOT mark SHIPMENTS_WAITING sent; retries until 200, then deduplicates across concurrent ticks.
+      const shipTok = await signIn(closed, 'ship-retry@example.com');
+      await completeProfile(closed, shipTok);
+      await deposit(closed, shipTok, 5000);
+      const pullId = await buy(closed, shipTok, cheapPack);
+      await ship(closed, shipTok, pullId);
+
+      let resendFail = true;
+      const delivered: string[] = [];
+      let clockMs = Date.now() + 25 * 3_600_000;
+      const makeSink = () =>
+        emailAlerts(
+          'key',
+          'from@x',
+          'ops@x',
+          (async (_url: string, init: RequestInit) => {
+            if (resendFail) return new Response('resend down', { status: 500 });
+            delivered.push(JSON.parse(String(init.body)).subject);
+            return new Response('{}', { status: 200 });
+          }) as typeof fetch,
+          () => clockMs,
+        );
+      const shipSink = makeSink();
+      const shipCtx = (): CoreContext => ({ ...ctx, alerts: shipSink, now: () => new Date(clockMs) });
+
+      await watchShipments(shipCtx(), quiet);
+      expect(delivered).toEqual([]);
+
+      resendFail = false;
+      // Concurrent/duplicate ticks once Resend recovers: only ONE email goes out.
+      await Promise.all([watchShipments(shipCtx(), quiet), watchShipments(shipCtx(), quiet), watchShipments(shipCtx(), quiet)]);
+      expect(delivered.filter((s) => s.includes('SHIPMENTS_WAITING'))).toHaveLength(1);
+
+      // Throttled SHIPMENTS_WAITING (after 40 routine warnings hit hourly cap) is NOT counted as failure (reminder stays set).
+      clockMs += 25 * 3_600_000;
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR; i++) await shipSink.send({ severity: 'warning', code: 'PRICE_FEED', message: `r ${i}` });
+      const beforeThrottle = delivered.length;
+      await watchShipments(shipCtx(), quiet);
+      // Only ALERTS_SUPPRESSED goes out; reminder stays set so next tick inside the same hour does not re-attempt.
+      expect(delivered.slice(beforeThrottle).every((s) => s.includes('ALERTS_SUPPRESSED'))).toBe(true);
+      const afterThrottle = delivered.length;
+      await watchShipments(shipCtx(), quiet);
+      expect(delivered).toHaveLength(afterThrottle);
+
+      // 2. watchSentPayouts: WITHDRAWALS_LATE and WITHDRAWAL_PAYOUT_STATUS_UNKNOWN retry after Resend 500 until delivered.
+      delivered.length = 0;
+      resendFail = true;
+      const wLate = await waitingWithdrawal();
+      clockMs = Date.now() + 120_000;
+      await retryWithdrawalPayouts({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(clockMs) }, payouts, quiet);
+      const latePayout = payoutFor(wLate.id);
+      Object.assign(latePayout, { status: 'in_transit', estimated_arrival_start: new Date(clockMs - 3 * 24 * 3_600_000).toISOString(), estimated_arrival_end: new Date(clockMs - 2 * 24 * 3_600_000).toISOString() });
+      const payoutSink = makeSink();
+      const payoutCtx = (offsetMin = 0): CoreContext => ({ ...ctx, alerts: payoutSink, now: () => new Date(clockMs + offsetMin * 60_000) });
+
+      await watchSentPayouts(payoutCtx(6), payouts, quiet, { all: true });
+      expect(delivered).toEqual([]);
+      resendFail = false;
+      await Promise.all([watchSentPayouts(payoutCtx(11), payouts, quiet, { all: true }), watchSentPayouts(payoutCtx(11), payouts, quiet, { all: true })]);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_LATE'))).toHaveLength(1);
+
+      // Unknown payout status also retries after Resend 500 until delivered, then deduplicates.
+      delivered.length = 0;
+      resendFail = true;
+      Object.assign(latePayout, { status: 'held_for_review', status_detail: null });
+      await watchSentPayouts(payoutCtx(16), payouts, quiet, { all: true });
+      expect(delivered).toEqual([]);
+      resendFail = false;
+      await watchSentPayouts(payoutCtx(21), payouts, quiet, { all: true });
+      await watchSentPayouts(payoutCtx(26), payouts, quiet, { all: true });
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_STATUS_UNKNOWN'))).toHaveLength(1);
+
+      // 3. Bounced payout money/ledger settlement is unaffected when alerting fails (both Resend 500 and throwing sink).
+      const wBounce = await waitingWithdrawal();
+      await retryWithdrawalPayouts({ ...ctx, now: () => new Date(clockMs + 30 * 60_000) }, payouts, quiet);
+      const balBefore = await balanceOf(wBounce.token);
+      Object.assign(payoutFor(wBounce.id), { status: 'failed', failure: { code: 'account_closed', message: 'Account closed' } });
+      const throwingCtx: CoreContext = {
+        ...ctx,
+        alerts: { async send() { throw new Error('alert provider crashed'); } },
+        now: () => new Date(clockMs + 36 * 60_000),
+      };
+      const bounceReport = await watchSentPayouts(throwingCtx, payouts, quiet, { all: true });
+      expect(bounceReport).toMatchObject({ bounced: 1, failed: 0 });
+      expect(await balanceOf(wBounce.token)).toBe(balBefore + 1000n);
+      expect((await rowOf(wBounce.id)).status).toBe('returned');
+      expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+
+      // The failed WITHDRAWAL_RETURNED alert is retried on the next watchSentPayouts tick even though the withdrawal is already closed, and only sent once.
+      delivered.length = 0;
+      resendFail = false;
+      await Promise.all([watchSentPayouts(payoutCtx(41), payouts, quiet, { all: true }), watchSentPayouts(payoutCtx(41), payouts, quiet, { all: true })]);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
+      await watchSentPayouts(payoutCtx(46), payouts, quiet, { all: true });
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
+
+      // 4. payouts.ts: PAYOUTS_SHORT_OF_FUNDS, WITHDRAWAL_PAYOUT_ERROR, and WITHDRAWALS_NOT_PAID retry after Resend 500 until delivered.
+      delivered.length = 0;
+      resendFail = true;
+      const wShort = await waitingWithdrawal();
+      available = '0.0';
+      const shortSink = makeSink();
+      const shortCtx = (min: number): CoreContext => ({ ...ctx, alerts: shortSink, now: () => new Date(Date.now() + min * 60_000) });
+      // Tick 1 (25h later, past waitingWithdrawal()'s own initial alert): Resend 500 must NOT mark either reminder sent.
+      await retryWithdrawalPayouts(shortCtx(25 * 60), payouts, quiet);
+      expect(delivered).toEqual([]);
+      // Tick 2 (5 min later): Resend recovers -> BOTH PAYOUTS_SHORT_OF_FUNDS and WITHDRAWALS_NOT_PAID are delivered once.
+      resendFail = false;
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 5), payouts, quiet);
+      expect(delivered.filter((s) => s.includes('PAYOUTS_SHORT_OF_FUNDS'))).toHaveLength(1);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_NOT_PAID'))).toHaveLength(1);
+      // Tick 3 (5 min later): reminders stay set, neither duplicates.
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 10), payouts, quiet);
+      expect(delivered.filter((s) => s.includes('PAYOUTS_SHORT_OF_FUNDS'))).toHaveLength(1);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_NOT_PAID'))).toHaveLength(1);
+
+      // WITHDRAWAL_PAYOUT_ERROR also retries after Resend 500 until delivered, then deduplicates.
+      delivered.length = 0;
+      available = '1000.00';
+      resendFail = true;
+      const failingPayouts: PayoutsProvider = Object.assign(Object.create(payouts), {
+        sendPayout: async () => { throw new Error('whop 503'); },
+      });
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 12), failingPayouts, quiet);
+      expect(delivered).toEqual([]);
+      resendFail = false;
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 23), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(1);
+      // 22 min after first failure it escalates to critical once, then deduplicates on the next tick.
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 34), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(2);
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 45), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(2);
+      // Clean up wShort so later tests see a clean state.
+      available = '1000.00';
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 56), payouts, quiet);
+      expect((await rowOf(wShort.id)).status).toBe('paid');
+    } finally {
+      console.error = origErr;
+      console.warn = origWarn;
+    }
+  });
+});
+
+describe('History paging', () => {
+  type Row = { id: string; createdAt: string; detail: { withdrawalId?: string } };
+  const get = (token: string, url: string) => open.inject({ method: 'GET', url, headers: auth(token) });
+  const me = async (token: string): Promise<string> => (await get(token, '/me')).json().user.id;
+
+  /** Every id, following nextCursor to the end. */
+  async function walk(token: string, path: string, field: string, limit: number, cursor: string | null = null) {
+    const ids: string[] = [];
+    const sizes: number[] = [];
+    do {
+      const res = await get(token, `${path}?limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`);
+      expect(res.statusCode).toBe(200);
+      const page = res.json();
+      ids.push(...page[field].map((r: Row) => r.id));
+      sizes.push(page[field].length);
+      cursor = page.nextCursor;
+    } while (cursor && sizes.length < 50);
+    return { ids, sizes };
+  }
+
+  async function addShipments(userId: string, count: number, at: (i: number) => string) {
+    const item = (await handle.db.select().from(schema.items).limit(1))[0]!;
+    const pull = (await handle.db.select().from(schema.pulls).limit(1))[0]!;
+    const ids = Array.from({ length: count }, () => randomUUID());
+    await handle.db.insert(schema.shipments).values(
+      ids.map((id, i) => ({
+        id, userId, pullId: pull.id, itemId: item.id, status: 'canceled' as const, feeCents: 999n,
+        recipientName: 'Pat Doe', line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514',
+        createdAt: sql`${at(i)}::timestamptz`,
+      })),
+    );
+    return ids;
+  }
+
+  it('wallet: an app that asks for no page gets the newest 50; the rest follow, each row once', async () => {
+    const token = await signIn(open);
+    await completeProfile(open, token);
+    const userId = await me(token);
+    await inTransaction(handle.db, async (tx) => {
+      for (let i = 0; i < 125; i++) await postDemoFunding(tx, { userId, amount: 100n, seq: key() });
+    });
+
+    const wallet = (await get(token, '/wallet')).json();
+    expect(wallet.transactions).toHaveLength(50);
+    expect(wallet.nextCursor).toBe(wallet.transactions[49].id);
+
+    const all = await walk(token, '/wallet/transactions', 'transactions', 100);
+    expect(all.sizes).toEqual([100, 25]);
+    expect(new Set(all.ids).size).toBe(125);
+    const rest = await walk(token, '/wallet/transactions', 'transactions', 25, wallet.nextCursor);
+    expect(rest.sizes).toEqual([25, 25, 25]);
+    expect([...wallet.transactions.map((t: Row) => t.id), ...rest.ids]).toEqual(all.ids);
+
+    // Money that moves while the player is paging neither repeats nor hides a row.
+    await inTransaction(handle.db, (tx) => postDemoFunding(tx, { userId, amount: 100n, seq: key() }));
+    expect((await walk(token, '/wallet/transactions', 'transactions', 25, wallet.nextCursor)).ids).toEqual(rest.ids);
+  });
+
+  it('wallet: the withdrawals list is the latest 20 plus those the rows point at, and an older page brings its own', async () => {
+    const token = await signIn(open);
+    await completeProfile(open, token);
+    const userId = await me(token);
+    const ids = Array.from({ length: 60 }, () => randomUUID());
+    await handle.db.insert(schema.withdrawals).values(
+      ids.map((id, i) => ({ id, userId, amountCents: 1000n, status: 'paid' as const, idempotencyKey: key(), createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)) })),
+    );
+    await inTransaction(handle.db, async (tx) => {
+      await postDemoFunding(tx, { userId, amount: 100_000n, seq: key() });
+      for (const withdrawalId of ids) await postWithdrawalRequested(tx, { userId, amount: 1000n, withdrawalId });
+    });
+    const newestFirst = [...ids].reverse();
+
+    const wallet = (await get(token, '/wallet')).json();
+    expect(wallet.withdrawals.map((w: Row) => w.id)).toEqual(newestFirst.slice(0, 50));
+    const older = (await get(token, `/wallet/transactions?cursor=${wallet.nextCursor}`)).json();
+    expect(older.transactions).toHaveLength(11);
+    expect(older.withdrawals.map((w: Row) => w.id)).toEqual(newestFirst.slice(50));
+    expect(older.nextCursor).toBeNull();
+  });
+
+  it('shipments: pages hold every row once when several share a moment or differ by microseconds', async () => {
+    const token = await signIn(open);
+    const userId = await me(token);
+    await addShipments(userId, 4, () => '2026-01-01T00:00:00.123456Z');
+    await addShipments(userId, 5, (i) => `2026-01-01T00:00:00.12345${i}Z`);
+
+    const whole = (await get(token, '/shipments')).json();
+    expect(whole.shipments).toHaveLength(9);
+    expect(whole.nextCursor).toBeNull();
+    for (const limit of [1, 2, 3, 9]) {
+      const paged = await walk(token, '/shipments', 'shipments', limit);
+      expect(paged.ids).toEqual(whole.shipments.map((s: Row) => s.id));
+    }
+  });
+
+  it('shipments: an app that asks for no page gets at most the newest 1,000', async () => {
+    const token = await signIn(open);
+    const userId = await me(token);
+    const ids = await addShipments(userId, 1001, (i) => new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString());
+    const res = (await get(token, '/shipments')).json();
+    expect(res.shipments.map((s: Row) => s.id)).toEqual([...ids].reverse().slice(0, 1000));
+    expect((await get(token, `/shipments?cursor=${res.nextCursor}`)).json().shipments.map((s: Row) => s.id)).toEqual([ids[0]]);
+  });
+
+  it("refuses limits out of range, malformed cursors and another player's", async () => {
+    const [mine, theirs] = [await signIn(open), await signIn(open)];
+    const theirId = await me(theirs);
+    const [shipment] = await addShipments(theirId, 1, () => '2026-01-01T00:00:00Z');
+    await inTransaction(handle.db, (tx) => postDemoFunding(tx, { userId: theirId, amount: 100n, seq: key() }));
+    const transaction = (await get(theirs, '/wallet')).json().transactions[0].id;
+    for (const [path, foreign] of [['/shipments', shipment], ['/wallet/transactions', transaction]]) {
+      for (const query of ['limit=0', 'limit=101', 'limit=x', 'cursor=nope', `cursor=${foreign}`]) {
+        const res = await get(mine, `${path}?${query}`);
+        expect([query, res.statusCode, res.json().error.code]).toEqual([query, 400, 'VALIDATION']);
+      }
+      expect((await open.inject({ method: 'GET', url: path!, headers: REGION })).statusCode).toBe(401);
+    }
   });
 });

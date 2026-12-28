@@ -1,0 +1,536 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { schema } from '@rip/db';
+import { createTestDb, truncateAll } from '@rip/db/testing';
+import {
+  DEMO_ACCOUNT_FLAG,
+  activatePack,
+  addToPool,
+  createPack,
+  ensureSystemAccounts,
+  ensureUserCashAccount,
+  inTransaction,
+  intakeItem,
+  postDepositSettled,
+  purchasePack,
+  requestShipment,
+  sellBack,
+  type Alert,
+  type CoreContext,
+} from '@rip/core';
+import { buildApp } from '../src/app';
+import { DEMO_EMAIL_DOMAIN } from '../src/demo';
+import type { Env } from '../src/env';
+import { STORE_CHECK_STALE_MS } from '../src/jobs';
+import { AlertHistory, RequestMetrics, trackAlerts } from '../src/metrics';
+import { makeOps } from '../src/ops/commands';
+import { opsRunner } from '../src/ops/run';
+import { fakePayments, headerGeoProvider, type DeliverableAlertSink } from '../src/providers';
+import { buildRegistry } from '../src/registry';
+import { testIdentity } from './identity-keys';
+
+const handle = createTestDb();
+const clock = { now: new Date('2026-12-20T15:00:00.000Z') };
+const ctx: CoreContext = {
+  db: handle.db,
+  registry: buildRegistry({}),
+  seedKey: randomBytes(32),
+  alerts: { send() {} },
+  now: () => clock.now,
+};
+
+afterAll(() => handle.close());
+beforeEach(async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  clock.now = new Date('2026-12-20T15:00:00.000Z');
+});
+
+describe('RequestMetrics daily summary and AlertHistory', () => {
+  it('keeps UTC-day request counts, 5xx, and p95 across minute take() resets and rolls over at UTC midnight', () => {
+    let nowMs = Date.parse('2026-12-20T23:59:00.000Z');
+    const m = new RequestMetrics(() => nowMs);
+
+    for (let i = 0; i < 18; i++) m.record(200, 100);
+    m.record(500, 1500);
+    m.record(500, 1600);
+    const firstMin = m.take();
+    expect(firstMin.requests).toBe(20);
+    expect(firstMin.s5xx).toBe(2);
+
+    // Next minute (still same UTC day): current minute has 2 requests, today has 22.
+    m.record(429, 50);
+    m.record(400, 80);
+    const s = m.summary();
+    expect(s.sinceUtcDay).toBe('2026-12-20');
+    expect(s.today.requests).toBe(22);
+    expect(s.today.s5xx).toBe(2);
+    expect(s.today.s429).toBe(1);
+    expect(s.today.s4xx).toBe(1);
+    expect(s.today.slow).toBe(2);
+    expect(s.today.p95).toBe(1500);
+    expect(s.today.p99).toBe(1600);
+    expect(s.lastMinute?.requests).toBe(20);
+    expect(s.currentMinute.requests).toBe(2);
+
+    // Roll over to next UTC day.
+    nowMs = Date.parse('2026-12-21T00:01:00.000Z');
+    m.record(200, 42);
+    const nextDay = m.summary();
+    expect(nextDay.sinceUtcDay).toBe('2026-12-21');
+    expect(nextDay.today.requests).toBe(1);
+    expect(nextDay.today.s5xx).toBe(0);
+    expect(nextDay.today.p95).toBe(42);
+  });
+
+  it('tracks alerts today by severity and code without double-counting DeliverableAlertSink', async () => {
+    let nowMs = Date.parse('2026-12-20T15:00:00.000Z');
+    const history = new AlertHistory(() => nowMs);
+    const delivered: Alert[] = [];
+    const base: DeliverableAlertSink = {
+      async sendDelivered(alert) {
+        delivered.push(alert);
+        return true;
+      },
+      async send(alert) {
+        await this.sendDelivered(alert);
+      },
+    };
+    const wrapped = trackAlerts(base, history);
+
+    await wrapped.send({ severity: 'critical', code: 'API_ERRORS', message: '5xx spike' });
+    expect(await wrapped.sendDelivered({ severity: 'warning', code: 'SOLD_OUT_WIN', message: 'Needs sourcing' })).toBe(true);
+    await wrapped.send({ severity: 'warning', code: 'SOLD_OUT_WIN', message: 'Another one' });
+    await wrapped.send({ severity: 'info', code: 'WITHDRAWAL_SENT', message: 'Sent' });
+
+    expect(delivered).toHaveLength(4);
+    const summary = history.summary();
+    expect(summary.total).toBe(4);
+    expect(summary.critical).toBe(1);
+    expect(summary.warning).toBe(2);
+    expect(summary.info).toBe(1);
+    expect(summary.byCode).toEqual({ API_ERRORS: 1, SOLD_OUT_WIN: 2, WITHDRAWAL_SENT: 1 });
+    expect(summary.recent.map((r) => r.code)).toEqual(['SOLD_OUT_WIN', 'SOLD_OUT_WIN', 'API_ERRORS']);
+
+    // Roll over to next UTC day.
+    nowMs = Date.parse('2026-12-21T00:00:01.000Z');
+    expect(history.summary().total).toBe(0);
+  });
+});
+
+describe('ops launch (O6)', () => {
+  const actor = { type: 'system', name: 'test' } as const;
+
+  async function createUser(email: string, opts: { role?: 'admin' | 'user'; hold?: boolean; demoFlag?: boolean } = {}) {
+    const [u] = await handle.db
+      .insert(schema.users)
+      .values({
+        email,
+        role: opts.role ?? 'user',
+        homeRegion: 'NC',
+        paymentsHoldAt: opts.hold ? new Date('2026-12-20T10:00:00.000Z') : null,
+        holdReason: opts.hold ? 'review' : null,
+      })
+      .returning();
+    if (opts.demoFlag) {
+      await handle.db.insert(schema.featureFlagUsers).values({ userId: u!.id, flag: DEMO_ACCOUNT_FLAG, enabled: true });
+    }
+    return u!;
+  }
+
+  async function insertDeposit(
+    userId: string,
+    amountCents: bigint,
+    status: 'pending' | 'succeeded' | 'failed',
+    createdAt: Date,
+    updatedAt: Date = createdAt,
+  ) {
+    await handle.db.insert(schema.deposits).values({
+      userId,
+      provider: 'whop',
+      providerRef: `pay_${randomUUID()}`,
+      amountCents,
+      status,
+      idempotencyKey: `dep:${randomUUID()}`,
+      createdAt,
+      updatedAt,
+    });
+  }
+
+  async function insertWithdrawal(
+    userId: string,
+    amountCents: bigint,
+    status: 'requested' | 'paid' | 'rejected',
+    createdAt: Date,
+    waitingFor: string | null = null,
+  ) {
+    await handle.db.insert(schema.withdrawals).values({
+      userId,
+      amountCents,
+      status,
+      idempotencyKey: `wd:${randomUUID()}`,
+      payoutWaitingFor: waitingFor,
+      createdAt,
+    });
+  }
+
+  async function setupPackAndWin(userId: string, productKey: string, title: string, stock: { inStock: boolean | null; source: string; asOf: Date }, wonAt: Date) {
+    const { item } = await intakeItem(ctx, actor, {
+      categoryId: 'fragrances',
+      productKey,
+      title,
+      attributes: {
+        brand: 'House',
+        name: title,
+        concentration: 'edp',
+        sizeMl: 100,
+        condition: 'sealed',
+        fillPercent: 100,
+        family: 'woody',
+        discontinued: false,
+        guideValueCents: '2250',
+      },
+      costBasisCents: 1500n,
+    });
+    await handle.db
+      .insert(schema.productPrices)
+      .values({ productKey, retailCents: 2250n, costCents: 1500n, source: stock.source, inStock: stock.inStock, asOf: stock.asOf })
+      .onConflictDoUpdate({
+        target: schema.productPrices.productKey,
+        set: { inStock: stock.inStock, source: stock.source, asOf: stock.asOf },
+      });
+
+    const pack = await createPack(ctx, actor, {
+      slug: `pack-${randomUUID().slice(0, 8)}`,
+      name: 'Launch Pack',
+      categoryId: 'fragrances',
+      tier: 'starter',
+      priceCents: 2500n,
+      targetEvBps: 9000,
+      evBandLowBps: 8500,
+      evBandHighBps: 9500,
+    });
+    await addToPool(ctx, actor, pack.id, [{ itemId: item.id, weight: 1000 }]);
+    await activatePack(ctx, actor, pack.id);
+
+    await inTransaction(handle.db, async (tx) => {
+      await ensureUserCashAccount(tx, userId);
+      await postDepositSettled(tx, { userId, amount: 10_000n, depositId: randomUUID(), provider: 'fake' });
+    });
+
+    const prevNow = clock.now;
+    clock.now = wonAt;
+    const { pullId } = await purchasePack(ctx, {
+      userId,
+      packId: pack.id,
+      geo: { ipRegion: 'US-NC', addressRegion: 'US-NC' },
+      idempotencyKey: `rip:${randomUUID()}`,
+    });
+    clock.now = prevNow;
+    return pullId;
+  }
+
+  it('reports deposits, first-time and repeat depositors, waiting withdrawals, and sold-out wins (excluding demo by default)', async () => {
+    const today = new Date('2026-12-20T12:00:00.000Z');
+    const yesterday = new Date('2026-12-19T18:00:00.000Z');
+
+    const alice = await createUser('alice@example.com');
+    const bob = await createUser('bob@example.com');
+    const carol = await createUser('carol@example.com', { hold: true });
+    const demo = await createUser(`tester@${DEMO_EMAIL_DOMAIN}`, { demoFlag: true });
+
+    // Alice: first-time depositor today, and deposited twice today ($25 + $50 = $75).
+    await insertDeposit(alice.id, 2500n, 'succeeded', new Date('2026-12-20T09:00:00.000Z'));
+    await insertDeposit(alice.id, 5000n, 'succeeded', new Date('2026-12-20T11:00:00.000Z'));
+    // Bob: deposited yesterday ($100) and again today ($40) -> returning today, repeat all-time.
+    await insertDeposit(bob.id, 10000n, 'succeeded', yesterday);
+    await insertDeposit(bob.id, 4000n, 'succeeded', today);
+    // Carol: deposited yesterday ($30) only; has a pending ($20) and failed ($15) deposit today.
+    await insertDeposit(carol.id, 3000n, 'succeeded', yesterday);
+    await insertDeposit(carol.id, 2000n, 'pending', today);
+    await insertDeposit(carol.id, 1500n, 'failed', today);
+    // Demo account: must be excluded by default, included with --with-demo.
+    await insertDeposit(demo.id, 99900n, 'succeeded', today);
+
+    // Withdrawals: 2 waiting (1 waiting for funds, 1 held user), 1 paid, 1 rejected, 1 demo waiting.
+    await insertWithdrawal(alice.id, 3000n, 'requested', new Date('2026-12-20T10:00:00.000Z'), 'funds');
+    await insertWithdrawal(carol.id, 1500n, 'requested', new Date('2026-12-20T13:00:00.000Z'), null);
+    await insertWithdrawal(bob.id, 5000n, 'paid', today, null);
+    await insertWithdrawal(bob.id, 2000n, 'rejected', today, null);
+    await insertWithdrawal(demo.id, 5000n, 'requested', today, null);
+
+    // Sold-out wins:
+    // 1. Alice won a sold-out item today and requested shipment.
+    const soldOutPullId = await setupPackAndWin(
+      alice.id,
+      'fragrances:sold-out',
+      'Sold Out Scent',
+      { inStock: false, source: 'store-check:nordstrom', asOf: today },
+      new Date('2026-12-20T14:00:00.000Z'),
+    );
+    await handle.db
+      .insert(schema.addresses)
+      .values({ userId: alice.id, recipientName: 'Alice', line1: '1 Main St', city: 'Raleigh', region: 'US-NC', postalCode: '27601', country: 'US' });
+    await requestShipment(ctx, {
+      userId: alice.id,
+      pullId: soldOutPullId,
+      idempotencyKey: `ship:${randomUUID()}`,
+      geo: { ipRegion: 'US-NC', addressRegion: 'US-NC' },
+    });
+
+    // 2. Bob won a stale-stock item yesterday (still vaulted, not sold).
+    await setupPackAndWin(
+      bob.id,
+      'fragrances:stale',
+      'Stale Scent',
+      { inStock: true, source: 'store-check:sephora', asOf: new Date(clock.now.getTime() - STORE_CHECK_STALE_MS - 3_600_000) },
+      yesterday,
+    );
+
+    // 3. Carol won a sold-out item today, then sold it back (should NOT count as open sold-out win).
+    const soldBackPullId = await setupPackAndWin(
+      carol.id,
+      'fragrances:sold-back',
+      'Sold Back Scent',
+      { inStock: false, source: 'store-check:nordstrom', asOf: today },
+      today,
+    );
+    await sellBack(ctx, {
+      userId: carol.id,
+      pullId: soldBackPullId,
+      idempotencyKey: `sell:${randomUUID()}`,
+      geo: { ipRegion: 'US-NC', addressRegion: 'US-NC' },
+    });
+
+    // 4. Demo account won a sold-out item today (excluded by default).
+    await setupPackAndWin(
+      demo.id,
+      'fragrances:demo-sold-out',
+      'Demo Sold Out',
+      { inStock: false, source: 'store-check:nordstrom', asOf: today },
+      today,
+    );
+
+    const runOps = async (args: string[]) => {
+      const lines: string[] = [];
+      const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+      await ops.launch!(args);
+      return lines.join('\n');
+    };
+
+    const rawJson = await runOps(['--json']);
+    const data = JSON.parse(rawJson);
+
+    expect(data.deposits.today).toEqual({ count: 3, totalCents: '11500' });
+    expect(data.deposits.pending).toEqual({ count: 1, totalCents: '2000' });
+    expect(data.deposits.failedToday).toBe(1);
+    expect(data.deposits.allTime).toEqual({ count: 5, totalCents: '24500' });
+
+    expect(data.depositors).toEqual({
+      firstTimeToday: 1,
+      returningToday: 1,
+      depositorsToday: 2,
+      totalAllTime: 3,
+      repeatAllTime: 2,
+    });
+
+    expect(data.withdrawalsWaiting).toEqual({
+      count: 2,
+      totalCents: '4500',
+      waitingForFunds: 1,
+      held: 1,
+      oldestAt: '2026-12-20T10:00:00.000Z',
+    });
+
+    expect(data.soldOutWins.openTotal).toBe(2);
+    expect(data.soldOutWins.wonToday).toBe(1);
+    expect(data.soldOutWins.shipRequested).toBe(1);
+    expect(data.soldOutWins.byReason).toEqual({ sold_out: 1, stale_stock: 1, unverified_stock: 0 });
+    expect(data.api).toBeNull();
+    expect(data.alerts).toBeNull();
+
+    // Text output includes every launch-day section and notes local fallback for API/alerts.
+    const text = await runOps([]);
+    expect(text).toContain('Launch metrics');
+    expect(text).toContain('$115.00');
+    expect(text).toContain('First-time today');
+    expect(text).toContain('Withdrawals waiting');
+    expect(text).toContain('$45.00');
+    expect(text).toContain('Sold-out wins');
+    expect(text).toContain('Sold Out Scent');
+    expect(text).toContain('unavailable locally');
+
+    // --with-demo includes the demo deposit, waiting withdrawal, and sold-out win.
+    const withDemo = JSON.parse(await runOps(['--with-demo', '--json']));
+    expect(withDemo.deposits.today).toEqual({ count: 4, totalCents: '111400' });
+    expect(withDemo.withdrawalsWaiting.count).toBe(3);
+    expect(withDemo.soldOutWins.openTotal).toBe(3);
+  });
+
+  it('reports sign-ups, first deposits and rips per creator, leaving demo accounts and other players out', async () => {
+    const today = new Date('2026-12-20T12:00:00.000Z');
+    const yesterday = new Date('2026-12-19T18:00:00.000Z');
+    const from = async (email: string, creator: string | null, createdAt: Date, demoFlag = false) => {
+      const [u] = await handle.db.insert(schema.users).values({ email, homeRegion: 'NC', signupCreator: creator, createdAt }).returning();
+      if (demoFlag) await handle.db.insert(schema.featureFlagUsers).values({ userId: u!.id, flag: DEMO_ACCOUNT_FLAG, enabled: true });
+      return u!;
+    };
+    const rip = (userId: string, at: Date) =>
+      setupPackAndWin(userId, `fragrances:${randomUUID()}`, 'Scent', { inStock: true, source: 'store-check:sephora', asOf: clock.now }, at);
+
+    // mia: signed up yesterday, first deposit yesterday, another today, ripped yesterday and today.
+    const a1 = await from('a1@example.com', 'mia', yesterday);
+    await insertDeposit(a1.id, 2500n, 'succeeded', yesterday);
+    await insertDeposit(a1.id, 2500n, 'succeeded', today);
+    await rip(a1.id, yesterday);
+    await rip(a1.id, today);
+    // mia: signed up today, first deposit today, one rip today.
+    const a2 = await from('a2@example.com', 'mia', today);
+    await insertDeposit(a2.id, 5000n, 'succeeded', today);
+    await rip(a2.id, today);
+    // mia: signed up today; a pending and a failed payment are not a first deposit.
+    const a3 = await from('a3@example.com', 'mia', today);
+    await insertDeposit(a3.id, 2500n, 'pending', today);
+    await insertDeposit(a3.id, 2500n, 'failed', today);
+    // mia's link, on demo accounts (by flag and by email): never counted unless --with-demo.
+    const d1 = await from('d1@example.com', 'mia', today, true);
+    await insertDeposit(d1.id, 99900n, 'succeeded', today);
+    await rip(d1.id, today);
+    await from(`d2@${DEMO_EMAIL_DOMAIN}`, 'mia', today);
+    // zed: one sign-up yesterday, nothing else.
+    await from('z1@example.com', 'zed', yesterday);
+    // No creator: deposits and rips, in no creator's row.
+    const n1 = await from('n1@example.com', null, today);
+    await insertDeposit(n1.id, 2500n, 'succeeded', today);
+    await rip(n1.id, today);
+
+    const runOps = async (args: string[]) => {
+      const lines: string[] = [];
+      const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+      await ops.launch!(args);
+      return lines.join('\n');
+    };
+
+    expect(JSON.parse(await runOps(['--json'])).creators).toEqual([
+      { creator: 'mia', signUps: 3, signUpsToday: 2, firstDeposits: 2, firstDepositsToday: 1, rips: 3, ripsToday: 2 },
+      { creator: 'zed', signUps: 1, signUpsToday: 0, firstDeposits: 0, firstDepositsToday: 0, rips: 0, ripsToday: 0 },
+    ]);
+
+    const text = await runOps([]);
+    expect(text).toContain('Creators');
+    expect(text).toMatch(/mia\s+sign-ups 3 \(2\), first deposits 2 \(1\), rips 3 \(2\)/);
+    expect(text).toMatch(/zed\s+sign-ups 1 \(0\), first deposits 0 \(0\), rips 0 \(0\)/);
+
+    expect(JSON.parse(await runOps(['--with-demo', '--json'])).creators[0]).toEqual({
+      creator: 'mia',
+      signUps: 5,
+      signUpsToday: 4,
+      firstDeposits: 3,
+      firstDepositsToday: 2,
+      rips: 4,
+      ripsToday: 3,
+    });
+  });
+
+  it('says so when nobody has signed up from a creator link', async () => {
+    await createUser('plain@example.com');
+    const lines: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    await ops.launch!([]);
+    expect(lines.join('\n')).toContain('No sign-ups from a creator link yet.');
+  });
+
+  it('counts checkouts opened before UTC midnight on the day they settle', async () => {
+    const dave = await createUser('dave@example.com');
+    const openedYesterday = new Date('2026-12-19T23:59:00.000Z');
+    const settledToday = new Date('2026-12-20T00:01:00.000Z');
+    await insertDeposit(dave.id, 3500n, 'succeeded', openedYesterday, settledToday);
+    await insertDeposit(dave.id, 1500n, 'failed', openedYesterday, settledToday);
+
+    const lines: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    await ops.launch!(['--json']);
+    const data = JSON.parse(lines.join('\n'));
+
+    expect(data.deposits.today).toEqual({ count: 1, totalCents: '3500' });
+    expect(data.deposits.failedToday).toBe(1);
+    expect(data.depositors).toEqual({
+      firstTimeToday: 1,
+      returningToday: 0,
+      depositorsToday: 1,
+      totalAllTime: 1,
+      repeatAllTime: 0,
+    });
+  });
+
+  it('reports live API errors, p95, and alerts today over POST /ops/run', async () => {
+    const admin = await createUser('admin@rip.local', { role: 'admin' });
+    expect(admin.role).toBe('admin');
+
+    const metrics = new RequestMetrics(() => clock.now.getTime());
+    const alertHistory = new AlertHistory(() => clock.now.getTime());
+    const trackedAlerts = trackAlerts({ send() {} }, alertHistory);
+    const liveCtx: CoreContext = { ...ctx, alerts: trackedAlerts };
+
+    const secret = 'o'.repeat(40);
+    const app = await buildApp({
+      ctx: liveCtx,
+      geo: headerGeoProvider,
+      payments: fakePayments,
+      email: { name: 'test', async sendLoginCode() {} },
+      identity: (await testIdentity()).verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: true,
+      logger: false,
+      metrics,
+      ops: {
+        secret,
+        actor: 'admin@rip.local',
+        run: opsRunner({ NODE_ENV: 'test' } as Env, liveCtx, undefined, { actor: 'admin@rip.local', metrics, alertHistory }),
+      },
+    });
+
+    // Generate some traffic and an alert on the live app.
+    metrics.record(200, 120);
+    metrics.record(200, 180);
+    metrics.record(500, 1400);
+    await trackedAlerts.send({ severity: 'critical', code: 'API_ERRORS', message: 'Elevated 5xx' });
+    await trackedAlerts.send({ severity: 'warning', code: 'SOLD_OUT_WIN', message: 'Out of stock win' });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/ops/run',
+      headers: { 'x-ops-secret': secret },
+      payload: { command: 'launch', args: ['--json'] },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { ok: boolean; output: string };
+    expect(body.ok).toBe(true);
+    const data = JSON.parse(body.output);
+    expect(data.api.today.requests).toBeGreaterThanOrEqual(3);
+    expect(data.api.today.s5xx).toBe(1);
+    expect(data.api.today.p95).toBeGreaterThanOrEqual(1400);
+    expect(data.alerts.total).toBe(2);
+    expect(data.alerts.critical).toBe(1);
+    expect(data.alerts.warning).toBe(1);
+    expect(data.alerts.byCode).toEqual({ API_ERRORS: 1, SOLD_OUT_WIN: 1 });
+
+    // Also verify human-readable text over /ops/run.
+    const textRes = await app.inject({
+      method: 'POST',
+      url: '/ops/run',
+      headers: { 'x-ops-secret': secret },
+      payload: { command: 'launch', args: [] },
+    });
+    expect(textRes.statusCode).toBe(200);
+    const textBody = textRes.json() as { ok: boolean; output: string };
+    expect(textBody.ok).toBe(true);
+    expect(textBody.output).toContain('API traffic (today UTC)');
+    expect(textBody.output).toContain('5xx');
+    expect(textBody.output).toContain('p95');
+    expect(textBody.output).toContain('Alerts today');
+    expect(textBody.output).toContain('API_ERRORS');
+
+    await app.close();
+  });
+});

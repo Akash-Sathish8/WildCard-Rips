@@ -4,7 +4,7 @@
  * VITE_MAPKIT_TOKEN is set (a plain form otherwise). PUT /me/address. Used by the ship sheet and
  * Profile > Shipping address; the screen around it renders the title.
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
@@ -25,11 +25,15 @@ export interface AddressFormProps {
   onCancel?: () => void;
   /** The main button. Default "Continue"; Profile says "Save". */
   saveTitle?: string;
+  /** Fields above the address, on the same page and the same button (the first payment's name and birthday). */
+  lead?: ReactNode;
+  /** Checks and saves the lead, before the address. False: something is missing there, and it says so. */
+  saveLead?: () => Promise<boolean>;
 }
 
 type Field = 'search' | 'name' | 'line1' | 'line2' | 'city' | 'postalCode';
 
-export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continue' }: AddressFormProps) {
+export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continue', lead, saveLead }: AddressFormProps) {
   const app = useApp();
   const user = app.user;
   const saved = user?.address ?? null;
@@ -62,7 +66,8 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
   useEffect(
     () =>
       whenSettled(() => {
-        if (!line1) refs.current[addressSearchAvailable ? 'search' : askRecipient && !name ? 'name' : 'line1']?.focus({ preventScroll: true });
+        // With a lead, the first field is its own.
+        if (!line1 && !lead) refs.current[addressSearchAvailable ? 'search' : askRecipient && !name ? 'name' : 'line1']?.focus({ preventScroll: true });
       }),
     [],
   );
@@ -123,6 +128,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
     setRegionError(null);
     setWorking(true);
     try {
+      if (saveLead && !(await saveLead())) return;
       const { user: updated } = await api.saveAddress({
         line1: line1.trim(),
         line2: line2.trim() === '' ? null : line2.trim(),
@@ -157,7 +163,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
         if (canSave && !working) void save();
       }}
     >
-
+      {lead}
       {addressSearchAvailable && (
         <div className="addr-group">
           <div className="ig-section">

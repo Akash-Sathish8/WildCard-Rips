@@ -12,12 +12,12 @@
     <meta property="og:title" content="Wildcard" />
     <meta property="og:description" content="Explore Wildcard packs, see what’s inside, and check the odds before you buy. Keep your item, ship it home, or sell it back." />
     <meta property="og:url" content="https://ripwildcard.com/" />
-    <meta property="og:image" content="https://ripwildcard.com/og.png" />
+    <meta property="og:image" content="https://ripwildcard.com/og-home.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Wildcard" />
+    <meta property="og:image:alt" content="Wildcard: one random item per pack" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://ripwildcard.com/og.png" />
+    <meta name="twitter:image" content="https://ripwildcard.com/og-home.jpg" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -31,12 +31,60 @@
     <link rel="preconnect" href="https://api.ripwildcard.com" crossorigin />
     <link rel="preconnect" href="https://img.ripwildcard.com" />
     <link rel="preload" href="/fonts/inter-tight-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/img/brand/wordmark-holo-2x.png" as="image" />
+    <link rel="preload" href="/img/brand/wordmark-holo-2x.webp" as="image" />
     <title>Wildcard</title>
+    <!-- The first screen, before any script is in (app/EarlyPage.tsx keeps it until the real page is
+         ready): the page's words, and dark panels where the pack and its button will be.
+         public/early.js says which page, and fills in the pack's name and price. -->
+    <style>
+      .early { display: none; position: absolute; inset: 0; min-height: 100vh; overflow: hidden; pointer-events: none; color: #fff; }
+      [data-early='pack'] .early-pack, [data-early='shelf'] .early-shelf { display: block; }
+      .early > * { position: absolute; margin: 0; }
+      .early i { border-radius: 16px; background: #141416; animation: early 1.2s ease-in-out infinite alternate; }
+      @keyframes early { to { background: #1c1c1f; } }
+      @media (prefers-reduced-motion: reduce) { .early i { animation: none; } }
+      .early-pack { --hero: clamp(200px, calc(100vh - 560px), 300px); --top: calc(env(safe-area-inset-top) + 54px); }
+      .early-pack .early-hero { top: var(--top); left: 16px; right: 16px; height: var(--hero); border-radius: 20px; }
+      .early [data-drawn] { animation: none; background: none; }
+      .early-pack .early-hero { display: grid; place-items: center; }
+      .early canvas { width: 100%; aspect-ratio: 0.8; }
+      .early-pack canvas { width: calc(var(--hero) * 0.64); }
+      .early-pack h2 { top: calc(var(--top) + var(--hero) + 24px); left: 16px; line-height: 39.67px; }
+      .early-pack p { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 28px); left: 16px; font: 500 17px/22px 'Inter Tight', system-ui, sans-serif; }
+      .early-pack .early-go { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 12px); left: 97px; right: 16px; height: 54px; border-radius: 999px; }
+      .early-shelf h2 { top: calc(env(safe-area-inset-top) + 57px); left: 16px; font: var(--font-display-weight) var(--text-large-title)/var(--lh-large-title) var(--font-display); letter-spacing: -0.02em; }
+      .early-shelf { --box: min(54vw, calc((100vh - 472px) * 0.8)); }
+      .early-shelf i { top: calc(env(safe-area-inset-top) + 231px); left: calc(50% - var(--box) / 2); width: var(--box); aspect-ratio: 0.8; }
+      .early-shelf i + i { left: 86%; opacity: 0.5; }
+      .early-shelf h3, .early-shelf p { left: 0; right: 0; text-align: center; font: 500 44px/50.33px 'Inter Tight', system-ui, sans-serif; letter-spacing: -0.02em; white-space: nowrap; }
+      .early-shelf h3 { top: calc(env(safe-area-inset-top) + 250px + var(--box) / 0.8); }
+      .early-shelf p { top: calc(env(safe-area-inset-top) + 304.5px + var(--box) / 0.8); font-size: 22px; line-height: 28px; letter-spacing: normal; }
+      [data-early-titled] .early-shelf h2 { display: none; }
+      @media (min-width: 768px) {
+        .early { max-width: 1120px; margin: 0 auto; }
+        .early-pack { --hero: clamp(220px, calc(100vh - 428px), 460px); --top: 148px; }
+        .early-pack .early-hero { left: 24px; right: auto; width: calc((100% - 96px) * 5 / 11); }
+        .early-pack canvas { width: clamp(132px, calc((100vh - 428px) * 0.6), 270px); }
+        .early-pack h2 { left: 24px; }
+        .early-pack p, .early-pack .early-go, .early-shelf h2 { display: none; }
+        .early-shelf { --box: 232px; }
+        .early-shelf i { top: 282px; }
+        .early-shelf canvas { display: none; }
+        .early-shelf i + i { left: calc(76% - 116px); }
+        .early-shelf h3, .early-shelf p { display: none; }
+      }
+      /* A phone on its side: the page has no room to spare for a first shape of its own. */
+      @media (min-width: 768px) and (max-height: 520px) { .early { display: none !important; } }
+    </style>
     <!-- First: a page whose scripts 404 (mid-deploy) reloads once instead of staying blank. -->
     <script src="/boot-retry.js"></script>
+    <script src="/early.js" id="early-js"></script>
   </head>
   <body>
+    <div id="early" aria-hidden="true">
+      <div class="early early-shelf"><h2>Packs</h2><i class="early-first"><canvas></canvas></i><i></i><h3 data-fill="first-name"></h3><p data-fill="first-price"></p></div>
+      <div class="early early-pack"><i class="early-hero"><canvas></canvas></i><h2 class="t-pack-name" data-fill="name"></h2><p data-fill="price"></p><i class="early-go"></i></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

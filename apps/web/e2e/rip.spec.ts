@@ -1,11 +1,11 @@
 /**
- * Journey 3: rip three packs. Each time: open, skip the vault once the pull is in (tap on a
- * phone, Space on desktop), then the decision panel. Keep → the bottle is in the collection.
+ * Journey 3: rip three packs. Each time: open, skip the vault once the pull is in (Skip on a
+ * phone, Enter on desktop), then the decision panel. Keep → the bottle is in the collection.
  * Rip another → Sell back → the balance goes up by the offer. Rip another → Ship it → the
  * address (first shipment), the fee, Ship it → Profile > Shipments lists it.
  */
 import { expect, test, type Page, type Response } from '@playwright/test';
-import { createUser, deposit, signIn } from './support/backend';
+import { apiCall, createUser, deposit, signIn } from './support/backend';
 import { openTab } from './support/ui';
 import { formatUsd } from './support/money';
 
@@ -26,27 +26,21 @@ const purchased = (page: Page) =>
   page.waitForResponse((r) => r.url().includes('/purchase') && r.request().method() === 'POST');
 
 /**
- * The vault opening for one pull: the purchase answers, the vault reports the pull is in (its
- * accessible label turns to "Vault open. …"), then a tap or Space skips to the end and the
- * decision panel rises with the offer.
+ * The vault opening for one pull: the purchase answers, Skip appears (there is something to skip
+ * to), and pressing it (Enter on desktop) goes straight to the pull and the decision panel rises
+ * with the offer. Opening it by hand is e2e/first-light.spec.ts.
  */
 async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Response>): Promise<{ pull: Pull; balance: number }> {
   const res = await purchase;
   expect(res.status()).toBe(200);
   const body = (await res.json()) as { pull: Pull; balanceCents: string };
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
+  const skip = stage.getByRole('button', { name: 'Skip', exact: true });
+  await expect(skip).toBeVisible();
   const sell = stage.getByRole('button', { name: new RegExp(`^Sell back ${formatUsd(BigInt(body.pull.buyback.offerCents)).replace(/[$.,]/g, '\\$&')} `) });
-  // Skip. The tap goes to the upper part of the vault, which the panel (it stops 202px under the
-  // top) never covers: on a slow machine the opening may already have ended
-  // by now, and the tap is then a no-op instead of landing on the panel.
-  if (isPhone) {
-    const box = (await vault.boundingBox())!;
-    await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
-  } else {
-    await page.keyboard.press('Space');
-  }
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
   await expect(sell).toBeVisible();
   await expect(stage.getByText('Retail value')).toBeVisible();
   return { pull: body.pull, balance: Number(body.balanceCents) };
@@ -154,3 +148,54 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
 function escape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+/**
+ * A rip sends the price and the versions of the odds and the offer the pack page showed. When the
+ * pack moved since (here the request is made to carry an offer the server no longer has), the rip
+ * is refused with nothing charged, says so, and the only way on is back to the pack, reloaded.
+ */
+test('a rip on terms that moved is refused, charges nothing, and goes back to the reloaded pack', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'rip-moved' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+
+  const sent: Record<string, string>[] = [];
+  await page.route('**/purchase', async (route) => {
+    const body = route.request().postDataJSON() as Record<string, string>;
+    sent.push(body);
+    await route.continue({ postData: JSON.stringify({ ...body, expectedOfferVersion: 'f'.repeat(64) }) });
+  });
+  let purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const refused = await purchase;
+  expect(refused.status()).toBe(409);
+  expect(((await refused.json()) as { error: { code: string } }).error.code).toBe('ODDS_CHANGED');
+  // What the page showed went with the request: the price and both versions.
+  expect(sent[0]!.expectedPriceCents).toBe(String(PACK.price));
+  expect(sent[0]!.expectedOddsVersion).toMatch(/^[0-9a-f]{64}$/);
+  expect(sent[0]!.expectedOfferVersion).toMatch(/^[0-9a-f]{64}$/);
+
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await expect(stage.getByRole('alert')).toContainText('This pack just changed. Check it and open again.');
+  await expect(stage.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  // Nothing was charged and nothing was pulled.
+  const wallet = await apiCall<{ balanceCents: string }>(user, 'GET', '/wallet');
+  expect(wallet.balanceCents).toBe('100000');
+  expect((await apiCall<{ pulls: unknown[] }>(user, 'GET', '/pulls?limit=5')).pulls).toHaveLength(0);
+
+  // Back to pack asks for the pack again, as this account (past any shared copy).
+  await page.unroute('**/purchase');
+  const reloaded = page.waitForResponse((r) => /\/packs\/[^/?]+$/.test(new URL(r.url()).pathname) && r.request().method() === 'GET');
+  await stage.getByRole('button', { name: 'Back to pack' }).click();
+  expect((await reloaded).status()).toBe(200);
+  await expect(stage).toBeHidden();
+
+  // The reloaded pack rips, once, at its price.
+  purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const bought = await openAndSkip(page, isPhone, purchase);
+  expect(bought.balance).toBe(100_000 - PACK.price);
+});

@@ -8,14 +8,15 @@
  * The intent should only open UI (a sheet, a confirm), never charge: the person signing in may
  * have tapped Rip on a $500 pack minutes ago.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
-import type { User } from '../../api/types';
+import type { PackSummary, User } from '../../api/types';
+import { PackBox } from '../../art/PackBox';
+import { cents, formatMoney } from '../../lib/money';
 import { useApp } from '../../app/model';
+import { lazyRetry, preloadWhenIdle } from '../../app/recovery';
 import { BalancePill, GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { XMark } from '../rip/icons';
-import { EligibilityStep } from '../onboarding/EligibilityStep';
-import { AccountStep } from './AccountStep';
 import { hasOutcome } from './google';
 import { readCodeStep } from './codeStep';
 import './auth.css';
@@ -24,7 +25,10 @@ import '../onboarding/onboarding.css';
 /** Why the sheet opened: its first line. */
 export type GateReason = 'rip' | 'funds' | 'verify' | 'account';
 
-type Require = (intent?: () => void, reason?: GateReason) => void;
+/** The pack they tapped Rip on: kept in sight through sign-up. */
+export type GatePack = Pick<PackSummary, 'name' | 'tier' | 'palette' | 'slug' | 'priceCents' | 'topItems'>;
+
+type Require = (intent?: () => void, reason?: GateReason, pack?: GatePack) => void;
 
 const Ctx = createContext<Require | null>(null);
 
@@ -58,19 +62,26 @@ const session = (): Storage | null => {
   }
 };
 
+// Only for someone signing in: every first page waited for them too.
+const AccountStep = lazyRetry(() => import('./AccountStep').then((m) => ({ default: m.AccountStep })));
+const EligibilityStep = lazyRetry(() => import('../onboarding/EligibilityStep').then((m) => ({ default: m.EligibilityStep })));
+const wait = (className = '') => <div className={`gate-finishing ${className}`} aria-busy="true"><span className="spinner tertiary" role="status" aria-label="Loading" /></div>;
+
 export function AccountGate({ children }: { children: ReactNode }) {
   const app = useApp();
   const ready = app.phase === 'signedIn' && app.user != null && isEligible(app.user);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<GateReason>('account');
+  const [pack, setPack] = useState<GatePack | null>(null);
   const intent = useRef<(() => void) | null>(null);
+  useEffect(() => preloadWhenIdle([AccountStep, EligibilityStep]), []);
   /** Finished (not cancelled): the intent runs once the sheet has gone. */
   const done = useRef(false);
   const finishing = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const require = useCallback<Require>(
-    (next, why = 'account') => {
+    (next, why = 'account', forPack) => {
       if (ready) {
         next?.();
         return;
@@ -79,6 +90,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
       done.current = false;
       setError(null);
       setReason(why);
+      setPack(forPack ?? null);
       setOpen(true);
     },
     [ready],
@@ -139,14 +151,20 @@ export function AccountGate({ children }: { children: ReactNode }) {
             </GlassButton>
           }
         />
+        {pack && <GatePackBar pack={pack} step={step === 'account' ? 0 : step === 'eligibility' ? 1 : 2} />}
         <div className="gate-body">
           {step === 'account' ? (
             <div className="sheet-step" key="account">
-              <AccountStep variant="sheet" reason={reason} />
+              {/* As tall as the step: the sheet doesn't jump under a finger when it arrives. */}
+              <Suspense fallback={wait('for-account')}>
+                <AccountStep variant="sheet" reason={reason} />
+              </Suspense>
             </div>
           ) : step === 'eligibility' ? (
             <div className="gate-eligibility step-fade" key="eligibility">
-              <EligibilityStep onSaved={(user) => app.updateUser(user)} />
+              <Suspense fallback={wait()}>
+                <EligibilityStep onSaved={(user) => app.updateUser(user)} />
+              </Suspense>
             </div>
           ) : (
             <div className="gate-finishing step-fade" key="finishing" aria-busy={error ? undefined : true}>
@@ -167,6 +185,32 @@ export function AccountGate({ children }: { children: ReactNode }) {
         </div>
       </Sheet>
     </Ctx.Provider>
+  );
+}
+
+const STEPS = ['Account', 'State', 'Pay'] as const;
+
+/** What the sign-up is for, and how much of it is left. */
+function GatePackBar({ pack, step }: { pack: GatePack; step: 0 | 1 | 2 }) {
+  return (
+    <div className="gate-pack">
+      <div className="gate-pack-row">
+        <span className="gate-pack-box" aria-hidden="true">
+          <PackBox pack={pack} front={pack.topItems[0] ?? null} style={{ width: '100%' }} />
+        </span>
+        <span className="gate-pack-text">
+          <span className="gate-pack-name">{pack.name}</span>
+          <span className="gate-pack-price">{formatMoney(cents(pack.priceCents))}</span>
+        </span>
+      </div>
+      <ol className="gate-steps" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+        {STEPS.map((name, i) => (
+          <li key={name} className={i < step ? 'done' : undefined} aria-current={i === step ? 'step' : undefined}>
+            {name}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

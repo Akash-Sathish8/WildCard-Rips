@@ -62,7 +62,7 @@ struct FairnessView: View {
             } header: {
                 Text("Your seeds").eyebrow()
             } footer: {
-                Text("Reveals the seed behind your past pulls so you can check them.")
+                Text("Your client seed starts as one our server picked. Save your own to replace it. Starting a new seed reveals the old one so you can re-run your past draws.")
             }
             .listRowBackground(Theme.surface)
 

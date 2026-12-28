@@ -8,15 +8,15 @@ import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PrimaryButton } from '../../design/components';
-import { stateName, US_STATES } from '../../lib/rules';
+import { likelyState, stateName, US_STATES } from '../../lib/rules';
 import { ExclamationCircleFill } from '../auth/icons';
 import { LINKS } from '../auth/links';
 import { UpDownChevron } from './icons';
 
 export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) {
   const { user } = useApp();
-  // Resume with what's saved: the declared state, else the address's.
-  const [region, setRegion] = useState(() => user?.homeRegion ?? user?.address?.region ?? '');
+  // Resume with what's saved: the declared state, else the address's, else where they are now.
+  const [region, setRegion] = useState(() => user?.homeRegion ?? user?.address?.region ?? likelyState() ?? '');
   const [accepted, setAccepted] = useState(() => user?.termsAcceptedAt != null);
   const [regionError, setRegionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +42,8 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
 
   return (
     <>
-      <main className="ob-form">
+      {/* Not a <main>: this is a sheet over a page that has one. */}
+      <div className="ob-form">
         <h1 className="ob-large-title">Before you rip</h1>
 
         <section className="ob-form-section">
@@ -118,7 +119,7 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
             </div>
           </section>
         )}
-      </main>
+      </div>
 
       <footer className="ob-footer">
         <PrimaryButton type="button" loading={working} disabled={!region || !accepted || working || regionError !== null} onClick={() => void save()}>

@@ -6,6 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
+import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
 import { confirmSignOut } from '../lib/signOut';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
@@ -105,11 +106,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const applyMe = useCallback(
     (me: Awaited<ReturnType<typeof api.me>>) => {
-      // Asked for with the wrong credentials so far (an admin's own, or the shared one): again.
-      if (setCatalogShared(me.catalogShared === true)) for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
+      // Asked for without the cookie, and this account has a catalog of its own: again, with it. The
+      // other way round (a first visit, asked with it) the answer was already the shared one.
+      if (setCatalogShared(me.catalogShared === true) && me.catalogShared !== true) for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
       setUser(me.user);
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);
+      // A new pair is on the server's stand-in seed: send this device's own for the hash just shown.
+      void ensureDeviceClientSeed(me.fairness, api.setDeviceClientSeed).then((own) => {
+        if (own) setFairness((cur) => (cur?.serverSeedHash === own.serverSeedHash ? own : cur));
+      });
       setPhase(phaseFor(me.user));
     },
     [qc],

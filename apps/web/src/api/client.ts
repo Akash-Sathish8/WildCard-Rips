@@ -4,6 +4,7 @@
  * the API answer sign-in with the cookie and send Whop's checkout back here.
  */
 import { PARITY } from '../app/parity';
+import { creator } from '../lib/creator';
 import type {
   CategoryManifest,
   Volatility,
@@ -25,6 +26,7 @@ import type {
   Shipment,
   User,
   Wallet,
+  WalletActivityPage,
   Withdrawal,
   DeletionPreview,
 } from './types';
@@ -107,6 +109,9 @@ let catalogFreshUntil = 0;
 const EDGE_KEEP_MS = 60_000;
 const PACK_MOVED = new Set(['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']);
 
+/** How the catalog is asked for right now (app/early.ts checks the early copy was asked the same way). */
+export const catalogIsShared = (): boolean => catalogShared;
+
 /** From GET /me. True when it changed: the catalog then has to be asked for again. */
 export function setCatalogShared(shared: boolean): boolean {
   if (shared === catalogShared) return false;
@@ -140,10 +145,18 @@ interface SendOptions {
   timeoutMs?: number;
   body?: unknown;
   idempotencyKey?: string;
+  /** A write without a key that changes nothing the second time (keeping what is kept): tried again like a keyed one. */
+  repeatable?: boolean;
   /** False for sign-in calls: a 401 there is a wrong password or code, not an expired session. */
   authed?: boolean;
   signal?: AbortSignal;
 }
+
+/**
+ * A write the server answers from its own database (buy, sell, keep, ship): no answer by then is a dropped
+ * connection. It used to wait for ever on one that never answered. Sent again it does nothing twice.
+ */
+const WRITE_TIMEOUT_MS = 20_000;
 
 /** Retries for a keyed write the server was too busy for (or the network dropped). */
 const BUSY_RETRIES = 2;
@@ -163,7 +176,7 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
       return await sendOnce<T>(method, path, opts);
     } catch (err) {
       const busy = err instanceof ApiError && ((err.status === 503 && err.code !== 'MAINTENANCE') || err.code === 'NETWORK');
-      const retries = opts.idempotencyKey ? BUSY_RETRIES : opts.retryBusy && method === 'GET' ? 1 : 0;
+      const retries = opts.idempotencyKey || opts.repeatable ? BUSY_RETRIES : opts.retryBusy && method === 'GET' ? 1 : 0;
       if (!busy || attempt >= retries || opts.signal?.aborted) throw err;
       // 1-2 s, then 2-4 s: a busy server gets room to recover, not every write again within a
       // second (the server asks for 2-5 s; its Retry-After isn't readable across origins).
@@ -241,10 +254,16 @@ export const api = {
   // Auth
   startEmailAuth: (email: string, password: string) =>
     send<{ ok: true; devCode?: string; user?: User }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
-  verifyEmailAuth: (email: string, code: string) => send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code }, authed: false }),
+  /**
+   * `password`: the one the code was asked for with; a new account's password is saved only when
+   * it matches. Empty after a reload on the code step (it is never stored): the code still signs in.
+   * `creator`, here and with Apple and Google (the calls that can create an account): whose link they came by.
+   */
+  verifyEmailAuth: (email: string, code: string, password: string) =>
+    send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code, password: password || undefined, creator: creator() }, authed: false }),
   signInWithApple: (body: { identityToken: string; rawNonce: string; authorizationCode: string; redirectUri: string; firstName?: string; lastName?: string }) =>
-    send<{ user: User }>('POST', '/auth/apple', { body, authed: false }),
-  signInWithGoogle: (idToken: string, rawNonce: string) => send<{ user: User }>('POST', '/auth/google', { body: { idToken, rawNonce }, authed: false }),
+    send<{ user: User }>('POST', '/auth/apple', { body: { ...body, creator: creator() }, authed: false }),
+  signInWithGoogle: (idToken: string, rawNonce: string) => send<{ user: User }>('POST', '/auth/google', { body: { idToken, rawNonce, creator: creator() }, authed: false }),
   startPasswordReset: (email: string) => send<{ ok: true; devCode?: string }>('POST', '/auth/password/reset/start', { body: { email }, authed: false }),
   finishPasswordReset: (email: string, code: string, newPassword: string) =>
     send<{ user: User }>('POST', '/auth/password/reset/finish', { body: { email, code, newPassword }, authed: false }),
@@ -275,7 +294,7 @@ export const api = {
   packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[]; features?: { vault?: boolean } }>('GET', '/packs', { catalog: true }),
   /** Its `fairness` is null when the catalog is shared (asked without the cookie): GET /me has the player's own. */
   pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`, { catalog: true }),
-  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null) =>
+  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null, expectedOfferVersion?: string | null) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {
       // Classic goes unsent: the same request as before volatility, so older servers accept it.
       // The odds version the player saw: the server refuses with ODDS_CHANGED if they moved since.
@@ -283,8 +302,11 @@ export const api = {
         expectedPriceCents,
         ...(volatility === 'classic' ? {} : { volatility }),
         ...(expectedOddsVersion ? { expectedOddsVersion } : {}),
+        // The price, odds and item values the player saw: refused the same way if any of them moved.
+        ...(expectedOfferVersion ? { expectedOfferVersion } : {}),
       },
       idempotencyKey,
+      timeoutMs: WRITE_TIMEOUT_MS,
     }).catch((err: unknown) => {
       if (err instanceof ApiError && PACK_MOVED.has(err.code)) catalogFreshUntil = Date.now() + EDGE_KEEP_MS;
       throw err;
@@ -297,19 +319,25 @@ export const api = {
     send<{ pull: PullView; balanceCents: string; soldForCents: string }>('POST', `/pulls/${pullId}/sell`, {
       body: { expectedOfferCents },
       idempotencyKey,
+      timeoutMs: WRITE_TIMEOUT_MS,
     }),
-  keep: (pullId: string) => send<{ pull: PullView }>('POST', `/pulls/${pullId}/vault`, { body: {} }),
+  keep: (pullId: string) => send<{ pull: PullView }>('POST', `/pulls/${pullId}/vault`, { body: {}, repeatable: true, timeoutMs: WRITE_TIMEOUT_MS }),
   vault: () => send<{ items: PullView[]; totalValueCents: string }>('GET', '/vault'),
   shipQuote: (pullId: string) => send<{ quote: ShipQuote }>('GET', `/pulls/${pullId}/ship-quote`),
   ship: (pullId: string, expectedFeeCents: string, idempotencyKey: string) =>
     send<{ shipment: Shipment; pull: PullView; balanceCents: string }>('POST', `/pulls/${pullId}/ship`, {
       body: { expectedFeeCents },
       idempotencyKey,
+      timeoutMs: WRITE_TIMEOUT_MS,
     }),
   shipments: () => send<{ shipments: Shipment[] }>('GET', '/shipments'),
+  /** A page of them, newest first; `cursor` is the page before's `nextCursor` (null: that was the last). */
+  shipmentsPage: (limit: number, cursor?: string) => send<{ shipments: Shipment[]; nextCursor?: string | null }>('GET', `/shipments?limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`),
 
   // Wallet
   wallet: () => send<Wallet>('GET', '/wallet'),
+  /** Activity older than the wallet's own page, from its `nextCursor`. */
+  olderActivity: (cursor: string, limit: number) => send<WalletActivityPage>('GET', `/wallet/transactions?limit=${limit}&cursor=${cursor}`),
   /** A deposit and its Whop checkout: `checkoutId` is embedded on the page (`checkoutUrl` is the hosted page). */
   deposit: (amountCents: string, idempotencyKey: string) =>
     send<{ deposit: Deposit; checkoutUrl: string | null; checkoutId?: string | null; balanceCents: string }>('POST', '/wallet/deposit', {
@@ -351,7 +379,12 @@ export const api = {
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 
   // Fairness
-  setClientSeed: (clientSeed: string) => send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed } }),
+  /** `serverSeedHash`: the commitment on screen; a 409 means another pair is active now. */
+  setClientSeed: (clientSeed: string, serverSeedHash?: string) =>
+    send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed, serverSeedHash } }),
+  /** This device's automatic seed for a new pair: never replaces one the player's side already set. */
+  setDeviceClientSeed: (clientSeed: string, serverSeedHash: string) =>
+    send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed, serverSeedHash, onlyIfServerPicked: true } }),
   rotateSeed: () =>
     send<{ revealed: { serverSeed: string; serverSeedHash: string; clientSeed: string; noncesUsed: number }; next: FairnessState }>(
       'POST',

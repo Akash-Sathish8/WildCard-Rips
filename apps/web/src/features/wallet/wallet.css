@@ -100,6 +100,9 @@ button.ig-row:active:not(:disabled) {
   gap: 10px;
   margin-top: 12px;
 }
+.wallet-balance-unavailable {
+  color: var(--text-secondary);
+}
 .wallet-balance-note {
   margin: 4px 0 0;
   font-size: var(--text-footnote);
@@ -183,6 +186,19 @@ button.ig-row:active:not(:disabled) {
   min-height: 44px;
   padding: 0 4px;
   font-weight: 600;
+}
+/* From a pack: how many of it each amount covers, under the amount. */
+.deposit-presets .btn small {
+  display: block;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.deposit-presets .btn:has(small) {
+  min-height: 56px;
+}
+.deposit-for {
+  text-align: center;
 }
 /* The picked amount: Signal Green marks it (the kit's active state). */
 .deposit-presets .btn[aria-pressed='true'] {
@@ -355,8 +371,19 @@ button.ig-row:active:not(:disabled) {
 /* ---------------------------------------------------------------- Activity: filters, rows, details */
 
 .wallet-filters {
-  margin: 6px calc(-1 * var(--margin, 16px)) 0;
+  margin: 10px calc(-1 * var(--margin, 16px)) 0;
   padding-inline: var(--margin, 16px);
+}
+.wallet-filters .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  height: auto;
+  margin-block: 0;
+}
+.wallet-filters .chip::after {
+  inset: 0;
 }
 /* Rows are buttons inside list items: the separator belongs to the item. */
 .wallet-tx-item {
@@ -547,6 +574,17 @@ button.ig-row:active:not(:disabled) {
   gap: 20px;
   padding-top: 8px;
 }
+.about-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.about-fields .fld-pair + .fld-hint {
+  margin-top: -8px;
+}
+.about-fields + .addr-group {
+  margin-top: 24px;
+}
 .about-form .addr-footer {
   margin-top: auto;
   padding-top: 16px;
@@ -644,10 +682,10 @@ button.ig-row:active:not(:disabled) {
 }
 /* On a desk the step is a modal as tall as its fields, not a full-height sheet. */
 @media (min-width: 768px) {
-  .sheet.detent-large:has(.about-form) {
+  .sheet.detent-large:has(.about-fields) {
     height: auto;
   }
-  .sheet:has(.about-form) .ship-address {
+  .sheet:has(.about-fields) .ship-address {
     padding-bottom: 20px;
   }
 }
@@ -737,6 +775,9 @@ button.ig-row:active:not(:disabled) {
   margin: 0;
   color: var(--text-primary);
 }
+.wd-confirmed .withdraw-outcome {
+  margin-top: 8px;
+}
 
 /*
  * Withdraw (2026-12-15): the bank as one row, like a field (icon, name, Change at the end); what
@@ -752,6 +793,9 @@ button.ig-row:active:not(:disabled) {
   background: var(--surface-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-primary);
+}
+.wd-destination--static {
+  padding-right: 16px;
 }
 .wd-destination > svg {
   flex: none;

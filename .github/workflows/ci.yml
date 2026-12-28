@@ -12,25 +12,12 @@ jobs:
     # recreates its own database (rip_test_db, rip_test_core, rip_test_api; packages/db/src/testing.ts),
     # so the role needs CREATEDB (the superuser here). PGUSER/PGPASSWORD fill in the default
     # postgres://localhost:5432/<suite db> URL; TEST_DATABASE_URL would replace the database name too.
-    services:
-      postgres:
-        # The official image, from AWS's public mirror: Docker Hub rate-limits GitHub's shared runners (429s blocked a deploy, 2026-12-16).
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
+      - run: tools/ci/postgres.sh
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -46,27 +33,14 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     # The API runs on its own Postgres database (rip_test_e2e, dropped and recreated by
-    # apps/web/e2e/start-api.ts), on the same service as the check job.
-    services:
-      postgres:
-        # The official image, from AWS's public mirror: Docker Hub rate-limits GitHub's shared runners (429s blocked a deploy, 2026-12-16).
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    # apps/web/e2e/start-api.ts), on the same kind of server as the check job (tools/ci/postgres.sh).
     env:
       E2E_WORKERS: 2
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
+      - run: tools/ci/postgres.sh
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -82,4 +56,81 @@ jobs:
           path: |
             apps/web/test-results/e2e-report
             apps/web/test-results/e2e-api.log
+          retention-days: 7
+
+  # The native SwiftUI iOS unit test suite (RipTests) on macOS Simulator with XcodeGen.
+  ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v4
+        with:
+          path: apps/ios/.spm-cache
+          key: spm-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+      - name: Generate Xcode project
+        working-directory: apps/ios
+        run: |
+          # BottlesDev is gitignored; XcodeGen still adds `type: folder` + `optional: true` to CpResource.
+          mkdir -p Rip/Resources/BottlesDev
+          xcodegen generate
+      - name: Select iOS Simulator
+        id: sim
+        run: |
+          UDID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          data = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))
+          candidates = []
+          for runtime, devices in data.get('devices', {}).items():
+              if 'SimRuntime.iOS-' not in runtime:
+                  continue
+              ver = tuple(int(x) for x in runtime.split('SimRuntime.iOS-')[-1].split('-') if x.isdigit())
+              if not ver or ver[0] < 18:
+                  continue
+              for d in devices:
+                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                      pro = 1 if 'Pro' in d['name'] else 0
+                      candidates.append((ver, pro, d['name'], d['udid']))
+          if not candidates:
+              sys.exit('No available iOS 18+ iPhone Simulator found')
+          candidates.sort(reverse=True)
+          print(candidates[0][3])
+          PY
+          )
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          echo "Selected simulator UDID: $UDID"
+      - name: Build and run RipTests
+        working-directory: apps/ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Rip.xcodeproj \
+            -scheme Rip \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -clonedSourcePackagesDirPath .spm-cache \
+            build-for-testing \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-build.log
+          xcodebuild \
+            -project Rip.xcodeproj \
+            -scheme Rip \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -clonedSourcePackagesDirPath .spm-cache \
+            test-without-building \
+            -only-testing:RipTests \
+            -collect-test-diagnostics never \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-test.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-logs
+          path: |
+            apps/ios/ios-build.log
+            apps/ios/ios-test.log
           retention-days: 7

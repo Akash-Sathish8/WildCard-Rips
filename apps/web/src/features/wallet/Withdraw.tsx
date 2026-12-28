@@ -10,6 +10,7 @@
  */
 import { useEffect, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
+import { neverHappened, readAttempt, saveAttempt, settleAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
@@ -38,6 +39,9 @@ interface WithdrawSheetProps {
   signInFirst?: boolean;
 }
 
+/** Asked again within this long, the same amount is the same withdrawal. Later, it's a new one they mean. */
+const SAME_WITHDRAWAL_MS = 60 * 60_000;
+
 /** How much to withdraw. Only deposits used on rips (and sell-backs) can go. */
 export function WithdrawSheet(props: WithdrawSheetProps) {
   // A fresh sheet (amount, key, sent state) every time it opens, like a SwiftUI sheet's @State.
@@ -51,7 +55,13 @@ export function WithdrawSheet(props: WithdrawSheetProps) {
 }
 
 /** sent: on its way to the bank (`expected`: "in 2–4 days", when the processor already says). */
-type Outcome = { kind: 'sent'; expected: string | null } | { kind: 'requested' };
+type Outcome = {
+  kind: 'sent' | 'requested';
+  expected: string | null;
+  amount: Cents;
+  destination: string | null;
+  quote: WithdrawalQuote | null;
+};
 
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
 type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
@@ -94,7 +104,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
   // The fee and what arrives, for the amount as typed (after a pause in typing). A failure says so
   // and offers another try: it never passes as "no fee".
   useEffect(() => {
-    if (!automatic || !account || !inRange) {
+    if (!automatic || !account || !inRange || outcome !== null) {
       setQuotes({ status: 'none' });
       return;
     }
@@ -110,7 +120,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
       live = false;
       clearTimeout(t);
     };
-  }, [automatic, account, inRange, amount, quoteTry]);
+  }, [automatic, account, inRange, amount, quoteTry, outcome]);
 
   const changeAccount = async () => {
     if (automatic) {
@@ -130,13 +140,25 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
     setWorking(true);
     setError(null);
     try {
-      const res = await api.withdraw(amount.toString(), key);
+      // The same amount asked for before with no answer (the sheet closed, a refresh): that same
+      // request, so it goes once. Another amount is another withdrawal.
+      const before = readAttempt<string>('withdraw', app.user?.id);
+      const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
+      if (app.user) saveAttempt('withdraw', { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
+      const res = await api.withdraw(amount.toString(), use);
+      settleAttempt('withdraw');
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
         setError('Your bank turned the transfer down, so the money is back in your balance. Check your bank details.');
       } else {
-        setOutcome(res.withdrawal.status === 'paid' ? { kind: 'sent', expected: withdrawalExpected(res.withdrawal) } : { kind: 'requested' });
+        setOutcome({
+          kind: res.withdrawal.status === 'paid' ? 'sent' : 'requested',
+          expected: res.withdrawal.status === 'paid' ? withdrawalExpected(res.withdrawal) : null,
+          amount: cents(res.withdrawal.amountCents),
+          destination: account?.label ?? null,
+          quote,
+        });
       }
     } catch (e) {
       // The bank was removed elsewhere: ask for it again (iOS does the same).
@@ -147,6 +169,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
       }
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
       if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
+      if (e instanceof ApiError && neverHappened(e)) settleAttempt('withdraw');
       setError(message(e));
     } finally {
       // Every way out, including back from the bank form: never a spinner that stays.
@@ -192,14 +215,65 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
     );
   }
 
+  if (outcome) {
+    const statusText =
+      outcome.kind === 'requested'
+        ? 'Withdrawal in progress.'
+        : outcome.expected
+          ? `On its way. Expected ${outcome.expected}.`
+          : 'On its way. Banks take 1 to 5 business days.';
+    return (
+      <div className="sheet-step" key="confirmed">
+        <SheetBar className="wallet-bar" title="Withdraw" />
+        <div className="ios-sheet-body wd-confirmed">
+          <div>
+            <p className="t-value" style={{ margin: 0 }}>
+              {formatMoney(outcome.amount)}
+            </p>
+            <p className="t-body withdraw-outcome" role="status">
+              {statusText}
+            </p>
+          </div>
+          <div className="wd-destination wd-destination--static">
+            <BankIcon size={18} />
+            <span className="t-body" style={{ flex: 1, minWidth: 0 }} data-testid="withdraw-destination">
+              {outcome.destination ?? 'Bank transfer'}
+            </span>
+          </div>
+          {outcome.quote ? (
+            <dl className="deposit-summary" data-testid="withdraw-quote">
+              <div>
+                <dt>Amount</dt>
+                <dd>{formatMoney(cents(outcome.quote.amountCents))}</dd>
+              </div>
+              <div>
+                <dt>Transfer fee</dt>
+                <dd>−{formatMoney(cents(outcome.quote.feeCents))}</dd>
+              </div>
+              <div className="deposit-summary-total">
+                <dt>You receive</dt>
+                <dd>{formatMoney(cents(outcome.quote.receiveCents))}</dd>
+              </div>
+            </dl>
+          ) : null}
+          <div className="sheet-cta">
+            <PrimaryButton type="button" onClick={onClose}>
+              Done
+            </PrimaryButton>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="sheet-step" key="amount">
-      <SheetBar className="wallet-bar" title="Withdraw" leading={outcome ? undefined : <GlassButton onClick={onClose}>Cancel</GlassButton>} />
+      <SheetBar className="wallet-bar" title="Withdraw" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
       <form
         className="ios-sheet-body"
         onSubmit={(e) => {
           e.preventDefault();
-          if (allowed && !working && !outcome) void submit();
+          if (allowed && !working) void submit();
         }}
       >
         <div>
@@ -218,7 +292,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
           aria-describedby="withdraw-amount-hint"
           maxLength={10}
           value={text}
-          disabled={working || outcome !== null}
+          disabled={working}
           onChange={(e) => {
             setText(e.target.value);
             setKey(newIdempotencyKey('withdraw'));
@@ -230,7 +304,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
           <span className="t-body" style={{ flex: 1, minWidth: 0 }} data-testid="withdraw-destination">
             {account?.label ?? (choosing ? 'Nowhere added yet' : 'No bank added')}
           </span>
-          <button type="button" className="wd-change" disabled={working || outcome !== null} onClick={() => void changeAccount()}>
+          <button type="button" className="wd-change" disabled={working} onClick={() => void changeAccount()}>
             {account ? 'Change' : 'Add'}
           </button>
         </div>
@@ -281,24 +355,9 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
         ) : null}
         </div>
         <div className="sheet-cta">
-          {outcome ? (
-            <>
-              <p className="t-body withdraw-outcome" role="status">
-                {outcome.kind === 'requested'
-                  ? 'Withdrawal in progress.'
-                  : outcome.expected
-                    ? `On its way. Expected ${outcome.expected}.`
-                    : 'On its way. Banks take 1 to 5 business days.'}
-              </p>
-              <PrimaryButton type="button" onClick={onClose}>
-                Done
-              </PrimaryButton>
-            </>
-          ) : (
-            <PrimaryButton type="submit" loading={working} disabled={!allowed} aria-describedby="withdraw-amount-hint">
-              {typed === null ? 'Withdraw' : `Withdraw ${formatMoney(amount)}`}
-            </PrimaryButton>
-          )}
+          <PrimaryButton type="submit" loading={working} disabled={!allowed} aria-describedby="withdraw-amount-hint">
+            {typed === null ? 'Withdraw' : `Withdraw ${formatMoney(amount)}`}
+          </PrimaryButton>
         </div>
       </form>
     </div>

@@ -1,3 +1,4 @@
+import type { ProductFields } from '../fairness/fairness';
 import { eq, sql } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
@@ -107,20 +108,40 @@ export async function copyItem(
   to: { status: 'available' } | { status: 'owned'; ownerUserId: string },
   now: Date,
   opts: { anyStatus?: boolean } = {},
-): Promise<{ id: string; costBasisCents: Cents } | null> {
+): Promise<{ id: string; costBasisCents: Cents; product: ProductFields; source: ProductFields } | null> {
   const owner = to.status === 'owned' ? to.ownerUserId : null;
   const statusOk = opts.anyStatus ? sql`TRUE` : sql`status = 'available'`;
-  const rows = await tx.execute<{ id: string; cost_basis_cents: string }>(sql`
-    INSERT INTO items (
-      category_id, title, product_key, attributes, status, owner_user_id, cost_basis_cents,
-      oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
-      auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, created_at, updated_at)
-    SELECT
-      category_id, title, product_key, attributes, ${to.status}::item_status, ${owner}::uuid, cost_basis_cents,
-      oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
-      auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz
-    FROM items WHERE id = ${templateId} AND ${statusOk}
-    RETURNING id, cost_basis_cents::text`);
+  // One statement, so one snapshot: `source` is the template exactly as it was copied, even when
+  // an edit to it commits a moment later. A separate read afterwards could see the edited row.
+  const rows = await tx.execute<{
+    id: string; cost_basis_cents: string; category_id: string; product_key: string | null; title: string; attributes: unknown;
+    source_category_id: string; source_product_key: string | null; source_title: string; source_attributes: unknown;
+  }>(sql`
+    WITH src AS MATERIALIZED (
+      SELECT * FROM items WHERE id = ${templateId} AND ${statusOk}
+    ), ins AS (
+      INSERT INTO items (
+        category_id, title, product_key, attributes, status, owner_user_id, cost_basis_cents,
+        oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
+        auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, created_at, updated_at)
+      SELECT
+        category_id, title, product_key, attributes, ${to.status}::item_status, ${owner}::uuid, cost_basis_cents,
+        oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
+        auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz
+      FROM src
+      RETURNING id, cost_basis_cents, category_id, product_key, title, attributes
+    )
+    SELECT ins.id, ins.cost_basis_cents::text, ins.category_id, ins.product_key, ins.title, ins.attributes,
+      src.category_id AS source_category_id, src.product_key AS source_product_key, src.title AS source_title, src.attributes AS source_attributes
+    FROM ins CROSS JOIN src`);
   const row = rows[0];
-  return row ? { id: row.id, costBasisCents: BigInt(row.cost_basis_cents) } : null;
+  if (!row) return null;
+  const json = (v: unknown): unknown => (typeof v === 'string' ? (JSON.parse(v) as unknown) : v);
+  return {
+    id: row.id,
+    costBasisCents: BigInt(row.cost_basis_cents),
+    // The new row as the database wrote it, so a caller can check the copy against its template.
+    product: { categoryId: row.category_id, productKey: row.product_key, title: row.title, attributes: json(row.attributes) },
+    source: { categoryId: row.source_category_id, productKey: row.source_product_key, title: row.source_title, attributes: json(row.source_attributes) },
+  };
 }

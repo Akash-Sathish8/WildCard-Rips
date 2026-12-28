@@ -3,6 +3,9 @@
  * then this file. Money stays a string here ("2500"); convert with `cents()` where it's used.
  */
 
+import type { PullProofScope, PullProvenanceProof } from '@rip/fairness';
+
+export type { PullProofScope, PullProvenanceProof };
 export type CentsString = string;
 export type IsoDate = string;
 
@@ -106,6 +109,11 @@ export interface FairnessState {
   serverSeedHash: string;
   clientSeed: string;
   nextNonce: number;
+  /**
+   * Who picked `clientSeed`: this side ('device'), or the server's stand-in on a new pair. On
+   * GET /me and the fairness calls; absent on a pack page's copy and from older servers.
+   */
+  clientSeedSource?: 'device' | 'server';
 }
 
 export interface PoolEntry {
@@ -128,7 +136,13 @@ export interface FairnessProof {
    * failed check: fetch `api.pull(id)` before verifying (PullFairnessSheet does).
    */
   poolSnapshot?: PoolEntry[];
+  /** The pool unit the draw picked; the buyer gets a new unit of the same product (`awardedItemId`). */
   selectedItemId: string;
+  /** The unit the buyer received. Absent from an API that predates it. */
+  awardedItemId?: string;
+  /** `draw` (or absent) on pulls made before provenance was recorded: the proof covers the draw only. */
+  scope?: PullProofScope;
+  provenance?: PullProvenanceProof | null;
 }
 
 export type PullStatus = 'revealed' | 'vaulted' | 'sold' | 'ship_requested' | 'shipped';
@@ -162,6 +176,8 @@ export interface VolatilityOption {
   chanceAtLeastPricePpm: number;
   /** Hash of this level's odds; send it back with a purchase. Null when not offered, absent from older servers. */
   oddsVersion?: string | null;
+  /** Hash of the price and this level's odds and item values as shown; send it back with a purchase. Null when not offered, absent from older servers. */
+  offerVersion?: string | null;
 }
 
 export type PackStatus = 'active' | 'paused';
@@ -200,13 +216,21 @@ export interface OddsRow {
   probabilityPpmBy?: Record<Volatility, number | null>;
 }
 
+export interface RarityOdds {
+  rarity: Rarity;
+  /** Floored to whole parts per million. */
+  probabilityPpm: number;
+  /** The tier can be drawn, but its chance is under 1 in a million. Absent from older servers. */
+  belowOnePpm?: boolean;
+}
+
 export interface PackDetail extends PackSummary {
   totalWeight: string;
   evBand: { targetBps: number; lowBps: number; highBps: number };
   odds: OddsRow[];
-  rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  rarityOdds: RarityOdds[];
   /** Tier odds at each level (null where the level isn't offered). */
-  rarityOddsBy?: Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>;
+  rarityOddsBy?: Record<Volatility, RarityOdds[] | null>;
   fairness: FairnessState | null;
 }
 
@@ -271,9 +295,16 @@ export interface PayoutAccount {
 /** plaid: sign in to the bank. bank: account and routing number typed in. */
 export type PayoutOption = 'plaid' | 'bank';
 
-export interface Wallet {
-  balanceCents: CentsString;
+/** One page of activity, newest first: `nextCursor` starts the next one, null on the last. Missing from older APIs. */
+export interface WalletActivityPage {
   transactions: WalletTransaction[];
+  /** The withdrawals its rows point at. */
+  withdrawals: Withdrawal[];
+  nextCursor?: string | null;
+}
+
+export interface Wallet extends WalletActivityPage {
+  balanceCents: CentsString;
   withdrawableCents: CentsString;
   unplayedCents: CentsString;
   /** Card money Whop hasn't settled yet: playable, not withdrawable until clearsAt. */
@@ -295,7 +326,6 @@ export interface Wallet {
   kycMode?: string;
   /** A demo account: play money, never offered as something to withdraw. */
   demo?: boolean;
-  withdrawals: Withdrawal[];
 }
 
 export interface Deposit {

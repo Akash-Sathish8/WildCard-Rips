@@ -8,34 +8,45 @@
  * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { FairnessState, PackDetail } from '../../api/types';
+import type { FairnessState, PackDetail, PackSummary } from '../../api/types';
+import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
+import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts';
+import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
+import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
-import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
+import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
+import { BeforeYouPay } from '../trust/BeforeYouPay';
+import { cannotChoose, packKind } from './choices';
+import { InsideLoading, InsidePack, PackFacts, PackLine, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
-import { RipStage } from '../rip/RipStage';
-import { DepositSheet, type PayBreakdown } from '../wallet/DepositSheet';
+import type { PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
 import { BackChevron, ErrorState, loadMessage, NoPacks, NotFound, rememberPackFocus } from './shared';
 import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import { navTransition } from '../../lib/navTransition';
+import { afterLayers } from '../../design/backDismiss';
 import { itemLabel } from '../../lib/itemLabel';
 import { usePageTitle } from '../../lib/title';
 import './packs.css';
 
 type SheetName = 'fairness' | 'pay';
+
+// Not needed to draw the page: on a slow phone they were a third of the script it waited for.
+const DepositSheet = lazyRetry(() => import('../wallet/DepositSheet').then((m) => ({ default: m.DepositSheet })));
+const RipStage = lazyRetry(() => import('../rip/RipStage').then((m) => ({ default: m.RipStage })));
 
 export default function PackDetailView() {
   const { slug = '' } = useParams();
@@ -53,7 +64,8 @@ export default function PackDetailView() {
     enabled: summary != null,
   });
   const detail = detailQuery.data ?? null;
-  usePageTitle(summary ? `${summary.name} · ${summary.shelfLabel}` : null);
+  const categories = useCategories().data;
+  usePageTitle(summary ? `${summary.name} · ${packKind(summary, categories)}` : null);
   // Back to the shelf lands on this pack, however the page was reached.
   const summaryId = summary?.id;
   useEffect(() => {
@@ -71,6 +83,11 @@ export default function PackDetailView() {
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
   const [ripping, setRipping] = useState(false);
+  // The opening's code comes as soon as the page is up, well before a tap.
+  const loaded = detail != null;
+  useEffect(() => {
+    if (loaded) void RipStage.preload();
+  }, [loaded]);
   /** The stage stays for its fade out after it's closed. */
   const ripStage = usePresence(ripping);
   // Reopened while the last one is still fading: a fresh stage, not the old pull.
@@ -99,7 +116,7 @@ export default function PackDetailView() {
   );
 
   const price = detail ? cents(detail.priceCents) : 0n;
-  const affordable = app.balance >= price;
+  const affordable = app.balance >= (detail ? price : cents(summary?.priceCents ?? '0'));
   const ready = useAccountReady();
   const requireAccount = useRequireAccount();
   // Rip tapped before there was an account: once the gate is done (balance loaded), carry on to
@@ -111,7 +128,7 @@ export default function PackDetailView() {
     setAfterGate(false);
     if (detail.status !== 'paused' && rippable && app.balance < price) setPaying(true);
   }, [afterGate, ready, detail, rippable, app.balance, price]);
-  const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip'));
+  const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip', detail ?? undefined));
 
   // Back from Whop's checkout: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
@@ -176,10 +193,11 @@ export default function PackDetailView() {
     clearParam('sheet');
   };
 
-  const back = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    navTransition('pop', () => (idx > 0 ? navigate(-1) : navigate('/packs')));
-  };
+  const back = () =>
+    afterLayers(() => {
+      const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+      navTransition('pop', () => (idx > 0 ? navigate(-1) : navigate('/packs')));
+    });
 
   // The app's copy first: opening the fairness sheet reloads it, while `detail` is cached for 15s.
   const fairness: FairnessState | null = app.fairness ?? detail?.fairness ?? null;
@@ -190,23 +208,34 @@ export default function PackDetailView() {
         <button type="button" className="pk-glass pk-back pressable" onClick={back} aria-label="Back to packs">
           <BackChevron />
         </button>
-        <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}${detail && headOnScreen ? ' away' : ''}`}>{detail?.name ?? summary?.name ?? ''}</h1>
+        {(detail ?? summary) ? (
+          <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}${headOnScreen ? ' away' : ''}`}>{detail?.name ?? summary?.name}</h1>
+        ) : (
+          // Nothing to name yet (or no such pack, which says so itself): no empty heading.
+          <span className="pk-navbar-title" />
+        )}
         <div className="pk-toolbar">
           <AccountPill onAddFunds={() => setDepositing(true)} />
         </div>
       </header>
 
-      {detail ? (
+      {(detail ?? summary) && !error ? (
         <PackContent
+          // The shelf's copy has the box, its name and price: the top of the page is up while the
+          // pool and odds are still on their way.
+          pack={(detail ?? summary)!}
           detail={detail}
           paused={ripping}
+          newcomer={app.phase === 'signedOut'}
           onFairness={() => setShowFairness(true)}
           onHeadOnScreen={setHeadOnScreen}
           buyBar={
             <>
             {app.phase !== 'signedOut' && !ripping && <WaitingPull />}
             <BuyBar
-              detail={detail}
+              pack={(detail ?? summary)!}
+              // A purchase says which odds and price were on screen: not before they are.
+              loaded={detail != null}
               rippable={rippable}
               affordable={affordable}
               signedIn={app.phase !== 'signedOut'}
@@ -218,13 +247,11 @@ export default function PackDetailView() {
         />
       ) : missing ? (
         // Nothing on sale where they are (a state we don't serve): say that, not "not found".
-        packs.data?.packs.length === 0 ? <NoPacks /> : <NotFound title="Pack not found" />
+        packs.data?.packs.length === 0 ? <NoPacks retry={() => void packs.refetch()} /> : <NotFound title="Pack not found" />
       ) : error ? (
         <ErrorState message={loadMessage(error)} retry={() => void (summary ? detailQuery.refetch() : packs.refetch())} />
       ) : (
-        <div className="pk-loading pk-detail-loading" aria-busy="true">
-          <span className="spinner tertiary" role="status" aria-label="Loading" />
-        </div>
+        <EarlyPage kind="pack" />
       )}
 
       <FairnessInfoSheet
@@ -236,8 +263,9 @@ export default function PackDetailView() {
         fairness={fairness}
       />
 
+      <Suspense fallback={null}>
       {/* After a hosted checkout, back to this pack rather than the wallet. */}
-      <DepositSheet open={depositing} onClose={() => setDepositing(false)} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
+      <DepositSheet open={depositing} onClose={() => setDepositing(false)} forPack={detail ?? undefined} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
       {detail && (
         <DepositSheet
           // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).
@@ -251,8 +279,10 @@ export default function PackDetailView() {
           title={detail.name}
         />
       )}
+      </Suspense>
 
       {ripStage.present && detail && (
+        <Suspense fallback={<div className="pk-stage-wait" role="status" aria-label="Loading" />}>
         <RipStage
           key={ripKey.current}
           pack={detail}
@@ -274,23 +304,30 @@ export default function PackDetailView() {
             window.setTimeout(() => setPaying(true), 450);
           }}
         />
+        </Suspense>
       )}
     </main>
   );
 }
 
 function PackContent({
+  pack,
   detail,
   onFairness,
   buyBar,
   paused,
+  newcomer,
   onHeadOnScreen,
 }: {
-  detail: PackDetail;
+  pack: PackSummary | PackDetail;
+  /** null while its pool and odds are on their way. */
+  detail: PackDetail | null;
   onFairness: () => void;
   buyBar: ReactNode;
   /** The rip covers the page: the box stops following the tilt. */
   paused: boolean;
+  /** Signed out: most likely here from a link, and has never opened one. */
+  newcomer: boolean;
   /** Whether the big pack-name heading is on screen (under the top bar counts as off). */
   onHeadOnScreen: (on: boolean) => void;
 }) {
@@ -304,33 +341,47 @@ function PackContent({
     io.observe(el);
     return () => io.disconnect();
   }, [onHeadOnScreen]);
+  const kind = packKind(pack, useCategories().data);
+  const fixed = cannotChoose(pack.categoryId, detail?.odds);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
-        <PackHero detail={detail} paused={paused} />
+        <PackHero detail={pack} paused={paused} />
         <div className="pk-detail-head">
-          <h2 ref={headRef} className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
+          <p className="eyebrow pk-kind">{kind}</p>
+          <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
+          <PackLine detail={pack} />
+          <PackFacts pack={pack} detail={detail} />
+          {fixed && <p className="pk-fixed">{fixed}</p>}
+          <OpenInBrowser />
         </div>
         {buyBar}
       </div>
 
       <div className="pk-col pk-col-pool">
-        <OddsPanel detail={detail} />
+        {detail ? <InsidePack detail={detail} /> : <InsideLoading />}
+        {newcomer && <PackSteps detail={pack} />}
+        {newcomer && <BeforeYouPay />}
+        {detail && (
+          <>
+            <OddsPanel detail={detail} />
 
-        <PackExplorer key={detail.id} detail={detail} />
+            <PackExplorer key={detail.id} detail={detail} />
 
-        {/* How the odds on the board are locked and checked. */}
-        <button type="button" className="pk-odds-link" onClick={onFairness} aria-description="How pulls are verified">
-          <span>Provable Odds</span>
-          <ChevronRight size={14} />
-        </button>
+            {/* How the odds on the board are locked and checked. */}
+            <button type="button" className="pk-odds-link" onClick={onFairness} aria-description="How pulls are verified">
+              <span>Provable Odds</span>
+              <ChevronRight size={14} />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
 /** The pack, large, on its panel, leaning with the tilt (CSS variables: nothing re-renders). */
-function PackHero({ detail, paused }: { detail: PackDetail; paused: boolean }) {
+function PackHero({ detail, paused }: { detail: PackSummary; paused: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   // Each frame moves only the box and its highlight (their own transforms), never a variable the
   // whole hero (waves, canvas) would restyle for.
@@ -404,8 +455,18 @@ const WAITING_WINDOW_MS = 60 * 60 * 1000;
  */
 function WaitingPull() {
   const navigate = useNavigate();
-  const latest = useQuery({ queryKey: ['pulls', 'latest'], queryFn: () => api.pulls(1), staleTime: 0 });
+  // Asked again when what they own changes: a rip left while it was still buying lands after this is up.
+  const { holdingsVersion, user } = useApp();
+  const latest = useQuery({ queryKey: ['pulls', 'latest', holdingsVersion], queryFn: () => api.pulls(1), staleTime: 0, placeholderData: (was) => was });
   const pull = latest.data?.pulls[0];
+  // They can see it now: Rip pack is a new pack again, not that one's answer (useRipModel.ts).
+  useEffect(() => {
+    if (pull?.status !== 'revealed') return;
+    const what = purchaseAttempt(pull.packId);
+    const tried = readAttempt(what, user?.id);
+    // That very try, not an older pull still undecided (a minute's grace for the phone's clock).
+    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(what);
+  }, [pull, user?.id]);
   const noun = useCategoryNoun(pull?.item.categoryId);
   if (!pull || pull.status !== 'revealed' || Date.now() - new Date(pull.createdAt).getTime() > WAITING_WINDOW_MS) return null;
   return (
@@ -423,14 +484,17 @@ function WaitingPull() {
 
 /** The bar under the page: price and balance, and the one action. */
 function BuyBar({
-  detail,
+  pack: detail,
+  loaded,
   rippable,
   affordable,
   signedIn,
   onOpen,
   onPay,
 }: {
-  detail: PackDetail;
+  pack: PackSummary;
+  /** The pack's own page is in, with the price and odds a purchase carries. */
+  loaded: boolean;
   /** False: this category's packs can't be opened yet. */
   rippable: boolean;
   affordable: boolean;
@@ -458,9 +522,10 @@ function BuyBar({
         ) : detail.status === 'paused' ? (
           <PrimaryButton disabled>Restocking</PrimaryButton>
         ) : affordable || !signedIn ? (
-          <PrimaryButton onClick={onOpen}>Rip pack</PrimaryButton>
+          // Signed out, it only opens the way in: that needs nothing more.
+          <PrimaryButton disabled={!loaded && signedIn} onClick={onOpen}>Rip pack</PrimaryButton>
         ) : (
-          <PrimaryButton onClick={onPay}>Add funds and rip</PrimaryButton>
+          <PrimaryButton disabled={!loaded} onClick={onPay}>Add funds and rip</PrimaryButton>
         )}
       </div>
     </div>

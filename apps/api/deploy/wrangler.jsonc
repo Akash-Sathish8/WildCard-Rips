@@ -122,6 +122,7 @@
         "GEOIP_PROVIDER": "header",
         "WEB_ORIGINS": "http://localhost:5173",
         "INVITE_ONLY": "false",
+        // Codes come back in the response only to a request carrying OPS_SECRET (env.ts devCodes).
         "EMAIL_PROVIDER": "console",
         "SUPPORT_EMAIL": "support@ripwildcard.com",
         "PAYMENTS_PROVIDER": "fake",

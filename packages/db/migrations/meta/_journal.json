@@ -85,6 +85,41 @@
       "when": 1798075425122,
       "tag": "0011_classic_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798355722563,
+      "tag": "0012_used_identity_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798364757177,
+      "tag": "0013_odds_revisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798401076031,
+      "tag": "0014_proof_provenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798418826763,
+      "tag": "0015_deposit_reversal_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798428820873,
+      "tag": "0016_signup_creator",
+      "breakpoints": true
     }
   ]
 }

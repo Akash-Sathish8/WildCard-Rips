@@ -185,7 +185,7 @@ export function postShippingFeeRefunded(
  */
 export function postDepositReversed(
   tx: Tx,
-  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string; eventKey?: string },
+  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string; eventKey?: string; asked?: Cents },
 ): Promise<PostedTransaction> {
   const owed = p.amount - p.fromCash;
   const lines: PostingLine[] = [credit(sys('processor_clearing'), p.amount)];
@@ -196,19 +196,24 @@ export function postDepositReversed(
     // One per refund or dispute (`eventKey`, the processor's id for it); without one, once per deposit.
     idempotencyKey: depositReversalKey(p.depositId, p.eventKey),
     description: 'Deposit reversed',
-    metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString() },
+    // `askedCents`: what the refund or dispute was for, which is more than it took when part of it was
+    // taken back already. A restore of another reversal must leave that much taken back.
+    metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString(), askedCents: (p.asked ?? p.amount).toString() },
     lines,
   });
 }
 
+/** The ledger's idempotency key for the one restore of one reversal (by the reversal's ledger transaction id). */
+export const depositRestoreKey = (depositId: string, reversalTransactionId: string): string => `deposit:${depositId}:restored:${reversalTransactionId}`;
+
 /**
- * A reversed deposit was wrong (a dispute we won, a refund that never went through): the processor
- * has the money again. What the reversal left owed is cancelled (`forgiven`), the rest goes back to
- * the user's cash. `seq` makes each restore its own posting.
+ * One reversal of a deposit was wrong (a dispute we won, a refund that never went through): the
+ * processor has that money again. What the user still owes is cancelled (`forgiven`), the rest goes
+ * back to their cash. Keyed by the reversal it undoes, so each reversal is restored at most once.
  */
 export function postDepositRestored(
   tx: Tx,
-  p: { depositId: string; userId: string; amount: Cents; forgiven: Cents; reason: string; seq: string },
+  p: { depositId: string; userId: string; amount: Cents; forgiven: Cents; reason: string; reversalTransactionId: string; reversalKey: string },
 ): Promise<PostedTransaction> {
   const toCash = p.amount - p.forgiven;
   const lines: PostingLine[] = [debit(sys('processor_clearing'), p.amount)];
@@ -216,9 +221,17 @@ export function postDepositRestored(
   if (p.forgiven > 0n) lines.push(credit(userReceivableAccountCode(p.userId), p.forgiven));
   return postTransaction(tx, {
     kind: 'deposit_restored',
-    idempotencyKey: `deposit:${p.depositId}:restored:${p.seq}`,
+    idempotencyKey: depositRestoreKey(p.depositId, p.reversalTransactionId),
     description: 'Deposit restored',
-    metadata: { depositId: p.depositId, reason: p.reason, amountCents: p.amount.toString(), toCashCents: toCash.toString(), forgivenCents: p.forgiven.toString() },
+    metadata: {
+      depositId: p.depositId,
+      reason: p.reason,
+      reversalTransactionId: p.reversalTransactionId,
+      reversalKey: p.reversalKey,
+      amountCents: p.amount.toString(),
+      toCashCents: toCash.toString(),
+      forgivenCents: p.forgiven.toString(),
+    },
     lines,
   });
 }
@@ -248,6 +261,8 @@ export function postWithdrawalReturned(
   });
 }
 
+export const closedAccountForfeitKey = (userId: string, eventId: string): string => `account_closed:${userId}:${eventId}`;
+
 /**
  * Money that would go back to a deleted account (a withdrawal rejected or returned after the
  * account was deleted) is forfeited like the rest of its balance. One posting per event, since
@@ -259,7 +274,7 @@ export function postClosedAccountForfeit(
 ): Promise<PostedTransaction> {
   return postTransaction(tx, {
     kind: 'balance_forfeited',
-    idempotencyKey: `account_closed:${p.userId}:${p.eventId}`,
+    idempotencyKey: closedAccountForfeitKey(p.userId, p.eventId),
     description: 'Balance given up on account deletion',
     metadata: { userId: p.userId, eventId: p.eventId },
     lines: [debit(sys(p.from), p.amount), credit(sys('platform_revenue'), p.amount)],

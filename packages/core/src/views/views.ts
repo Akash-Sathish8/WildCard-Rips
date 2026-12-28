@@ -11,7 +11,7 @@ import type { BuybackPolicy, CategoryManifest, ItemDisplay, ItemPresentation } f
 import { enabledCategoriesFor } from '../compliance/regions';
 import type { CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { oddsVersionOf, type PoolSnapshotEntry } from '../fairness/fairness';
+import { offerVersionOf, oddsVersionOf, type PoolSnapshotEntry, type PullProofScope, type PullProvenanceProof } from '../fairness/fairness';
 import { getActiveSeed, type PublicSeedState } from '../fairness/seeds';
 import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
 import type { Cents } from '../money';
@@ -76,7 +76,17 @@ export interface FairnessProofDto {
    * where it would be ~25 KB per pull.
    */
   poolSnapshot?: { itemId: string; weight: number }[];
+  /** The pool unit the draw picked. The buyer receives a new unit of the same product (`awardedItemId`). */
   selectedItemId: string;
+  /** The unit the buyer received: the pull's own item. */
+  awardedItemId: string;
+  /**
+   * `award-and-odds` when the pull recorded `provenance`; `draw` for pulls made before that, whose
+   * proof shows the draw was fair and which pool unit it picked, and nothing more.
+   */
+  scope: PullProofScope;
+  /** What the pull recorded about the source unit, the awarded unit and the odds shown. Null on older pulls. */
+  provenance: PullProvenanceProof | null;
 }
 
 export type PullStatus = (typeof schema.pullStatus.enumValues)[number];
@@ -136,6 +146,8 @@ export interface VolatilityDto {
   chanceAtLeastPricePpm: number;
   /** sha256 of this level's `itemId:weight` lines (oddsVersionOf); null when not offered. Send it back with a purchase. */
   oddsVersion: string | null;
+  /** sha256 of the price and this level's `itemId:weight:value` lines (offerVersionOf): what the player is shown; null when not offered. Send it back with a purchase. */
+  offerVersion: string | null;
 }
 
 export interface OddsRowDto {
@@ -147,13 +159,21 @@ export interface OddsRowDto {
   probabilityPpmBy: Record<Volatility, number | null>;
 }
 
+export interface RarityOddsDto {
+  rarity: Rarity;
+  /** Floored to whole parts per million, so 0 covers both "none" and "under 1 in a million". */
+  probabilityPpm: number;
+  /** The tier can be drawn, but its chance is under 1 in a million (`probabilityPpm` is 0). */
+  belowOnePpm: boolean;
+}
+
 export interface PackDetailDto extends PackSummaryDto {
   totalWeight: string;
   evBand: { targetBps: number; lowBps: number; highBps: number };
   odds: OddsRowDto[];
-  rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  rarityOdds: RarityOddsDto[];
   /** Tier odds at each level (null where the level isn't offered). `rarityOdds` is Classic. */
-  rarityOddsBy: Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>;
+  rarityOddsBy: Record<Volatility, RarityOddsDto[] | null>;
   fairness: FairnessStateDto | null;
 }
 
@@ -217,10 +237,11 @@ function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatilit
     evRatioBps: ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0,
     chanceAtLeastPricePpm: ev ? chanceAtLeastPpm(entries, pack.priceCents) : 0,
     oddsVersion: ev ? oddsVersionOf(entries) : null,
+    offerVersion: ev ? offerVersionOf(pack.priceCents, entries) : null,
   };
 }
 
-function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity; probabilityPpm: number }[] {
+function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): RarityOddsDto[] {
   const byRarity = new Map<Rarity, bigint>(RARITIES.map((r) => [r, 0n]));
   let total = 0n;
   for (const p of pool) {
@@ -228,7 +249,11 @@ function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity
     byRarity.set(r, byRarity.get(r)! + BigInt(p.weight));
     total += BigInt(p.weight);
   }
-  return RARITIES.map((rarity) => ({ rarity, probabilityPpm: total === 0n ? 0 : Number((byRarity.get(rarity)! * 1_000_000n) / total) }));
+  return RARITIES.map((rarity) => {
+    const weight = byRarity.get(rarity)!;
+    const probabilityPpm = total === 0n ? 0 : Number((weight * 1_000_000n) / total);
+    return { rarity, probabilityPpm, belowOnePpm: weight > 0n && probabilityPpm === 0 };
+  });
 }
 
 /**
@@ -475,7 +500,7 @@ async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<
     evBand: { targetBps: pack.targetEvBps, lowBps: pack.evBandLowBps, highBps: pack.evBandHighBps },
     odds,
     rarityOdds: rarityOddsOf(pack, pool),
-    rarityOddsBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? rarityOddsOf(pack, levelPools[level]) : null])) as Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>,
+    rarityOddsBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? rarityOddsOf(pack, levelPools[level]) : null])) as Record<Volatility, RarityOddsDto[] | null>,
   };
   return { categoryId: pack.categoryId, detail };
 }
@@ -500,12 +525,16 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
       // The drawn entry's item, which the proof re-derives. Since draws are with replacement the
       // pull's own item is a copy of it.
       drawnItemId: sql<string>`${poolJson} -> ${p.selectedIndex} ->> 'itemId'`,
+      // The odds version the pull's stored revision holds for the level drawn, read from the
+      // revision row itself (not from the pull), so the proof can compare the two.
+      revisionOddsVersion: sql<string | null>`${schema.packOddsRevisions.oddsVersions} ->> ${p.volatility}`,
       packName: schema.packs.name,
       item: schema.items,
       serverSeed: schema.fairnessSeeds.serverSeedRevealed,
     })
     .from(p)
     .leftJoin(s, eq(s.hash, p.poolSnapshotHash))
+    .leftJoin(schema.packOddsRevisions, eq(schema.packOddsRevisions.id, p.oddsRevisionId))
     .innerJoin(schema.packs, eq(schema.packs.id, p.packId))
     .innerJoin(schema.items, eq(schema.items.id, p.itemId))
     .innerJoin(schema.fairnessSeeds, eq(schema.fairnessSeeds.id, p.seedId))
@@ -513,7 +542,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
     .orderBy(desc(p.createdAt), desc(p.id))
     .limit(limit);
   const now = ctx.now();
-  return rows.map(({ pull, pool, poolSize, drawnItemId, packName, item, serverSeed }) => {
+  return rows.map(({ pull, pool, poolSize, drawnItemId, revisionOddsVersion, packName, item, serverSeed }) => {
     const live = LIVE_STATUSES.includes(pull.status);
     const offer = live ? buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now) : null;
     const snapshot = pool == null ? null : ((typeof pool === 'string' ? JSON.parse(pool) : pool) as PoolSnapshotEntry[]);
@@ -547,6 +576,11 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
         poolSize: Number(poolSize),
         ...(snapshot ? { poolSnapshot: snapshot.map((e) => ({ itemId: e.itemId, weight: e.weight })) } : {}),
         selectedItemId: drawnItemId ?? pull.itemId,
+        awardedItemId: pull.itemId,
+        scope: pull.proofProvenance ? 'award-and-odds' : 'draw',
+        provenance: pull.proofProvenance
+          ? { ...pull.proofProvenance, display: { ...pull.proofProvenance.display, revisionOddsVersion: revisionOddsVersion ?? null } }
+          : null,
       },
       createdAt: pull.createdAt.toISOString(),
       soldForCents: pull.soldForCents?.toString() ?? null,
@@ -595,7 +629,14 @@ export interface WalletRowDetail {
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
 export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
-  const [balance, history] = await Promise.all([getUserCashBalance(ctx.db, userId), getUserCashHistory(ctx.db, userId, limit)]);
+  const [balance, page] = await Promise.all([getUserCashBalance(ctx.db, userId), listWalletTransactions(ctx, userId, { limit })]);
+  return { balanceCents: balance.toString(), ...page };
+}
+
+/** One page of wallet activity, newest first. `nextCursor` is null on the last page. */
+export async function listWalletTransactions(ctx: CoreContext, userId: string, { limit = 50, cursor }: { limit?: number; cursor?: string } = {}) {
+  const rows = await getUserCashHistory(ctx.db, userId, limit + 1, cursor);
+  const history = rows.slice(0, limit);
   const packIds = [...new Set(history.map((h) => str(h.metadata?.packId)).filter((id): id is string => !!id))];
   const itemIds = [...new Set(history.map((h) => str(h.metadata?.itemId)).filter((id): id is string => !!id))];
   const [packRows, itemRows] = await Promise.all([
@@ -615,7 +656,7 @@ export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
     : [];
   const byShipment = new Map(shipped.map((s) => [s.id, s]));
   return {
-    balanceCents: balance.toString(),
+    nextCursor: rows.length > limit ? history.at(-1)!.transactionId : null,
     transactions: history.map((h) => {
       const m = h.metadata ?? {};
       const packName = str(m.packId) ? names.get(m.packId as string) : undefined;

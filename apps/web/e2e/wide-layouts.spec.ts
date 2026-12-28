@@ -10,6 +10,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
+import { skipOpening } from './support/ui';
 
 const onProject = (kind: 'phone' | 'desktop') => () => {
   test.skip(!test.info().project.name.endsWith(`-${kind}`), `${kind} projects`);
@@ -82,10 +83,7 @@ test.describe('a phone on its side', () => {
     await page.getByRole('button', { name: 'Rip pack' }).click();
     const body = (await (await purchase).json()) as { pull: { item: { title: string } } };
     const stage = page.getByRole('dialog', { name: 'Opening Deuce' });
-    const vault = stage.getByRole('img', { name: /^Vault open\./ });
-    await expect(vault).toBeVisible();
-    const vb = (await vault.boundingBox())!;
-    await vault.tap({ position: { x: vb.width / 2, y: vb.height * 0.2 } });
+    await skipOpening(stage);
     await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeVisible();
     const title = stage.locator('.decision-title');
     await settled(title);
@@ -107,7 +105,6 @@ test.describe('a phone on its side', () => {
     await page.goto('/packs');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     const gate = page.getByRole('dialog').last();
-    await gate.getByRole('button', { name: /email/i }).first().click();
     await expect(gate.getByRole('textbox', { name: 'Email' })).toBeVisible();
     await settled(gate);
     await expectOnFirstScreen(page, gate.getByRole('button', { name: 'Continue', exact: true }), 'Continue');
@@ -166,16 +163,16 @@ test.describe('desktop', () => {
     });
   }
 
-  test('signed out, Collection, Wallet and Profile are a column in the middle', async ({ page }) => {
+  test("signed out, Collection's shelves and the Wallet and Profile column are in the middle", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const [path, title] of [
-      ['/collection', 'Collection'],
-      ['/wallet', 'Wallet'],
-      ['/profile', 'Profile'],
+    for (const [path, title, block] of [
+      ['/collection', 'Collection', '.shelves'],
+      ['/wallet', 'Wallet', '.signed-out-panel'],
+      ['/profile', 'Profile', '.signed-out-panel'],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole('heading', { name: title })).toBeVisible();
-      const panel = (await page.locator('.signed-out-panel').boundingBox())!;
+      const panel = (await page.locator(block).boundingBox())!;
       const middle = await page.evaluate(() => document.documentElement.clientWidth / 2);
       expect(Math.abs(panel.x + panel.width / 2 - middle), `${title}: the panel is in the middle`).toBeLessThanOrEqual(1);
       const heading = (await page.getByRole('heading', { name: title }).boundingBox())!;

@@ -5,7 +5,7 @@ import { isDemoAccount } from '../accounts/demo';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { alertInBackground, inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { draw, oddsVersionOf, poolSnapshotKey } from '../fairness/fairness';
+import { draw, offerVersionOf, oddsVersionOf, poolSnapshotKey, productIdentityOf } from '../fairness/fairness';
 import { claimNonce } from '../fairness/seeds';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
@@ -13,7 +13,7 @@ import { copyItem } from '../inventory/items';
 import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
 import type { EvCheck } from './ev';
-import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack } from './pool';
+import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack, recordOddsRevision } from './pool';
 import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
 
 export interface PurchaseInput {
@@ -27,6 +27,11 @@ export interface PurchaseInput {
   volatility?: Volatility;
   /** The odds version (oddsVersionOf) the client showed for that level. If the odds changed since, the purchase is refused. */
   expectedOddsVersion?: string;
+  /**
+   * The offer version (offerVersionOf) the client showed for that level: the price and every item's
+   * odds and value. If any of it changed since, the purchase is refused. Older apps leave it out.
+   */
+  expectedOfferVersion?: string;
 }
 
 export interface PurchaseResult {
@@ -79,6 +84,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             expectedPriceCents: input.expectedPriceCents,
             ...(level !== 'classic' ? { volatility: level } : {}),
             ...(input.expectedOddsVersion !== undefined ? { expectedOddsVersion: input.expectedOddsVersion } : {}),
+            ...(input.expectedOfferVersion !== undefined ? { expectedOfferVersion: input.expectedOfferVersion } : {}),
           },
         },
         async () => {
@@ -105,8 +111,20 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
               throw new DomainError('ODDS_CHANGED', 'The odds just changed. Check them and open again.', { oddsVersion, volatility: level });
             }
           }
+          if (input.expectedOfferVersion !== undefined) {
+            // The values shown beside the odds (and the tiers and payout worked out from them) are part
+            // of what the player agreed to: the same weights over different values is a different offer.
+            const offerVersion = offerVersionOf(pack.priceCents, odds);
+            if (offerVersion !== input.expectedOfferVersion) {
+              throw new DomainError('ODDS_CHANGED', 'This pack just changed. Check it and open again.', { offerVersion, oddsVersion: oddsVersionOf(odds), volatility: level });
+            }
+          }
           const notAvailable = pool.find((p) => p.itemStatus !== 'available');
           if (notAvailable) throw new Error(`integrity: pooled item ${notAvailable.itemId} is ${notAvailable.itemStatus}`);
+
+          // The offer being bought, on record before the draw (a pack on sale since before revisions
+          // were kept gets its first one here). Stored and linked only: the draw below is unchanged.
+          const offer = await recordOddsRevision(tx, pack, pool, 'purchase', now);
 
           const cash = await lockUserCash(tx, input.userId);
           // Spending plays through deposited money first. After the cash lock: deposits take the cash
@@ -135,6 +153,13 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           // new unit of the same product (we drop ship), booked into inventory and straight out again.
           const copy = await copyItem(tx, chosen.itemId, { status: 'owned', ownerUserId: input.userId }, now);
           if (!copy) throw new Error('integrity: selected item was not available');
+          // The proof's award claim: the drawn unit and the unit handed over, each read from its own
+          // row, are the same product. A copy that differed would roll the whole purchase back. The
+          // drawn unit is read in the statement that copied it: an edit landing at that instant
+          // changes later purchases, not this one.
+          const sourceProduct = productIdentityOf(copy.source);
+          const awardProduct = productIdentityOf(copy.product);
+          if (sourceProduct.hash !== awardProduct.hash) throw new Error(`integrity: awarded item ${copy.id} is not the product drawn (${chosen.itemId})`);
           await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents, demo });
 
           // The pool is stored once and shared by every pull drawn from it (see schema.poolSnapshots).
@@ -173,6 +198,21 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             totalWeight: result.totalWeight,
             poolSnapshot: [],
             poolSnapshotHash: snap.hash,
+            oddsRevisionId: offer.id,
+            // Recorded only: nothing above (the pool, its order, the weights, the roll) reads it.
+            proofProvenance: {
+              v: 1,
+              source: { entryId: result.selected.entryId, itemId: chosen.itemId, product: sourceProduct },
+              award: { itemId: copy.id, product: awardProduct },
+              display: {
+                revisionId: offer.id,
+                revision: offer.revision,
+                oddsVersion: oddsVersionOf(result.snapshot),
+                offerVersion: offerVersionOf(pack.priceCents, odds),
+                acceptedOddsVersion: input.expectedOddsVersion ?? null,
+                acceptedOfferVersion: input.expectedOfferVersion ?? null,
+              },
+            },
             selectedIndex: result.selectedIndex,
             volatility: level,
             purchaseTransactionId: sale.transactionId,

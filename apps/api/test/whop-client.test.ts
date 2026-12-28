@@ -100,17 +100,73 @@ describe('Whop checkout', () => {
     await expect(payments.quoteWallet!({ amount: 1000n, payer: home })).rejects.toThrow(/no usable quote/);
   });
 
-  it('refunds once: skips a payment that already has refunds', async () => {
-    let refundedAmount = '0.00';
-    const { requests, doFetch } = fakeFetch((r) => (r.method === 'GET' ? { id: 'pay_1', status: 'paid', refunded_amount: { amount: refundedAmount, currency: 'usd' } } : { id: 'pay_1' }));
+  it('refunds what is left of a payment, and skips only one whose whole charge is already refunded', async () => {
+    let shown: Record<string, unknown> = { refunded_amount: { amount: '0.00', currency: 'usd' } };
+    const { requests, doFetch } = fakeFetch((r) => (r.method === 'GET' ? { id: 'pay_1', status: 'paid', ...shown } : { id: 'pay_1' }));
     const payments = whopPayments(cfg(doFetch));
+    const sent = () => requests.filter((r) => r.method === 'POST').length;
     expect(await payments.refundPayment!('pay_1', 'dep-1')).toEqual({ kind: 'refund', refundId: 'pay_1:refund', amountCents: null });
     expect(requests.map((r) => `${r.method} ${path(r)}`)).toEqual(['GET /payments/pay_1', 'POST /payments/pay_1/refund']);
     expect(requests[1]!.headers['idempotency-key']).toBe('refund:pay_1');
+    // Whop refunds the rest when no partial_amount is sent.
+    expect(requests[1]!.body).toEqual({});
     expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(true);
-    refundedAmount = '25.00';
-    expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    // $25.00 of a $107.25 charge already back: the other $82.25 is sent, not skipped.
+    shown = { total: { amount: '107.25', currency: 'usd' }, refunded_amount: { amount: '25.00', currency: 'usd' } };
+    expect(await payments.refundPayment!('pay_1', 'dep-1')).toEqual({ kind: 'refund', refundId: 'pay_1:refund', amountCents: 8225n });
+    expect(sent()).toBe(2);
     expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(false);
+    // The whole charge back, by its total: nothing sent.
+    shown = { total: { amount: '107.25', currency: 'usd' }, refundable: false, refunded_amount: { amount: '107.25', currency: 'usd' } };
+    expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    // Whop will take no refund and $82.25 is still out: that is not "already refunded".
+    shown = { total: { amount: '107.25', currency: 'usd' }, refundable: false, refunded_amount: { amount: '25.00', currency: 'usd' } };
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/82\.25 of pay_1 is not refunded and Whop will not refund it/);
+    shown = { refundable: false, refunded_amount: { amount: '25.00', currency: 'usd' } };
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/25\.00 of pay_1 refunded and not the charge/);
+    // A refund that can't be sized, or one with no charge to measure it against: never "already refunded".
+    shown = { refunded_amount: { amount: '25.00', currency: 'usd' } };
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/25\.00 of pay_1 refunded and not the charge/);
+    shown = { total: { amount: '107.25', currency: 'usd' }, refunded_amount: { amount: 'some', currency: 'usd' } };
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/without a readable amount/);
+    expect(sent()).toBe(2);
+  });
+
+  it('says exactly how much of a payment is refunded, and lists its refunds by the ids their webhooks carry (fix plan #2)', async () => {
+    let refundedAmount: unknown = { amount: '0.00', currency: 'usd' };
+    let total: unknown = null;
+    const refundRow = (id: string, over: Record<string, unknown> = {}) => ({ id, account_id: 'biz_ours', payment_id: 'pay_1', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' }, created_at: '2026-12-12T05:00:00.000Z', ...over });
+    const { requests, doFetch } = fakeFetch((r) =>
+      r.url.includes('/refunds?')
+        ? {
+            data: [refundRow('rf_1'), refundRow('rf_2', { amount: { amount: '12.34', currency: 'usd' } }), refundRow('rf_other', { payment_id: 'pay_2' }), refundRow('rf_pending', { status: 'pending' }), refundRow('rf_sub', { account_id: 'biz_player_sub' }), refundRow('rf_noamount', { amount: null })],
+            page_info: { has_next_page: false },
+          }
+        : { id: 'pay_1', status: 'paid', created_at: '2026-12-12T04:06:00.000Z', paid_at: '2026-12-12T04:07:00.000Z', ...(total === null ? {} : { total }), ...(refundedAmount === undefined ? {} : { refunded_amount: refundedAmount }) },
+    );
+    const payments = whopPayments(cfg(doFetch));
+    expect(await payments.paymentRefundedCents!('pay_1')).toBe(0n);
+    refundedAmount = { amount: '30.00', currency: 'usd' };
+    expect(await payments.paymentRefundedCents!('pay_1')).toBe(3000n);
+    refundedAmount = undefined;
+    expect(await payments.paymentRefundedCents!('pay_1')).toBe(0n);
+    // A refund Whop names but we can't size is never read as "none".
+    for (const odd of [{ amount: 'thirty', currency: 'usd' }, { currency: 'usd' }, { amount: '-1.00', currency: 'usd' }]) {
+      refundedAmount = odd;
+      expect(await payments.paymentRefundedCents!('pay_1')).toBeNull();
+    }
+    // The whole charge, tax on top (M16); one Whop shows no total for is never guessed.
+    expect(await payments.paymentChargedCents!('pay_1')).toBeNull();
+    total = { amount: '107.25', currency: 'usd' };
+    expect(await payments.paymentChargedCents!('pay_1')).toBe(10_725n);
+    requests.length = 0;
+    expect(await payments.paymentRefunds!('pay_1')).toEqual([
+      { id: 'rf_1', amountCents: 3000n },
+      { id: 'rf_2', amountCents: 1234n },
+      { id: 'rf_noamount', amountCents: null },
+    ]);
+    // Listed the way `reversals` lists them, from when the payment was made.
+    expect(requests.map(path)).toEqual(['/payments/pay_1', '/refunds?account_id=biz_ours&created_after=2026-12-12T04%3A06%3A00.000Z&order=created_at&direction=desc&first=100']);
   });
 
   it('reads Whop decimal strings as exact cents', () => {
@@ -136,7 +192,7 @@ describe("Whop payouts to a player's bank", () => {
   ];
   const memoryStore = (): PayoutMethodStore & { saved: Map<string, PayoutAccount> } => {
     const saved = new Map<string, PayoutAccount>();
-    return { saved, get: async (u) => saved.get(u) ?? null, set: async (u, a) => void saved.set(u, a), setOwn: async (u, a) => void saved.set(u, a) };
+    return { saved, get: async (u) => saved.get(u) ?? null, set: async (u, a) => (saved.set(u, a), null), setOwn: async (u, a) => (saved.set(u, a), null) };
   };
 
   it('saves the bank as a recipient payout method in the legal name, filling the fields Whop asks for', async () => {
@@ -150,7 +206,7 @@ describe("Whop payouts to a player's bank", () => {
     const store = memoryStore();
     const payouts = whopPayouts(cfg(doFetch), store);
     expect(payouts.auto).toBe(true);
-    expect(await payouts.saveBank!({ userId: 'user-1', bank: BANK, recipient: RECIPIENT })).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789', kind: 'bank' });
+    expect(await payouts.saveBank!({ userId: 'user-1', bank: BANK, recipient: RECIPIENT })).toEqual({ account: { token: 'potk_abc', label: 'JPMorgan Chase ••6789', kind: 'bank' }, changedAt: null });
     expect(store.saved.get('user-1')).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789', kind: 'bank' });
     expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts/supported_methods', 'GET /payouts/supported_methods', 'POST /payouts/methods']);
     expect(requests[1]!.url).toContain('supported_payout_method_id=podst_ach');
@@ -395,16 +451,69 @@ describe("Whop's list of paid payments", () => {
     const since = new Date('2026-12-10T00:00:00.000Z');
     const paid = await whopPayments(cfg(doFetch)).paidPayments!(since);
     expect(requests.map(path)).toEqual([
-      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=paid_at&direction=desc&first=100',
-      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=paid_at&direction=desc&first=100&after=cur_2',
+      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=created_at&direction=desc&first=100',
+      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=created_at&direction=desc&first=100&after=cur_2',
     ]);
     expect(paid).toEqual([
-      { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false },
-      { paymentId: 'pay_2', depositId: 'dep-2', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false },
-      { paymentId: 'pay_3', depositId: 'dep-3', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true },
+      { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_2', depositId: 'dep-2', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_3', depositId: 'dep-3', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true, refundedCents: 500n },
       // Not paid: left out. No paid time: its creation time. No metadata: no deposit. No settlement time: null.
-      { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false },
+      { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false, refundedCents: 0n },
     ]);
+  });
+  /** Whop's list as the real one answers: the window asked for, newest created first, 100 a page at most, by cursor. */
+  const listOf = (rows: { id: string; created_at: string }[]) => {
+    let pages = 0;
+    const fake = fakeFetch((r) => {
+      const q = new URL(r.url).searchParams;
+      const first = Number(q.get('first') ?? 20);
+      if (q.get('order') !== 'created_at' || q.get('direction') !== 'desc' || first > 100) return new Response(JSON.stringify({ error: { message: 'bad list query' } }), { status: 400 });
+      const since = Date.parse(q.get('created_after')!);
+      const until = q.has('created_before') ? Date.parse(q.get('created_before')!) : Infinity;
+      const inWindow = rows.filter((x) => Date.parse(x.created_at) > since && Date.parse(x.created_at) < until).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      const from = q.has('after') ? Number(q.get('after')!.slice(4)) : 0;
+      pages++;
+      const more = from + first < inWindow.length;
+      return { data: inWindow.slice(from, from + first).map((x) => ({ ...x, status: 'paid', paid_at: x.created_at, metadata: { deposit_id: `dep-${x.id}` }, subtotal: { amount: '20.00', currency: 'usd' } })), page_info: { has_next_page: more, end_cursor: more ? `cur_${from + first}` : null } };
+    });
+    return { ...fake, pages: () => pages };
+  };
+  const since = new Date('2026-12-10T00:00:00.000Z');
+  const createdAt = (ms: number) => new Date(since.getTime() + 1000 + ms).toISOString();
+
+  it('reads a window of more than 2,000 payments through to the oldest, each once', async () => {
+    // 5,500 in two days, one every 30 seconds: before, the newest 2,000 were read and the rest dropped without a word.
+    const rows = Array.from({ length: 5500 }, (_, i) => ({ id: `pay_${i}`, created_at: createdAt(i * 30_000) }));
+    const whop = listOf(rows);
+    const paid = await whopPayments(cfg(whop.doFetch)).paidPayments!(since);
+    expect(paid).toHaveLength(5500);
+    expect(new Set(paid.map((p) => p.paymentId)).size).toBe(5500);
+    expect(paid[0]!.paymentId).toBe('pay_5499');
+    expect(paid.at(-1)!.paymentId).toBe('pay_0');
+    // Carried on by time after every 20 pages: created_before moves back, and never past `since`.
+    const befores = [...new Set(whop.requests.map((r) => new URL(r.url).searchParams.get('created_before')))];
+    expect(befores).toHaveLength(3);
+    expect(befores[0]).toBeNull();
+    expect(Date.parse(befores[2]!)).toBeLessThan(Date.parse(befores[1]!));
+    expect(whop.pages()).toBeLessThanOrEqual(58);
+  });
+
+  it('loses none of the payments created in the same instant as the one a carry-on starts from', async () => {
+    // Rows 1,990 to 2,029 (newest first) share one creation time: the 2,000th row falls among them.
+    const rows = Array.from({ length: 2500 }, (_, i) => ({ id: `pay_${i}`, created_at: createdAt(i >= 470 && i < 510 ? 470 * 30_000 : i * 30_000) }));
+    const paid = await whopPayments(cfg(listOf(rows).doFetch)).paidPayments!(since);
+    expect(paid).toHaveLength(2500);
+    expect(new Set(paid.map((p) => p.paymentId)).size).toBe(2500);
+  });
+
+  it('throws rather than answer with part of the list', async () => {
+    // More than 2,000 payments at one instant: time can't carry the list on.
+    const same = Array.from({ length: 2100 }, (_, i) => ({ id: `pay_${i}`, created_at: createdAt(0) }));
+    await expect(whopPayments(cfg(listOf(same).doFetch)).paidPayments!(since)).rejects.toThrow(/more than 2000 paid payments at one moment/);
+    // Whop says there is another page and gives no way to it.
+    const noCursor = fakeFetch(() => ({ data: [{ id: 'pay_1', status: 'paid', created_at: createdAt(0) }], page_info: { has_next_page: true } }));
+    await expect(whopPayments(cfg(noCursor.doFetch)).paidPayments!(since)).rejects.toThrow(/gave no cursor/);
   });
 });
 

@@ -18,15 +18,19 @@ import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, holdUser, intakeItem, rejectWithdrawal, setKycStatus, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
-import { moneyInSubAccount, payWithdrawal, reclaimWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED } from '../src/payouts';
+import { moneyInSubAccount, payWithdrawal, reclaimWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED, type PayoutsProvider } from '../src/payouts';
 import { forgetReminders } from '../src/reminders';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
+import { creditMissedDeposits } from '../src/deposit-watch';
+import { applyMissedReversals } from '../src/reversal-watch';
+import { runDbVerifyTick } from '../src/jobs';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
 import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 import { fakePayments, headerGeoProvider, noticeEmail } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
+import { withWhopContract } from './whop-contract';
 
 const handle = createTestDb();
 const alerts: { code: string; severity: string; message: string }[] = [];
@@ -102,6 +106,8 @@ const whop = {
   transferHangsUp: false,
   /** Whop's Plaid link tokens handed out, by account. */
   linkTokens: new Map<string, string>(),
+  /** Awaited by each POST /payouts/methods before it answers: lets a test hold saves until all have started. */
+  beforeMethodSaved: null as null | (() => Promise<void>),
 };
 const bal = (acct: string) => whop.balances.get(acct) ?? 0;
 const err = (status: number, type: string, message: string, code?: string) => new Response(JSON.stringify({ error: { type, message, ...(code ? { code } : {}) } }), { status });
@@ -113,23 +119,8 @@ const cents = (dollars: unknown) => {
 const checks = new Map<string, string>();
 let nextCheck = 0;
 
-/**
- * Whop stores a POST's answer under its Idempotency-Key: a 4xx comes back unchanged for the same key
- * (for 24 hours), even after the cause is fixed; a corrected request needs a new key
- * (docs.whop.com/developer/api/idempotency, read 2026-12-15). 409 (still in progress) and 429 aren't stored.
- */
-const stored4xx = new Map<string, { status: number; text: string }>();
-const fakeWhop = (async (url: string, init: RequestInit) => {
-  const idem = (init.headers as Record<string, string> | undefined)?.['idempotency-key'];
-  const post = (init.method ?? 'GET') === 'POST' && idem;
-  const earlier = post ? stored4xx.get(idem) : undefined;
-  if (earlier) return new Response(earlier.text, { status: earlier.status, headers: { 'idempotent-replayed': 'true' } });
-  const res = await answerWhop(url, init);
-  if (post && res.status >= 400 && res.status < 500 && res.status !== 409 && res.status !== 429) {
-    stored4xx.set(idem, { status: res.status, text: await res.clone().text() });
-  }
-  return res;
-}) as typeof fetch;
+const whopContract = withWhopContract((url, init) => answerWhop(url, init), { apiKey: 'whop_test', primaryAccountId: OURS });
+const fakeWhop = whopContract.fetch;
 
 const answerWhop = (async (url: string, init: RequestInit) => {
   const method = init.method ?? 'GET';
@@ -196,6 +187,7 @@ const answerWhop = (async (url: string, init: RequestInit) => {
   }
 
   if (method === 'POST' && path === '/payouts/methods') {
+    await whop.beforeMethodSaved?.();
     const sm = SUB_METHODS.find((m) => m.id === body.supported_payout_method_id);
     if (body.recipient) {
       // Exactly as Whop answered on 2026-12-15 for Venmo as a recipient of ours.
@@ -384,7 +376,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   whop.balances.set(OURS, 1_000_000);
-  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
+  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false, beforeMethodSaved: null });
   alerts.length = 0;
   await resetPayoutWatch(handle.db);
 });
@@ -432,6 +424,19 @@ async function linkPlaid(token: string, sub: string) {
   const saved = await app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken: `public-production-${randomUUID()}` } });
   expect(saved.statusCode, saved.body).toBe(200);
   return saved.json();
+}
+const BANK = { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' };
+const saveBank = (token: string) => app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+const savePlaid = (token: string, publicToken = `public-production-${randomUUID()}`) => app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken } });
+/** Holds every save at Whop until `n` of them are there: each has then read "no destination yet". */
+function holdSavesUntil(n: number) {
+  let waiting = 0;
+  let open!: () => void;
+  const all = new Promise<void>((r) => (open = r));
+  whop.beforeMethodSaved = () => {
+    if (++waiting >= n) open();
+    return all;
+  };
 }
 /** Lets a sender that crashed mid-send be retried now (its claim would expire in ten minutes). */
 const unclaim = (id: string) => handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
@@ -562,19 +567,16 @@ describe('Withdrawals to a bank linked with Plaid', () => {
   });
 
   it('a withdrawal racing a change of destination sees the new destination\'s wait, never the new destination without it', async () => {
-    const { token } = await verifiedPlayer();
-    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
-    const id = (await rowOfUser(token)).id;
-    // While this withdrawal reads the destination, someone in the account saves another bank: its
-    // change time first, then the bank, as the destination routes do.
+    const { token, sub } = await verifiedPlayer();
+    expect((await saveBank(token)).statusCode).toBe(200);
+    // While this withdrawal reads the destination, someone in the account links another bank.
     let raced = false;
     const inner = base.payouts!;
     const racing = Object.assign(Object.create(inner), {
       async payoutAccount(userId: string) {
         if (!raced) {
           raced = true;
-          await handle.db.update(schema.users).set({ payoutChangedAt: new Date() }).where(eq(schema.users.id, id));
-          await handle.db.update(schema.users).set({ payoutProviderAccountId: 'potk_rTaken|Taken ••9999' }).where(eq(schema.users.id, id));
+          await linkPlaid(token, sub);
         }
         return inner.payoutAccount(userId);
       },
@@ -587,6 +589,88 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     } finally {
       await raceApp.close();
     }
+    await ledgerOk();
+  });
+
+  for (const [name, saves] of [
+    ['two banks typed in', [saveBank, saveBank]],
+    ['a typed-in bank and a Plaid link', [saveBank, savePlaid]],
+    ['two Plaid links', [savePlaid, savePlaid]],
+  ] as const) {
+    it(`two first saves at once (${name}): one is the first, the other replaced it and waits 48 hours`, async () => {
+      const { token, email } = await verifiedPlayer();
+      holdSavesUntil(2);
+      const answers = await Promise.all(saves.map((save) => save(token)));
+      whop.beforeMethodSaved = null;
+      for (const a of answers) expect(a.statusCode, a.body).toBe(200);
+      // Exactly one was the first (usable at once); the one saved after it replaced it.
+      const waits = answers.map((a) => a.json().account.readyAt as string | undefined).filter(Boolean);
+      expect(waits).toHaveLength(1);
+      expect(Date.parse(waits[0]!) - Date.now()).toBeGreaterThan(47.9 * 3_600_000);
+      const row = await rowOfUser(token);
+      expect(row.payoutChangedAt).not.toBeNull();
+      expect(new Date(row.payoutChangedAt!.getTime() + 48 * 3_600_000).toISOString()).toBe(waits[0]);
+      // Both are emailed; the replacement's says when it can be used.
+      const mails = notices.filter((n) => n.to === email && n.kind === 'payout_destination_changed');
+      expect(mails).toHaveLength(2);
+      expect(mails.filter((n) => n.readyAt)).toHaveLength(1);
+      // What is saved now can't be withdrawn to yet, and nothing left the balance.
+      const before = await balanceOf(token);
+      const early = await withdraw(token, '1000');
+      expect(early.json().error).toMatchObject({ code: 'INVALID_STATE', message: "A new bank can be used 48 hours after it's added.", details: { readyAt: waits[0] } });
+      expect(await balanceOf(token)).toBe(before);
+      expect(transfersOfSub(row.whopAccountId!)).toEqual([]);
+      expect(await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, row.id))).toEqual([]);
+      await ledgerOk();
+    });
+  }
+
+  it('a save Whop refuses, at once with one that works: the one that works is the first, with no wait', async () => {
+    const { token } = await verifiedPlayer();
+    holdSavesUntil(2);
+    const [bad, good] = await Promise.all([savePlaid(token, 'public-production-expired'), saveBank(token)]);
+    whop.beforeMethodSaved = null;
+    expect(bad.statusCode).toBe(400);
+    expect(good.json()).toEqual({ account: { label: 'Wells Fargo ••4321', kind: 'bank' } });
+    expect(await rowOfUser(token)).toMatchObject({ payoutChangedAt: null, payoutOwnMethodId: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
+    const res = await withdraw(token, '1000');
+    expect(res.statusCode, res.body).toBe(200);
+    await ledgerOk();
+  });
+
+  it('a replacement Whop refuses, at once with one that works: the wait is the working one\'s, and the refused one leaves no trace', async () => {
+    const { token } = await verifiedPlayer();
+    expect((await saveBank(token)).statusCode).toBe(200);
+    // Refused alone: the old destination stays usable (no wait was started).
+    expect((await savePlaid(token, 'public-production-expired')).statusCode).toBe(400);
+    expect((await rowOfUser(token)).payoutChangedAt).toBeNull();
+    holdSavesUntil(2);
+    const [bad, good] = await Promise.all([savePlaid(token, 'public-production-expired'), savePlaid(token)]);
+    whop.beforeMethodSaved = null;
+    expect(bad.statusCode).toBe(400);
+    expect(good.statusCode, good.body).toBe(200);
+    const row = await rowOfUser(token);
+    expect(row).toMatchObject({ payoutOwnKind: 'bank', payoutProviderAccountId: null });
+    expect(new Date(row.payoutChangedAt!.getTime() + 48 * 3_600_000).toISOString()).toBe(good.json().account.readyAt);
+    expect((await withdraw(token, '1000')).json().error).toMatchObject({ code: 'INVALID_STATE' });
+  });
+
+  it('saving again (a retry) never moves the wait back', async () => {
+    const { token } = await verifiedPlayer();
+    expect((await saveBank(token)).statusCode).toBe(200);
+    const first = (await savePlaid(token)).json().account.readyAt as string;
+    const again = (await savePlaid(token)).json().account.readyAt as string;
+    expect(Date.parse(again)).toBeGreaterThanOrEqual(Date.parse(first));
+    // A change stamped by a server whose clock runs ahead is kept, not pulled back to this one's.
+    const id = (await rowOfUser(token)).id;
+    const ahead = new Date(Date.now() + 5 * 60_000);
+    await handle.db.update(schema.users).set({ payoutChangedAt: ahead }).where(eq(schema.users.id, id));
+    holdSavesUntil(2);
+    const both = await Promise.all([saveBank(token), savePlaid(token)]);
+    whop.beforeMethodSaved = null;
+    for (const r of both) expect(Date.parse(r.json().account.readyAt)).toBe(ahead.getTime() + 48 * 3_600_000);
+    expect((await rowOfUser(token)).payoutChangedAt).toEqual(ahead);
+    expect((await withdraw(token, '1000')).json().error).toMatchObject({ code: 'INVALID_STATE' });
   });
 
   it('a bad Plaid token is the player\'s to retry; an expired one is refused in words', async () => {
@@ -987,6 +1071,95 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
+  it('sent back more than 7 days after it arrived and no webhook came: the tick still finds it, brings the money back, then refunds, once', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const id = (await withdraw(token, '2000')).json().withdrawal.id;
+    const payout = payoutsOf(id)[0]!;
+    const before = await balanceOf(token);
+    const DAY = 24 * 60 * 60_000;
+    await ctx.db.update(schema.withdrawals).set({ payoutStatus: 'completed', payoutArrivedAt: new Date(Date.now() - 12 * DAY), payoutCheckedAt: new Date(Date.now() - 5 * DAY) }).where(eq(schema.withdrawals.id, id));
+    const at = (minutes: number) => ({ ...ctx, now: () => new Date(Date.now() + minutes * 60_000) });
+    const backs = () => transfersOf(id).filter((t) => t.metadata.leg === 'back');
+
+    // The bank sends it back; Whop tells nobody. The money isn't in the sub-account yet.
+    Object.assign(payout, { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } });
+    alerts.length = 0;
+    expect(await watchSentPayouts(at(1), payouts, quiet)).toMatchObject({ bounced: 0, failed: 0 });
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutStatus: expect.stringMatching(/^reversed/), payoutReturnTransferId: null });
+    expect(await balanceOf(token)).toBe(before);
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical WITHDRAWAL_RETURN_STUCK']);
+
+    // It's there now. The transfer back succeeds, then the database fails before the refund is booked.
+    whop.balances.set(sub, bal(sub) + 2000);
+    const ours = bal(OURS);
+    let failing = true;
+    const brokenDb = new Proxy(ctx.db, {
+      get(target, prop, receiver) {
+        if (failing && prop === 'transaction') return () => Promise.reject(new Error('connection lost'));
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const report = await watchSentPayouts({ ...at(20), db: brokenDb }, payouts, quiet).catch((err: unknown) => err);
+    failing = false;
+    const mid = await rowOf(id);
+    // Whichever step the database failed at, the player has not been credited and at most one transfer came back.
+    expect(mid.status).toBe('paid');
+    expect(await balanceOf(token)).toBe(before);
+    expect(backs().length).toBeLessThanOrEqual(1);
+    expect(report).not.toMatchObject({ bounced: 1 });
+    // It waits its turn (15 minutes) like one Whop couldn't answer for, so it can't hold up the ones behind it.
+    const asked: string[] = [];
+    const listening = { ...payouts, name: payouts.name, payoutState: (ref: string) => (asked.push(ref), payouts.payoutState!(ref)) };
+    await watchSentPayouts(at(25), listening as typeof payouts, quiet);
+    expect(asked).not.toContain(mid.reference);
+    expect((await rowOf(id)).status).toBe('paid');
+
+    // Next ticks, two at once: the same transfer back is found (not made again), and the refund is booked once.
+    const both = await Promise.all([watchSentPayouts(at(40), payouts, quiet), watchSentPayouts(at(40), payouts, quiet)]);
+    expect(both[0].failed + both[1].failed).toBe(0);
+    await watchSentPayouts(at(60), payouts, quiet, { all: true });
+    expect(await rowOf(id)).toMatchObject({ status: 'returned', payoutReturnTransferId: expect.stringMatching(/^ctt_/) });
+    expect(backs()).toHaveLength(1);
+    expect(await balanceOf(token)).toBe(before + 2000n);
+    expect(bal(sub)).toBe(0);
+    expect(bal(OURS)).toBe(ours + 2000);
+    expect(alerts.filter((a) => a.code === 'WITHDRAWAL_RETURNED')).toHaveLength(1);
+    await ledgerOk();
+  });
+
+  it('a late return whose transfer back fails or hangs: no refund while Whop can\'t say where the money is', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const id = (await withdraw(token, '2000')).json().withdrawal.id;
+    const payout = payoutsOf(id)[0]!;
+    const before = await balanceOf(token);
+    const DAY = 24 * 60 * 60_000;
+    await ctx.db.update(schema.withdrawals).set({ payoutStatus: 'completed', payoutArrivedAt: new Date(Date.now() - 40 * DAY), payoutCheckedAt: new Date(Date.now() - 2 * DAY) }).where(eq(schema.withdrawals.id, id));
+    const at = (minutes: number) => ({ ...ctx, now: () => new Date(Date.now() + minutes * 60_000) });
+    Object.assign(payout, { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } });
+    whop.balances.set(sub, bal(sub) + 2000);
+
+    // The transfer back is asked for and the answer is lost: it may or may not have moved.
+    whop.transferHangsUp = true;
+    await watchSentPayouts(at(1), payouts, quiet);
+    whop.transferHangsUp = false;
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutReturnTransferId: null });
+    expect(await balanceOf(token)).toBe(before);
+
+    // Whop answers again: the transfer it made is found, never a second one, and the refund follows.
+    await watchSentPayouts(at(30), payouts, quiet);
+    await watchSentPayouts(at(60), payouts, quiet, { all: true });
+    expect(await rowOf(id)).toMatchObject({ status: 'returned' });
+    expect(transfersOf(id).filter((t) => t.metadata.leg === 'back')).toHaveLength(1);
+    expect(await balanceOf(token)).toBe(before + 2000n);
+    expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+
   it('the jobs tick pays one a hiccup left behind, from the sub-account', async () => {
     const { token, sub } = await verifiedPlayer();
     await linkPlaid(token, sub);
@@ -1081,6 +1254,244 @@ describe('Withdrawals to a bank linked with Plaid', () => {
   });
 });
 
+// Fix plan #5: a slow or stuck payout provider, or a long backlog, must not hold the jobs tick.
+describe('Payout retries are bounded per tick', () => {
+  const MIN = 60_000;
+  const real = () => whopPayouts(cfg, dbPayoutMethodStore(ctx));
+  /** The jobs tick's clock: five minutes on, so withdrawals just made are old enough to retry. */
+  const at = (minutes: number): CoreContext => ({ ...ctx, now: () => new Date(Date.now() + minutes * MIN) });
+  const claimedUntil = async (id: string) => (await rowOf(id)).payoutClaimedUntil;
+  // What the tests above left for a later retry goes out first: each test here starts with no backlog.
+  beforeEach(async () => {
+    await retryWithdrawalPayouts(at(16), real(), quiet);
+    expect(await retryWithdrawalPayouts(at(16), real(), quiet)).toBe(0);
+  });
+
+  /** `n` withdrawals of $10 by `n` players, oldest first, each left unpaid by `unpaidBy`. */
+  async function backlog(n: number, unpaidBy: () => void): Promise<string[]> {
+    const players = [];
+    for (let i = 0; i < n; i++) {
+      const p = await verifiedPlayer();
+      await linkPlaid(p.token, p.sub);
+      players.push(p);
+    }
+    unpaidBy();
+    const ids: string[] = [];
+    for (const [i, p] of players.entries()) {
+      const res = await withdraw(p.token, '1000');
+      expect(res.statusCode, res.body).toBe(200);
+      const id: string = res.json().withdrawal.id;
+      // A minute apart, so the order they were asked in is not left to the clock's resolution.
+      await handle.db.update(schema.withdrawals).set({ createdAt: new Date(Date.now() - (n - i) * MIN), payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
+      expect(await rowOf(id)).toMatchObject({ status: 'requested' });
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  /** Whop answering slowly: every send of one of `ids` takes `minutes` on the run's clock. */
+  function slow(ids: string[], minutes: number) {
+    const sends: string[] = [];
+    const time = { ms: 0 };
+    const inner = real();
+    const provider: PayoutsProvider = {
+      ...inner,
+      async sendPayout(p) {
+        if (!ids.includes(p.withdrawalId)) return inner.sendPayout(p);
+        sends.push(p.withdrawalId);
+        time.ms += minutes * MIN;
+        return inner.sendPayout(p);
+      },
+    };
+    return { provider, sends, limits: { budgetMs: 4 * MIN, clock: () => time.ms } };
+  }
+
+  it('a backlog against a slow Whop drains over several ticks, oldest first, each paid once', async () => {
+    const ids = await backlog(5, () => (whop.transfersAllowed = false));
+    whop.transfersAllowed = true;
+    const { provider, sends, limits } = slow(ids, 3);
+    const ours = bal(OURS);
+
+    // 3 minutes a send, 4 minutes a tick: two go, and the run ends there instead of taking all 15.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(2);
+    expect(sends).toEqual(ids.slice(0, 2));
+    expect((await Promise.all(ids.map(rowOf))).map((w) => w.status)).toEqual(['paid', 'paid', 'requested', 'requested', 'requested']);
+    // The ones not reached were not claimed, sent or changed.
+    for (const id of ids.slice(2)) {
+      expect(await claimedUntil(id)).toBeNull();
+      expect(transfersOf(id)).toEqual([]);
+    }
+
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(2);
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+    expect(sends).toEqual(ids);
+    // Drained: nothing left to do, and nothing done twice.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(0);
+    expect(sends).toEqual(ids);
+    for (const id of ids) {
+      expect(await rowOf(id)).toMatchObject({ status: 'paid' });
+      expect(transfersOf(id)).toHaveLength(1);
+      expect(payoutsOf(id)).toHaveLength(1);
+    }
+    expect(bal(OURS)).toBe(ours - 5000);
+    await ledgerOk();
+  });
+
+  it('our balance short and Whop slow: money that comes in still pays the oldest first', async () => {
+    await forgetReminders(handle.db, ['payouts_short_of_funds']);
+    const ids = await backlog(3, () => whop.balances.set(OURS, 0));
+    for (const id of ids) expect(await rowOf(id)).toMatchObject({ payoutWaitingFor: 'funds' });
+    const { provider, sends, limits } = slow(ids, 3);
+    try {
+      // Cut after two: the youngest is first in line among those not tried.
+      expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(0);
+      expect(sends).toEqual([ids[0], ids[1]]);
+
+      // $10 comes in. The next tick offers it to the oldest, not to the one whose turn was cut.
+      whop.balances.set(OURS, 1000);
+      for (const id of ids) await unclaim(id);
+      sends.length = 0;
+      expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+      expect(sends).toEqual([ids[0], ids[1]]);
+      expect((await Promise.all(ids.map(rowOf))).map((w) => w.status)).toEqual(['paid', 'requested', 'requested']);
+
+      // Another $10: the second oldest.
+      whop.balances.set(OURS, 1000);
+      for (const id of ids) await unclaim(id);
+      sends.length = 0;
+      expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+      expect(sends).toEqual([ids[1], ids[2]]);
+      expect((await Promise.all(ids.map(rowOf))).map((w) => w.status)).toEqual(['paid', 'paid', 'requested']);
+    } finally {
+      whop.balances.set(OURS, 1_000_000);
+      for (const id of ids) await unclaim(id);
+      await retryWithdrawalPayouts(at(5), real(), quiet);
+    }
+    for (const id of ids) {
+      expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutWaitingFor: null });
+      expect(transfersOf(id)).toHaveLength(1);
+      expect(payoutsOf(id)).toHaveLength(1);
+    }
+    await ledgerOk();
+  });
+
+  it('a send that never ends: the run stops waiting, the rest go next tick, and the takeover after the claim expires pays nothing twice', async () => {
+    const ids = await backlog(2, () => (whop.transfersAllowed = false));
+    whop.transfersAllowed = true;
+    const [stuck, next] = ids as [string, string];
+    const sends: string[] = [];
+    let drop!: () => void;
+    const dropped = new Promise<void>((r) => (drop = r));
+    const inner = real();
+    // Whop takes the transfer and the payout, and the answer never comes back.
+    const provider: PayoutsProvider = {
+      ...inner,
+      async sendPayout(p) {
+        sends.push(p.withdrawalId);
+        const answer = await inner.sendPayout(p);
+        if (p.withdrawalId !== stuck) return answer;
+        await dropped;
+        throw new Error('connection lost');
+      },
+    };
+    const limits = { sendDeadlineMs: 100 };
+    // Ops heard of the hiccup that left it unpaid; that is not what keeps this one quiet for an hour.
+    await forgetReminders(handle.db, [`withdrawal_payout_error:${stuck}`]);
+    alerts.length = 0;
+
+    // The run gives up waiting and ends; before, it (and the whole jobs tick) waited for ever.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(0);
+    expect(sends).toEqual([stuck]);
+    expect(alerts.map((a) => a.code)).toContain('WITHDRAWAL_PAYOUT_ERROR');
+    expect(await rowOf(stuck)).toMatchObject({ status: 'requested' });
+    expect(await rowOf(next)).toMatchObject({ status: 'requested' });
+
+    // Next tick, the first still out: it is not sent again, and the one behind it is paid.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+    expect(sends).toEqual([stuck, next]);
+    expect(await rowOf(next)).toMatchObject({ status: 'paid' });
+
+    // The stuck send dies. Its claim stands (nobody knows what Whop did), so nothing resends it yet.
+    drop();
+    await new Promise((r) => setTimeout(r, 50));
+    const claim = await claimedUntil(stuck);
+    expect(claim!.getTime()).toBeGreaterThan(Date.now() + 5 * MIN);
+    expect(await retryWithdrawalPayouts(at(5), inner, quiet)).toBe(0);
+    expect(await rowOf(stuck)).toMatchObject({ status: 'requested' });
+
+    // Claim expired: the takeover finds what Whop already did and records it. One transfer, one payout.
+    expect(await retryWithdrawalPayouts(at(16), inner, quiet)).toBe(1);
+    expect(await rowOf(stuck)).toMatchObject({ status: 'paid', reference: payoutsOf(stuck)[0]!.id });
+    for (const id of ids) {
+      expect(transfersOf(id)).toHaveLength(1);
+      expect(payoutsOf(id)).toHaveLength(1);
+    }
+    await ledgerOk();
+  });
+
+  it('two runs at once (a tick that overlaps the last): the second does nothing', async () => {
+    const [id] = (await backlog(1, () => (whop.transfersAllowed = false))) as [string];
+    whop.transfersAllowed = true;
+    const results = await Promise.all([retryWithdrawalPayouts(at(5), real(), quiet), retryWithdrawalPayouts(at(5), real(), quiet)]);
+    expect(results.sort()).toEqual([0, 1]);
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(payoutsOf(id)).toHaveLength(1);
+    await ledgerOk();
+  });
+
+  it('the jobs tick: Whop payouts stuck, and the deposit watch, the reversal watch and the ledger check still run every tick', async () => {
+    const [id] = (await backlog(1, () => (whop.transfersAllowed = false))) as [string];
+    whop.transfersAllowed = true;
+    const ran = { deposits: 0, reversals: 0, ledger: 0, payouts: 0 };
+    let drop!: () => void;
+    const dropped = new Promise<void>((r) => (drop = r));
+    const inner = real();
+    const stuckWhop: PayoutsProvider = { ...inner, sendPayout: () => dropped.then(() => { throw new Error('connection lost'); }) };
+    const watched = {
+      ...fakePayments,
+      name: 'whop',
+      paidPayments: async () => (ran.deposits++, []),
+      reversals: async () => (ran.reversals++, []),
+    };
+    const day = { n: 0 };
+    const SECRET_JOBS = 'j'.repeat(40);
+    const jobsApp = await buildApp({
+      ...base,
+      jobs: {
+        secret: SECRET_JOBS,
+        // As server.ts wires it: the money watches and the ledger check in the tick, payouts beside it.
+        tick: async () => {
+          await creditMissedDeposits(ctx, watched, quiet);
+          await applyMissedReversals(ctx, watched, quiet);
+          // A new day each tick, so the once-a-day check is due every time here.
+          const noon = new Date(Date.UTC(2031, 0, ++day.n, 12));
+          await runDbVerifyTick({ ...ctx, now: () => noon }, async () => (ran.ledger++, { ok: true, problems: [], ms: 1 }));
+        },
+        lanes: { payouts: async () => void (ran.payouts++, await retryWithdrawalPayouts(at(5), stuckWhop, quiet)) },
+      },
+    });
+    const cron = () => jobsApp.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET_JOBS } });
+    const settle = () => new Promise((r) => setTimeout(r, 300));
+    try {
+      for (let n = 1; n <= 3; n++) {
+        const res = await cron();
+        expect(res.statusCode).toBe(202);
+        await settle();
+        expect(ran).toEqual({ deposits: n, reversals: n, ledger: n, payouts: 1 });
+      }
+    } finally {
+      drop();
+      await settle();
+      await jobsApp.close();
+    }
+    // The payout that was stuck is taken over once its claim expires, and paid once.
+    expect(await retryWithdrawalPayouts(at(16), inner, quiet)).toBe(1);
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(payoutsOf(id)).toHaveLength(1);
+    await ledgerOk();
+  });
+});
+
 describe('payoutWithdrawalId', () => {
   const id = randomUUID();
   it('reads metadata (our account) or our note (a sub-account), nothing else', () => {
@@ -1093,5 +1504,86 @@ describe('payoutWithdrawalId', () => {
     expect(payoutWithdrawalId({ notes: 'Wildcard withdrawal 1a9de6e4' })).toBeNull();
     expect(payoutWithdrawalId({ notes: null, metadata: null })).toBeNull();
     expect(payoutWithdrawalId(null)).toBeNull();
+  });
+});
+
+describe('GET /wallet does not wait for Whop', () => {
+  // Whop takes the request and doesn't answer until release(): what a 20-second timeout looks like.
+  const slowWhop = () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const asked: string[] = [];
+    const slow = (async (url: string, init: RequestInit) => {
+      asked.push(`${init.method ?? 'GET'} ${new URL(url).pathname.replace(/^\/api\/v1/, '')}`);
+      await held;
+      return fakeWhop(url, init);
+    }) as unknown as typeof fetch;
+    return { cfg: { ...cfg, fetch: slow }, release, asked };
+  };
+  const slowApp = (slow: WhopConfig) =>
+    buildApp({ ...base, payoutLinking: true, walletProviderWaitMs: 50, payouts: whopPayouts(slow, dbPayoutMethodStore(ctx)), kyc: whopKyc(slow, dbWhopKycStore(ctx), { alerts: ctx.alerts }) });
+  /** The wallet as answered within 1.5 seconds, or null: still waiting. */
+  const walletSoon = (on: FastifyInstance, token: string) =>
+    Promise.race([
+      on.inject({ method: 'GET', url: '/wallet', headers: auth(token) }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_500)),
+    ]);
+  const until = async (ok: () => Promise<boolean>) => {
+    for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await ok()).toBe(true);
+  };
+
+  it('a verified player gets their wallet while Whop is slow to say whether Plaid is on; Plaid shows once Whop has answered', async () => {
+    const { token } = await verifiedPlayer();
+    const before = await wallet(token);
+    const slow = slowWhop();
+    const on = await slowApp(slow.cfg);
+    try {
+      const res = await walletSoon(on, token);
+      expect(res).not.toBeNull();
+      expect(res!.statusCode).toBe(200);
+      expect(slow.asked).toContain('GET /permissions');
+      // Everything from our database is there and unchanged; only Plaid waits for Whop's answer.
+      expect(res!.json()).toEqual({ ...before, payoutOptions: ['bank'] });
+      slow.release();
+      await until(async () => (await on.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().payoutOptions.length === 2);
+      expect((await on.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json()).toEqual(before);
+    } finally {
+      slow.release();
+      await on.close();
+    }
+  });
+
+  it("a player whose ID check is pending gets their wallet while Whop is slow; Whop's answer is recorded when it comes", async () => {
+    const token = await signIn();
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} })).json().status).toBe('pending');
+    const u = await rowOfUser(token);
+    checks.set(u.kycReference!, 'approved'); // Whop passed the check; its webhook hasn't come.
+    const slow = slowWhop();
+    const on = await slowApp(slow.cfg);
+    try {
+      const res = await walletSoon(on, token);
+      expect(res).not.toBeNull();
+      expect(res!.statusCode).toBe(200);
+      expect(slow.asked).toEqual([`GET /verifications/${u.kycReference}`]);
+      expect(res!.json()).toMatchObject({ kycStatus: 'pending', balanceCents: '0', payoutAccount: null, payoutOptions: ['bank'] });
+      slow.release();
+      await until(async () => (await rowOfUser(token)).kycStatus === 'verified');
+      expect((await on.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().kycStatus).toBe('verified');
+    } finally {
+      slow.release();
+      await on.close();
+    }
+  });
+
+  it('a Whop that answers in time is still waited for: the pending check shows as passed on the first read', async () => {
+    const token = await signIn();
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} })).json().status).toBe('pending');
+    checks.set((await rowOfUser(token)).kycReference!, 'approved');
+    expect(await wallet(token)).toMatchObject({ kycStatus: 'verified', payoutOptions: ['plaid', 'bank'] });
   });
 });

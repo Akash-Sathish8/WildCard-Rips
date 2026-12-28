@@ -55,6 +55,16 @@ Key: **E major** throughout, so the climb resolves into the reveal.
 | `count0`–`count4`, `land-win`, `land-even` | short | the value counting up on the decision panel | |
 | `vault-ir` | 2.2 s | impulse response of a steel room | the reverb; keep it a `.wav` |
 
+### First Light (web only, `tools/sounds/light.py`)
+
+| Name | Length | Role | Notes |
+|---|---|---|---|
+| `light-hum` | 3.0 s | the player's light resting on the pull | **seamless loop** on E; the app raises it to B as more is found |
+| `bolt-on` | ~0.6 s | one of the vault's bolts coming on | played left and right, a step higher for each pair; how many pairs is the rarity |
+| `heartbeat` | 0.6 s | an epic's bolts beating | played twice |
+| `lamp` | 0.9 s | a common: one good lamp switched on | short and finished, heard most often of all |
+| `ignition` | 2.6 s | a legendary: all eight bolts at once | over `reveal4` and `legend-pad` |
+
 ## Targets and checks
 
 Render every opening through the real graph, then gate it:

@@ -286,7 +286,11 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   gone, so nobody can lock out someone else's account (D7). The team is still told.
 - [ ] **S4 (P2) `/ops/*` behind Cloudflare Access** as well as the shared secret.
 - [x] **S5 (P2) Apple sign-in trusts only verified emails**, like Google. *(Iteration 7: and joins an existing account only for Apple's own addresses, iCloud and Hide My Email, as Google only for Gmail and Workspace.)*
-- [ ] **S6 (P2) Sessions extend while in use.**
+- [x] **S6 (P2) Sessions extend while in use.** *(2026-12-28: a session used a day or more after
+  its last extension gets 30 days from now, and the browser gets its cookie again; unused for 30
+  days it still ends, and it always ends 90 days after the sign-in. The sign-in time never moves,
+  so actions that need a recent sign-in still ask. `sessionForToken` in `apps/api/src/auth.ts`,
+  tested in `apps/api/test/web.test.ts`.)*
 - [x] **S7 (P1) The soak copy never hands out sign-in codes** (Finding #20). *(2026-12-27: it runs
   console email outside production on a public workers.dev address, so `/auth/email/start` and
   `/auth/password/reset/start` gave anyone the code for any account. Now a copy that isn't on a

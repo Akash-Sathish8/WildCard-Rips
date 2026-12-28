@@ -10,7 +10,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
-import { browserProcessor, cheapPhone, firstVisit, serveBuilt, type BuiltSite } from './support/built';
+import { browserProcessor, cheapPhone, firstVisit, fixedFrame, serveBuilt, type BuiltSite } from './support/built';
 
 const BUDGET = {
   /**
@@ -33,10 +33,12 @@ const BUDGET = {
   heaviestFrame: 2.2,
   averageFrame: 0.9,
   /**
-   * Everything one frame of that opening costs, our code and the drawing of it, ms of processor. 16 to 19,
-   * quiet or busy (with no graphics card, so the processor paints it all).
+   * Everything one frame of that opening costs, our code and the drawing of it, in frames of a fixed drawing
+   * made on the same machine just before and after (support/built.ts).
+   * 0.90 to 1.13 on ten of GitHub's machines, busy, where the same frame took 34 to 58 ms; 1.33 and up there with
+   * the lighter opening for slow phones taken out, or a blur over the vault.
    */
-  frameCpuMs: 28,
+  frameWork: 1.25,
   /** From the 5th rip in a row to the 30th. */
   heapGrowthMB: 4,
   nodeGrowth: 80,
@@ -123,9 +125,12 @@ test('the opening stays light on a phone that can’t keep up', async ({ page, c
       clear.apply(this, args);
     };
   });
-  const cdp = await cheapPhone(page, { cpu: 6, network: false });
+  const cdp = await cheapPhone(page, { cpu: 1, network: false });
   // Two pixels to a point, like the phones this is for.
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: false });
+  const spent = await browserProcessor(browser);
+  const fixed = [await fixedFrame(page, spent)];
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
   await page.goto(`${site.url}/packs/daily-wear`);
   const offer = page.getByRole('button', { name: /^Sell back \$/ });
   await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
@@ -133,21 +138,22 @@ test('the opening stays light on a phone that can’t keep up', async ({ page, c
   await page.getByRole('button', { name: /^Keep/ }).click();
   // It knows the phone now: this one is drawn for it from the start, on any machine.
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  const cpu = await browserProcessor(browser, page);
   await page.evaluate(() => Object.assign((window as unknown as { seen: object }).seen, { frames: 0, painted: 0, now: 0, most: 0 }));
-  const before = await cpu();
+  const before = await spent();
   const from = Date.now();
   await page.getByRole('button', { name: /^Rip another ·/ }).click();
   await expect(offer).toBeVisible({ timeout: 60_000 });
   const seen = await page.evaluate(() => (window as unknown as { seen: { frames: number; painted: number; most: number } }).seen);
-  const spent = (await cpu()) - before;
+  const frame = ((await spent()) - before) / seen.frames;
   const fps = seen.frames / ((Date.now() - from) / 1000);
+  fixed.push(await fixedFrame(page, spent));
+  const work = frame / ((fixed[0]! + fixed[1]!) / 2);
   const average = seen.painted / seen.frames / 1e6;
   const heaviest = seen.most / 1e6;
-  measured(`${fps.toFixed(1)} fps, ${(spent / seen.frames).toFixed(1)} ms of processor a frame, million pixels a frame: ${average.toFixed(2)}, at most ${heaviest.toFixed(2)}`);
+  measured(`${fps.toFixed(1)} fps, a frame is ${work.toFixed(2)} of the fixed drawing's (${frame.toFixed(1)} ms of processor to ${fixed.map((f) => f.toFixed(1)).join(' and ')}), million pixels a frame: ${average.toFixed(2)}, at most ${heaviest.toFixed(2)}`);
   expect.soft(heaviest, 'million canvas pixels in the heaviest frame').toBeLessThanOrEqual(BUDGET.heaviestFrame);
   expect.soft(average, 'million canvas pixels a frame').toBeLessThanOrEqual(BUDGET.averageFrame);
-  expect(spent / seen.frames, 'ms of processor a frame').toBeLessThanOrEqual(BUDGET.frameCpuMs);
+  expect(work, 'the work of a frame, in frames of the fixed drawing').toBeLessThanOrEqual(BUDGET.frameWork);
 });
 
 test('30 rips in a row leave nothing behind', async ({ page, context }) => {

@@ -172,6 +172,7 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
       {/* Over this sheet; when it has added funds the balance covers the fee and the button is Ship it again. */}
       <DepositSheet
         open={addingFunds}
+        short={quote ? shipShortfall(cents(quote.feeCents), app.balance) : undefined}
         onClose={() => setAddingFunds(false)}
         onPaid={() => {
           setShortAtServer(false);

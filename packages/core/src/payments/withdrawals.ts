@@ -291,9 +291,12 @@ async function ownerDeleted(tx: Tx, userId: string): Promise<boolean> {
   return Boolean(u?.deletedAt);
 }
 
+/** Where a withdrawal's money went when it came back: the player's balance, or revenue when their account was already deleted. */
+export type ReturnedTo = 'balance' | 'revenue';
+
 /** Written in the transaction that moves the money back, and only by the call that moves it (not a repeat). */
 interface WithMoney {
-  withMoney?: (tx: Tx) => Promise<void>;
+  withMoney?: (tx: Tx, to: ReturnedTo) => Promise<void>;
 }
 
 /**
@@ -310,7 +313,8 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
     if (!opts.duringSend && row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
       throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
     }
-    const posted = (await ownerDeleted(tx, row.userId))
+    const deleted = await ownerDeleted(tx, row.userId);
+    const posted = deleted
       ? await postClosedAccountForfeit(tx, { userId: row.userId, eventId: id, amount: row.amountCents, from: 'pending_withdrawals' })
       : await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
     const [updated] = await tx
@@ -319,7 +323,7 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.rejected', entityType: 'withdrawal', entityId: id, reason });
-    await opts.withMoney?.(tx);
+    await opts.withMoney?.(tx, deleted ? 'revenue' : 'balance');
     return updated!;
   });
 }
@@ -345,7 +349,7 @@ export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: 
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.returned', entityType: 'withdrawal', entityId: id, reason, after: { forfeited: deleted } });
-    await opts.withMoney?.(tx);
+    await opts.withMoney?.(tx, deleted ? 'revenue' : 'balance');
     return updated!;
   });
 }

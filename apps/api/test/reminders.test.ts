@@ -1,10 +1,10 @@
 /** Alert reminders kept in Postgres (src/reminders.ts): a restart or a second container never repeats one early. */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { eq, like, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { checkLedgerInvariants, ensureSystemAccounts, rejectWithdrawal, reversePaidWithdrawal, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { creditMissedDeposits } from '../src/deposit-watch';
 import { applyPayoutState, watchSentPayouts } from '../src/payout-watch';
 import type { PayoutsProvider, PayoutState } from '../src/payouts';
@@ -383,7 +383,7 @@ describe('alerts still to tell once the money has moved', () => {
     box.up = true;
     for (const h of [1.1, 1.2, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
     expect(box.delivered.map((a) => [a.code, a.data?.withdrawalId])).toEqual([['WITHDRAWAL_RETURNED', id]]);
-    expect(await handle.db.select().from(schema.alertReminders).where(eq(schema.alertReminders.key, `withdrawal_returned_retry:${id}`))).toEqual([]);
+    expect(await handle.db.select().from(schema.alertReminders).where(like(schema.alertReminders.key, `withdrawal_returned_retry:${id}%`))).toEqual([]);
   });
 
   it('a returned withdrawal whose sender died while telling ops is told by a later tick', async () => {
@@ -411,8 +411,9 @@ describe('alerts still to tell once the money has moved', () => {
       return Number(row?.cents ?? 0);
     };
     const statusNow = async () => (await handle.db.select({ status: schema.withdrawals.status }).from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;
-    const marker = () => handle.db.select().from(schema.alertReminders).where(eq(schema.alertReminders.key, `withdrawal_returned_retry:${id}`));
-    return { id, w: w!, state, back, statusNow, marker, asked: { ...payouts, payoutState: async () => state } satisfies PayoutsProvider };
+    const marker = () => handle.db.select().from(schema.alertReminders).where(like(schema.alertReminders.key, `withdrawal_returned_retry:${id}%`));
+    const deleteAccount = () => handle.db.update(schema.users).set({ deletedAt: at(0) }).where(eq(schema.users.id, userId));
+    return { id, w: w!, state, back, statusNow, marker, deleteAccount, asked: { ...payouts, payoutState: async () => state } satisfies PayoutsProvider };
   };
 
   for (const [when, claimed] of [['before it claims the alert', false], ['right after it claims the alert', true]] as const) {
@@ -488,4 +489,65 @@ describe('alerts still to tell once the money has moved', () => {
     expect(box.delivered.map((a) => [a.code, a.data?.withdrawalId])).toEqual([['WITHDRAWAL_RETURNED', id]]);
     expect(await back()).toBe(5000);
   });
+
+  for (const from of ['paid', 'requested'] as const) {
+    const revenue = async () => (await handle.db.execute<{ cents: string }>(sql`SELECT (-balance)::text AS cents FROM ledger_balances WHERE code = 'system:platform_revenue'`))[0]?.cents;
+
+    it(`a ${from} withdrawal put back in the balance, its alert undelivered, then the account deleted: every retry says balance, never "pay it back by hand"`, async () => {
+      const { id, w, state, back, marker, deleteAccount } = await bouncing(from);
+      const box = mailbox();
+      await applyPayoutState(contextAt(box.sink, 1), 'whop', w, state, quiet);
+      expect(await back()).toBe(5000);
+      await deleteAccount();
+      await watchSentPayouts(contextAt(box.sink, 1.2), payouts, quiet); // still down
+      expect(await marker()).toHaveLength(1);
+
+      box.up = true;
+      await Promise.all([1.4, 1.4, 1.4].map((h) => watchSentPayouts(contextAt(box.sink, h), payouts, quiet)));
+      for (const h of [1.6, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
+      expect(box.delivered.map((a) => [a.severity, a.code, a.data?.withdrawalId])).toEqual([['warning', 'WITHDRAWAL_RETURNED', id]]);
+      expect(await marker()).toEqual([]);
+      expect([await back(), await revenue()]).toEqual([5000, '0']);
+    });
+
+    it(`a ${from} withdrawal that bounces after the account is deleted, its alert undelivered: the retry says revenue, once`, async () => {
+      const { id, w, state, back, marker, deleteAccount } = await bouncing(from);
+      await deleteAccount();
+      const box = mailbox();
+      await applyPayoutState(contextAt(box.sink, 1), 'whop', w, state, quiet);
+      expect(await marker()).toHaveLength(1);
+
+      box.up = true;
+      for (const h of [1.2, 1.4, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
+      expect(box.delivered.map((a) => [a.severity, a.code, a.data?.withdrawalId])).toEqual([['critical', 'WITHDRAWAL_RETURNED_TO_REVENUE', id]]);
+      expect(await marker()).toEqual([]);
+      expect([await back(), await revenue()]).toEqual([0, '5000']);
+    });
+
+    it(`a ${from} withdrawal's marker that doesn't say where the money went: the ledger does, and it is told once`, async () => {
+      const { id, w, state, marker, deleteAccount } = await bouncing(from);
+      const box = mailbox();
+      await applyPayoutState(contextAt(box.sink, 1), 'whop', w, state, quiet);
+      await handle.db.update(schema.alertReminders).set({ key: `withdrawal_returned_retry:${id}` }).where(like(schema.alertReminders.key, `withdrawal_returned_retry:${id}%`));
+      await deleteAccount();
+      box.up = true;
+      for (const h of [1.2, 1.4, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
+      expect(box.delivered.map((a) => a.code)).toEqual(['WITHDRAWAL_RETURNED']);
+      expect(await marker()).toEqual([]);
+    });
+
+    it.each([
+      ['before', 'WITHDRAWAL_RETURNED_TO_REVENUE'],
+      ['after', 'WITHDRAWAL_RETURNED'],
+    ])(`ops close a ${from} withdrawal while the bounce is being handled, the account deleted %s that: the alert says %s`, async (deleted, code) => {
+      const { w, state, deleteAccount } = await bouncing(from);
+      const box = mailbox();
+      box.up = true;
+      if (deleted === 'before') await deleteAccount();
+      await (from === 'paid' ? reversePaidWithdrawal : rejectWithdrawal)(contextAt(box.sink, 1), { type: 'system', name: 'test' }, w.id, 'by hand');
+      if (deleted === 'after') await deleteAccount();
+      await applyPayoutState(contextAt(box.sink, 1), 'whop', w, state, quiet); // `w` was read before ops closed it
+      expect(box.delivered.map((a) => a.code)).toEqual([code]);
+    });
+  }
 });

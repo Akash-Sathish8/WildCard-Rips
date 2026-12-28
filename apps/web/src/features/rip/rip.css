@@ -835,6 +835,10 @@
  * value and the choices all fit without the details scrolling. The vault steps back above it.
  */
 @media (max-width: 767px) and (max-height: 700px) {
+  .rip {
+    /* The vault gives way when the panel needs it (larger text): the rarity and Share stay in view. */
+    --min-stage: 96px;
+  }
   .decision {
     gap: 12px;
     padding-top: 16px;

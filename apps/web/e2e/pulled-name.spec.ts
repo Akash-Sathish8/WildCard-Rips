@@ -7,6 +7,7 @@ import { createUser, deposit, signIn } from './support/backend';
 import { skipOpening } from './support/ui';
 
 const PHONES = [
+  { name: 'iPhone, larger text', viewport: { width: 390, height: 660 }, text: 20 },
   // Safari with its bars. 20px: the largest text the site follows (design/textSize.ts).
   { name: 'iPhone SE, larger text', viewport: { width: 375, height: 548 }, text: 20 },
   { name: '320 wide', viewport: { width: 320, height: 454 }, text: 16 },
@@ -34,6 +35,11 @@ for (const phone of PHONES)
       await skipOpening(stage);
       await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeVisible();
       await named(page, 'choices');
+      // An ordinary iPhone has room for the rarity above it too.
+      if (phone.viewport.height > 600) {
+        const [row, frame] = [(await page.locator('.decision-row').boundingBox())!, (await page.locator('.decision-scroll').boundingBox())!];
+        expect(row.y).toBeGreaterThanOrEqual(frame.y - 1);
+      }
       await stage.getByRole('button', { name: /^Keep/ }).click();
       await expect(stage.getByText('In your collection')).toBeVisible();
       await named(page, 'kept');

@@ -337,7 +337,9 @@
   position: fixed;
   top: calc(env(safe-area-inset-top) + 8px);
   left: 50%;
-  z-index: 60;
+  /* Over the pull (100) and a sheet on it (110): a tap there waits for the connection, and only this says why. */
+  z-index: 120;
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -356,6 +358,15 @@
     opacity var(--dur-fade) var(--ease-fade),
     translate var(--dur-standard) var(--spring-standard),
     display var(--dur-fade) allow-discrete;
+}
+/* Under their top row, clear of the title. */
+:root:has(.rip) .offline-pill {
+  top: calc(env(safe-area-inset-top) + 60px);
+}
+@media (max-width: 767px) {
+  :root:has(.sheet) .offline-pill {
+    top: calc(env(safe-area-inset-top) + 84px);
+  }
 }
 @starting-style {
   .offline-pill {

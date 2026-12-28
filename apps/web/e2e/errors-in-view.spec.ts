@@ -14,11 +14,14 @@ test.use(process.env.WALK_SHOTS ? { viewport: SCREEN, deviceScaleFactor: 2 } : {
 
 async function signUpWithKeyboard(page: Page) {
   await page.addInitScript((height) => {
-    Object.defineProperty(window.visualViewport!, 'height', { get: () => (document.activeElement?.matches('input') ? window.innerHeight - height : window.innerHeight) });
+    // Up from the first field on: as on an iPhone, tapping a button leaves it up.
+    let up = false;
+    Object.defineProperty(window.visualViewport!, 'height', { get: () => (up ? window.innerHeight - height : window.innerHeight) });
     const say = () => {
+      up ||= !!document.activeElement?.matches('input');
       window.visualViewport!.dispatchEvent(new Event('resize'));
       const drawn = document.getElementById('e2e-keyboard') ?? document.documentElement.appendChild(Object.assign(document.createElement('div'), { id: 'e2e-keyboard' }));
-      drawn.setAttribute('style', `position:fixed;inset:auto 0 0;height:${document.activeElement?.matches('input') ? height : 0}px;background:#3a3a55;z-index:9999;pointer-events:none`);
+      drawn.setAttribute('style', `position:fixed;inset:auto 0 0;height:${up ? height : 0}px;background:#3a3a55;z-index:9999;pointer-events:none`);
     };
     document.addEventListener('focusin', say);
   }, KEYBOARD);
@@ -57,6 +60,23 @@ test.describe('with the keyboard up on a small iPhone', () => {
     await code.fill('00000');
     await code.fill('000001');
     await seen(page, 'That code is invalid or expired', 'wrong-code-again');
+  });
+
+  test('a press that starts on the sheet and ends beside it leaves the sheet open; a tap beside it closes it', async ({ page }) => {
+    await page.goto('/packs/daily-wear');
+    await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
+    const sheet = gate(page);
+    await expect(sheet.getByRole('textbox', { name: 'Email' })).toBeVisible();
+    await page.waitForTimeout(700);
+    const box = (await sheet.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y - 12);
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    await expect(sheet).toBeVisible();
+    await page.mouse.click(box.x + box.width / 2, box.y - 12);
+    await expect(sheet).toHaveCount(0);
   });
 
   test('no connection: Continue says so above the keyboard', async ({ page }) => {

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ALERT_EMAILS_PER_HOUR, ALERT_TEXTS_PER_CODE_PER_HOUR, ALERT_TEXTS_PER_HOUR, EMAIL_QUEUE_WAIT_MS, SendPacer, emailAlerts, resendEmailSender, resendPacers } from '../src/providers';
+import type { Turns } from '../src/providers';
 
 describe('alerts while a crowd’s sign-in emails are booked a minute ahead', () => {
   // The real sender and the real alert sink on one frozen clock: a pacer's sleep is recorded, not slept.
-  const crowd = async (pace: { players: SendPacer; alerts: SendPacer }) => {
+  const crowd = async (pace: { players: SendPacer; alerts: Turns }) => {
     const calls: string[] = [];
     const doFetch = (async (_url: unknown, init?: RequestInit) => {
       calls.push(String((JSON.parse(String(init?.body)) as { subject: string }).subject));
@@ -19,17 +20,33 @@ describe('alerts while a crowd’s sign-in emails are booked a minute ahead', ()
   const frozen = 1_800_000_000_000;
   const pacer = (perSecond: number, waits: number[]) => new SendPacer(perSecond, () => frozen, async (ms) => void waits.push(ms));
 
-  it('LEDGER_DRIFT is emailed and texted within a second: alerts have turns of their own', async () => {
-    const real = resendPacers(8);
-    expect(real.players.perSecond + real.alerts.perSecond).toBe(8);
-    expect(resendPacers(1).players.perSecond + resendPacers(1).alerts.perSecond).toBe(1);
+  it('LEDGER_DRIFT is emailed and texted within a second: alerts have a lane of their own', async () => {
     const waits: number[] = [];
-    const r = await crowd({ players: pacer(real.players.perSecond, []), alerts: pacer(real.alerts.perSecond, waits) });
+    const pace = resendPacers(8, () => frozen, async (ms) => void waits.push(ms));
+    expect(pace.players.perSecond).toBe(7);
+    expect(resendPacers(1).players.perSecond).toBe(0.5);
+    const r = await crowd(pace);
     expect(r.queued).toBe(400);
     expect(r.backlogMs).toBeGreaterThan(50_000);
     expect(r.delivered).toBe(true);
     expect(r.alertCalls).toBe(2); // the email and its text
-    expect(Math.max(0, ...waits)).toBeLessThanOrEqual(1000 / real.alerts.perSecond);
+    // Every wait over a second is a sign-in code's; the alert's two turns are now and a second on.
+    expect(waits.filter((ms) => ms <= 1000).length).toBeGreaterThanOrEqual(1);
+    expect(await pace.alerts.take(2_000)).toBe(true);
+  });
+
+  it('a rush of alerts with no crowd goes out at the whole pace, and never faster than it', async () => {
+    const waits: number[] = [];
+    const pace = resendPacers(8, () => frozen, async (ms) => void waits.push(ms));
+    // 160 alerts at once: 20 s at 8 a second, an alert's longest wait. All get a turn; past that second, none.
+    const turns = await Promise.all(Array.from({ length: 160 }, () => pace.alerts.take(20_000)));
+    expect(turns.every(Boolean)).toBe(true);
+    let more = 0;
+    while (await pace.alerts.take(20_000)) more++;
+    expect(more).toBeLessThanOrEqual(8);
+    // In any second, at most 8 turns: 7 on the players' lane and 1 on the alerts' own.
+    const at = [0, ...waits].sort((x, y) => x - y);
+    for (let s = 0; s < 21; s++) expect(at.filter((ms) => ms >= s * 1000 && ms < (s + 1) * 1000).length).toBeLessThanOrEqual(8);
   });
 
   it('with one pace for both, as before, the same alert never reached Resend', async () => {

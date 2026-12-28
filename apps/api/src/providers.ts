@@ -273,14 +273,21 @@ export class SendPacer {
 /** Of our pace for Resend, what is kept for alerts, so emails to players can never use it. */
 export const ALERTS_PER_SECOND = 1;
 
+/** Something that hands out turns to call Resend. */
+export type Turns = Pick<SendPacer, 'take'>;
+
 /**
- * Our pace for Resend, split in two: alerts have turns of their own, because sign-in emails may
- * now be booked a minute ahead (EMAIL_QUEUE_WAIT_MS) and an alert waits 20 s at most. Together
- * they never ask Resend for more than `perSecond`.
+ * Our pace for Resend, split in two lanes: sign-in emails may now be booked a minute ahead
+ * (EMAIL_QUEUE_WAIT_MS) and an alert waits 20 s at most, so alerts have a lane players never use.
+ * An alert takes whichever lane's turn is sooner: its own when players are queued, the players'
+ * too when they are not (a rush of shipment alerts goes out at the whole pace, as before).
+ * Together the lanes never ask Resend for more than `perSecond`.
  */
-export function resendPacers(perSecond: number): { players: SendPacer; alerts: SendPacer } {
-  const alerts = Math.min(ALERTS_PER_SECOND, perSecond / 2);
-  return { players: new SendPacer(perSecond - alerts), alerts: new SendPacer(alerts) };
+export function resendPacers(perSecond: number, now?: () => number, sleep?: (ms: number) => Promise<void>): { players: SendPacer; alerts: Turns } {
+  const kept = Math.min(ALERTS_PER_SECOND, perSecond / 2);
+  const players = new SendPacer(perSecond - kept, now, sleep);
+  const own = new SendPacer(kept, now, sleep);
+  return { players, alerts: { take: (maxWaitMs) => (players.turnInMs() < own.turnInMs() ? players : own).take(maxWaitMs) } };
 }
 
 /** How long an answer waits for its email's turn. */
@@ -433,7 +440,7 @@ export interface DeliverableAlertSink extends AlertSink {
  * `smsTo`: a phone's email-to-text address. Critical alerts and money warnings also go there as a
  * short text (Akash, 2026-12-13: a second channel, by SMS), so one unread mailbox can't hide them.
  */
-export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: SendPacer } = {}): DeliverableAlertSink {
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: Turns } = {}): DeliverableAlertSink {
   let textedAt: { at: number; code: string }[] = [];
   let textsPausedAt = Number.NEGATIVE_INFINITY;
   /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
@@ -441,7 +448,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     const body = JSON.stringify({ from, ...payload });
     let why = '';
     for (let attempt = 0; attempt < 2; attempt++) {
-      // Alerts wait their turn behind other alerts only (resendPacers).
+      // Alerts never wait behind queued sign-in emails (resendPacers).
       if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS))) {
         why = 'too many emails going out right now (our own pace for Resend)';
         break;

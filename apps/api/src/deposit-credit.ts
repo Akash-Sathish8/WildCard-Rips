@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gte, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { ACCOUNT_DELETED_REASON, depositShareOfCharge, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Alert, type Cents, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, depositReversalCount, depositShareOfCharge, disputedChargeCents, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Alert, type Cents, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { forgetReminders, reminderDue, SENDING_MS, sendAlertSafely } from './reminders';
 
 /**
@@ -154,19 +154,37 @@ export async function refundRestOfClosed(ctx: CoreContext, payments: PaymentsPro
  * (depositShareOfCharge). The processor is asked for the charge once; failing to ask throws (the
  * webhook is retried, and the watch tries again). A payment it shows no total for is read as
  * having no tax on top, as refundPayment reads it: the amount is taken as it is.
+ *
+ * A dispute's amount can be in whole dollars: one less than a dollar under the charge is for the
+ * whole charge, and takes the whole deposit (disputedChargeCents).
  */
-export async function depositShares(payments: PaymentsProvider, dep: Pick<DepositRow, 'id' | 'amountCents'>, paymentId: string): Promise<(amountCents: Cents) => Cents> {
+export async function depositShares(payments: PaymentsProvider, dep: Pick<DepositRow, 'id' | 'amountCents'>, paymentId: string): Promise<DepositShares> {
   const charged = payments.paymentChargedCents ? await payments.paymentChargedCents(paymentId) : null;
-  if (charged === null) return (amountCents) => amountCents;
-  return (amountCents) => depositShareOfCharge(amountCents, dep.amountCents, charged);
+  const taxed = charged !== null && charged > dep.amountCents;
+  // No total shown, or none above the deposit: the charge is the deposit.
+  const charge = taxed ? charged : dep.amountCents;
+  const share = (amountCents: Cents, kind: 'refund' | 'dispute' = 'refund') => {
+    const of = kind === 'dispute' ? disputedChargeCents(amountCents, charge) : amountCents;
+    return taxed ? depositShareOfCharge(of, dep.amountCents, charged) : of;
+  };
+  return Object.assign(share, { taxed });
 }
+/** `taxed`: the charge had tax on top, so each amount is scaled to its share and rounded up. */
+export type DepositShares = ((amountCents: Cents, kind?: 'refund' | 'dispute') => Cents) & { taxed: boolean };
 
 /**
  * Each refund's part of the deposit is rounded up to the cent, so several refunds of one taxed
- * charge can ask for a few cents more than is left of the deposit. That is rounding, not money
- * taken back twice: up to this much is not alerted as an overlap.
+ * charge can ask for more than is left of the deposit: under a cent for each reversal before this
+ * one, so six cents on the seventh refund. That is rounding, not money taken back twice, and up
+ * to that much is not alerted as an overlap. Until 2026-12-28 it was five cents flat, and a
+ * seventh partial refund could raise a false CHARGEBACK_OPENED. A charge with no tax on top is
+ * not scaled, so it has none.
  */
-export const SHARE_ROUNDING_SLACK_CENTS = 5n;
+export async function shareRoundingSlackCents(ctx: CoreContext, rev: DepositReversal, shares: DepositShares | null): Promise<Cents> {
+  if (!shares?.taxed) return 0n;
+  const earlier = (await depositReversalCount(ctx.db, rev.depositId)) - (rev.amountCents > 0n ? 1 : 0);
+  return BigInt(Math.max(earlier, 0));
+}
 
 const PROCESSOR_ACTOR = (name: string) => ({ type: 'system', name }) as const;
 

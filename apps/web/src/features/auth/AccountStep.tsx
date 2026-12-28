@@ -362,6 +362,12 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     if (sheet) columnRef.current?.closest('.sheet')?.scrollTo(0, 0);
   }, [mode, sheet]);
 
+  // What went wrong, brought into view: how far the sheet was scrolled differs by browser, and by the reader.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (sheet && error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, sheet]);
+
   const submit = (fn: () => Promise<void>) => (e: FormEvent) => {
     e.preventDefault();
     void fn();
@@ -394,6 +400,15 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     reset: `If ${normalizedEmail} has an account, we sent it a code. Enter it and choose a new password.`,
     invite: invite || "Wildcard is invite-only for now. You're on the list, and we'll email you when it's your turn.",
   }[mode];
+
+  // Right under the button they pressed, not under the other choices below it: there, with the keyboard up, it was behind it.
+  const inForm = mode === 'code' || mode === 'forgot' || mode === 'reset';
+  const errorLine = error && (
+    <p ref={errorRef} className="acct-error" role="alert">
+      <ExclamationCircleFill size={13} />
+      <span>{error}</span>
+    </p>
+  );
 
   return (
     <div className={`acct ${sheet ? 'in-sheet' : mode === 'providers' ? 'has-hero' : ''}`}>
@@ -543,6 +558,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || code.length < 6}>
                 Sign in
               </PrimaryButton>
+              {errorLine}
               {/* The password is still here unless the tab was reloaded on this step: then Change email. */}
               {canSendCode && (
                 <button type="button" className="acct-text-btn" disabled={working !== null || resent} onClick={() => void resendCode()}>
@@ -584,6 +600,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !email.includes('@')}>
                 Send code
               </PrimaryButton>
+              {errorLine}
               <button type="button" className="acct-text-btn" onClick={() => switchTo('email')}>
                 Back to sign in
               </button>
@@ -620,6 +637,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canFinishReset}>
                 Set password
               </PrimaryButton>
+              {errorLine}
               <button
                 type="button"
                 className="acct-text-btn"
@@ -643,12 +661,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
           )}
         </div>
 
-        {error && (
-          <p className="acct-error" role="alert">
-            <ExclamationCircleFill size={13} />
-            <span>{error}</span>
-          </p>
-        )}
+        {!inForm && errorLine}
 
         {/* You agree on the next screen (one switch for 18+ and the Terms); the links are here to read first. */}
         <p className="acct-footer">

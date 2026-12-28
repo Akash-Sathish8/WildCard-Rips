@@ -388,15 +388,19 @@ test.describe('a deploy in the middle', () => {
   test('everything is down as they arrive: it says so, and Try again opens the site, still signed in', async ({ page }) => {
     await ready('deploy-all', 100, page);
     let up = false;
-    await page.route((url) => url.port === String(API_PORT), (r) => (up ? r.fallback() : down(r)));
+    let asked = Date.now();
+    await page.route((url) => url.port === String(API_PORT), (r) => {
+      asked = Date.now();
+      return up ? r.fallback() : down(r);
+    });
     await page.goto(`/packs/${PACK.slug}`);
     const again = page.getByRole('button', { name: 'Try again' });
     await expect(again).toBeVisible({ timeout: 20_000 });
-    // While it's still down only the tap can clear the screen (in development React loads twice, and the
-    // second load could get through and take the button away). The try it starts then finds the site up.
-    await again.click();
-    await expect(again).toBeHidden();
+    // Every try of its own has ended (they are at most 2 s apart; in development React loads twice), so
+    // only the tap can bring the site back.
+    await expect.poll(() => Date.now() - asked, { timeout: 60_000 }).toBeGreaterThan(5_000);
     up = true;
+    await again.click();
     await expect(ripButton(page)).toBeEnabled();
     await expect(page.getByText('$100.00').first()).toBeVisible();
   });

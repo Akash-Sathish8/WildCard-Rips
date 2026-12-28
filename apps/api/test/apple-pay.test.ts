@@ -44,6 +44,8 @@ let answerWithoutPayment = false;
 let chargeTrouble: 'limited' | 'down' | 'slow' | null = null;
 /** What Whop's own payment list says was paid (GET /payments), newest first. */
 let paidAtWhop: Record<string, unknown>[] = [];
+/** Pages of that list asked for. */
+let paidListCalls = 0;
 /** Whop's own lists of refunds (GET /refunds) and disputes (GET /disputes), newest first, as Whop shapes them. */
 let refundsAtWhop: Record<string, unknown>[] = [];
 let disputesAtWhop: Record<string, unknown>[] = [];
@@ -71,10 +73,20 @@ const rawFakeWhop = async (url: string, init: RequestInit): Promise<Response> =>
     return json({ id: `pq_${calls.length}`, total: { amount: total.toFixed(2), currency: 'usd' } });
   }
   if (c.method === 'GET' && c.path.startsWith('/payments?')) {
-    // Whop's list filters: our account, paid only, since a time, newest paid first.
+    // Whop's list as the real one answers: our account, paid only, created inside the window asked
+    // for, newest created first, a hundred a page at most, the next page by cursor.
     const q = new URL(`https://x${c.path}`).searchParams;
-    if (q.get('account_id') !== 'biz_ours' || q.get('statuses[]') !== 'paid' || q.get('order') !== 'paid_at' || Number.isNaN(Date.parse(q.get('created_after') ?? ''))) return json({ error: { message: 'bad list query' } }, 400);
-    return json({ data: paidAtWhop, page_info: { has_next_page: false, end_cursor: null } });
+    const since = Date.parse(q.get('created_after') ?? '');
+    const until = q.has('created_before') ? Date.parse(q.get('created_before')!) : Infinity;
+    const first = Number(q.get('first') ?? 20);
+    if (q.get('account_id') !== 'biz_ours' || q.get('statuses[]') !== 'paid' || q.get('order') !== 'created_at' || q.get('direction') !== 'desc' || Number.isNaN(since) || Number.isNaN(until) || !(first >= 1 && first <= 100)) return json({ error: { message: 'bad list query' } }, 400);
+    const created = (r: Record<string, unknown>) => (typeof r.created_at === 'string' ? Date.parse(r.created_at) : Date.now());
+    const rows = paidAtWhop.filter((r) => created(r) > since && created(r) < until).sort((a, b) => created(b) - created(a));
+    const from = q.has('after') ? Number(q.get('after')!.replace('cur_', '')) : 0;
+    if (Number.isNaN(from)) return json({ error: { message: 'bad cursor' } }, 400);
+    paidListCalls++;
+    const more = from + first < rows.length;
+    return json({ data: rows.slice(from, from + first), page_info: { has_next_page: more, end_cursor: more ? `cur_${from + first}` : null } });
   }
   const list = /^\/(refunds|disputes)\?/.exec(c.path);
   if (c.method === 'GET' && list) {
@@ -354,6 +366,29 @@ describe('a paid deposit whose webhook never arrived', () => {
     const out = await creditMissedDeposits({ ...ctx, alerts: { send: (a) => void alerts.push(a) } }, whop, quiet);
     return { out, alerts };
   };
+
+  it('is still found when more than 2,000 newer payments are in the window: the list is read through by time', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '2000');
+    // 2,500 payments for deposits of another environment, one every half minute, all newer than ours.
+    const others = Array.from({ length: 2500 }, (_, i) => paid(`pay_other${i}`, randomUUID(), '10.00', 11 + i * 0.5));
+    paidAtWhop = [...others, paid('pay_oldest1', id, '20.00', 40 * 60)];
+    paidListCalls = 0;
+    const first = await watch();
+    expect(first.out).toMatchObject({ seen: 2501, unknown: 2500, credited: 1, unresolved: 0, missed: ['pay_oldest1'] });
+    expect(await balance(p)).toBe('2000');
+    expect(first.alerts.map((a) => a.code)).toEqual(['DEPOSIT_CREDITED_WITHOUT_WEBHOOK']);
+    // 20 pages, then carried on from the oldest read: every payment once, a hundred at a time.
+    expect(paidListCalls).toBeGreaterThan(25);
+    expect(paidListCalls).toBeLessThanOrEqual(28);
+    // The next tick reads it all again and credits nothing twice.
+    const again = await watch();
+    expect(again.out).toMatchObject({ seen: 2501, alreadyCredited: 1, credited: 0, missed: [] });
+    expect(again.alerts).toEqual([]);
+    expect(await balance(p)).toBe('2000');
+    expect(await checkLedgerInvariants(handle.db)).toEqual({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+    paidAtWhop = [];
+  });
 
   it('is credited from Whop\'s own payment list after ten minutes, once, and ops are told the webhook is failing', async () => {
     const p = await newPlayer();

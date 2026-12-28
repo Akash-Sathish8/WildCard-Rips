@@ -3,6 +3,8 @@
  *
  *   pnpm --filter @rip/api ops <command> [args]   (prod: with OPS_URL + OPS_SECRET set, runs in the API)
  *
+ *   launch [--with-demo] [--json]             launch-day snapshot: deposits, first-time and repeat depositors,
+ *                                             withdrawals waiting, sold-out wins, API errors/p95, and alerts today
  *   stats [days=7] [--with-demo]              the money: GMV (every pack opened, at its price), deposits, sell-backs,
  *                                             withdrawals and what the house kept, for today, the last <days> and all time.
  *                                             Demo accounts (play money) are left out unless --with-demo
@@ -152,6 +154,8 @@ import type { EmailSender } from '../providers';
 import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
+import type { AlertHistory, RequestMetrics } from '../metrics';
+import { collectLaunchMetrics, formatLaunchReport } from './launch';
 
 export interface OpsIO {
   out: (...parts: unknown[]) => void;
@@ -160,6 +164,8 @@ export interface OpsIO {
 
 export interface OpsOptions {
   readTextFile?: (path: string) => Promise<string>;
+  metrics?: RequestMetrics;
+  alertHistory?: AlertHistory;
 }
 
 export type OpsFileSlot =
@@ -353,6 +359,25 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'invite:revoke'(args) {
       need(args, 1, 'invite:revoke <email>');
       io.out((await revokeInvite(ctx, await adminActor(), args[0]!)) ? 'Revoked.' : 'No live invite for that email.');
+    },
+
+    async launch(args) {
+      const allowed = new Set(['--with-demo', '--json']);
+      const unknown = args.filter((a) => !allowed.has(a));
+      if (unknown.length) throw new Error('usage: launch [--with-demo] [--json]');
+      const withDemo = args.includes('--with-demo');
+      const asJson = args.includes('--json');
+      const now = ctx.now?.() ?? new Date();
+      const metrics = await collectLaunchMetrics(db, now, {
+        withDemo,
+        metrics: opts?.metrics,
+        alertHistory: opts?.alertHistory,
+      });
+      if (asJson) {
+        io.out(jsonSafe(metrics));
+        return;
+      }
+      for (const line of formatLaunchReport(metrics)) io.out(line);
     },
 
     async stats(args) {

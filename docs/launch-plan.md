@@ -156,7 +156,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   the quoteId cap set from the real size** (D17; `routes.ts:1124`). Record the real quote and payment
   shapes from H7 into the fake. *Done when* paycheck and the wallet e2e pass on four browsers.
 - [ ] **M15 (P2) Record declined payments** (`payment_declines` is never written).
-- [ ] **M16 (P2) A partial refund takes back the right amount** (today it includes tax).
+- [x] **M16 (P2) A partial refund takes back the right amount** (today it includes tax). Done 2026-12-28: a refund or dispute of part of a charge takes the same part of the deposit (`depositShareOfCharge`), from the webhook, the reversal watch and the credit alike. Not proven live.
 - [ ] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments.
 - [x] **M18 (P2) GET /wallet stops waiting on Whop** *(2026-12-27: its two Whop reads, the pending ID check and whether Plaid is offered, get 1 second between them; past that the wallet answers from our database (`pending`, bank only) and Whop's answer is recorded when it comes, so the next read has it. The saved bank already came from our database. `own-payouts.test.ts`, "GET /wallet does not wait for Whop".)* (20s timeouts): serve from our DB, refresh in the
   background.

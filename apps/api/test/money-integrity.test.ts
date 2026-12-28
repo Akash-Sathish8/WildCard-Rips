@@ -73,7 +73,16 @@ const whopLike: PaymentsProvider = {
   async paymentRefunds(id) {
     return refundsShown.get(id)?.refunds ?? [];
   },
+  // The whole charge, sales tax on top: what a test says Whop shows, else the deposit's own amount (no tax).
+  async paymentChargedCents(id) {
+    const shown = chargesShown.get(id);
+    if (shown === 'down') throw new Error('Whop is not answering');
+    if (shown !== undefined) return shown;
+    const [dep] = await handle.db.select({ amountCents: schema.deposits.amountCents }).from(schema.deposits).where(eq(schema.deposits.providerRef, id));
+    return dep?.amountCents ?? null;
+  },
 };
+const chargesShown = new Map<string, bigint | 'down'>();
 const refundsShown = new Map<string, { refundedCents: bigint | null; refunds: Array<{ id: string; amountCents: bigint | null }>; down?: boolean }>();
 
 let app: FastifyInstance;
@@ -1067,6 +1076,84 @@ describe('Card money clears before it can be withdrawn', () => {
     await whopWebhook('dispute.created', { id: 'dspt_clr', account_id: 'biz_test', payment: { id: 'pay_CLR_DS' }, amount: 25, status: 'needs_response' });
     expect((await wallet(v)).balanceCents).toBe('0');
     expect((await userRow(v.id)).paymentsHoldAt).not.toBeNull();
+    await expectBalancedBooks();
+  });
+});
+
+describe('a refund of part of a charge that had sales tax on top (M16)', () => {
+  const refund = (id: string, paymentId: string, amount: string) => whopWebhook('refund.created', { id, payment_id: paymentId, status: 'succeeded', amount: { amount, currency: 'usd' } });
+  async function creditedWithTax(paymentId: string, chargedCents: bigint) {
+    const u = await newUser();
+    const depositId = await openDeposit(u, '10000');
+    chargesShown.set(paymentId, chargedCents);
+    expect((await whopWebhook('payment.succeeded', paid(depositId, paymentId, '100.00'))).statusCode).toBe(200);
+    expect(await balance(u)).toBe(10_000n);
+    alerts.length = 0;
+    return u;
+  }
+
+  it('half the charge back takes half the deposit, not half the charge; the other half takes the rest, once each', async () => {
+    const u = await creditedWithTax('pay_tax_a', 10_700n);
+    // $53.50 of the $107.00 charge is $50.00 of the price and $3.50 of tax. Until 2026-12-28 it took $53.50.
+    expect((await refund('rf_tax_a1', 'pay_tax_a', '53.50')).statusCode).toBe(200);
+    expect(await balance(u)).toBe(5_000n);
+    expect((await userRow(u.id)).unplayedDepositCents).toBe(5_000n);
+    // The same refund again, and both at once: nothing more.
+    await Promise.all([refund('rf_tax_a1', 'pay_tax_a', '53.50'), refund('rf_tax_a1', 'pay_tax_a', '53.50')]);
+    expect(await balance(u)).toBe(5_000n);
+    expect((await refund('rf_tax_a2', 'pay_tax_a', '53.50')).statusCode).toBe(200);
+    expect(await balance(u)).toBe(0n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    // No "taken back twice" alarm: the two refunds are the whole charge, which is the whole deposit.
+    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_REVERSED']);
+    await expectBalancedBooks();
+  });
+
+  it('refunds that do not divide evenly add up to the whole deposit and no more, in any order, with no false alarm', async () => {
+    const u = await creditedWithTax('pay_tax_b', 10_700n);
+    await refund('rf_tax_b3', 'pay_tax_b', '35.66');
+    expect(await balance(u)).toBe(10_000n - 3_333n);
+    await refund('rf_tax_b1', 'pay_tax_b', '35.67');
+    await refund('rf_tax_b2', 'pay_tax_b', '35.67');
+    expect(await balance(u)).toBe(0n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_REVERSED', 'DEPOSIT_REVERSED']);
+    await expectBalancedBooks();
+  });
+
+  it('a chargeback of the whole charge takes the whole deposit and does not say part was already refunded', async () => {
+    const u = await creditedWithTax('pay_tax_c', 10_725n);
+    expect((await whopWebhook('dispute.created', { id: 'dspt_tax_c', payment: { id: 'pay_tax_c' }, amount: 107.25, status: 'needs_response' })).statusCode).toBe(200);
+    expect(await balance(u)).toBe(0n);
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    await expectBalancedBooks();
+  });
+
+  it('Whop not answering for the charge: nothing is taken on a guess, and the retry takes the right amount once', async () => {
+    const u = await creditedWithTax('pay_tax_d', 10_700n);
+    chargesShown.set('pay_tax_d', 'down');
+    expect((await refund('rf_tax_d', 'pay_tax_d', '21.40')).statusCode).toBeGreaterThanOrEqual(500);
+    expect(await balance(u)).toBe(10_000n);
+    chargesShown.set('pay_tax_d', 10_700n);
+    expect((await refund('rf_tax_d', 'pay_tax_d', '21.40')).statusCode).toBe(200);
+    expect((await refund('rf_tax_d', 'pay_tax_d', '21.40')).statusCode).toBe(200);
+    expect(await balance(u)).toBe(8_000n);
+    await expectBalancedBooks();
+  });
+
+  it('refunded in part before the credit: the player is credited what is left of the price, not the price less tax too', async () => {
+    const u = await newUser();
+    const depositId = await openDeposit(u, '10000');
+    chargesShown.set('pay_tax_e', 10_700n);
+    refundsShown.set('pay_tax_e', { refundedCents: 2_140n, refunds: [{ id: 'rf_tax_e', amountCents: 2_140n }] });
+    alerts.length = 0;
+    const answers = await Promise.all([1, 2, 3].map(() => whopWebhook('payment.succeeded', paid(depositId, 'pay_tax_e', '100.00'))));
+    expect(answers.map((a) => a.statusCode)).toEqual([200, 200, 200]);
+    expect(await balance(u)).toBe(8_000n);
+    // The refund's own webhook afterwards takes nothing more.
+    await refund('rf_tax_e', 'pay_tax_e', '21.40');
+    expect(await balance(u)).toBe(8_000n);
+    expect(alerts.find((a) => a.code === 'DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT')?.message).toContain('$80.00 left');
     await expectBalancedBooks();
   });
 });

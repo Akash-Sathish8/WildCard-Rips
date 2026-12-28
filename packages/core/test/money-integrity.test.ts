@@ -38,6 +38,7 @@ import {
   reversePaidWithdrawal,
   setKycStatus,
   settleDeposit,
+  depositShareOfCharge,
   settleDepositNetOfRefunds,
   withdrawalLimits,
   type DomainErrorCode,
@@ -1157,4 +1158,33 @@ describe('overlapping claims, claims without an amount, and what is still cleari
     }
     await expectInvariants();
   }, 120_000);
+});
+
+describe('what a refund of part of a taxed charge takes off its deposit (M16)', () => {
+  it('takes the same part of the price before tax, rounded up to the cent', () => {
+    expect(depositShareOfCharge(5_350n, 10_000n, 10_700n)).toBe(5_000n);
+    expect(depositShareOfCharge(10_700n, 10_000n, 10_700n)).toBe(10_000n);
+    expect(depositShareOfCharge(1n, 10_000n, 10_700n)).toBe(1n);
+    expect(depositShareOfCharge(3_566n, 10_000n, 10_700n)).toBe(3_333n);
+    expect(depositShareOfCharge(3_567n, 10_000n, 10_700n)).toBe(3_334n);
+  });
+
+  it('a charge with no tax on top takes the amount as it is', () => {
+    expect(depositShareOfCharge(1_234n, 10_000n, 10_000n)).toBe(1_234n);
+    expect(depositShareOfCharge(1_234n, 10_000n, 9_000n)).toBe(1_234n);
+  });
+
+  it('refunds adding up to the whole charge never leave any of the deposit, and no refund takes more than it gave back', () => {
+    for (const [deposit, charged] of [[10_000n, 10_725n], [2_500n, 2_681n], [999n, 1_087n], [500_000n, 551_250n]] as const) {
+      for (const parts of [2n, 3n, 7n, 13n]) {
+        const each = charged / parts;
+        const refunds = [...Array(Number(parts - 1n)).fill(each), charged - each * (parts - 1n)] as bigint[];
+        const shares = refunds.map((r) => depositShareOfCharge(r, deposit, charged));
+        shares.forEach((s, i) => expect(s <= refunds[i]!).toBe(true));
+        const sum = shares.reduce((a, b) => a + b, 0n);
+        expect(sum >= deposit).toBe(true);
+        expect(sum - deposit < parts).toBe(true);
+      }
+    }
+  });
 });

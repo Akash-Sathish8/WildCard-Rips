@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gte, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { ACCOUNT_DELETED_REASON, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Alert, type Cents, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, depositShareOfCharge, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Alert, type Cents, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { forgetReminders, reminderDue, SENDING_MS, sendAlertSafely } from './reminders';
 
 /**
@@ -99,8 +99,8 @@ export async function creditDepositPayment(
       await ctx.alerts.send({
         severity: 'critical',
         code: 'DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT',
-        message: `${payments.name} shows ${formatUsd(before.refundedCents)} of payment ${p.paymentId} refunded before its ${formatUsd(dep.amountCents)} deposit was credited: the deposit is credited and that refund taken back off it, so the player has the ${formatUsd(dep.amountCents - before.refundedCents)} left. They are on a payments hold, as after any refund: \`ops user:release\` if it is fine.`,
-        data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString(), refundedCents: before.refundedCents.toString(), refundIds: before.refunds.map((r) => r.id) },
+        message: `${payments.name} shows ${formatUsd(before.chargeRefundedCents)} of payment ${p.paymentId} refunded before its ${formatUsd(dep.amountCents)} deposit was credited: the deposit is credited and ${before.chargeRefundedCents === before.refundedCents ? 'that refund' : `the refund's ${formatUsd(before.refundedCents)} before tax`} taken back off it, so the player has the ${formatUsd(dep.amountCents - before.refundedCents)} left. They are on a payments hold, as after any refund: \`ops user:release\` if it is fine.`,
+        data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString(), refundedCents: before.refundedCents.toString(), chargeRefundedCents: before.chargeRefundedCents.toString(), refundIds: before.refunds.map((r) => r.id) },
       });
     }
   } else {
@@ -148,14 +148,38 @@ export async function refundRestOfClosed(ctx: CoreContext, payments: PaymentsPro
   });
 }
 
+/**
+ * What refunds and disputes of a payment take off its deposit: each is an amount of the whole
+ * charge (tax on top), and takes the same part of the deposit, which is the price before tax
+ * (depositShareOfCharge). The processor is asked for the charge once; failing to ask throws (the
+ * webhook is retried, and the watch tries again). A payment it shows no total for is read as
+ * having no tax on top, as refundPayment reads it: the amount is taken as it is.
+ */
+export async function depositShares(payments: PaymentsProvider, dep: Pick<DepositRow, 'id' | 'amountCents'>, paymentId: string): Promise<(amountCents: Cents) => Cents> {
+  const charged = payments.paymentChargedCents ? await payments.paymentChargedCents(paymentId) : null;
+  if (charged === null) return (amountCents) => amountCents;
+  return (amountCents) => depositShareOfCharge(amountCents, dep.amountCents, charged);
+}
+
+/**
+ * Each refund's part of the deposit is rounded up to the cent, so several refunds of one taxed
+ * charge can ask for a few cents more than is left of the deposit. That is rounding, not money
+ * taken back twice: up to this much is not alerted as an overlap.
+ */
+export const SHARE_ROUNDING_SLACK_CENTS = 5n;
+
 const PROCESSOR_ACTOR = (name: string) => ({ type: 'system', name }) as const;
 
 export type RefundsBeforeCredit =
   | { kind: 'none' }
   /** Nothing of the deposit is left to credit. */
   | { kind: 'full'; refundedCents: Cents }
-  /** Some of it is left: each refund that went through, with its id and amount. */
-  | { kind: 'partial'; refundedCents: Cents; refunds: Array<{ id: string; amountCents: Cents }> };
+  /**
+   * Some of it is left: each refund that went through, with its id and what it takes off the
+   * deposit (its part of the price before tax). `refundedCents` is what they take in all;
+   * `chargeRefundedCents` what the processor gave back, tax included.
+   */
+  | { kind: 'partial'; refundedCents: Cents; chargeRefundedCents: Cents; refunds: Array<{ id: string; amountCents: Cents }> };
 
 /**
  * What the processor shows refunded of a payment that is about to be credited to `dep`. Partial
@@ -167,7 +191,8 @@ export async function refundsBeforeCredit(payments: PaymentsProvider, dep: Pick<
   const refundedCents = await payments.paymentRefundedCents(paymentId);
   if (refundedCents === null) throw new Error(`${payments.name} shows a refund on ${paymentId} without a readable amount: not credited until it does`);
   if (refundedCents === 0n) return { kind: 'none' };
-  // The deposit is the price before tax, so a refund of the whole charge can be more than it.
+  // The deposit is the price before tax, so a refund of the whole charge can be more than it. One
+  // of at least the price closes the deposit and the rest of the charge goes back to the card.
   if (refundedCents >= dep.amountCents) return { kind: 'full', refundedCents };
   if (!payments.paymentRefunds) throw new Error(`${payments.name} shows ${formatUsd(refundedCents)} of ${paymentId} refunded and can't list its refunds: not credited`);
   const listed = await payments.paymentRefunds(paymentId);
@@ -180,7 +205,10 @@ export async function refundsBeforeCredit(payments: PaymentsProvider, dep: Pick<
   if (new Set(refunds.map((r) => r.id)).size !== refunds.length || sum !== refundedCents) {
     throw new Error(`${payments.name} shows ${formatUsd(refundedCents)} of ${paymentId} refunded but lists refunds for ${formatUsd(sum)}: not credited until they agree`);
   }
-  return { kind: 'partial', refundedCents, refunds };
+  const share = await depositShares(payments, dep, paymentId);
+  const shares = refunds.map((r) => ({ id: r.id, amountCents: share(r.amountCents) }));
+  const taken = shares.reduce((a, r) => a + r.amountCents, 0n);
+  return { kind: 'partial', refundedCents: taken > dep.amountCents ? dep.amountCents : taken, chargeRefundedCents: refundedCents, refunds: shares };
 }
 
 /** Never past CLEARING_MAX_MS from now, whatever the processor says: a bad date must not lock money for long. */

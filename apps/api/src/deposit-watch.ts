@@ -285,7 +285,7 @@ export async function creditPaymentByHand(
   log: FastifyBaseLogger,
   actor: Actor,
   paymentId: string,
-): Promise<{ outcome: 'credited' | 'already'; depositId: string; userId: string; amountCents: Cents; /** Refunded before the credit and taken back off it: the balance got the rest. */ refundedCents: Cents }> {
+): Promise<{ outcome: 'credited' | 'already'; depositId: string; userId: string; amountCents: Cents; /** What refunds before the credit took back off it (their part of the price before tax): the balance got the rest. */ refundedCents: Cents }> {
   if (!payments.paidPayment) throw new Error(`${payments.name} can't look up one payment`);
   const p = await payments.paidPayment(paymentId);
   if (!p) throw new Error(`${payments.name} doesn't show ${paymentId} as paid on our account: nothing to credit`);

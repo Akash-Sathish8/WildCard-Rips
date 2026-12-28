@@ -7,6 +7,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { ops, uniqueEmail } from './support/backend';
 import { enterCode, expectPacks, gate, openTab, skipOpening, submitEmailAndPassword } from './support/ui';
 
+if (process.env.WALK_SHOTS) test.use({ deviceScaleFactor: 2 });
+
 test('a new player, from a creator’s link to money out', async ({ page }) => {
   test.setTimeout(240_000);
   let n = 0;
@@ -83,7 +85,8 @@ test('a new player, from a creator’s link to money out', async ({ page }) => {
   await expect(wallet).toContainText(`$${(100 + sold).toFixed(2)}`);
   await shot('wallet');
 
-  // Another, kept. Then rips sold back until there is enough to withdraw.
+  // Another, kept. Then rips sold back until there is $10 to withdraw after the $9.99 shipping, which
+  // comes out of the same money.
   await page.goto('/packs/daily-wear');
   await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
   await skipOpening(stage);
@@ -92,7 +95,7 @@ test('a new player, from a creator’s link to money out', async ({ page }) => {
   await expect(stage.getByText('In your collection')).toBeVisible();
   await shot('kept');
   let rips = 2;
-  while (sold < 10 && rips < 4) {
+  while (sold < 20 && rips < 5) {
     rips++;
     await stage.getByRole('button', { name: /^Rip another/ }).click();
     await expect(offer).toBeVisible({ timeout: 40_000 });

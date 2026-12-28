@@ -337,22 +337,34 @@ export async function recordPaymentDecline(
   ctx: CoreContext,
   p: { depositId: string; provider: string; attempt: string; reason: string | null },
 ): Promise<boolean> {
+  const detailed = !!p.reason;
   const reason = (p.reason || 'declined').slice(0, 500);
   return inTransaction(ctx.db, async (tx) => {
     const [dep] = await tx.select({ id: schema.deposits.id, userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, p.depositId));
     if (!dep) return false;
-    const { replayed } = await withIdempotency(
+    const stillOpen = eq(schema.deposits.status, 'pending');
+    const { result: first, replayed } = await withIdempotency(
       tx,
       { principal: 'system', scope: 'deposit.decline', key: createHash('sha256').update(`${dep.id}:${p.attempt}`).digest('hex'), request: {} },
       async () => {
-        await tx.insert(schema.paymentDeclines).values({ userId: dep.userId, depositId: dep.id, provider: p.provider, reason, createdAt: ctx.now() });
-        return {};
+        const [row] = await tx
+          .insert(schema.paymentDeclines)
+          .values({ userId: dep.userId, depositId: dep.id, provider: p.provider, reason, createdAt: ctx.now() })
+          .returning({ id: schema.paymentDeclines.id });
+        // Only the first report of a charge writes the deposit: one that arrives again later must
+        // not replace a newer charge's reason, or make an old decline look recent to decline-watch.
+        await tx.update(schema.deposits).set({ failureReason: reason, updatedAt: ctx.now() }).where(and(eq(schema.deposits.id, dep.id), stillOpen));
+        return { declineId: row!.id, detailed };
       },
     );
-    await tx
-      .update(schema.deposits)
-      .set({ failureReason: reason, updatedAt: ctx.now() })
-      .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
+    if (replayed && detailed && !first.detailed) {
+      // The first report carried no reason (a bare status); this one has the processor's words.
+      await tx.update(schema.paymentDeclines).set({ reason }).where(eq(schema.paymentDeclines.id, first.declineId));
+      await tx
+        .update(schema.deposits)
+        .set({ failureReason: reason })
+        .where(and(eq(schema.deposits.id, dep.id), stillOpen, eq(schema.deposits.failureReason, 'declined')));
+    }
     return !replayed;
   });
 }

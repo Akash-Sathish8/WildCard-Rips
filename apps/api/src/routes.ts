@@ -1369,7 +1369,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       }
       // A decline can also come back as an answer (HTTP 200) with a declined status: recorded the same way.
       if (isDeclinedPaymentStatus(paid.status)) {
-        await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: paid.paymentId, reason: paid.declineReason ?? paid.status });
+        await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: paid.paymentId, reason: paid.declineReason ?? null });
       }
       return { status: paid.status, clientSecret: paid.clientSecret };
     },

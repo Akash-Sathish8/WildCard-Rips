@@ -295,9 +295,16 @@ export interface PayoutAccount {
 /** plaid: sign in to the bank. bank: account and routing number typed in. */
 export type PayoutOption = 'plaid' | 'bank';
 
-export interface Wallet {
-  balanceCents: CentsString;
+/** One page of activity, newest first: `nextCursor` starts the next one, null on the last. Missing from older APIs. */
+export interface WalletActivityPage {
   transactions: WalletTransaction[];
+  /** The withdrawals its rows point at. */
+  withdrawals: Withdrawal[];
+  nextCursor?: string | null;
+}
+
+export interface Wallet extends WalletActivityPage {
+  balanceCents: CentsString;
   withdrawableCents: CentsString;
   unplayedCents: CentsString;
   /** Card money Whop hasn't settled yet: playable, not withdrawable until clearsAt. */
@@ -319,7 +326,6 @@ export interface Wallet {
   kycMode?: string;
   /** A demo account: play money, never offered as something to withdraw. */
   demo?: boolean;
-  withdrawals: Withdrawal[];
 }
 
 export interface Deposit {

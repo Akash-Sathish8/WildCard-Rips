@@ -29,7 +29,8 @@ import { WithdrawSheet } from './Withdraw';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
 import { TransactionDetailSheet, signedMoney } from './TransactionDetail';
-import { activityFilters, activitySubject, activityTitle, matchesFilter, type ActivityFilter } from '../../lib/walletActivity';
+import { activityFilters, activitySubject, activityTitle, matchesFilter, readOlderActivity, refreshedWallet, withOlderActivity, type ActivityFilter } from '../../lib/walletActivity';
+import { ShowOlder } from '../../design/ShowOlder';
 import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
 import { DEMO_NOTE, nothingToWithdraw, withdrawNote } from '../../lib/withdrawals';
 import { Alert as SystemAlert } from '../../design/dialogs';
@@ -77,7 +78,7 @@ export default function WalletView() {
   // The ID check needs details sign-up skipped: ask for them, then run it again.
   const [details, setDetails] = useState<{ missing: IdentityDetail[] } | null>(null);
   const [selected, setSelected] = useState<WalletTransaction | null>(null);
-  const [filter, setFilterState] = useState<ActivityFilter>(() => {
+  const [savedFilter, setFilterState] = useState<ActivityFilter>(() => {
     try {
       return (localStorage.getItem('wallet.filter') as ActivityFilter | null) ?? 'all';
     } catch {
@@ -120,7 +121,7 @@ export default function WalletView() {
   const load = useCallback(async () => {
     try {
       const w = await api.wallet();
-      setWallet(w);
+      setWallet((shown) => refreshedWallet(shown, w));
       setBalance(cents(w.balanceCents));
       setError(null);
     } catch (e) {
@@ -153,6 +154,19 @@ export default function WalletView() {
       window.removeEventListener('focus', back);
     };
   }, [wallet?.kycStatus, load]);
+
+  const more = Boolean(wallet?.nextCursor);
+  const filters = wallet ? activityFilters(wallet.transactions, more) : [];
+  // One they chose before, with nothing here to show under it and no chip to leave it by: All.
+  const filter: ActivityFilter = filters.some((f) => f.id === savedFilter) ? savedFilter : 'all';
+  const activity = wallet ? wallet.transactions.filter((t) => matchesFilter(t, filter)) : [];
+  const activityList = useRef<HTMLUListElement>(null);
+  const readOlder = async () => {
+    const from = wallet?.nextCursor;
+    if (!from) return;
+    const older = await readOlderActivity(from, filter, api.olderActivity);
+    setWallet((shown) => shown && withOlderActivity(shown, from, older));
+  };
 
   const withdrawable: Cents = wallet ? cents(wallet.withdrawableCents) : 0n;
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
@@ -291,22 +305,20 @@ export default function WalletView() {
         <h2 className="eyebrow ig-header" id="wallet-activity">
           Activity
         </h2>
-        {wallet && activityFilters(wallet.transactions).length > 0 && (
-          <ChipRow className="wallet-filters" label="Show activity" options={activityFilters(wallet.transactions)} value={filter} onChange={setFilter} />
+        {filters.length > 0 && (
+          <ChipRow className="wallet-filters" label="Show activity" options={filters} value={filter} onChange={setFilter} />
         )}
         <div className="ig-section" style={{ marginTop: 9.33 }}>
           {wallet ? (
-            <ul className="wallet-tx-list loaded" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            <ul ref={activityList} className="wallet-tx-list loaded" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {wallet.transactions.length === 0 ? (
                 <li className="ig-message tertiary">No activity yet. Deposits, rips and sell-backs show up here.</li>
               ) : (
-                !wallet.transactions.some((t) => matchesFilter(t, filter)) && <li className="ig-message tertiary">Nothing here yet</li>
+                activity.length === 0 && <li className="ig-message tertiary">{more ? 'Nothing recent' : 'Nothing here yet'}</li>
               )}
-              {wallet.transactions
-                .filter((t) => matchesFilter(t, filter))
-                .map((tx) => (
-                  <TransactionRow key={tx.id} tx={tx} onOpen={() => setSelected(tx)} />
-                ))}
+              {activity.map((tx) => (
+                <TransactionRow key={tx.id} tx={tx} onOpen={() => setSelected(tx)} />
+              ))}
             </ul>
           ) : error ? (
             <div className="ig-message wallet-error">
@@ -330,6 +342,7 @@ export default function WalletView() {
             </ul>
           )}
         </div>
+        <ShowOlder key={filter} more={more} read={readOlder} shown={activity.length} list={activityList} />
       </section>
 
       <DepositSheet

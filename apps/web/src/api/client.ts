@@ -26,6 +26,7 @@ import type {
   Shipment,
   User,
   Wallet,
+  WalletActivityPage,
   Withdrawal,
   DeletionPreview,
 } from './types';
@@ -330,9 +331,13 @@ export const api = {
       timeoutMs: WRITE_TIMEOUT_MS,
     }),
   shipments: () => send<{ shipments: Shipment[] }>('GET', '/shipments'),
+  /** A page of them, newest first; `cursor` is the page before's `nextCursor` (null: that was the last). */
+  shipmentsPage: (limit: number, cursor?: string) => send<{ shipments: Shipment[]; nextCursor?: string | null }>('GET', `/shipments?limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`),
 
   // Wallet
   wallet: () => send<Wallet>('GET', '/wallet'),
+  /** Activity older than the wallet's own page, from its `nextCursor`. */
+  olderActivity: (cursor: string, limit: number) => send<WalletActivityPage>('GET', `/wallet/transactions?limit=${limit}&cursor=${cursor}`),
   /** A deposit and its Whop checkout: `checkoutId` is embedded on the page (`checkoutUrl` is the hosted page). */
   deposit: (amountCents: string, idempotencyKey: string) =>
     send<{ deposit: Deposit; checkoutUrl: string | null; checkoutId?: string | null; balanceCents: string }>('POST', '/wallet/deposit', {

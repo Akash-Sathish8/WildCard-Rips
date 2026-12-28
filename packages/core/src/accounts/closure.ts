@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import { assertNotDemoAccount } from './demo';
 import type { CoreContext, DbOrTx, Tx } from '../context';
 import { DomainError, isDomainError } from '../errors';
 import { getUserCashBalance, getUserReceivable, lockUserCash } from '../ledger/ledger';
@@ -155,6 +156,8 @@ export async function deletionPreview(db: DbOrTx, userId: string, now: Date, che
  */
 export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect: DeletionExpectation = {}): Promise<ForfeitedHoldings> {
   const { available } = await lockUserCash(tx, userId);
+  // Play money is never booked as forfeited revenue. Under the lock, as demo funding takes it.
+  await assertNotDemoAccount(tx, userId);
 
   const pulls = await tx
     .select({ id: schema.pulls.id, itemId: schema.pulls.itemId, decidedAt: schema.pulls.decidedAt, status: schema.pulls.status })

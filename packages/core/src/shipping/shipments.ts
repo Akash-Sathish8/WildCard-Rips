@@ -8,6 +8,7 @@
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
+import { assertNotDemoAccount } from '../accounts/demo';
 import { writeAudit } from '../audit';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Actor, type BuyFrom, type CoreContext, type Tx } from '../context';
@@ -93,6 +94,7 @@ export interface RequestShipmentInput {
  * The bottle leaves the collection (status ship_requested) and can no longer be sold back.
  */
 export async function requestShipment(ctx: CoreContext, input: RequestShipmentInput): Promise<{ shipment: ShipmentRow; replayed: boolean }> {
+  await assertNotDemoAccount(ctx.db, input.userId);
   const { item: peek } = await loadPullForShipping(ctx.db, input.userId, input.pullId);
   await assertRegionAllows(ctx, input.geo, { feature: 'shipping', categoryId: peek.categoryId, userId: input.userId });
   const blocked = blockedRegions(ctx, peek.categoryId);
@@ -109,6 +111,8 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
       async () => {
         const now = ctx.now();
         const cash = await lockUserCash(tx, input.userId);
+        // Again under the lock (demo funding takes it): flagged while this request waited.
+        await assertNotDemoAccount(tx, input.userId);
         await assertNoHold(tx, input.userId, 'self');
         const [pull] = await tx
           .select()

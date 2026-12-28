@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { schema, type Tx } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import { assertNotDemoAccount } from '../accounts/demo';
 import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
@@ -181,6 +182,7 @@ export async function startDeposit(
       maxCents: MAX_DEPOSIT_CENTS.toString(),
     });
   }
+  await assertNotDemoAccount(ctx.db, input.userId);
   await assertRegionAllows(ctx, input.geo, { feature: 'deposits' });
 
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>

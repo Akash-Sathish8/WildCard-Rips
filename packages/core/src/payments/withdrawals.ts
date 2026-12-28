@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
+import { assertNotDemoAccount } from '../accounts/demo';
 import { writeAudit } from '../audit';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
@@ -123,6 +124,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
   if (input.amountCents < MIN_WITHDRAWAL_CENTS) {
     throw new DomainError('VALIDATION', 'The minimum withdrawal is $10', { minCents: MIN_WITHDRAWAL_CENTS.toString() });
   }
+  await assertNotDemoAccount(ctx.db, input.userId);
   await assertRegionAllows(ctx, input.geo, { feature: 'withdrawals' });
 
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>

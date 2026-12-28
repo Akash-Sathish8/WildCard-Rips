@@ -67,12 +67,13 @@ async function photographed(page: Page) {
   });
 }
 
-async function pulled(page: Page) {
+/** `still`: with Reduce Motion the opening ends by itself, so soon that Skip can go before it's tapped. */
+async function pulled(page: Page, { still = false } = {}) {
   await photographed(page);
   await page.goto(`/packs/${PACK.slug}`);
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  await stage.getByRole('button', { name: 'Skip', exact: true }).click();
+  if (!still) await stage.getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeVisible();
   await stage.getByRole('button', { name: 'Share this pull' }).click();
   const sheet = page.getByRole('dialog', { name: 'Share this pull' });
@@ -171,7 +172,7 @@ test('a computer saves it; Reduce Motion starts on the still picture', async ({ 
   const user = createUser({ tag: 'share-save' });
   await deposit(user, 1_000);
   await signIn(context, user);
-  const { sheet } = await pulled(page);
+  const { sheet } = await pulled(page, { still: true });
   await expect(sheet.locator('canvas')).toHaveCount(0);
   const saved = page.waitForEvent('download');
   await sheet.getByRole('button', { name: 'Save image' }).click();

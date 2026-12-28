@@ -310,7 +310,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **First screen and home link (2026-12-27):** signed out, View pack is the one white button and Sign in is
   quiet; the home page's link picture says what a pack is (`public/og-home.jpg`, `scripts/og-home.mjs`). The
   words on the first screen are unchanged (Part 4).
-- [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision).
+- [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision:
+  [two options as pictures](designs/w10-vault-options.md); A is recommended for launch).
 
 ### Legal and docs
 

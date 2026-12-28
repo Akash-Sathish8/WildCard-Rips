@@ -326,6 +326,29 @@ test('when GET /wallet returns 500, Balance shows an unavailable state instead o
   await expect(activity.getByText('No activity yet')).toBeVisible();
 });
 
+test('Your details: typing before the sheet has stopped, the cursor stays where they put it', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'early-typing' }));
+  // A quick thumb: in City two frames after the form appears, while the sheet is still sliding.
+  await page.addInitScript(() => {
+    const look = new MutationObserver(() => {
+      const city = document.querySelector<HTMLInputElement>('input[aria-label="City"]');
+      if (!city) return;
+      look.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(() => city.focus()));
+    });
+    look.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto('/packs/her-niche-reserve');
+  await page.getByRole('button', { name: 'Rip pack', exact: true }).or(page.getByRole('button', { name: /^Add funds/ })).last().click();
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await expect(details.getByRole('textbox', { name: 'City' })).toBeFocused();
+  // Longer than the slide.
+  await page.waitForTimeout(1_500);
+  await page.keyboard.type('Chapel Hill');
+  await expect(details.getByRole('textbox', { name: 'City' })).toHaveValue('Chapel Hill');
+  await expect(details.getByRole('textbox', { name: 'First name' })).toHaveValue('');
+});
+
 test('Your details: a missing birthday is pointed at, and a refused address keeps what was typed', async ({ page, context }) => {
   await signIn(context, createUser({ tag: 'details' }));
   await page.goto('/wallet?sheet=deposit');

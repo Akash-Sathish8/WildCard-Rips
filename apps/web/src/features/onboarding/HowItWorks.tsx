@@ -16,7 +16,7 @@ import { VaultLoop } from '../rip/VaultLoop';
 import { CabinetFill, CheckShield, CheckShieldFill, ShippingBoxFill, UturnCircleFill } from './icons';
 import { pickShowcase, useShowcase } from './showcase';
 import './onboarding.css';
-import { useNoun, type Noun } from '../../lib/categories';
+import { useCategories, useNoun, type Noun } from '../../lib/categories';
 
 export interface HowItWorksProps {
   mode: 'onboarding' | 'sheet';
@@ -30,13 +30,18 @@ export interface HowItWorksProps {
 type Art = 'packs' | 'rip' | 'choices' | 'verified' | 'fair';
 
 /** The explainer's pages, worded for what the packs hold ("bottle", "watch", or "item" across several categories). */
-const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
-  { title: 'Pick a pack', body: 'Compare prices, see every possible item, and check the odds before you buy.', art: 'packs' },
+const pagesFor = (noun: Noun, kinds: string): { title: string; body: string; art: Art }[] => [
+  { title: 'Pick a pack', body: `${kinds}See every possible item and its odds before you buy.`, art: 'packs' },
   { title: 'Rip it open', body: `You get one ${noun.one} at random. Its value may be higher or lower than the pack price.`, art: 'rip' },
   { title: 'Keep, sell back, or ship', body: 'Sell-back offers decrease over time. You can check the current offer in your collection.', art: 'choices' },
   { title: 'Brand new', body: `Every ${noun.one} comes from a US retailer. Shipping is available within the US.`, art: 'verified' },
   { title: 'Provable Odds', body: 'After you reveal a seed, you can re-run each draw yourself and check the item you got and the odds you were shown.', art: 'fair' },
 ];
+/** "Fragrances, Makeup, Wallets, Tech, Golf and LEGO. ": what can be ripped today, in the server's own names. */
+function kindsLine(categories: ReturnType<typeof useCategories>['data']): string {
+  const names = (categories ?? []).filter((c) => c.rippable !== false).map((c) => c.displayName);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}. ` : '';
+}
 const PAGE_COUNT = 5;
 
 /** `?page=N` opens on that page, like iOS's DEMO_EXPLAINER_PAGE. */
@@ -60,7 +65,7 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
   const target = useRef(page);
   const [finishing, setFinishing] = useState(false);
   const [showFairness, setShowFairness] = useState(false);
-  const PAGES = pagesFor(useNoun());
+  const PAGES = pagesFor(useNoun(), kindsLine(useCategories().data));
   const isLast = page === PAGE_COUNT - 1;
 
   // Open on the requested page without animating there (before the first paint).
@@ -300,7 +305,7 @@ function rosettePath(loops: number, layers: number, inner: number, amplitude: nu
   return d;
 }
 
-/** What a bottle is, on the guilloche used for certificates. No authenticity claim: we don't inspect bottles (Akash, 2026-12-11). */
+/** What a pull is, on the guilloche used for certificates. No authenticity claim: we don't inspect items (Akash, 2026-12-11). */
 function ReceiptArt() {
   const rosette = useMemo(() => rosettePath(11, 9, 0.3, 0.16), []);
   const rows: [string, string][] = [

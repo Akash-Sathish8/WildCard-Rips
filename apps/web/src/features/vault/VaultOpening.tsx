@@ -276,6 +276,10 @@ const POOL_LOOK = 0.24;
 const THEIRS = 0.05;
 /** Frames this long on average (s), and the haze is drawn coarser: a slow phone gives up softness, not smoothness. */
 const SLOW_FRAME = 1 / 42;
+/** And its canvases then have this many pixels per point, not 2: about half as many to paint. */
+const SLOW_DPR = 1.25;
+/** This phone has shown it can't keep up. The next opening starts light instead of finding out again. */
+let slowPhone = false;
 const EMBER_PX = 44;
 /** The pull's size while it is looked for (of its box): nearer than the shape the smoke usually shows. */
 const LOOK_SCALE = 1.4;
@@ -365,7 +369,7 @@ export function VaultOpening(props: VaultOpeningProps) {
   const glint = useRef<number | null>(null);
   /** The frame clock (seconds, rAF's timestamp): one moment for everything drawn in a frame. */
   const clock = useRef(now());
-  const slow = useRef({ mean: 1 / 60, on: false });
+  const slow = useRef({ mean: 1 / 60, on: slowPhone });
 
   // The sequence's inputs: they rebuild the timeline when they change.
   const [run, setRun] = useState(0);
@@ -652,7 +656,7 @@ export function VaultOpening(props: VaultOpeningProps) {
   }, [target, tight, size.w, reduced]);
 
   /** Device pixels per CSS pixel for the canvases (at most 2 while playing). */
-  const dprRef = useRef(frozen ? window.devicePixelRatio || 1 : Math.min(window.devicePixelRatio || 1, 2));
+  const dprRef = useRef(frozen ? window.devicePixelRatio || 1 : Math.min(window.devicePixelRatio || 1, slowPhone ? SLOW_DPR : 2));
   /** Whether each full-stage canvas has something on it (an empty one is cleared once and hidden). */
   const inked = useRef(new Map<HTMLCanvasElement, boolean>());
 
@@ -740,6 +744,12 @@ export function VaultOpening(props: VaultOpeningProps) {
       if (!slow.current.on && step > 0 && step < 0.12) {
         slow.current.mean += (step - slow.current.mean) * 0.06;
         slow.current.on = slow.current.mean > SLOW_FRAME;
+        if (slow.current.on && !frozen) {
+          slowPhone = true;
+          // The steel is engraved again at that size: only while the door is still shut, never mid-blast.
+          const { shakeAt } = timelineRef.current;
+          if (shakeAt === null || vt() < shakeAt - 0.3) dprRef.current = Math.min(dprRef.current, SLOW_DPR);
+        }
       }
       clock.current = ts / 1000;
       draw();

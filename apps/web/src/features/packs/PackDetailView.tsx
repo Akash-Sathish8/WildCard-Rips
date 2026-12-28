@@ -15,15 +15,18 @@ import { api } from '../../api/client';
 import type { FairnessState, PackDetail, PackSummary } from '../../api/types';
 import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
+import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
 import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
-import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
+import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
+import { BeforeYouPay } from '../trust/BeforeYouPay';
+import { cannotChoose, packKind } from './choices';
 import { InsideLoading, InsidePack, PackFacts, PackLine, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
@@ -60,7 +63,8 @@ export default function PackDetailView() {
     enabled: summary != null,
   });
   const detail = detailQuery.data ?? null;
-  usePageTitle(summary ? `${summary.name} · ${summary.shelfLabel}` : null);
+  const categories = useCategories().data;
+  usePageTitle(summary ? `${summary.name} · ${packKind(summary, categories)}` : null);
   // Back to the shelf lands on this pack, however the page was reached.
   const summaryId = summary?.id;
   useEffect(() => {
@@ -335,14 +339,18 @@ function PackContent({
     io.observe(el);
     return () => io.disconnect();
   }, [onHeadOnScreen]);
+  const kind = packKind(pack, useCategories().data);
+  const fixed = cannotChoose(pack.categoryId, detail?.odds);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
         <PackHero detail={pack} paused={paused} />
         <div className="pk-detail-head">
+          <p className="eyebrow pk-kind">{kind}</p>
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
           <PackLine detail={pack} />
           <PackFacts pack={pack} detail={detail} />
+          {fixed && <p className="pk-fixed">{fixed}</p>}
           <OpenInBrowser />
         </div>
         {buyBar}
@@ -351,6 +359,7 @@ function PackContent({
       <div className="pk-col pk-col-pool">
         {detail ? <InsidePack detail={detail} /> : <InsideLoading />}
         {newcomer && <PackSteps detail={pack} />}
+        {newcomer && <BeforeYouPay />}
         {detail && (
           <>
             <OddsPanel detail={detail} />
@@ -444,8 +453,18 @@ const WAITING_WINDOW_MS = 60 * 60 * 1000;
  */
 function WaitingPull() {
   const navigate = useNavigate();
-  const latest = useQuery({ queryKey: ['pulls', 'latest'], queryFn: () => api.pulls(1), staleTime: 0 });
+  // Asked again when what they own changes: a rip left while it was still buying lands after this is up.
+  const { holdingsVersion, user } = useApp();
+  const latest = useQuery({ queryKey: ['pulls', 'latest', holdingsVersion], queryFn: () => api.pulls(1), staleTime: 0, placeholderData: (was) => was });
   const pull = latest.data?.pulls[0];
+  // They can see it now: Rip pack is a new pack again, not that one's answer (useRipModel.ts).
+  useEffect(() => {
+    if (pull?.status !== 'revealed') return;
+    const what = purchaseAttempt(pull.packId);
+    const tried = readAttempt(what, user?.id);
+    // That very try, not an older pull still undecided (a minute's grace for the phone's clock).
+    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(what);
+  }, [pull, user?.id]);
   const noun = useCategoryNoun(pull?.item.categoryId);
   if (!pull || pull.status !== 'revealed' || Date.now() - new Date(pull.createdAt).getTime() > WAITING_WINDOW_MS) return null;
   return (

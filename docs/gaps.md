@@ -22,6 +22,10 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 deploy runs it). Each is proven by one real payment, with the Whop payment id and its status checked:
 - [ ] A first payment opens on the details it needs, then shows the total; nothing is charged before that tap.
 - [ ] Add funds opened from a pack suggests amounts for that pack, and shows the balance after.
+- [ ] Add funds has a new line that opens "Before you pay" ([sources and lawyer questions](trust-copy.md)). `paycheck` was not run on it
+  (Whop is blocked where it was built): the web deploy runs it.
+- [ ] A purchase or withdrawal whose answer was lost is asked for again with the same key, so it happens once
+  ([crowd test](qa/crowd-2026-12-27.md)). Check one real withdrawal's Whop payout id.
 - [ ] Open in Safari / Chrome from inside the real Instagram and TikTok apps (only their user agents were tried).
 - [ ] The iPhone's Text Size setting, on a real iPhone.
 

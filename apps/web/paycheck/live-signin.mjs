@@ -26,6 +26,7 @@ import { chromium, devices, expect, webkit } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { watchLeaving } from './leaving.mjs';
 
 const argv = process.argv.slice(2);
 const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -75,6 +76,7 @@ async function check({ name, type, context, login }) {
       });
     }
     page = await ctx.newPage();
+    const leaving = watchLeaving(page);
     const site = new URL(SITE).hostname;
     page.on('requestfailed', (r) => {
       const u = new URL(r.url());
@@ -91,6 +93,7 @@ async function check({ name, type, context, login }) {
       // Not an error: the browser saying a resize notification waits for the next frame (the
       // spec fires it as one; Sentry ignores it). It failed a good deploy on Mac Safari, 2026-12-15.
       if (/^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/.test(e.message)) return;
+      if (leaving.isDropped(e.message)) return;
       const at = (e.stack ?? '').split('\n').filter((l) => l.includes('/')).slice(0, 4).map((l) => l.trim().slice(0, 160));
       problems.push(`page error on ${new URL(page.url()).pathname}: ${e.message}${at.length ? `\n      ${at.join('\n      ')}` : ''}`);
     });
@@ -111,7 +114,7 @@ async function check({ name, type, context, login }) {
       await expect(signInButton, `${where}: Sign in should be gone`).toBeHidden();
     };
 
-    await page.goto(`${SITE}/`, { waitUntil: 'load' });
+    await leaving.leave(() => page.goto(`${SITE}/`, { waitUntil: 'load' }));
     await signInButton.click();
     const sheet = page.getByRole('dialog', { name: /^(Sign in|Before you rip)$/ });
     await sheet.getByRole('button', { name: 'Continue with email' }).click();
@@ -126,29 +129,29 @@ async function check({ name, type, context, login }) {
     // The app checks /me again just after sign-in: that answer used to sign people out.
     await page.waitForTimeout(4000);
     await stillSignedIn('4 s after signing in');
-    await page.reload({ waitUntil: 'load' });
+    await leaving.leave(() => page.reload({ waitUntil: 'load' }));
     await stillSignedIn('after a reload');
     for (const tab of ['Collection', 'Wallet']) {
-      await page.goto(`${SITE}/${tab.toLowerCase()}`, { waitUntil: 'load' });
+      await leaving.leave(() => page.goto(`${SITE}/${tab.toLowerCase()}`, { waitUntil: 'load' }));
       await expect(page.getByRole('heading', { level: 1, name: tab })).toBeVisible();
       // These pages show their own content in place of the header pill; signed out, they show Sign in.
       await page.waitForTimeout(1500);
       await expect(signInButton, `on ${tab}: Sign in should be gone`).toBeHidden();
     }
-    await page.goto(`${SITE}/`, { waitUntil: 'load' });
+    await leaving.leave(() => page.goto(`${SITE}/`, { waitUntil: 'load' }));
     await stillSignedIn('back on Packs');
     // A pack can be ripped (the button is there and live; nothing is bought).
-    await page.goto(`${SITE}/packs/minis`, { waitUntil: 'load' });
+    await leaving.leave(() => page.goto(`${SITE}/packs/minis`, { waitUntil: 'load' }));
     await expect(page.getByRole('button', { name: 'Rip pack' }), 'a pack: Rip pack should be ready').toBeEnabled();
     await stillSignedIn('on a pack');
     if (shots) await page.screenshot({ path: path.join(shots, `live-signin-${name.replace(/\s/g, '-')}.png`) });
 
     // Sign out: the session ends on the server, so a reload stays signed out.
-    await page.goto(`${SITE}/profile`, { waitUntil: 'load' });
+    await leaving.leave(() => page.goto(`${SITE}/profile`, { waitUntil: 'load' }));
     signedIn = false;
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(signInButton).toBeVisible();
-    await page.reload({ waitUntil: 'load' });
+    await leaving.leave(() => page.reload({ waitUntil: 'load' }));
     await expect(signInButton, 'after signing out and reloading: still signed out').toBeVisible();
     await expect(balance).toBeHidden();
   } catch (e) {

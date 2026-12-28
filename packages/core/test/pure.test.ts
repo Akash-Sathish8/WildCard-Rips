@@ -217,25 +217,18 @@ describe('pack showcase', () => {
     expect(showcase(pool as never, elsewhere).map((r) => r.title)).toEqual(['Libre', 'Mon Paris', 'Wulong Cha']);
   });
 
-  it('leaves out a long shot (worse than 1 in 10,000, all copies counted), showing fewer if it must', () => {
+  it('leads with the most valuable item however rare it is', () => {
     const pool = [
       { ...row('Wulong Cha', 9100n), weight: 1 },
       { ...row('Profondo', 7100n), weight: 99 },
-      { ...row('Profondo', 7100n), weight: 2 },
       { ...row('Eros', 4800n), weight: 500_000 },
       { ...row('Sauvage', 4000n), weight: 500_000 },
     ];
-    // Total 1,000,102: Wulong Cha is 1 in a million; Profondo's two copies together are 1 in 9,902.
-    expect(showcase(pool as never).map((r) => r.title)).toEqual(['Profondo', 'Eros', 'Sauvage']);
-    // Profondo's one copy alone (weight 99) is under 1 in 10,000: only two remain, and two show.
-    const lone = [pool[0], pool[1], pool[3], pool[4]];
-    expect(showcase(lone as never).map((r) => r.title)).toEqual(['Eros', 'Sauvage']);
-    // A pool where no product reaches 1 in 10,000 (over 10,000 equal products) still shows its most valuable.
-    const flat = Array.from({ length: 10_001 }, (_, i) => row(`P${i}`, BigInt(10_001 - i)));
-    expect(showcase(flat as never).map((r) => r.title)).toEqual(['P0', 'P1', 'P2']);
+    // Wulong Cha is 1 in a million.
+    expect(showcase(pool as never).map((r) => r.title)).toEqual(['Wulong Cha', 'Profondo', 'Eros']);
   });
 
-  it('counts one size at a time: a common small size does not let the rare big one in', () => {
+  it('shows the big size of a fragrance, not the common small one', () => {
     const pool = [
       { ...row('Terre EDT 200 ml', 17900n), weight: 17 },
       { ...row('Terre EDT 50 ml', 8000n), weight: 400_000 },
@@ -243,7 +236,7 @@ describe('pack showcase', () => {
       { ...row('Sauvage EDT 60 ml', 6000n), weight: 300_000 },
     ];
     const nameOf = (r: { title: string }) => r.title.split(' ')[0]!;
-    expect(showcase(pool as never, new Set(), 3, nameOf as never).map((r) => r.title)).toEqual(['Terre EDT 50 ml', 'Eros EDT 100 ml', 'Sauvage EDT 60 ml']);
+    expect(showcase(pool as never, new Set(), 3, nameOf as never).map((r) => r.title)).toEqual(['Terre EDT 200 ml', 'Eros EDT 100 ml', 'Sauvage EDT 60 ml']);
   });
 
   it('lists a fragrance once though the pool has two sizes of it: the most valuable', () => {

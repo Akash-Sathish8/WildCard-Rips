@@ -235,6 +235,10 @@ function updateKeyboard() {
   document.documentElement.style.setProperty('--kb', `${kb >= 80 ? kb : 0}px`);
   // Zoomed in, the visible part is small with no keyboard up.
   document.documentElement.toggleAttribute('data-short', vv.height * vv.scale < SHORT);
+}
+/** The keyboard came or went. (Not on a scroll: they'd be pulled back to the field while looking around.) */
+function onKeyboard() {
+  updateKeyboard();
   keepFieldInView();
 }
 /** The field being typed in, scrolled clear of what's pinned over and under it (scroll-margin, components.css). */
@@ -248,14 +252,14 @@ function watchKeyboard(): () => void {
   const root = document.documentElement;
   const update = updateKeyboard;
   if (keyboardWatchers++ === 0) {
-    vv.addEventListener('resize', update);
+    vv.addEventListener('resize', onKeyboard);
     vv.addEventListener('scroll', update);
     document.addEventListener('focusin', keepFieldInView);
     update();
   }
   return () => {
     if (--keyboardWatchers === 0) {
-      vv.removeEventListener('resize', update);
+      vv.removeEventListener('resize', onKeyboard);
       vv.removeEventListener('scroll', update);
       document.removeEventListener('focusin', keepFieldInView);
       root.removeAttribute('data-short');

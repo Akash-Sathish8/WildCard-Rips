@@ -111,6 +111,8 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
       async () => {
         const now = ctx.now();
         const cash = await lockUserCash(tx, input.userId);
+        // Again under the lock (demo funding takes it): flagged while this request waited.
+        await assertNotDemoAccount(tx, input.userId);
         await assertNoHold(tx, input.userId, 'self');
         const [pull] = await tx
           .select()

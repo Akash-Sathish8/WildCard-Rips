@@ -195,6 +195,7 @@ export async function startDeposit(
         request: { amountCents: input.amountCents },
       },
       async () => {
+        await assertNotDemoAccount(tx, input.userId);
         const [row] = await tx
           .insert(schema.deposits)
           .values({
@@ -217,6 +218,9 @@ export async function startDeposit(
   // providerRef is set once the processor has taken the money (or authorized it); until then the
   // deposit is unpaid and each retry gets a fresh checkout link for it.
   if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
+    // The last look before real money is asked for: a retry of a deposit begun before the account
+    // became a demo account is refused here.
+    await assertNotDemoAccount(ctx.db, input.userId);
     const payment = await provider.createPayment({
       depositId: deposit.id,
       userId: input.userId,

@@ -284,6 +284,9 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - Found by hand (Whop shows it, we don't): `ops deposit:reverse <depositId> <reason>`. The balance goes
   down, the rest is owed, and the player is held. `ops user:collect <email>` later takes what's owed.
 - `CHARGEBACK_OPENED`: answer the dispute in Whop. Often the money was already refunded: show that.
+- A dispute in whole dollars, under $1 less than the charge ($107 on $107.25), is read as the whole charge; the
+  `DEPOSIT_REVERSED` alert says so. If the bank really took only what it says (Whop's dispute page),
+  `ops dispute:round-back <depositId> <disputeId> <reason>` gives the player those cents, once. The dispute and hold stand.
 - `CHARGEBACK_WON`: the deposit stays reversed and the player stays held.
   `ops deposit:restore <depositId> <disputeId> <reason>` gives back what that one dispute took (what they still
   owe is cancelled first, the rest goes to the balance; once per dispute). A refund or another dispute on the

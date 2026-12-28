@@ -26,6 +26,8 @@ export interface DepositReversal {
   owedCents: Cents;
   /** Already reversed before (webhook retry, a second event for the same deposit). */
   replayed: boolean;
+  /** Of what it was for, the cents added by reading a whole-dollar dispute as the whole charge (giveBackRounding). */
+  roundedCents?: Cents;
   /** It took nothing (the deposit was taken back in full already) and is on record under this name: what `restoreDeposit` calls it. */
   coveredAs?: string;
 }
@@ -48,15 +50,15 @@ export async function reverseDeposit(
   actor: Actor,
   depositId: string,
   reason: string,
-  opts: { amountCents?: Cents; eventKey?: string; byHand?: boolean } = {},
+  opts: { amountCents?: Cents; eventKey?: string; byHand?: boolean; roundedCents?: Cents } = {},
 ): Promise<DepositReversal> {
   const result = await inTransaction(ctx.db, (tx) => reverseDepositTx(tx, ctx.now(), actor, depositId, reason, opts));
-  if (!result.replayed) await alertReversed(ctx, reason, result);
+  if (!result.replayed) await alertReversed(ctx, reason, result, opts.eventKey);
   return result;
 }
 
 /** reverseDeposit inside a transaction the caller owns. Alerts nobody: the caller does, once it commits. */
-async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: string, reason: string, opts: { amountCents?: Cents; eventKey?: string; byHand?: boolean }): Promise<DepositReversal> {
+async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: string, reason: string, opts: { amountCents?: Cents; eventKey?: string; byHand?: boolean; roundedCents?: Cents }): Promise<DepositReversal> {
   const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
   if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
   const cash = await lockUserCash(tx, peek.userId);
@@ -106,7 +108,7 @@ async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: stri
   const amount = asked > left ? left : asked;
   const fromCash = cash.available < amount ? cash.available : amount;
   if (fromCash < amount) await ensureUserReceivableAccount(tx, dep.userId);
-  await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason, eventKey, asked });
+  await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason, eventKey, asked, rounded: opts.roundedCents });
   await tx
     .update(schema.users)
     .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${amount}, 0)` })
@@ -120,17 +122,20 @@ async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: stri
     reason,
     after: { amountCents: amount, fromCashCents: fromCash, owedCents: amount - fromCash },
   });
-  return { depositId: dep.id, userId: dep.userId, amountCents: amount, fromCashCents: fromCash, owedCents: amount - fromCash, replayed: false };
+  return { depositId: dep.id, userId: dep.userId, amountCents: amount, fromCashCents: fromCash, owedCents: amount - fromCash, replayed: false, ...(opts.roundedCents ? { roundedCents: opts.roundedCents } : {}) };
 }
 
-async function alertReversed(ctx: CoreContext, reason: string, result: DepositReversal): Promise<void> {
+async function alertReversed(ctx: CoreContext, reason: string, result: DepositReversal, eventKey?: string): Promise<void> {
   await ctx.alerts.send({
     severity: 'critical',
     code: 'DEPOSIT_REVERSED',
     message:
       `Deposit reversed (${reason}): ${usd(result.amountCents)} taken back, ${usd(result.fromCashCents)} from the balance` +
       `${result.owedCents > 0n ? `, ${usd(result.owedCents)} still owed` : ''}. The user is on a payments hold; ` +
-      'check their withdrawals and shipments, then `ops user:release` if it is fine.',
+      'check their withdrawals and shipments, then `ops user:release` if it is fine.' +
+      (result.roundedCents && eventKey
+        ? ` The dispute was listed in whole dollars, so it was read as the whole charge: ${usd(result.roundedCents)} more than it says. If the bank really took only what it says, \`ops dispute:round-back ${result.depositId} ${eventKey} <reason>\` gives the player that back.`
+        : ''),
     data: {
       depositId: result.depositId,
       userId: result.userId,
@@ -284,7 +289,8 @@ const coveredReversalId = (eventKey: string): string => `covered:${eventKey}`;
  */
 async function standingClaims(tx: Tx, depositId: string, except: { reversalId?: string; eventKey?: string }): Promise<Cents> {
   const [ledger] = await tx.execute<{ total: string }>(
-    sql`SELECT COALESCE(SUM(COALESCE((r.metadata->>'askedCents')::bigint, (r.metadata->>'fromCashCents')::bigint + (r.metadata->>'owedCents')::bigint)), 0)::text AS total
+    sql`SELECT COALESCE(SUM(COALESCE((r.metadata->>'askedCents')::bigint, (r.metadata->>'fromCashCents')::bigint + (r.metadata->>'owedCents')::bigint)
+          - COALESCE((SELECT (b.metadata->>'roundedCents')::bigint FROM ledger_transactions b WHERE b.kind = 'deposit_restored' AND b.metadata->>'depositId' = ${depositId} AND b.metadata->>'roundingOf' = r.id::text), 0)), 0)::text AS total
         FROM ledger_transactions r
         WHERE r.kind = 'deposit_reversed' AND r.metadata->>'depositId' = ${depositId} AND r.id::text IS DISTINCT FROM ${except.reversalId ?? null}::text
           AND NOT ${clearedReversal(depositId, sql`r.id::text`)}
@@ -438,6 +444,59 @@ export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: 
     severity: 'warning',
     code: 'DEPOSIT_RESTORED',
     message: `Deposit reversal restored (${reason}): ${usd(result.amountCents)} given back, ${usd(result.toCashCents)} to the balance${result.forgivenCents > 0n ? `, ${usd(result.forgivenCents)} of what they owed cancelled` : ''}. Other refunds or disputes of the deposit stay taken back. Their payments hold stays until \`ops user:release\`.`,
+    data: { depositId: result.depositId, userId: result.userId, reversalTransactionId: result.reversalTransactionId, amountCents: result.amountCents.toString(), toCashCents: result.toCashCents.toString(), forgivenCents: result.forgivenCents.toString() },
+  });
+  return result;
+}
+
+/** What the give-back of a reversal's rounding is posted under: not the reversal itself, which still stands. */
+const roundingId = (reversalId: string): string => `${reversalId}:rounding`;
+
+/**
+ * Give back the cents a whole-dollar dispute was rounded up by (dispute:round-back), when the bank
+ * turns out to have taken only what the dispute said ($107 of a $107.25 charge). Never more than was
+ * added, once per dispute, and never money another refund or dispute of the deposit still covers.
+ * The dispute itself stands, for what it said: winning it later gives back the rest. It cancels
+ * what the user owes us first, then goes to their balance; the payments hold stays.
+ */
+export async function giveBackRounding(ctx: CoreContext, actor: Actor, depositId: string, disputeId: string, reason: string): Promise<DepositRestore> {
+  const result = await inTransaction(ctx.db, async (tx): Promise<DepositRestore> => {
+    const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
+    if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    await lockUserCash(tx, peek.userId);
+    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
+    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    const name = disputeId.trim();
+    const reversalKey = depositReversalKey(dep.id, name);
+    const [rev] = name ? await tx.select({ id: schema.ledgerTransactions.id, metadata: schema.ledgerTransactions.metadata }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, reversalKey)) : [];
+    if (!rev) throw new DomainError('NOT_FOUND', `No dispute "${name}" took money from this deposit`);
+    const m = rev.metadata as { askedCents?: string; roundedCents?: string };
+    const rounded = BigInt(m.roundedCents ?? '0');
+    if (rounded <= 0n) throw new DomainError('INVALID_STATE', 'Nothing to give back: this one was not rounded up');
+    if (await ledgerReversalRestored(tx, dep.id, rev.id)) throw new DomainError('INVALID_STATE', 'Nothing to give back: this dispute was restored already, its rounding included');
+    const id = roundingId(rev.id);
+    const [done] = await tx.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, depositRestoreKey(dep.id, id)));
+    if (done) throw new DomainError('INVALID_STATE', 'Nothing to give back: this rounding was given back already');
+
+    const standing = (await standingClaims(tx, dep.id, { reversalId: rev.id })) + BigInt(m.askedCents ?? '0') - rounded;
+    const free = (await reversedSoFar(tx, dep.id)) - (standing > dep.amountCents ? dep.amountCents : standing);
+    const amount = free < rounded ? free : rounded;
+    if (amount <= 0n) throw new DomainError('INVALID_STATE', "Nothing to give back: the deposit's other refunds and disputes cover it");
+    const [row] = await tx.execute<{ balance: string }>(sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(dep.userId)} FOR UPDATE`);
+    const owed = BigInt(row?.balance ?? '0');
+    const forgiven = owed < amount ? (owed > 0n ? owed : 0n) : amount;
+    await postDepositRestored(tx, { depositId: dep.id, userId: dep.userId, amount, forgiven, reason, reversalTransactionId: id, reversalKey, roundingOf: { reversalId: rev.id, rounded } });
+    await tx
+      .update(schema.users)
+      .set({ unplayedDepositCents: sql`${schema.users.unplayedDepositCents} + ${amount}` })
+      .where(eq(schema.users.id, dep.userId));
+    await writeAudit(tx, { actor, action: 'deposit.rounding_given_back', entityType: 'deposit', entityId: dep.id, reason, after: { reversalTransactionId: rev.id, reversalKey, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven } });
+    return { depositId: dep.id, userId: dep.userId, reversalTransactionId: id, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven };
+  });
+  await ctx.alerts.send({
+    severity: 'warning',
+    code: 'DEPOSIT_RESTORED',
+    message: `Dispute rounding given back (${reason}): ${usd(result.amountCents)}, ${usd(result.toCashCents)} to the balance${result.forgivenCents > 0n ? `, ${usd(result.forgivenCents)} of what they owed cancelled` : ''}. The dispute still stands and so does their payments hold.`,
     data: { depositId: result.depositId, userId: result.userId, reversalTransactionId: result.reversalTransactionId, amountCents: result.amountCents.toString(), toCashCents: result.toCashCents.toString(), forgivenCents: result.forgivenCents.toString() },
   });
   return result;

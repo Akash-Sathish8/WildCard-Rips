@@ -629,7 +629,14 @@ export interface WalletRowDetail {
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
 export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
-  const [balance, history] = await Promise.all([getUserCashBalance(ctx.db, userId), getUserCashHistory(ctx.db, userId, limit)]);
+  const [balance, page] = await Promise.all([getUserCashBalance(ctx.db, userId), listWalletTransactions(ctx, userId, { limit })]);
+  return { balanceCents: balance.toString(), ...page };
+}
+
+/** One page of wallet activity, newest first. `nextCursor` is null on the last page. */
+export async function listWalletTransactions(ctx: CoreContext, userId: string, { limit = 50, cursor }: { limit?: number; cursor?: string } = {}) {
+  const rows = await getUserCashHistory(ctx.db, userId, limit + 1, cursor);
+  const history = rows.slice(0, limit);
   const packIds = [...new Set(history.map((h) => str(h.metadata?.packId)).filter((id): id is string => !!id))];
   const itemIds = [...new Set(history.map((h) => str(h.metadata?.itemId)).filter((id): id is string => !!id))];
   const [packRows, itemRows] = await Promise.all([
@@ -649,7 +656,7 @@ export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
     : [];
   const byShipment = new Map(shipped.map((s) => [s.id, s]));
   return {
-    balanceCents: balance.toString(),
+    nextCursor: rows.length > limit ? history.at(-1)!.transactionId : null,
     transactions: history.map((h) => {
       const m = h.metadata ?? {};
       const packName = str(m.packId) ? names.get(m.packId as string) : undefined;

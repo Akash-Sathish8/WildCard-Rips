@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { and, eq, like } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { and, eq, like, sql } from 'drizzle-orm';
+import { inTransaction, schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
   activatePack,
@@ -15,6 +15,8 @@ import {
   intakeItem,
   markShipmentShipped,
   markWithdrawalPaid,
+  postDemoFunding,
+  postWithdrawalRequested,
   setKycStatus,
   type CoreContext,
 } from '@rip/core';
@@ -1583,6 +1585,126 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     } finally {
       console.error = origErr;
       console.warn = origWarn;
+    }
+  });
+});
+
+describe('History paging', () => {
+  type Row = { id: string; createdAt: string; detail: { withdrawalId?: string } };
+  const get = (token: string, url: string) => open.inject({ method: 'GET', url, headers: auth(token) });
+  const me = async (token: string): Promise<string> => (await get(token, '/me')).json().user.id;
+
+  /** Every id, following nextCursor to the end. */
+  async function walk(token: string, path: string, field: string, limit: number, cursor: string | null = null) {
+    const ids: string[] = [];
+    const sizes: number[] = [];
+    do {
+      const res = await get(token, `${path}?limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`);
+      expect(res.statusCode).toBe(200);
+      const page = res.json();
+      ids.push(...page[field].map((r: Row) => r.id));
+      sizes.push(page[field].length);
+      cursor = page.nextCursor;
+    } while (cursor && sizes.length < 50);
+    return { ids, sizes };
+  }
+
+  async function addShipments(userId: string, count: number, at: (i: number) => string) {
+    const item = (await handle.db.select().from(schema.items).limit(1))[0]!;
+    const pull = (await handle.db.select().from(schema.pulls).limit(1))[0]!;
+    const ids = Array.from({ length: count }, () => randomUUID());
+    await handle.db.insert(schema.shipments).values(
+      ids.map((id, i) => ({
+        id, userId, pullId: pull.id, itemId: item.id, status: 'canceled' as const, feeCents: 999n,
+        recipientName: 'Pat Doe', line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514',
+        createdAt: sql`${at(i)}::timestamptz`,
+      })),
+    );
+    return ids;
+  }
+
+  it('wallet: an app that asks for no page gets the newest 50; the rest follow, each row once', async () => {
+    const token = await signIn(open);
+    await completeProfile(open, token);
+    const userId = await me(token);
+    await inTransaction(handle.db, async (tx) => {
+      for (let i = 0; i < 125; i++) await postDemoFunding(tx, { userId, amount: 100n, seq: key() });
+    });
+
+    const wallet = (await get(token, '/wallet')).json();
+    expect(wallet.transactions).toHaveLength(50);
+    expect(wallet.nextCursor).toBe(wallet.transactions[49].id);
+
+    const all = await walk(token, '/wallet/transactions', 'transactions', 100);
+    expect(all.sizes).toEqual([100, 25]);
+    expect(new Set(all.ids).size).toBe(125);
+    const rest = await walk(token, '/wallet/transactions', 'transactions', 25, wallet.nextCursor);
+    expect(rest.sizes).toEqual([25, 25, 25]);
+    expect([...wallet.transactions.map((t: Row) => t.id), ...rest.ids]).toEqual(all.ids);
+
+    // Money that moves while the player is paging neither repeats nor hides a row.
+    await inTransaction(handle.db, (tx) => postDemoFunding(tx, { userId, amount: 100n, seq: key() }));
+    expect((await walk(token, '/wallet/transactions', 'transactions', 25, wallet.nextCursor)).ids).toEqual(rest.ids);
+  });
+
+  it('wallet: the withdrawals list is the latest 20 plus those the rows point at, and an older page brings its own', async () => {
+    const token = await signIn(open);
+    await completeProfile(open, token);
+    const userId = await me(token);
+    const ids = Array.from({ length: 60 }, () => randomUUID());
+    await handle.db.insert(schema.withdrawals).values(
+      ids.map((id, i) => ({ id, userId, amountCents: 1000n, status: 'paid' as const, idempotencyKey: key(), createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)) })),
+    );
+    await inTransaction(handle.db, async (tx) => {
+      await postDemoFunding(tx, { userId, amount: 100_000n, seq: key() });
+      for (const withdrawalId of ids) await postWithdrawalRequested(tx, { userId, amount: 1000n, withdrawalId });
+    });
+    const newestFirst = [...ids].reverse();
+
+    const wallet = (await get(token, '/wallet')).json();
+    expect(wallet.withdrawals.map((w: Row) => w.id)).toEqual(newestFirst.slice(0, 50));
+    const older = (await get(token, `/wallet/transactions?cursor=${wallet.nextCursor}`)).json();
+    expect(older.transactions).toHaveLength(11);
+    expect(older.withdrawals.map((w: Row) => w.id)).toEqual(newestFirst.slice(50));
+    expect(older.nextCursor).toBeNull();
+  });
+
+  it('shipments: pages hold every row once when several share a moment or differ by microseconds', async () => {
+    const token = await signIn(open);
+    const userId = await me(token);
+    await addShipments(userId, 4, () => '2026-01-01T00:00:00.123456Z');
+    await addShipments(userId, 5, (i) => `2026-01-01T00:00:00.12345${i}Z`);
+
+    const whole = (await get(token, '/shipments')).json();
+    expect(whole.shipments).toHaveLength(9);
+    expect(whole.nextCursor).toBeNull();
+    for (const limit of [1, 2, 3, 9]) {
+      const paged = await walk(token, '/shipments', 'shipments', limit);
+      expect(paged.ids).toEqual(whole.shipments.map((s: Row) => s.id));
+    }
+  });
+
+  it('shipments: an app that asks for no page gets at most the newest 1,000', async () => {
+    const token = await signIn(open);
+    const userId = await me(token);
+    const ids = await addShipments(userId, 1001, (i) => new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString());
+    const res = (await get(token, '/shipments')).json();
+    expect(res.shipments.map((s: Row) => s.id)).toEqual([...ids].reverse().slice(0, 1000));
+    expect((await get(token, `/shipments?cursor=${res.nextCursor}`)).json().shipments.map((s: Row) => s.id)).toEqual([ids[0]]);
+  });
+
+  it("refuses limits out of range, malformed cursors and another player's", async () => {
+    const [mine, theirs] = [await signIn(open), await signIn(open)];
+    const theirId = await me(theirs);
+    const [shipment] = await addShipments(theirId, 1, () => '2026-01-01T00:00:00Z');
+    await inTransaction(handle.db, (tx) => postDemoFunding(tx, { userId: theirId, amount: 100n, seq: key() }));
+    const transaction = (await get(theirs, '/wallet')).json().transactions[0].id;
+    for (const [path, foreign] of [['/shipments', shipment], ['/wallet/transactions', transaction]]) {
+      for (const query of ['limit=0', 'limit=101', 'limit=x', 'cursor=nope', `cursor=${foreign}`]) {
+        const res = await get(mine, `${path}?${query}`);
+        expect([query, res.statusCode, res.json().error.code]).toEqual([query, 400, 'VALIDATION']);
+      }
+      expect((await open.inject({ method: 'GET', url: path!, headers: REGION })).statusCode).toBe(401);
     }
   });
 });

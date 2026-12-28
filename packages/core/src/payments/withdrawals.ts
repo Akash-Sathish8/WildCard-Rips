@@ -11,7 +11,7 @@
  *    (Akash, 2026-12-13: yes, take it out of the next withdrawal).
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
@@ -227,8 +227,19 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
   return { withdrawal, replayed };
 }
 
-export async function listWithdrawals(db: DbOrTx, userId: string): Promise<WithdrawalRow[]> {
-  return db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, userId)).orderBy(desc(schema.withdrawals.createdAt));
+/** The player's latest withdrawals, newest first. */
+export async function listWithdrawals(db: DbOrTx, userId: string, limit = 20): Promise<WithdrawalRow[]> {
+  return db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, userId)).orderBy(desc(schema.withdrawals.createdAt)).limit(limit);
+}
+
+/** These withdrawals of the player's, newest first. */
+export async function withdrawalsById(db: DbOrTx, userId: string, ids: string[]): Promise<WithdrawalRow[]> {
+  if (ids.length === 0) return [];
+  return db
+    .select()
+    .from(schema.withdrawals)
+    .where(and(eq(schema.withdrawals.userId, userId), inArray(schema.withdrawals.id, ids)))
+    .orderBy(desc(schema.withdrawals.createdAt));
 }
 
 async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {

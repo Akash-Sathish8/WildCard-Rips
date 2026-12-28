@@ -7,7 +7,7 @@ on:
 
 # Cancel superseded PR runs so older pushes do not hold scarce macOS arm64 runners.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

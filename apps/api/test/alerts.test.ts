@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ALERT_EMAILS_PER_HOUR, ALERT_TEXTS_PER_CODE_PER_HOUR, ALERT_TEXTS_PER_HOUR, EMAIL_QUEUE_WAIT_MS, SendPacer, emailAlerts, resendEmailSender, resendPacers } from '../src/providers';
 import type { Turns } from '../src/providers';
 
@@ -168,6 +168,78 @@ describe('a sign-in crowd, then routine ops emails, then critical alerts (the re
     expect(r.delivered).toEqual([false, false]);
     expect(r.drift + r.chargeback + r.texts).toBe(0);
     expect(r.routine).toBe(21);
+  });
+});
+
+describe('Resend down for three minutes (the reviewer’s run)', () => {
+  /** 450 sign-in codes, 20 SHIPMENT_REQUESTED and 20 WITHDRAWAL_REQUESTED, Resend answering 503 for `outageMs`. */
+  const run = async (outageMs: number) => {
+    let t = 1_800_000_000_000;
+    const start = t;
+    let timers: { at: number; done: () => void }[] = [];
+    const flush = () => new Promise((done) => setImmediate(done));
+    const sleep = (ms: number) => new Promise<void>((done) => void timers.push({ at: t + ms, done }));
+    const advance = async (ms: number) => {
+      const end = t + ms;
+      await flush();
+      for (;;) {
+        const due = timers.filter((x) => x.at <= end).sort((x, y) => x.at - y.at)[0];
+        if (!due) break;
+        timers = timers.filter((x) => x !== due);
+        t = Math.max(t, due.at);
+        due.done();
+        await flush();
+      }
+      t = end;
+    };
+    const delivered: string[] = [];
+    const calls: number[] = [];
+    const newsTries: number[] = [];
+    const doFetch = (async (_url: unknown, init?: RequestInit) => {
+      const { subject } = JSON.parse(String(init?.body)) as { subject: string };
+      calls.push(t - start);
+      if (/SHIPMENT_REQUESTED|WITHDRAWAL_REQUESTED/.test(subject)) newsTries.push(t - start);
+      if (t - start < outageMs) return new Response('down', { status: 503 });
+      delivered.push(subject);
+      return new Response('{"id":"1"}', { status: 200 });
+    }) as typeof fetch;
+    const p = resendPacers(8, () => t, sleep);
+    const sender = resendEmailSender('key', 'from@x', doFetch, 0, p.players);
+    const sink = emailAlerts('key', 'from@x', 'ops@x', doFetch, () => t, { smsTo: 'sms@x', pacer: p.alerts, sleep });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warns = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 450; i++) void sender.sendLoginCode(`p${i}@x.test`, '123456', EMAIL_QUEUE_WAIT_MS).catch(() => {});
+    for (let i = 0; i < 20; i++) {
+      void sink.send({ severity: 'info', code: 'SHIPMENT_REQUESTED', message: `Ship item ${i}` });
+      void sink.send({ severity: 'warning', code: 'WITHDRAWAL_REQUESTED', message: `Withdrawal ${i}` });
+    }
+    await advance(outageMs);
+    await advance(10 * 60_000);
+    errors.mockRestore();
+    logs.mockRestore();
+    warns.mockRestore();
+    const perSecond = new Map<number, number>();
+    for (const at of calls) perSecond.set(Math.floor(at / 1000), (perSecond.get(Math.floor(at / 1000)) ?? 0) + 1);
+    return {
+      shipments: new Set(delivered.filter((x) => x.includes('SHIPMENT_REQUESTED'))).size,
+      withdrawals: new Set(delivered.filter((x) => x.includes('WITHDRAWAL_REQUESTED'))).size,
+      routineTotal: delivered.filter((x) => /SHIPMENT_REQUESTED|WITHDRAWAL_REQUESTED/.test(x)).length,
+      triesInOutage: newsTries.filter((at) => at < outageMs).length,
+      busiestSecond: Math.max(...perSecond.values()),
+    };
+  };
+
+  it('all 40 routine ops emails are sent once Resend is back, each once, without hammering it meanwhile', async () => {
+    const r = await run(180_000);
+    expect(r).toMatchObject({ shipments: 20, withdrawals: 20, routineTotal: 40 });
+    // 40 emails over three minutes of outage: a handful of tries, not 40 every round.
+    expect(r.triesInOutage).toBeLessThanOrEqual(12);
+    expect(r.busiestSecond).toBeLessThanOrEqual(8);
+  });
+
+  it('a six-second outage loses none either', async () => {
+    expect(await run(6_000)).toMatchObject({ shipments: 20, withdrawals: 20, routineTotal: 40 });
   });
 });
 

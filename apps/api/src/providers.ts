@@ -493,6 +493,10 @@ export const ALERT_TEXTS_PER_CODE_PER_HOUR = 3;
 
 /** How long an alert may wait for its turn at Resend's rate (`SendPacer`). */
 const ALERT_TURN_WAIT_MS = 20_000;
+/** Routine ops news Resend could not take is tried again after these waits (the last one repeats)... */
+const NEWS_RETRY_MS = [5_000, 15_000, 30_000, 60_000];
+/** ...for a day; by then the shipment and withdrawal watches have told ops themselves. */
+const NEWS_GIVE_UP_MS = 24 * 60 * 60_000;
 
 /** How long one try at Resend may take: an alert is awaited by webhooks and the jobs tick. */
 const ALERT_EMAIL_TIMEOUT_MS = 10_000;
@@ -509,19 +513,30 @@ export interface DeliverableAlertSink extends AlertSink {
  * `smsTo`: a phone's email-to-text address. Critical alerts and money warnings also go there as a
  * short text (Akash, 2026-12-13: a second channel, by SMS), so one unread mailbox can't hide them.
  */
-export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: Turns } = {}): DeliverableAlertSink {
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: Turns; sleep?: (ms: number) => Promise<void> } = {}): DeliverableAlertSink {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  // Resend down: routine news holds off together, so it neither hammers Resend nor is lost.
+  let newsFailures = 0;
+  let newsHoldUntil = Number.NEGATIVE_INFINITY;
   let textedAt: { at: number; code: string }[] = [];
   let textsPausedAt = Number.NEGATIVE_INFINITY;
-  /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
+  /**
+   * One try at Resend, retried once unless refused for good; false (and logged) when it never went.
+   * Routine ops news (nobody waits for it) is retried until Resend takes it, for up to a day.
+   */
   const deliver = async (label: string, payload: Record<string, unknown>, news = false): Promise<boolean> => {
     const body = JSON.stringify({ from, ...payload });
     let why = '';
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const started = now();
+    for (let attempt = 0; news ? now() - started < NEWS_GIVE_UP_MS : attempt < 2; attempt++) {
+      while (news && newsHoldUntil > now()) await sleep(newsHoldUntil - now());
       // Alerts never wait behind queued sign-in emails (resendPacers).
       if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS, news))) {
         why = 'too many emails going out right now (our own pace for Resend)';
         break;
       }
+      // Another routine email failed while this one waited for its turn: hold off with it.
+      if (news && newsHoldUntil > now()) continue;
       try {
         const res = await doFetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -529,12 +544,19 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
           body,
           signal: AbortSignal.timeout(ALERT_EMAIL_TIMEOUT_MS),
         });
-        if (res.ok) return true;
+        if (res.ok) {
+          if (news) newsFailures = 0;
+          return true;
+        }
         why = `Resend ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`;
         // A refusal for good (a bad key, a bad address) won't change on a retry.
         if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
       } catch (err) {
         why = err instanceof Error ? err.message : String(err);
+      }
+      if (news) {
+        newsHoldUntil = now() + NEWS_RETRY_MS[Math.min(newsFailures++, NEWS_RETRY_MS.length - 1)]!;
+        if (newsFailures === 1) console.error(`${label}, trying again until it is: ${why}`);
       }
     }
     console.error(`${label}: ${why}`);

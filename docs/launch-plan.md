@@ -264,7 +264,11 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   and 23 payments' webhooks were refused three times while reading the payment (Whop retries for
   longer, and deposit-watch credits what is left). Open: Whop's real rate limit. A restart drops
   the emails waiting their turn (the player asks again; a routine ops email waiting is lost, and
-  the shipment watch reminds ops a day later), so do not deploy into a crowd.
+  what covers it is `SHIPMENTS_WAITING` a day later and `WITHDRAWALS_NOT_PAID` after 30 minutes),
+  so do not deploy into a crowd. When Resend itself is down, routine ops emails are tried again
+  (after 5, 15, 30, then every 60 seconds, for up to a day) until it takes them: 40 of 40 sent
+  after a 3-minute outage in `alerts.test.ts`, none before that change. Other alerts still get
+  two tries and a loud log line, as before.
 - [x] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8). *(2026-12-20: `wildcard-prod`, scale to zero off, 1 to 8 CU, 7 days of history.)*
 - [ ] **R7 (P2) Cache the public collection page** at the edge with a short TTL.
 - [ ] **R8 (P3) More than one API instance.** One container behind one Durable Object means every

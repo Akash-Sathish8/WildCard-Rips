@@ -492,6 +492,20 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await expect(ops['deposit:restore']!([depositId, 'by_hand', 'again'])).rejects.toThrow(/restored already/);
     expect(await balance(u)).toBe(10000n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+
+    // That claim is over. A new one with no id is a new claim: it takes the $100, once, and ops are not told it is held back already.
+    out.length = 0;
+    await claim();
+    expect(await balance(u)).toBe(0n);
+    await claim();
+    expect(await balance(u)).toBe(0n);
+    if (how === 'hand') {
+      expect(out[0]).toContain('$100.00');
+      expect(out.join('\n')).not.toContain('holds the money back');
+    }
+    await ops['deposit:restore']!([depositId, 'by_hand:2', 'dispute', 'won']);
+    expect(await balance(u)).toBe(10000n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
     await releaseHold(ctx, OPS, u.id);
     await expectBalancedBooks();
   });

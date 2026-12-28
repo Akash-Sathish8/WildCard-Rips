@@ -4,13 +4,14 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, like, sql } from 'drizzle-orm';
-import { rawAll, schema } from '@rip/db';
+import { rawAll, rawRun, schema } from '@rip/db';
 import {
   blockUser,
   buyOutPull,
   cancelShipment,
   cheapestRip,
   checkLedgerInvariants,
+  clearingQuery,
   collectReceivable,
   credit,
   debit,
@@ -910,8 +911,9 @@ describe('overlapping claims, claims without an amount, and what is still cleari
       const first = await restoreDeposit(env.ctx, env.admin, depositId, order[0], 'undone');
       expect(first.amountCents).toBe(0n);
       expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
-      // Not taken again, and not recorded again, after the first restore.
-      expect(await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback seen in Whop')).toMatchObject({ amountCents: 0n, replayed: true });
+      // While it still stands it is not taken again, and not recorded again, after the first restore.
+      // (Once it is the one restored it is over, and another would be a new claim: the next test.)
+      if (order[0] === 'rf_1') expect(await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback seen in Whop')).toMatchObject({ amountCents: 0n, replayed: true, coveredAs: 'by_hand' });
       await expectCode(restoreDeposit(env.ctx, env.admin, depositId, order[0], 'again'), 'INVALID_STATE');
       const second = await restoreDeposit(env.ctx, env.admin, depositId, order[1], 'undone');
       expect(second.amountCents).toBe(10_000n);
@@ -919,6 +921,56 @@ describe('overlapping claims, claims without an amount, and what is still cleari
       await expectCode(restoreDeposit(env.ctx, env.admin, depositId, order[1], 'again'), 'INVALID_STATE');
       await expectInvariants();
     }
+  });
+
+  it('after a by_hand claim is restored, a new claim with no id is a new claim: it takes the money, or goes on record under the next name (review of #48)', async () => {
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    await reverseDeposit(env.ctx, env.admin, depositId, 'Whop refund', { amountCents: 10_000n, eventKey: 'rf_1' });
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback seen in Whop')).toMatchObject({ amountCents: 0n, coveredAs: 'by_hand' });
+    await restoreDeposit(env.ctx, env.admin, depositId, 'rf_1', 'undone');
+    await restoreDeposit(env.ctx, env.admin, depositId, 'by_hand', 'won');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+
+    // A new one, twice at once and again: taken once, in full.
+    const again = await Promise.all(Array.from({ length: 3 }, () => reverseDeposit(env.ctx, env.admin, depositId, 'a second chargeback')));
+    expect(again.filter((r) => !r.replayed)).toHaveLength(1);
+    expect(again.find((r) => !r.replayed)).toMatchObject({ amountCents: 10_000n, fromCashCents: 10_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    await expectInvariants();
+    // That one won too, by its name: all of it back. And the one after it is a new claim again.
+    expect((await restoreDeposit(env.ctx, env.admin, depositId, 'by_hand:2', 'won')).amountCents).toBe(10_000n);
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'a third chargeback')).toMatchObject({ amountCents: 10_000n, replayed: false });
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'a third chargeback')).toMatchObject({ amountCents: 10_000n, replayed: true });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    await expectInvariants();
+
+    // The same when all of the deposit is taken back again first: on record under the next name, once.
+    const b = await createUser(env, 10_000n);
+    const dep = await depositOf(b);
+    await reverseDeposit(env.ctx, env.admin, dep, 'Whop refund', { amountCents: 10_000n, eventKey: 'rf_1' });
+    await reverseDeposit(env.ctx, env.admin, dep, 'chargeback seen in Whop');
+    await restoreDeposit(env.ctx, env.admin, dep, 'by_hand', 'won');
+    for (let i = 0; i < 2; i++) expect(await reverseDeposit(env.ctx, env.admin, dep, 'a second chargeback')).toMatchObject({ amountCents: 0n, replayed: true, coveredAs: 'by_hand:2' });
+    expect((await restoreDeposit(env.ctx, env.admin, dep, 'rf_1', 'undone')).amountCents).toBe(0n);
+    expect(await getUserCashBalance(env.ctx.db, b)).toBe(0n);
+    expect((await restoreDeposit(env.ctx, env.admin, dep, 'by_hand:2', 'won')).amountCents).toBe(10_000n);
+    await expectCode(restoreDeposit(env.ctx, env.admin, dep, 'by_hand:2', 'again'), 'INVALID_STATE');
+    await expectCode(restoreDeposit(env.ctx, env.admin, dep, 'by_hand', 'again'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, b)).toBe(10_000n);
+    await expectInvariants();
+  });
+
+  it('what is still clearing is found through the index on the deposit id, not by reading the whole ledger (review of #48)', async () => {
+    const user = await createUser(env, 10_000n);
+    const plan = await inTransaction(env.ctx.db, async (tx) => {
+      // The test ledger is small enough that reading all of it is cheapest: rule that out, so the plan shows whether the index can serve the lookup.
+      await rawRun(tx, sql`SET LOCAL enable_seqscan = off`);
+      return rawAll<Record<string, string>>(tx, sql`EXPLAIN ${clearingQuery(tx, user, env.ctx.now()).getSQL()}`);
+    });
+    const text = plan.map((r) => Object.values(r)[0]).join('\n');
+    expect(text).toContain('ledger_transactions_deposit_reversal_idx');
+    expect(text).not.toMatch(/Seq Scan on ledger_transactions/);
   });
 
   it('a dispute without an amount after a partial refund is a claim on the whole deposit: undoing the refund while it is open pays nothing', async () => {

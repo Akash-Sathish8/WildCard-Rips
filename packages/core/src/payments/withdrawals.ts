@@ -45,20 +45,25 @@ export function withdrawableFrom(balance: Cents, heldBack: Cents): Cents {
   return w > 0n ? w : 0n;
 }
 
+/** clearingOf's query. Its lookup of each deposit's reversals and restores is on ledger_transactions_deposit_reversal_idx: keep the two in step. */
+export function clearingQuery(db: DbOrTx, userId: string, now: Date) {
+  // What is still credited of each: the deposit less what refunds and disputes took back (and restores gave back).
+  const credited = sql`GREATEST(${schema.deposits.amountCents} - COALESCE((
+    SELECT SUM(CASE WHEN t.kind = 'deposit_reversed' THEN (t.metadata->>'fromCashCents')::bigint + (t.metadata->>'owedCents')::bigint ELSE -(t.metadata->>'amountCents')::bigint END)
+    FROM ledger_transactions t WHERE t.kind IN ('deposit_reversed', 'deposit_restored') AND t.metadata->>'depositId' = ${schema.deposits.id}::text), 0), 0)`;
+  return db
+    .select({ cents: sql<string>`COALESCE(SUM(${credited}), 0)::text`, until: sql<Date | null>`MAX(${schema.deposits.clearsAt}) FILTER (WHERE ${credited} > 0)` })
+    .from(schema.deposits)
+    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'succeeded'), gt(schema.deposits.clearsAt, now)));
+}
+
 /**
  * Card deposits still clearing: the processor can pull that money back until it settles, so it can
  * be played but not withdrawn (a stolen card ripped, sold back and cashed out is the case this
  * closes). A refund or dispute meanwhile reverses the deposit and holds the account anyway.
  */
 export async function clearingOf(db: DbOrTx, userId: string, now: Date): Promise<{ cents: Cents; until: Date | null }> {
-  // What is still credited of each: the deposit less what refunds and disputes took back (and restores gave back).
-  const credited = sql`GREATEST(${schema.deposits.amountCents} - COALESCE((
-    SELECT SUM(CASE WHEN t.kind = 'deposit_reversed' THEN (t.metadata->>'fromCashCents')::bigint + (t.metadata->>'owedCents')::bigint ELSE -(t.metadata->>'amountCents')::bigint END)
-    FROM ledger_transactions t WHERE t.kind IN ('deposit_reversed', 'deposit_restored') AND t.metadata->>'depositId' = ${schema.deposits.id}::text), 0), 0)`;
-  const [row] = await db
-    .select({ cents: sql<string>`COALESCE(SUM(${credited}), 0)::text`, until: sql<Date | null>`MAX(${schema.deposits.clearsAt}) FILTER (WHERE ${credited} > 0)` })
-    .from(schema.deposits)
-    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'succeeded'), gt(schema.deposits.clearsAt, now)));
+  const [row] = await clearingQuery(db, userId, now);
   const cents = BigInt(row?.cents ?? '0');
   return { cents, until: cents > 0n && row?.until ? new Date(row.until) : null };
 }

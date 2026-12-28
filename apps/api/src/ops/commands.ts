@@ -141,7 +141,7 @@ import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, PAYOUTS_FLAG,
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
-import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, restoreDeposit, BY_HAND_REVERSAL, resumePack, setPriceOverrides } from '@rip/core';
+import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, restoreDeposit, resumePack, setPriceOverrides } from '@rip/core';
 import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
@@ -908,8 +908,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'deposit:reverse'(args) {
       need(args, 2, 'deposit:reverse <depositId> <reason...>');
       const r = await reverseDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
-      if (r.replayed && r.amountCents === 0n) {
-        return io.out(`Deposit ${r.depositId} was already taken back in full, so nothing moved. This claim is on record as "${BY_HAND_REVERSAL}" and holds the money back until: deposit:restore ${r.depositId} ${BY_HAND_REVERSAL} <reason>`);
+      if (r.coveredAs) {
+        return io.out(`Deposit ${r.depositId} was already taken back in full, so nothing moved. This claim is on record as "${r.coveredAs}" and holds the money back until: deposit:restore ${r.depositId} ${r.coveredAs} <reason>`);
       }
       if (r.replayed) return io.out(`Deposit ${r.depositId} was already reversed (${usd(r.amountCents)}).`);
       io.out(

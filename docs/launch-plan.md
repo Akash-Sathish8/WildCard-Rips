@@ -234,7 +234,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   got an error from an inbox provider that was up. Now such an email goes out in its turn, up to
   a minute behind an OK answer (`EMAIL_QUEUE_WAIT_MS`; past a minute it is still refused), and
   alerts keep 1 of the 8 turns a second for themselves so that queue cannot hold them up (players
-  get 7 a second). After, with that split, spike: 420/s, p95 427 ms, error rate 0.122% (159 of
+  get 7 a second; an alert also uses a players' turn when none are waiting, so a rush of alerts
+  goes out at the whole 8; load runs not repeated for that). After, with that split, spike: 420/s, p95 427 ms, error rate 0.122% (159 of
   130,589, every one Busy on deposit from Whop's 429), 0 sign-up errors (447 of 447 emails sent),
   50 people failed. Surge (arrivals over 5 minutes, 10 minutes): before 339/s, p95 317 ms, 0.001%
   (3 of 207,306); after, two runs: 329/s, p95 868 ms and 335/s, p95 525 ms, 0 errors of 201,235 and

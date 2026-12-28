@@ -271,6 +271,15 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const startPerIp = ipLimit('email-start');
   const verifyPerIp = ipLimit('email-verify');
   const resetStartPerIp = ipLimit('reset-start');
+
+  /** Whether this request gets its code back in the response (AppDeps.exposeDevCodes). */
+  const showsDevCodes = (req: FastifyRequest): boolean => {
+    const expose = deps.exposeDevCodes;
+    if (typeof expose === 'boolean') return expose;
+    const want = Buffer.from(expose.secret);
+    const got = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
+    return want.length === got.length && timingSafeEqual(want, got);
+  };
   const resetFinishPerIp = ipLimit('reset-finish');
   const socialPerIp = ipLimit('social');
   // Payout quotes and bank saves call Whop: a cap per signed-in user.
@@ -408,7 +417,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           });
         }
       }
-      return deps.exposeDevCodes && issued?.outcome === 'code' ? { ok: true, devCode: issued.code } : { ok: true };
+      return showsDevCodes(req) && issued?.outcome === 'code' ? { ok: true, devCode: issued.code } : { ok: true };
     },
   );
 
@@ -449,7 +458,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         hooks.emailDown(err, '/auth/password/reset/start');
       });
     }
-    return deps.exposeDevCodes && reset?.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
+    return showsDevCodes(req) && reset?.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
   });
 
   app.post(

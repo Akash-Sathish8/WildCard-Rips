@@ -25,6 +25,8 @@ const rampSeconds = Number(process.argv[5] ?? 60);
 /** Share of visitors who sign up without adding funds (launch day's browsers who make an account). */
 const signUpShare = Number(process.argv[6] ?? 0.1);
 const REGION = { 'x-dev-region': 'US-NC' };
+/** A deployed test copy returns sign-in codes only to its OPS_SECRET. */
+const DEV_CODES: Record<string, string> = process.env.OPS_SECRET ? { 'x-ops-secret': process.env.OPS_SECRET } : {};
 
 const latencies = new Map<string, number[]>();
 const statuses = new Map<string, number>();
@@ -39,7 +41,7 @@ const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 type Res = { status: number; json: any };
 
 async function once(token: string | null, method: string, path: string, body?: unknown, idem?: string): Promise<Res> {
-  const headers: Record<string, string> = { ...REGION };
+  const headers: Record<string, string> = path === '/auth/email/start' ? { ...REGION, ...DEV_CODES } : { ...REGION };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (idem) headers['idempotency-key'] = idem;

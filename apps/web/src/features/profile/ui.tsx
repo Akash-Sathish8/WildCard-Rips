@@ -8,6 +8,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { BackIcon, DisclosureIcon } from './icons';
 import { navTransition } from '../../lib/navTransition';
+import { afterLayers } from '../../design/backDismiss';
 import './list.css';
 
 export function ListSection({ header, footer, children, className }: { header?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string }) {
@@ -71,10 +72,11 @@ export function Switch({
 /** Back to where the user came from, or to `fallback` when this screen was opened directly. */
 export function useBack(fallback: string): () => void {
   const navigate = useNavigate();
-  return () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    navTransition('pop', () => (idx > 0 ? void navigate(-1) : void navigate(fallback, { replace: true })));
-  };
+  return () =>
+    afterLayers(() => {
+      const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+      navTransition('pop', () => (idx > 0 ? void navigate(-1) : void navigate(fallback, { replace: true })));
+    });
 }
 
 /**

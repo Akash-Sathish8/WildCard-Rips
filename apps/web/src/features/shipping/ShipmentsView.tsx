@@ -57,6 +57,13 @@ const monthDay = (iso: string) => {
 const PAGE = 20;
 const pageOf = (r: Awaited<ReturnType<typeof api.shipmentsPage>>): Pages<Shipment> => ({ rows: r.shipments, nextCursor: r.nextCursor });
 
+/** The item's photo; the parcel when there is none, or it won't load. */
+function Photo({ url }: { url?: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!url || failed === url) return <ShippingBoxIcon size={26} strokeWidth={1.3} />;
+  return <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(url)} />;
+}
+
 export default function ShipmentsView() {
   const noun = useNoun();
   const navigate = useNavigate();
@@ -132,7 +139,7 @@ export default function ShipmentsView() {
             <li key={s.id} className="ig-section ig-row shipment-row">
               <div className="shipment-item">
                 <span className="shipment-thumb" aria-hidden="true">
-                  {s.item?.imageUrl ? <img src={s.item.imageUrl} alt="" loading="lazy" decoding="async" /> : <ShippingBoxIcon size={26} strokeWidth={1.3} />}
+                  <Photo url={s.item?.imageUrl} />
                 </span>
                 <span className="shipment-words">
                   <span className="shipment-status">{STATUS[s.status]}</span>

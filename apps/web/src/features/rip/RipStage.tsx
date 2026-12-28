@@ -285,7 +285,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   );
 
   // Back closes the stage, as its close button does.
-  useBackDismiss(true, onClose);
+  // Off as it starts to leave, not once it has faded: the page's own Back is already in reach.
+  useBackDismiss(!leaving, onClose);
 
   /** The space bar is holding the door. */
   const spaceDown = useRef(false);

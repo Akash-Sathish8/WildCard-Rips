@@ -37,6 +37,7 @@ import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import { navTransition } from '../../lib/navTransition';
+import { afterLayers } from '../../design/backDismiss';
 import { itemLabel } from '../../lib/itemLabel';
 import { usePageTitle } from '../../lib/title';
 import './packs.css';
@@ -192,10 +193,11 @@ export default function PackDetailView() {
     clearParam('sheet');
   };
 
-  const back = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    navTransition('pop', () => (idx > 0 ? navigate(-1) : navigate('/packs')));
-  };
+  const back = () =>
+    afterLayers(() => {
+      const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+      navTransition('pop', () => (idx > 0 ? navigate(-1) : navigate('/packs')));
+    });
 
   // The app's copy first: opening the fairness sheet reloads it, while `detail` is cached for 15s.
   const fairness: FairnessState | null = app.fairness ?? detail?.fairness ?? null;

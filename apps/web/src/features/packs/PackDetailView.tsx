@@ -20,7 +20,7 @@ import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
 import { OpenInBrowser } from '../auth/OpenInBrowser';
-import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
+import { AccountPill, useAccountReady, useGateReturn, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
@@ -129,6 +129,8 @@ export default function PackDetailView() {
     if (detail.status !== 'paused' && rippable && app.balance < price) setPaying(true);
   }, [afterGate, ready, detail, rippable, app.balance, price]);
   const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip', detail ?? undefined));
+  // The same, when signing in took this page away and brought it back.
+  useGateReturn('rip', detail ? () => requireAccount(() => setAfterGate(true), 'rip', detail) : undefined);
 
   // Back from Whop's checkout: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {

@@ -63,3 +63,12 @@ export function useSmallViewportHeight(): number {
 
 /** A phone screen too short for a large title over the shelf (an iPhone SE in Safari is 548pt tall). */
 export const SHORT_SCREEN = 600;
+
+/**
+ * Short for its text: an iPhone SE is 34 lines of the root size tall, 27 with larger text, and a 320-wide
+ * phone 28. There the pack's picture and name are drawn smaller, so View pack is never what gives way.
+ */
+export function tightScreen(height: number): boolean {
+  if (typeof document === 'undefined') return false;
+  return height < 32 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+}

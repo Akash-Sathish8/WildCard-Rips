@@ -48,7 +48,7 @@ import { loadImage, useReducedMotion } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
 import { packsToPrefetch, prefetchPackDetails } from './prefetch';
 import { onHome, takeHome } from '../../lib/home';
-import { SHORT_SCREEN, shelfHeight, useSmallViewportHeight } from '../../design/viewport';
+import { SHORT_SCREEN, shelfHeight, smallViewportHeight, tightScreen, useSmallViewportHeight } from '../../design/viewport';
 import './packs.css';
 
 // Not needed to draw the shelf: fetched once it is up.
@@ -290,7 +290,7 @@ export default function PacksView() {
   const signedOut = useApp().phase === 'signedOut';
 
   return (
-    <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
+    <main className="page pk-shelf-page" data-short={short || undefined} data-tight={(short && tightScreen(screenHeight)) || undefined} data-landscape={landscape || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
       <ShelfGlow shelf={all} current={current} />
       <h1 className="page-title">Packs</h1>
       <div className="page-toolbar pk-toolbar">
@@ -535,7 +535,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
   // under it stay above the tab bar, and the box shrinks with the shelf (same proportions).
   const room = useShelfRoom(frame, width, packs);
   const slot = wide ? width / (width >= 960 ? 5 : 3) : width * 0.5;
-  const phoneHeight = shelfHeight(width / 1.3, room);
+  const phoneHeight = shelfHeight(width / 1.3, room, tightScreen(smallViewportHeight()) ? 104 : undefined);
   const box = wide ? Math.min(slot * 1.08, 250) : Math.min(width * 0.54, 250, phoneHeight * BOX_PER_SHELF);
   const height = wide ? (box / 0.8) * 1.14 : phoneHeight;
   /** How many slots away a pack is fully shrunk: 1 on phones, 2 when five show. */

@@ -160,13 +160,29 @@ export function DecisionPanel(p: DecisionPanelProps) {
     '--hl-solid': rgba(glow),
   } as CSSProperties;
 
+  // No room for all of it (large text on a small phone): it opens at what they pulled, not at the row above it.
+  const details = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = details.current;
+    if (!el) return;
+    const show = () => {
+      // The brand over the name goes too, before the name does.
+      const all = el.querySelector('.decision-name');
+      const name = all && all.clientHeight > el.clientHeight ? el.querySelector('.decision-title') : all;
+      if (name && el.scrollHeight > el.clientHeight + 1) el.scrollTop += name.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    };
+    const watch = new ResizeObserver(show);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
   const brand = brandOf(pull.item);
   const hitStamp = won ? HIT_STAMP[rarity] : undefined;
   const ships = `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
 
   return (
     <div className="decision" style={surface}>
-      <div className="decision-scroll">
+      <div ref={details} className="decision-scroll">
         <div className="decision-header">
           {p.context && <div className="decision-context">{p.context}</div>}
           <div className="decision-row">

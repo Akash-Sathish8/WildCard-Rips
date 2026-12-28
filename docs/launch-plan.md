@@ -235,7 +235,14 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   a minute behind an OK answer (`EMAIL_QUEUE_WAIT_MS`; past a minute it is still refused), and
   alerts keep 1 of the 8 turns a second for themselves so that queue cannot hold them up (players
   get 7 a second; an alert also uses a players' turn when none are waiting, so a rush of alerts
-  goes out at the whole 8; load runs not repeated for that). After, with that split, spike: 420/s, p95 427 ms, error rate 0.122% (159 of
+  goes out at the whole 8). On the alerts' own turns a critical alert or money warning goes
+  before routine ops emails (`SHIPMENT_REQUESTED`, `WITHDRAWAL_REQUESTED`), which wait their
+  turn however long and are never dropped (`alerts.test.ts`: 450 sign-in codes, then 10 to 100
+  routine emails, then `LEDGER_DRIFT` and `CHARGEBACK_OPENED`, all sent, the critical ones
+  within 5 s). With that ordering, spike: 422/s, p95 514 ms, 0.131% (173 of 131,668, every one
+  Busy on deposit), 36 people failed; surge: 336/s, p95 379 ms, 1 error of 207,756 (Busy on
+  deposit, went through on retry), 0 people failed; ledger checks out in both. Before the
+  ordering, with the split only, spike: 420/s, p95 427 ms, error rate 0.122% (159 of
   130,589, every one Busy on deposit from Whop's 429), 0 sign-up errors (447 of 447 emails sent),
   50 people failed. Surge (arrivals over 5 minutes, 10 minutes): before 339/s, p95 317 ms, 0.001%
   (3 of 207,306); after, two runs: 329/s, p95 868 ms and 335/s, p95 525 ms, 0 errors of 201,235 and
@@ -247,7 +254,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   past the stand-in's 20/s Whop answers 429, deposits get Busy (132 of 159 went through on retry),
   and 23 payments' webhooks were refused three times while reading the payment (Whop retries for
   longer, and deposit-watch credits what is left). Open: Whop's real rate limit. A restart drops
-  the emails waiting their turn (the player asks again), so do not deploy into a crowd.
+  the emails waiting their turn (the player asks again; a routine ops email waiting is lost, and
+  the shipment watch reminds ops a day later), so do not deploy into a crowd.
 - [x] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8). *(2026-12-20: `wildcard-prod`, scale to zero off, 1 to 8 CU, 7 days of history.)*
 - [ ] **R7 (P2) Cache the public collection page** at the edge with a short TTL.
 - [ ] **R8 (P3) More than one API instance.** One container behind one Durable Object means every

@@ -8,7 +8,7 @@
  * The intent should only open UI (a sheet, a confirm), never charge: the person signing in may
  * have tapped Rip on a $500 pack minutes ago.
  */
-import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import type { PackSummary, User } from '../../api/types';
 import { PackBox } from '../../art/PackBox';
@@ -19,6 +19,7 @@ import { BalancePill, GlassButton, PrimaryButton, Sheet, SheetBar } from '../../
 import { XMark } from '../rip/icons';
 import { hasOutcome } from './google';
 import { readCodeStep } from './codeStep';
+import { clearGate, readReturn, saveGate, type GateReturn } from './gateReturn';
 import './auth.css';
 import '../onboarding/onboarding.css';
 
@@ -31,6 +32,8 @@ export type GatePack = Pick<PackSummary, 'name' | 'tier' | 'palette' | 'slug' | 
 type Require = (intent?: () => void, reason?: GateReason, pack?: GatePack) => void;
 
 const Ctx = createContext<Require | null>(null);
+/** What a sign-in that took the page away was for, until the page has gone on with it. */
+const Returning = createContext<MutableRefObject<GateReturn | null> | null>(null);
 
 export function useRequireAccount(): Require {
   const r = useContext(Ctx);
@@ -41,6 +44,22 @@ export function useRequireAccount(): Require {
 /** The gate where there is one (the dev rip preview has none: then a no-op). */
 export function useRequireAccountIfAny(): Require {
   return useContext(Ctx) ?? (() => {});
+}
+
+/**
+ * Go on with what a sign-in was for, when it took the page away (gateReturn.ts). `run` is what the tap
+ * did, through the gate again; undefined until the page is ready for it. Like any intent it only opens
+ * UI, never a charge. Runs once.
+ */
+export function useGateReturn(reason: GateReason, run: (() => void) | undefined): void {
+  const returning = useContext(Returning);
+  const { phase } = useApp();
+  useEffect(() => {
+    const was = returning?.current;
+    if (!run || !returning || !was || was.reason !== reason || phase === 'launching' || phase === 'unreachable') return;
+    returning.current = null;
+    if (was.path === location.pathname) run();
+  });
 }
 
 /** Sign-up's one required step is done: a state on file and the Terms accepted (or the older name + birthday + address). */
@@ -71,7 +90,12 @@ export function AccountGate({ children }: { children: ReactNode }) {
   const app = useApp();
   const ready = app.phase === 'signedIn' && app.user != null && isEligible(app.user);
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState<GateReason>('account');
+  const [back] = useState(() => {
+    const store = session();
+    return store && readReturn(store, location.pathname, hasOutcome(store) || readCodeStep(store) != null);
+  });
+  const returning = useRef(back);
+  const [reason, setReason] = useState<GateReason>(back?.reason ?? 'account');
   const [pack, setPack] = useState<GatePack | null>(null);
   const intent = useRef<(() => void) | null>(null);
   useEffect(() => preloadWhenIdle([AccountStep, EligibilityStep]), []);
@@ -82,10 +106,13 @@ export function AccountGate({ children }: { children: ReactNode }) {
 
   const require = useCallback<Require>(
     (next, why = 'account', forPack) => {
+      const store = session();
       if (ready) {
+        if (store) clearGate(store);
         next?.();
         return;
       }
+      if (store) saveGate(store, { reason: why, path: location.pathname });
       intent.current = next ?? null;
       done.current = false;
       setError(null);
@@ -102,6 +129,14 @@ export function AccountGate({ children }: { children: ReactNode }) {
     const store = session();
     if (store && (hasOutcome(store) || readCodeStep(store)) && app.phase === 'signedOut') setOpen(true);
   }, [app.phase]);
+
+  // Back from Google with a new account, from a plain Sign in: no page has anything to go on with, but
+  // the state step is still theirs to do, as it is when the page never left.
+  useEffect(() => {
+    if (returning.current?.reason !== 'account' || !app.user) return;
+    returning.current = null;
+    if (!ready) require();
+  }, [app.user, ready, require]);
 
   // Signed in and past the state step while the sheet is up: finish sign-up (no tour), get the
   // real balance, and close. The intent runs when the sheet is gone (onExited).
@@ -125,12 +160,19 @@ export function AccountGate({ children }: { children: ReactNode }) {
     })();
   }, [open, app, error]);
 
+  const forget = () => {
+    returning.current = null;
+    const store = session();
+    if (store) clearGate(store);
+  };
   const close = () => {
+    forget();
     intent.current = null;
     done.current = false;
     setOpen(false);
   };
   const exited = () => {
+    if (done.current) forget();
     const run = done.current ? intent.current : null;
     intent.current = null;
     done.current = false;
@@ -141,7 +183,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={require}>
-      {children}
+      <Returning.Provider value={returning}>{children}</Returning.Provider>
       <Sheet open={open} onClose={close} onExited={exited} label={step === 'eligibility' ? 'Before you rip' : 'Sign in'} className="gate-sheet">
         <SheetBar
           className="gate-bar"

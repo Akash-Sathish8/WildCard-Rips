@@ -22,6 +22,7 @@ import {
   returnPath,
   type GoogleCallbackMessage,
 } from './google';
+import { clearGate, markReturning } from './gateReturn';
 
 type View = 'working' | 'done' | 'orphan';
 
@@ -54,6 +55,8 @@ export default function GoogleCallback() {
         if (result.kind === 'token') {
           try {
             await api.signInWithGoogle(result.idToken, result.rawNonce);
+            // The page goes on with what the sign-in was for.
+            if (store) markReturning(store);
           } catch (e) {
             if (store) {
               if (e instanceof ApiError && e.code === 'INVITE_REQUIRED') leaveOutcome(store, { kind: 'invite', message: e.message });
@@ -62,7 +65,7 @@ export default function GoogleCallback() {
           }
         } else if (result.kind === 'failed' && store) {
           leaveOutcome(store, { kind: 'error', message: GOOGLE_FAILED });
-        }
+        } else if (result.kind === 'cancelled' && store) clearGate(store);
         // Back to the page sign-in started on (the pack), not the root.
         location.replace(returnPath(pending));
       })();

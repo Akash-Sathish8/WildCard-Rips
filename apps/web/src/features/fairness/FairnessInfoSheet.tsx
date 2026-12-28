@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import type { FairnessState } from '../../api/types';
 import { useApp } from '../../app/model';
-import { useRequireAccount } from '../auth/AccountGate';
+import { useGateReturn, useRequireAccount } from '../auth/AccountGate';
 import { GlassButton, Hairline, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ShieldCheckIcon } from '../profile/icons';
 import { ProofRow } from './ProofRow';
@@ -33,6 +33,7 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
   const { refresh, phase } = useApp();
   const signedIn = !!fairness;
   const requireAccount = useRequireAccount();
+  useGateReturn('verify', () => requireAccount(() => void navigate('/profile/fairness'), 'verify'));
   // Past pulls are a player's own: signed out, the button says it needs an account and asks for one
   // here, then goes on (12 Dec 2026 user test, desktop-10: it went to a bare "Sign in" page).
   useEffect(() => {

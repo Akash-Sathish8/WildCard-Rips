@@ -6,8 +6,8 @@ There is no graphics card here, so the processor paints everything: worse than a
 
 | | Before | Now | Budget (fails the test) |
 |---|---|---|---|
-| Packs page, tap to tappable pack | 2.7 s, 296 KB (433 KB for the whole visit) | same | 5 s, 450 KB for the visit |
-| Pack link, tap to tappable | 2.6 s, 310 KB (429 KB for the whole visit) | same | 5 s, 450 KB for the visit |
+| Packs page, tap to tappable pack | 2.7 s, 296 KB (473 KB for the whole visit) | same | 5 s, 490 KB for the visit |
+| Pack link, tap to tappable | 2.6 s, 310 KB (468 KB for the whole visit) | same | 5 s, 490 KB for the visit |
 | First paint | 0.9 s (pack link 1.2 s) | same | |
 | Layout shift | 0 | 0 | 0.05 |
 | The opening, first rip | 21 fps | 27 fps | |
@@ -21,4 +21,5 @@ starts that way. Side by side the two look almost the same. Phones that keep up 
 
 The budgets are `apps/web/e2e/budget.spec.ts` (Chromium phone, in the normal e2e run). The time and frame limits are loose
 because GitHub's machines vary; downloads, painted pixels and memory are the strict ones. Downloads are counted for the whole visit: counted up to
-the first tap, a slower machine counted more.
+the first tap, a slower machine counted more. **Correction, 2026-12-28:** the tappable figures were measured on a computer
+with our text font installed. A phone also fetches Inter (47 KB), so the visit totals above are GitHub's, and measured without the font installed the times are 2.9 s (packs) and 3.3 s (pack link).

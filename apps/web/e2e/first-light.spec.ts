@@ -5,6 +5,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
+import { openTab } from './support/ui';
 
 const PACK = { slug: 'her-niche-reserve', name: 'Ace' };
 
@@ -189,6 +190,8 @@ test('several in a row: one tap keeps this one and opens the next, quicker', asy
   await expect(stage.locator('.vault-settled.kept')).toBeVisible();
   await stage.getByRole('button', { name: 'Done', exact: true }).click();
   // Both are there: nothing opened in a hurry is lost.
-  await page.goto('/collection');
+  // By the app's own way there: a page load cut in on the opening's own step back as it closed.
+  await expect(stage).toBeHidden();
+  await openTab(page, 'Collection');
   await expect(page.getByRole('main')).toContainText('2');
 });

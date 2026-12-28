@@ -11,16 +11,20 @@ import { cheapPhone, serveBuilt, type BuiltSite } from './support/built';
 const BUDGET = {
   /**
    * Compressed, everything a visit fetches without a tap, the quiet loading ahead of the other screens
-   * included. (Counted up to the tap, a slower machine counted more of it: 296 KB here, 345 on GitHub.)
+   * included: 473 KB, as on a phone. 433 on a computer with Inter or Helvetica Neue installed, which
+   * doesn't need the site's copy. (Counted up to the tap, a slower machine counted more of it.)
    */
-  downloadKB: { '/packs': 450, '/packs/daily-wear': 450 },
-  /** From the link to a button that takes a tap, ms. 2.7 s on a quiet machine. */
+  downloadKB: { '/packs': 490, '/packs/daily-wear': 490 },
+  /** From the link to a button that takes a tap, ms. About 3 s on a quiet machine. */
   tappableMs: 5_000,
   layoutShift: 0.05,
   /** Canvas pixels repainted per frame of an opening on a phone that can't keep up, in millions. */
   paintedPerFrame: 0.6,
-  /** 30 on a quiet machine with no graphics card at all; this is only the floor under a disaster. */
-  framesPerSecond: 10,
+  /**
+   * Only the floor under a disaster: with no graphics card it is 15 to 30 on a quiet machine and 8 on
+   * GitHub's. What we control is what a frame paints, above, the same everywhere.
+   */
+  framesPerSecond: 5,
   /** From the 5th rip in a row to the 30th. */
   heapGrowthMB: 4,
   nodeGrowth: 80,

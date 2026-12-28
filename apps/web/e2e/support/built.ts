@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
-import type { CDPSession, Page } from '@playwright/test';
+import type { Browser, CDPSession, Page } from '@playwright/test';
 import { API_PORT, DEV_REGION, WEB_URL } from '../env';
 
 const webDir = resolve(fileURLToPath(import.meta.url), '../../..');
@@ -89,6 +89,107 @@ export async function serveBuilt(tag: string): Promise<BuiltSite> {
       rmSync(outDir, { recursive: true, force: true });
     },
   };
+}
+
+/** A fixed piece of work, and how long the machine the budgets were set on takes over one round of it. */
+const YARDSTICK_MS = 50;
+const yardstick = (rounds: number) => {
+  let s = 0;
+  for (let i = 0; i < 3e7 * rounds; i++) s += Math.sqrt(i);
+  return s;
+};
+
+/**
+ * What work costs, not how long it took: processor time, which stops while another program has the
+ * processor, in ms on the machine the budgets were set on (measured against the yardstick, run now, so a
+ * slower machine counts the same).
+ */
+export type Processor = () => Promise<number>;
+
+async function against(page: Page, total: () => Promise<number>, rounds: number): Promise<Processor> {
+  let yard = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const from = await total();
+    await page.evaluate(yardstick, rounds);
+    yard = Math.min(yard, (await total()) - from);
+  }
+  return async () => (await total()) * ((YARDSTICK_MS * rounds) / yard);
+}
+
+/** The page's own thread (code and layout), since the page it is on opened. */
+async function pageProcessor(page: Page, cdp: CDPSession): Promise<Processor> {
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  return against(page, async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000, 2);
+}
+
+/**
+ * The whole browser: also what draws the page (painting, blurs, putting layers together), on threads of
+ * its own. The system counts it in steps of 10 ms, hence the longer yardstick.
+ */
+export async function browserProcessor(browser: Browser, page: Page): Promise<Processor> {
+  const cdp = await browser.newBrowserCDPSession();
+  return against(page, async () => ((await cdp.send('SystemInfo.getProcessInfo')).processInfo as { cpuTime: number }[]).reduce((s, p) => s + p.cpuTime, 0) * 1000, 10);
+}
+
+export interface FirstVisit {
+  /** Round trips one after another before it could be tapped: what each answer had to ask for next. */
+  trips: number;
+  /** Compressed, up to then. */
+  kb: number;
+  /** Of the page's own thread, up to then (Processor). */
+  cpuMs: number;
+}
+
+/**
+ * Opens an address with every request held until the page has nothing left to do without the answers,
+ * then lets them all go at once, and again, until `ready`. What it finds is the page's own: it is the
+ * same on a machine ten times slower.
+ */
+export async function firstVisit(page: Page, cdp: CDPSession, url: string, ready: () => Promise<boolean>): Promise<FirstVisit> {
+  await page.goto(new URL('/favicon.svg', url).href);
+  const cpu = await pageProcessor(page, cdp);
+  let bytes = 0;
+  let held: string[] = [];
+  const open = new Set<string>();
+  cdp.on('Network.requestWillBeSent', (e) => e.request.url.startsWith('http') && open.add(e.requestId));
+  cdp.on('Network.loadingFinished', (e) => {
+    bytes += e.encodedDataLength;
+    open.delete(e.requestId);
+  });
+  cdp.on('Network.loadingFailed', (e) => open.delete(e.requestId));
+  cdp.on('Fetch.requestPaused', (e) => held.push(e.requestId));
+  await cdp.send('Fetch.enable');
+  // Not requestIdleCallback: it never comes while the page's scripts are held.
+  const idle = () => page.evaluate(() => new Promise<void>((r) => setTimeout(r))).catch(() => {});
+  const visit = page.goto(url, { waitUntil: 'commit' });
+  let trips = 0;
+  let waits = 0;
+  try {
+    for (;;) {
+      // Every answer is in and the page has done all it can with them.
+      let quiet = 0;
+      while (quiet < 3) {
+        const before = held.length;
+        await new Promise((r) => setTimeout(r, 100));
+        if (trips > 0) await idle();
+        quiet = held.length === before && open.size === held.length ? quiet + 1 : 0;
+      }
+      if (trips > 0 && (await ready())) return { trips, kb: Math.round(bytes / 1024), cpuMs: Math.round(await cpu()) };
+      if (held.length === 0) {
+        // Waiting on a clock of its own (an entrance, a delay), not on an answer.
+        if (++waits > 100) throw new Error('nothing left to load, and still not ready');
+        continue;
+      }
+      trips++;
+      const go = held;
+      held = [];
+      await Promise.all(go.map((requestId) => cdp.send('Fetch.continueRequest', { requestId }).catch(() => {})));
+      if (trips === 1) await visit;
+    }
+  } finally {
+    // The rest of the visit goes as it likes.
+    await cdp.send('Fetch.disable');
+  }
 }
 
 /** A cheap Android phone on a slow 4G line: a processor four times slower, 1.6 Mbps, 150 ms each way there and back. */

@@ -21,9 +21,9 @@ Give each creator one short name and use it everywhere:
 - `ops launch` lists sign-ups, first deposits and rips per creator ([#57](https://github.com/Akash-Sathish8/WildCard-Rips/pull/57)). Until #57 is live the site sends the name and the API ignores it.
 
 **Not counted:** someone who opens the link and later types ripwildcard.com on another phone or browser, or signs up in the iPhone app.
-Safari may also forget it after 7 days without a visit. So the numbers are a little low, never high.
+Safari may also forget it after 7 days without a visit. So the numbers run a little low.
 
 **Privacy.** The name sits in the visitor's own browser and goes to our API only with a sign-up. No cookie, pixel or outside service.
-The privacy page doesn't mention it; `docs/trust-copy.md` asks the lawyer whether it should.
+The privacy page lists what we collect and doesn't include it: `docs/trust-copy.md` asks the lawyer.
 
 Code: `apps/web/src/lib/creator.ts`.

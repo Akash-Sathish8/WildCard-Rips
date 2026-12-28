@@ -155,6 +155,10 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **M14 (P1) Apple Pay and Google Pay: one shared quote per amount, quiet card fallback on 429,
   the quoteId cap set from the real size** (D17; `routes.ts:1124`). Record the real quote and payment
   shapes from H7 into the fake. *Done when* paycheck and the wallet e2e pass on four browsers.
+  *(Part done: the API shares one Whop quote per player, amount and address for 5 s and asks Whop for
+  none for 5 s after a 429, `apps/api/src/wallet-quotes.ts`; the web already drops to the card alone
+  when the quote is refused. Still open: the quoteId cap and the real quote and payment shapes, which
+  need a real quote from Whop to measure; paycheck and the four-browser e2e were not run.)*
 - [ ] **M15 (P2) Record declined payments** (`payment_declines` is never written).
 - [x] **M16 (P2) A partial refund takes back the right amount** (today it includes tax). Done 2026-12-28: a refund or dispute of part of a charge takes the same part of the deposit (`depositShareOfCharge`), from the webhook, the reversal watch and the credit alike. Not proven live.
 - [x] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments. *(2026-12-27: `paidPayments` in `apps/api/src/whop.ts` lists by creation, newest first, and after every 20 pages carries on with `created_before` set just over the oldest payment read, so the whole 48 hours is read however busy; each payment is kept once, and it throws rather than answer with part of the list. Before, it stopped at 2,000 without a word, dropping the oldest payments, the ones a missed webhook had left longest. Tested on a fake Whop that pages as the real one does, in `whop-client.test.ts` and through the watch in `apple-pay.test.ts`; not proven live.)*

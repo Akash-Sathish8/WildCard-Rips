@@ -93,6 +93,7 @@ import { DEPOSITS_CLOSED_MESSAGE, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { WhopError, verifyWhopWebhook, type WhopEvent } from './whop';
+import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
 import { fakeKyc, recordKycResult } from './kyc';
@@ -1288,6 +1289,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     return quoteId;
   };
 
+  const sharedWalletQuotes = walletQuotes(() => ctx.now().getTime());
+
   app.post('/wallet/deposit/quote', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
     await walletQuotePerUser(req);
@@ -1301,7 +1304,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (missing.length > 0) throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
     const amount = BigInt(req.body.amountCents);
     if (amount < MIN_DEPOSIT_CENTS || amount > MAX_DEPOSIT_CENTS) throw new DomainError('VALIDATION', 'Pick an amount between $10 and $2,500.');
-    const quote = await provider.quoteWallet({ amount, payer: payerOf(req, user, address) });
+    // One call to Whop for the sheet and its wallet button, and none while Whop answers 429 (wallet-quotes.ts).
+    const payer = payerOf(req, user, address);
+    const quote = await sharedWalletQuotes.quote({ userId: user.id, amount, payer }, () => provider.quoteWallet!({ amount, payer }));
     return { quoteId: signedQuote(quote.quoteId, amount, user.id), totalCents: quote.totalCents.toString(), accountId: quote.sheet.accountId, environment: quote.sheet.environment };
   });
 
@@ -1318,6 +1323,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       const { user, dep, provider, payer } = await walletDeposit(req);
       // Only a quote made for this deposit's amount, for this player.
       const quoteId = quoteFor(req.body.quoteId, dep.amountCents, user.id);
+      sharedWalletQuotes.spent(quoteId);
       let paid;
       try {
         paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });

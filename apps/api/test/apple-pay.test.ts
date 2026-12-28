@@ -22,13 +22,15 @@ import { withWhopContract } from './whop-contract';
 import { whopSignedHeaders } from './whop-sign';
 
 const handle = createTestDb();
+/** The API's clock against the real one (the shared wallet quotes and their 429 pause are timed). */
+let clockSkewMs = 0;
 const sentAlerts: Alert[] = [];
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
   seedKey: randomBytes(32),
   alerts: { send: (a) => void sentAlerts.push(a) },
-  now: () => new Date(),
+  now: () => new Date(Date.now() + clockSkewMs),
 };
 const SECRET = 'ws_test_webhook_secret_for_tests';
 const REGION = { 'x-dev-region': 'US-NC' };
@@ -251,6 +253,109 @@ describe('Apple Pay deposits', () => {
     const theirs = (await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: other.h(), payload: { amountCents: '250000' } })).json().quoteId as string;
     expect((await pay(p, big, theirs, 'ctok_theirs')).json().error.code).toBe('VALIDATION');
     expect(calls.slice(before).filter((c) => c.path === '/payments')).toEqual([]);
+  });
+
+  const webQuote = (p: Player, amountCents: string) => app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents } });
+  const quotesAsked = (from: number) => calls.slice(from).filter((c) => c.path === '/payment_quotes');
+
+  it('web: the sheet and its wallet button share one quote per amount: one call to Whop, however many ask at once (M14)', async () => {
+    const p = await newPlayer();
+    const other = await newPlayer();
+    const before = calls.length;
+    // The deposit sheet and the wallet button price the same amount at the same moment, and again.
+    const asked = await Promise.all([webQuote(p, '5000'), webQuote(p, '5000'), webQuote(p, '5000')]);
+    const again = await webQuote(p, '5000');
+    for (const q of [...asked, again]) expect(q.json()).toEqual({ ...asked[0]!.json(), totalCents: '5363' });
+    expect(quotesAsked(before)).toHaveLength(1);
+
+    // Another amount, and another player, are each their own quote (signed for that amount and player).
+    const dearer = await webQuote(p, '10000');
+    const theirs = await webQuote(other, '5000');
+    expect(dearer.json().totalCents).toBe('10725');
+    expect(new Set([asked[0]!.json().quoteId, dearer.json().quoteId, theirs.json().quoteId]).size).toBe(3);
+    expect(whopQuote(theirs.json().quoteId)).not.toBe(whopQuote(asked[0]!.json().quoteId));
+    expect(quotesAsked(before)).toHaveLength(3);
+    const id = await openDeposit(p, '5000');
+    expect((await pay(p, id, theirs.json().quoteId, 'ctok_theirs2')).json().error.code).toBe('VALIDATION');
+
+    // A new home address is a new price: never the quote made for the old one.
+    await app.inject({ method: 'PUT', url: '/me/address', headers: p.h(), payload: { line1: '2 Rosemary St', city: 'Chapel Hill', region: 'NC', postalCode: '27516' } });
+    const moved = await webQuote(p, '5000');
+    expect(moved.json().quoteId).not.toBe(asked[0]!.json().quoteId);
+    expect(calls.at(-1)!.body).toMatchObject({ shipping_address: { line1: '2 Rosemary St', postal_code: '27516' } });
+    expect(quotesAsked(before)).toHaveLength(4);
+  });
+
+  it('web: a quote sent to be charged is never handed out again, and a shared quote lapses after a moment (M14)', async () => {
+    const p = await newPlayer();
+    const before = calls.length;
+    const first = (await webQuote(p, '2500')).json().quoteId as string;
+    const id = await openDeposit(p, '2500');
+    expect((await pay(p, id, first, 'ctok_once')).json()).toEqual({ status: 'pending', clientSecret: 'secret_1' });
+    // The button prices again after the tap: a new quote from Whop, not the spent one.
+    const second = (await webQuote(p, '2500')).json().quoteId as string;
+    expect(whopQuote(second)).not.toBe(whopQuote(first));
+    expect(quotesAsked(before)).toHaveLength(2);
+    // Unspent, it is shared for five seconds and no longer.
+    expect((await webQuote(p, '2500')).json().quoteId).toBe(second);
+    clockSkewMs = 5_001;
+    try {
+      expect((await webQuote(p, '2500')).json().quoteId).not.toBe(second);
+    } finally {
+      clockSkewMs = 0;
+    }
+    expect(quotesAsked(before)).toHaveLength(3);
+    // Charged once, credited nothing yet: the money is where it was.
+    expect(calls.slice(before).filter((c) => c.path === '/payments')).toHaveLength(1);
+    expect(await balance(p)).toBe('0');
+    expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
+  });
+
+  it('web: Whop rate limiting quotes is asked once, then left alone: the wallet steps aside for the card (M14)', async () => {
+    const p = await newPlayer();
+    const other = await newPlayer();
+    const before = calls.length;
+    const alertsBefore = sentAlerts.length;
+    // Timed in the past, so the pause is over when the clock is put back (other tests quote too).
+    clockSkewMs = -60_000;
+    quotesLimited = true;
+    try {
+      const turnedAway = await Promise.all([webQuote(p, '2500'), webQuote(p, '2500'), webQuote(other, '5000')]);
+      // What the web takes quietly: no wallet button, the card checkout alone (it never retries this).
+      for (const res of turnedAway) {
+        expect(res.statusCode).toBe(503);
+        expect(res.headers['retry-after']).toBe('5');
+        expect(res.json().error).toMatchObject({ code: 'BUSY', details: { reason: 'provider' } });
+      }
+      const askedWhileLimited = quotesAsked(before).length;
+      // The sheet and button shared one call; the other player's went out before the 429 came back, at most.
+      expect(askedWhileLimited).toBeGreaterThanOrEqual(1);
+      expect(askedWhileLimited).toBeLessThanOrEqual(2);
+      // Whop is left alone for the next five seconds, whoever asks and whatever the amount.
+      quotesLimited = false;
+      clockSkewMs = -60_000 + 4_000;
+      for (const res of [await webQuote(p, '2500'), await webQuote(other, '10000')]) expect(res.json().error).toMatchObject({ code: 'BUSY', details: { reason: 'provider' } });
+      expect(quotesAsked(before)).toHaveLength(askedWhileLimited);
+
+      // The card is open meanwhile: the deposit is made and its checkout opened, nothing credited.
+      const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: p.h({ 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '2500' } });
+      expect(dep.statusCode).toBe(200);
+      expect(dep.json().deposit.status).toBe('pending');
+      expect(await balance(p)).toBe('0');
+
+      // Then the wallet is back, at a fresh quote.
+      clockSkewMs = -60_000 + 5_001;
+      const back = await webQuote(p, '2500');
+      expect(back.statusCode).toBe(200);
+      expect(back.json().totalCents).toBe('2681');
+      expect(quotesAsked(before)).toHaveLength(askedWhileLimited + 1);
+    } finally {
+      quotesLimited = false;
+      clockSkewMs = 0;
+    }
+    expect((await webQuote(p, '2500')).statusCode).toBe(200);
+    expect(sentAlerts.slice(alertsBefore).filter((a) => a.severity === 'critical')).toEqual([]);
+    expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
   });
 
   it('web: no quote until the first deposit details are in (the card checkout asks for them)', async () => {

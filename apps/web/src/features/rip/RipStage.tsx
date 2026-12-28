@@ -100,7 +100,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
   // Someone on their third pack of the visit knows how it goes, whichever pack page they came from.
-  const [practised] = useState(() => ++opens > 2);
+  // Only read here, counted once it's bought: a busy phone can draw a new screen several times before
+  // showing it, and their very first pack went by as if it were the third (2026-12-28).
+  const [practised] = useState(() => opens >= 2);
   const quick = run > 0 || practised;
   const [showPanel, setShowPanel] = useState(false);
   const [revealed, setRevealed] = useState(false);
@@ -123,6 +125,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     void Sounds.prepare();
     if (bought.current) return;
     bought.current = true;
+    opens += 1;
     void buy();
     // Mount only: `buy` is stable for the frozen pack, and must not re-run when it isn't.
   }, []);

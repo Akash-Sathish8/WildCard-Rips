@@ -79,6 +79,30 @@ test('hold, let go, look: the hand opens it', async ({ page }) => {
   await expect(stage.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
 });
 
+test('the first two packs of a visit are shown how; the third goes quicker', async ({ page }) => {
+  await page.goto(`/packs/${PACK.slug}`);
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  // Every word it says, as it says it: a look now and then could miss one.
+  await page.evaluate(() => {
+    const said: string[] = ((window as unknown as { said: string[] }).said = []);
+    new MutationObserver(() => {
+      const word = document.querySelector('.vault-cue .on')?.textContent;
+      if (word && said.at(-1) !== word) said.push(word);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
+  // Left alone, it opens by itself, and says to move the light only to someone still learning.
+  for (const shown of [true, true, false]) {
+    await page.evaluate(() => ((window as unknown as { said: string[] }).said.length = 0));
+    await page.getByRole('button', { name: 'Rip pack' }).click();
+    await expect(offered(stage)).toBeVisible({ timeout: 40_000 });
+    const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+    expect(said).toEqual(shown ? ['Hold', 'Move the light'] : ['Hold']);
+    await stage.getByRole('button', { name: /^Keep/ }).click();
+    await stage.getByRole('button', { name: 'Done' }).click();
+    await expect(stage).toHaveCount(0);
+  }
+});
+
 test('a phone that freezes mid-hold still gets to let go', async ({ page }) => {
   const { stage, cue, middle } = await rip(page, { pressing: true });
   await page.mouse.move(middle.x + 40, middle.y + 60);

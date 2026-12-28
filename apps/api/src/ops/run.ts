@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { CoreContext } from '@rip/core';
 import type { Env } from '../env';
+import type { AlertHistory, RequestMetrics } from '../metrics';
 import type { EmailSender } from '../providers';
 import { defaultOpsActorEmail, makeOps, resolveOpsFileArgs } from './commands';
 
@@ -16,6 +17,8 @@ export interface OpsRunnerOptions {
   makeCommands?: typeof makeOps;
   /** The admin every command run here is audited as. Default: this process's OPS_ACTOR_EMAIL. */
   actor?: string;
+  metrics?: RequestMetrics;
+  alertHistory?: AlertHistory;
 }
 
 function uploadBasename(name: string): string {
@@ -57,7 +60,7 @@ export function opsRunner(env: Env, ctx: CoreContext, email?: EmailSender, opts?
       }
       return readFile(resolved, 'utf8');
     };
-    const commands = makeCommands(env, ctx, io, actor, email, { readTextFile });
+    const commands = makeCommands(env, ctx, io, actor, email, { readTextFile, metrics: opts?.metrics, alertHistory: opts?.alertHistory });
     const run = commands[command];
     if (!run) return { ok: false, output: `Commands: ${Object.keys(commands).join(', ')}`, error: `unknown command ${command}` };
 

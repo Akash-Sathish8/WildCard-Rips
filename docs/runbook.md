@@ -144,6 +144,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   Each minute logs a `[metrics]` line. `LOG_LEVEL` is `warn`, so failures show and routine lines don't.
   The Worker's own refusals never reach the API: an `[edge]` line per isolate per minute counts its 429s
   (by limit: email, catalog, general) and its `BUSY` 503s (reason `edge`). Add them up across isolates.
+- **Launch snapshot:** `ops launch` (`--json` for scripts; `--with-demo` to include demo accounts) — deposits today/pending/failed, first-time and repeat depositors, withdrawals waiting, open sold-out/stale wins, API errors/p95, and alerts today.
 - **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
   `ops stats 1`, `ops ship:list`.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project

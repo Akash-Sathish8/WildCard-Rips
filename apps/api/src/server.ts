@@ -1,6 +1,6 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { buildApp } from './app';
-import { googleAudiences, list, loadEnv } from './env';
+import { devCodes, googleAudiences, list, loadEnv } from './env';
 import { appleTokenClient, jwtIdentityVerifier } from './identity';
 import {
   cloudflareClientIp,
@@ -101,7 +101,7 @@ const app = await buildApp({
       : null,
   appleWebClientId: env.APPLE_WEB_CLIENT_ID,
   sessionSecret: env.SESSION_SECRET,
-  exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
+  exposeDevCodes: devCodes(env),
   whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRET),
   whopAccountId: whop?.accountId,
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,

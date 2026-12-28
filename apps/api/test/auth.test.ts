@@ -12,6 +12,7 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type Alert, type CoreContext } from '@rip/core';
 import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
 import { buildApp } from '../src/app';
+import { devCodes } from '../src/env';
 import { headerGeoProvider, fakePayments, rateLimitIp, type AccountNotice } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';
@@ -927,5 +928,60 @@ describe('An Apple or Google ID token signs in once', () => {
     const left = (await handle.runtime.sql<Array<{ token_hash: string }>>`SELECT token_hash FROM used_identity_tokens WHERE token_hash IN ('long-gone', 'just-expired')`).map((r) => r.token_hash);
     expect(left).toEqual(['just-expired']);
     expect((await post('/auth/google', live)).statusCode).toBe(401);
+  });
+});
+
+// A deployed test copy (soak) runs console email outside production, and anyone can reach it.
+describe('sign-in codes in the response', () => {
+  const OPS = 'o'.repeat(40);
+  const base = { NODE_ENV: 'development', EMAIL_PROVIDER: 'console', DATABASE_URL: 'postgres://localhost:5432/rip_dev', OPS_SECRET: undefined } as const;
+  const deployed = { ...base, DATABASE_URL: 'postgres://u:p@ep-soak.us-east-2.aws.neon.tech/soak?sslmode=require' };
+
+  it('are for a local copy; a deployed one gives them to its OPS_SECRET only, and to nobody without one', () => {
+    expect(devCodes(base)).toBe(true);
+    expect(devCodes({ ...base, NODE_ENV: 'test', DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/rip_test_1' })).toBe(true);
+    expect(devCodes(deployed)).toBe(false);
+    expect(devCodes({ ...deployed, OPS_SECRET: OPS })).toEqual({ secret: OPS });
+    expect(devCodes({ ...base, OPS_SECRET: OPS, NODE_ENV: 'production' })).toBe(false);
+    expect(devCodes({ ...base, OPS_SECRET: OPS, EMAIL_PROVIDER: 'resend' })).toBe(false);
+  });
+
+  it('a deployed copy answers a stranger without the code, and the load scripts with it', async () => {
+    const soak = await buildApp({
+      ctx,
+      geo: headerGeoProvider,
+      payments: fakePayments,
+      email: { name: 'test', async sendLoginCode() {}, async sendPasswordResetCode() {} },
+      identity: ids.verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: devCodes({ ...deployed, OPS_SECRET: OPS }),
+      clientIp: testIp,
+      emailAuthPerIp: 1000,
+      logger: false,
+    });
+    try {
+      const email = `${randomUUID()}@soak.test`;
+      const post = (url: string, payload: object, headers: Record<string, string> = {}) => {
+        clock.now = new Date(clock.now.getTime() + 1000);
+        return soak.inject({ method: 'POST', url, payload, headers: { ...REGION, 'x-test-ip': ip(), ...headers } });
+      };
+      const signIn = (headers?: Record<string, string>) => post('/auth/email/start', { email, password: PASSWORD }, headers);
+
+      for (const headers of [undefined, { 'x-ops-secret': 'o'.repeat(39) }, { 'x-ops-secret': 'p'.repeat(40) }]) {
+        const res = await signIn(headers);
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual({ ok: true });
+      }
+      const trusted = await signIn({ 'x-ops-secret': OPS });
+      expect(trusted.json().devCode).toMatch(/^\d{6}$/);
+      const verified = await post('/auth/email/verify', { email, code: trusted.json().devCode, password: PASSWORD });
+      expect(verified.statusCode).toBe(200);
+
+      // The account exists now, so a reset issues a code: the same rule.
+      expect((await post('/auth/password/reset/start', { email })).json()).toEqual({ ok: true });
+      expect((await post('/auth/password/reset/start', { email }, { 'x-ops-secret': OPS })).json().devCode).toMatch(/^\d{8}$/);
+    } finally {
+      await soak.close();
+    }
   });
 });

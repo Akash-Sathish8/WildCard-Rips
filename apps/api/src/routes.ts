@@ -421,12 +421,19 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     },
   );
 
+  /**
+   * `creator` on the three calls that can create an account: the tag of the creator's link the
+   * visitor arrived by. It is stored only when the call creates the account (`creatorTag`), and a
+   * missing or malformed one is ignored, so it can never refuse a sign-in.
+   */
+  const Creator = z.unknown().optional();
+
   app.post(
     '/auth/email/verify',
     {
       // `password`: the one typed with the code's request. Apps from before it was sent leave it out.
       schema: {
-        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(1).max(PASSWORD_MAX).optional() }),
+        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(1).max(PASSWORD_MAX).optional(), creator: Creator }),
       },
     },
     async (req, reply) => {
@@ -434,7 +441,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       const { token, user } = await verifyEmailLogin(
         ctx,
         deps.sessionSecret,
-        { email: req.body.email, code: req.body.code, password: req.body.password, ...sessionMeta(req) },
+        { email: req.body.email, code: req.body.code, password: req.body.password, creator: req.body.creator, ...sessionMeta(req) },
         signup,
       );
       return issueSession(req, reply, token, user);
@@ -495,6 +502,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           authorizationCode: z.string().min(1).max(2048).optional(),
           /** Web only: the redirect URI the sign-in was started with (Apple's code exchange checks it). */
           redirectUri: z.string().url().max(512).optional(),
+          creator: Creator,
         }),
       },
     },
@@ -502,7 +510,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       await socialPerIp(req);
       const identity = await deps.identity.verifyApple(req.body.identityToken, req.body.rawNonce);
       const displayName = [req.body.firstName, req.body.lastName].filter(Boolean).join(' ') || null;
-      const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName }, signup);
+      const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName, creator: req.body.creator }, signup);
       // Keep a refresh token so access can be revoked at Apple if the account is deleted.
       // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
       if (req.body.authorizationCode && deps.appleTokens) {
@@ -528,11 +536,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   const RawNonce = z.string().min(16).max(128);
 
-  app.post('/auth/google', { schema: { body: z.object({ idToken: z.string().min(1).max(8192), rawNonce: RawNonce }) } }, async (req, reply) => {
+  app.post('/auth/google', { schema: { body: z.object({ idToken: z.string().min(1).max(8192), rawNonce: RawNonce, creator: Creator }) } }, async (req, reply) => {
     await socialPerIp(req);
     const identity = await deps.identity.verifyGoogle(req.body.idToken, req.body.rawNonce);
     const displayName = [identity.givenName, identity.familyName].filter(Boolean).join(' ') || null;
-    const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName }, signup);
+    const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName, creator: req.body.creator }, signup);
     return issueSession(req, reply, token, user);
   });
 

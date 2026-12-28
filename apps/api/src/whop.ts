@@ -358,6 +358,10 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
     async paymentRefundedCents(paymentId) {
       return refundedCentsOf(await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`));
     },
+    async paymentChargedCents(paymentId) {
+      const cents = centsFromDecimal((await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`)).total?.amount);
+      return cents === null || cents <= 0n ? null : cents;
+    },
     async paymentRefunds(paymentId) {
       const payment = await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`);
       // Whop lists refunds by when they were made: none of this payment's is older than the payment.

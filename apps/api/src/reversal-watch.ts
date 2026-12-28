@@ -102,8 +102,8 @@ export async function applyMissedReversals(ctx: CoreContext, payments: PaymentsP
     try {
       applied =
         r.kind === 'refund'
-          ? await applyWhopRefund(ctx, log, { refundId: r.id, paymentId: r.paymentId, amountCents: r.amountCents })
-          : await applyWhopDispute(ctx, { disputeId: r.id, paymentId: r.paymentId, amountCents: r.amountCents });
+          ? await applyWhopRefund(ctx, payments, log, { refundId: r.id, paymentId: r.paymentId, amountCents: r.amountCents })
+          : await applyWhopDispute(ctx, payments, { disputeId: r.id, paymentId: r.paymentId, amountCents: r.amountCents });
     } catch (err) {
       result.unresolved++;
       // Tried again next tick; ops hear now, and every six hours while it keeps failing.

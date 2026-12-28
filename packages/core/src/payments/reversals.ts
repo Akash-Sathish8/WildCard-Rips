@@ -170,6 +170,20 @@ export async function settleDepositNetOfRefunds(
   return out;
 }
 
+/**
+ * What a refund or dispute of `amountCents` of a charge takes off its deposit. The deposit is the
+ * price before tax and the charge is the price plus the sales tax on top (which was never
+ * balance), so a refund of part of the charge is for the same part of the deposit: $53.50 back of
+ * a $107.00 charge for a $100.00 deposit takes $50.00, not $53.50. Rounded up to the cent, each
+ * refund on its own (the same from the webhook, the watch and the credit, in any order), so refunds
+ * that add up to the whole charge take the whole deposit: the user never holds what the processor
+ * gave back. A charge with no tax on top (or none known) takes the amount as it is.
+ */
+export function depositShareOfCharge(amountCents: Cents, depositCents: Cents, chargedCents: Cents): Cents {
+  if (amountCents <= 0n || chargedCents <= depositCents) return amountCents;
+  return (amountCents * depositCents + chargedCents - 1n) / chargedCents;
+}
+
 /** What is taken back off a deposit now: every reversal of it, less every restore. */
 async function reversedSoFar(tx: Tx, depositId: string): Promise<Cents> {
   const [row] = await tx.execute<{ reversed: string; restored: string }>(

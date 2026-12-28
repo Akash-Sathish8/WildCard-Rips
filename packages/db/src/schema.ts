@@ -75,6 +75,11 @@ export const users = pgTable('users', {
   /** ISO 3166-2 region seen at signup, e.g. "US-NC". */
   signupRegion: text('signup_region'),
   /**
+   * The creator whose link the player signed up from (`creatorTag` in auth.ts), null when there was
+   * none. Written once, by the insert that creates the account, and never changed afterwards.
+   */
+  signupCreator: text('signup_creator'),
+  /**
    * The state the user says they live in ("NC"), declared at sign-up. Joins the IP region in
    * every region check until a full address is on file (then the address's state is used).
    */

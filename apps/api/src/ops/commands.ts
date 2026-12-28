@@ -4,7 +4,8 @@
  *   pnpm --filter @rip/api ops <command> [args]   (prod: with OPS_URL + OPS_SECRET set, runs in the API)
  *
  *   launch [--with-demo] [--json]             launch-day snapshot: deposits, first-time and repeat depositors,
- *                                             withdrawals waiting, sold-out wins, API errors/p95, and alerts today
+ *                                             withdrawals waiting, sold-out wins, sign-ups, first deposits and rips
+ *                                             per creator link, API errors/p95, and alerts today
  *   stats [days=7] [--with-demo]              the money: GMV (every pack opened, at its price), deposits, sell-backs,
  *                                             withdrawals and what the house kept, for today, the last <days> and all time.
  *                                             Demo accounts (play money) are left out unless --with-demo
@@ -919,7 +920,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const whop = whopConfigFromEnv(env);
       if (!whop) throw new Error('Whop is not configured (WHOP_API_KEY)');
       const r = await creditPaymentByHand(ctx, whopPayments(whop), opsLog, await adminActor(), args[0]!);
-      io.out(r.outcome === 'already' ? `Deposit ${r.depositId} was already credited with ${args[0]} (${usd(r.amountCents)}): nothing done.` : r.refundedCents > 0n ? `Deposit ${r.depositId} credited: Whop shows ${usd(r.refundedCents)} of the ${usd(r.amountCents)} payment refunded, so ${usd(r.amountCents - r.refundedCents)} is in the player's balance and they are on a payments hold (user:release when it's fine).` : `Deposit ${r.depositId} credited: ${usd(r.amountCents)} in the player's balance.`);
+      io.out(r.outcome === 'already' ? `Deposit ${r.depositId} was already credited with ${args[0]} (${usd(r.amountCents)}): nothing done.` : r.refundedCents > 0n ? `Deposit ${r.depositId} credited: Whop shows refunds that take ${usd(r.refundedCents)} of the ${usd(r.amountCents)} price before tax, so ${usd(r.amountCents - r.refundedCents)} is in the player's balance and they are on a payments hold (user:release when it's fine).` : `Deposit ${r.depositId} credited: ${usd(r.amountCents)} in the player's balance.`);
     },
 
     async 'deposit:restore'(args) {

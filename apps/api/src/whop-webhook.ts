@@ -2,7 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { reverseDeposit, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
-import { creditDepositPayment, isOwnRefund } from './deposit-credit';
+import { SHARE_ROUNDING_SLACK_CENTS, creditDepositPayment, depositShares, isOwnRefund } from './deposit-credit';
 import { centsFromDecimal, payoutWithdrawalId, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
 import { applyPayoutState } from './payout-watch';
 import { recordKycResult, type KycProvider } from './kyc';
@@ -125,7 +125,7 @@ export async function handleWhopEvent(
   if (type === 'refund.created' || type === 'refund.updated') {
     if (d.status && d.status !== 'succeeded') return;
     // Newer API versions send payment_id; webhooks made in the dashboard (older shape) nest it as payment.id.
-    await applyWhopRefund(ctx, log, { refundId: d.id ?? null, paymentId: d.payment_id ?? d.payment?.id ?? null, amountCents: centsOf(d.amount) });
+    await applyWhopRefund(ctx, payments, log, { refundId: d.id ?? null, paymentId: d.payment_id ?? d.payment?.id ?? null, amountCents: centsOf(d.amount) });
     return;
   }
 
@@ -133,7 +133,7 @@ export async function handleWhopEvent(
   const disputedPayment = d.payment?.id ?? d.payment_id ?? null;
 
   if (type === 'dispute.created') {
-    await applyWhopDispute(ctx, { disputeId: d.id ?? null, paymentId: disputedPayment, amountCents: centsOf(d.amount) });
+    await applyWhopDispute(ctx, payments, { disputeId: d.id ?? null, paymentId: disputedPayment, amountCents: centsOf(d.amount) });
     return;
   }
 
@@ -188,9 +188,13 @@ export type ReversalOutcome = { outcome: 'reversed' | 'replayed' | 'nothing_left
  * never came, the jobs tick (reversal-watch.ts). Each refund is its own reversal (a partial refund,
  * then another, then a chargeback of the rest), keyed by the refund's id: applying it twice from
  * either place takes nothing twice.
+ *
+ * Whop's amount is of the whole charge, sales tax included, and the deposit is the price before
+ * tax: the refund takes its part of the deposit (depositShares). Until 2026-12-28 it took Whop's
+ * amount as it was, so a partial refund took the tax off the player's balance too.
  */
-export async function applyWhopRefund(ctx: CoreContext, log: FastifyBaseLogger, r: { refundId: string | null; paymentId: string | null; amountCents: bigint | null }): Promise<ReversalOutcome> {
-  const { refundId, paymentId, amountCents: refunded } = r;
+export async function applyWhopRefund(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, r: { refundId: string | null; paymentId: string | null; amountCents: bigint | null }): Promise<ReversalOutcome> {
+  const { refundId, paymentId } = r;
   const dep = await depositByPayment(ctx, paymentId);
   if (!dep || dep.status !== 'succeeded') {
     if (!(await isOwnRefund(ctx, 'whop', [refundId, paymentId]))) {
@@ -209,16 +213,19 @@ export async function applyWhopRefund(ctx: CoreContext, log: FastifyBaseLogger, 
     log.info({ refundId, depositId: dep.id }, 'whop refund we sent ourselves');
     return { outcome: 'own', depositId: dep.id, reversal: null };
   }
+  const refunded = r.amountCents === null ? null : (await depositShares(payments, dep, paymentId!))(r.amountCents);
   const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop refund', { amountCents: refunded ?? undefined, eventKey: refundId ?? undefined });
   // A refund on money a chargeback already took back: the player may get it twice.
   const overlap = (refunded ?? 0n) - rev.amountCents;
   const sameEventAgain = rev.replayed && rev.amountCents > 0n;
-  if (!sameEventAgain && (rev.amountCents === 0n || overlap > 0n)) {
+  // A cent or so over what is left, on an amount that was scaled, is the rounding of its share.
+  const slack = refunded !== r.amountCents ? SHARE_ROUNDING_SLACK_CENTS : 0n;
+  if (!sameEventAgain && (rev.amountCents === 0n || overlap > slack)) {
     await ctx.alerts.send({
       severity: 'critical',
       code: 'CHARGEBACK_OPENED',
-      message: `Whop: a ${refunded === null ? '' : `${usd(refunded)} `}refund on a payment for a ${usd(dep.amountCents)} deposit that was already taken back${rev.amountCents === 0n ? ' in full' : ` except ${usd(rev.amountCents)}`} (a dispute?). The money may go out twice: check the dispute and the refund in the Whop dashboard.`,
-      data: { refundId, paymentId, depositId: dep.id, refundedCents: refunded?.toString() ?? null, reversedCents: rev.amountCents.toString() },
+      message: `Whop: a ${r.amountCents === null ? '' : `${usd(r.amountCents)} `}refund on a payment for a ${usd(dep.amountCents)} deposit that was already taken back${rev.amountCents === 0n ? ' in full' : ` except ${usd(rev.amountCents)}`} (a dispute?). The money may go out twice: check the dispute and the refund in the Whop dashboard.`,
+      data: { refundId, paymentId, depositId: dep.id, refundedCents: r.amountCents?.toString() ?? null, depositShareCents: refunded?.toString() ?? null, reversedCents: rev.amountCents.toString() },
     });
   }
   return { outcome: sameEventAgain ? 'replayed' : rev.amountCents === 0n ? 'nothing_left' : 'reversed', depositId: dep.id, reversal: rev };
@@ -228,11 +235,12 @@ export async function applyWhopRefund(ctx: CoreContext, log: FastifyBaseLogger, 
  * A chargeback opened on a payment, applied to its deposit, from the `dispute.created` webhook or,
  * when that never came, the jobs tick (reversal-watch.ts). Keyed by the dispute's id, as refunds are.
  */
-export async function applyWhopDispute(ctx: CoreContext, r: { disputeId: string | null; paymentId: string | null; amountCents: bigint | null }): Promise<ReversalOutcome> {
+export async function applyWhopDispute(ctx: CoreContext, payments: PaymentsProvider, r: { disputeId: string | null; paymentId: string | null; amountCents: bigint | null }): Promise<ReversalOutcome> {
   const { disputeId, paymentId } = r;
   const dep = await depositByPayment(ctx, paymentId);
   if (dep?.status === 'succeeded') {
-    const disputed = r.amountCents ?? dep.amountCents;
+    // Whop's amount is of the whole charge, tax included: the dispute is for its part of the deposit.
+    const disputed = r.amountCents === null ? dep.amountCents : (await depositShares(payments, dep, paymentId!))(r.amountCents);
     // Without an amount from Whop the dispute is for the whole deposit, and is recorded as that.
     const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: disputed, eventKey: disputeId ?? undefined });
     // Part or all of it refunded already: the player owes nothing more for that part, but the bank
@@ -240,7 +248,8 @@ export async function applyWhopDispute(ctx: CoreContext, r: { disputeId: string 
     // reads back what it took (replayed, not nothing): quiet.
     const alreadyBack = disputed - rev.amountCents;
     const sameEventAgain = rev.replayed && rev.amountCents > 0n;
-    if (alreadyBack > 0n && !sameEventAgain) {
+    const slack = r.amountCents !== null && disputed !== r.amountCents ? SHARE_ROUNDING_SLACK_CENTS : 0n;
+    if (alreadyBack > slack && !sameEventAgain) {
       await ctx.alerts.send({
         severity: 'critical',
         code: 'CHARGEBACK_OPENED',

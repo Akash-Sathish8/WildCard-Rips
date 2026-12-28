@@ -61,6 +61,12 @@ export interface PaymentsProvider {
    */
   paymentRefunds?(providerRef: string): Promise<PaymentRefund[]>;
   /**
+   * The whole charge of this payment, in cents: the deposit's price plus any sales tax on top.
+   * Refunds and disputes are amounts of it, not of the deposit (depositShareOfCharge). Null when
+   * the processor doesn't say. A processor that adds nothing on top leaves this out.
+   */
+  paymentChargedCents?(providerRef: string): Promise<Cents | null>;
+  /**
    * A wallet sheet in the app (Apple Pay): price the deposit with any sales tax for the payer's
    * address, so the sheet shows exactly what is charged.
    */

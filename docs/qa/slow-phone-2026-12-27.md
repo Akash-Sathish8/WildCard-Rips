@@ -6,8 +6,8 @@ There is no graphics card here, so the processor paints everything: worse than a
 
 | | Before | Now | Budget (fails the test) |
 |---|---|---|---|
-| Packs page, tap to tappable pack | 2.7 s, 296 KB | same | 5 s, 340 KB |
-| Pack link, tap to tappable | 2.6 s, 310 KB | same | 5 s, 355 KB |
+| Packs page, tap to tappable pack | 2.7 s, 296 KB (433 KB for the whole visit) | same | 5 s, 450 KB for the visit |
+| Pack link, tap to tappable | 2.6 s, 310 KB (429 KB for the whole visit) | same | 5 s, 450 KB for the visit |
 | First paint | 0.9 s (pack link 1.2 s) | same | |
 | Layout shift | 0 | 0 | 0.05 |
 | The opening, first rip | 21 fps | 27 fps | |
@@ -20,4 +20,5 @@ code was a tenth. **The fix.** A phone that falls behind now gets 1.25 pixels to
 starts that way. Side by side the two look almost the same. Phones that keep up are untouched.
 
 The budgets are `apps/web/e2e/budget.spec.ts` (Chromium phone, in the normal e2e run). The time and frame limits are loose
-because GitHub's machines vary; downloads, sharpness and memory are the strict ones.
+because GitHub's machines vary; downloads, painted pixels and memory are the strict ones. Downloads are counted for the whole visit: counted up to
+the first tap, a slower machine counted more.

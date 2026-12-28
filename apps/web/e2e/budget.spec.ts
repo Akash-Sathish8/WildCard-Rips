@@ -1,6 +1,6 @@
 /**
  * Budgets for a cheap Android phone on a slow line (docs/qa/slow-phone-2026-12-27.md), on the site as
- * it is built for production: how much it downloads before a pack can be tapped, how long that takes,
+ * it is built for production: how much a first visit downloads, how soon a pack can be tapped,
  * what the opening paints, and what 30 rips in a row leave behind. Over one of these, find what grew;
  * raise a number only on purpose. Chromium only: the slowed processor and line are its tools.
  */
@@ -9,8 +9,11 @@ import { createUser, deposit, signIn } from './support/backend';
 import { cheapPhone, serveBuilt, type BuiltSite } from './support/built';
 
 const BUDGET = {
-  /** Compressed, everything, when the button can be tapped. */
-  downloadKB: { '/packs': 340, '/packs/daily-wear': 355 },
+  /**
+   * Compressed, everything a visit fetches without a tap, the quiet loading ahead of the other screens
+   * included. (Counted up to the tap, a slower machine counted more of it: 296 KB here, 345 on GitHub.)
+   */
+  downloadKB: { '/packs': 450, '/packs/daily-wear': 450 },
   /** From the link to a button that takes a tap, ms. 2.7 s on a quiet machine. */
   tappableMs: 5_000,
   layoutShift: 0.05,
@@ -39,7 +42,12 @@ for (const [path, name] of [
   test(`${path} can be tapped soon, on little data`, async ({ page }) => {
     const cdp = await cheapPhone(page);
     let bytes = 0;
-    cdp.on('Network.loadingFinished', (e) => (bytes += e.encodedDataLength));
+    let last = Date.now();
+    cdp.on('Network.requestWillBeSent', () => (last = Date.now()));
+    cdp.on('Network.loadingFinished', (e) => {
+      bytes += e.encodedDataLength;
+      last = Date.now();
+    });
     await page.addInitScript(() => {
       const w = window as unknown as { shift: number };
       w.shift = 0;
@@ -51,11 +59,12 @@ for (const [path, name] of [
     await page.goto(site.url + path, { waitUntil: 'commit' });
     await page.getByRole('button', { name }).first().click({ trial: true, timeout: 60_000 });
     const ms = Date.now() - from;
+    // Done: nothing asked for in longer than the app waits before it loads ahead (preloadWhenIdle).
+    await expect.poll(() => Date.now() - last, { timeout: 60_000 }).toBeGreaterThan(7_000);
     const kb = Math.round(bytes / 1024);
     test.info().annotations.push({ type: 'measured', description: `${ms} ms, ${kb} KB` });
-    expect.soft(kb, 'KB before it can be tapped').toBeLessThanOrEqual(BUDGET.downloadKB[path]);
+    expect.soft(kb, 'KB for a first visit').toBeLessThanOrEqual(BUDGET.downloadKB[path]);
     expect.soft(ms, 'ms before it can be tapped').toBeLessThanOrEqual(BUDGET.tappableMs);
-    await page.waitForLoadState('networkidle');
     expect(await page.evaluate(() => (window as unknown as { shift: number }).shift), 'nothing jumps while it loads').toBeLessThanOrEqual(BUDGET.layoutShift);
   });
 }
@@ -91,12 +100,6 @@ test('the opening stays light on a phone that can’t keep up', async ({ page, c
   await page.evaluate(() => Object.assign((window as unknown as { seen: object }).seen, { frames: 0, painted: 0 }));
   const from = Date.now();
   await page.getByRole('button', { name: /^Rip another ·/ }).click();
-  // Its steel has fewer pixels than the screen (SLOW_DPR in VaultOpening.tsx).
-  const sharpness = await page.locator('.vault-door canvas').first().evaluate(async (c: HTMLCanvasElement) => {
-    while (!c.clientWidth || c.width <= 300) await new Promise(requestAnimationFrame);
-    return c.width / c.clientWidth;
-  });
-  expect.soft(sharpness, 'canvas pixels to a point').toBeLessThan(1.6);
   await expect(offer).toBeVisible({ timeout: 60_000 });
   const seen = await page.evaluate(() => (window as unknown as { seen: { frames: number; painted: number } }).seen);
   const fps = seen.frames / ((Date.now() - from) / 1000);

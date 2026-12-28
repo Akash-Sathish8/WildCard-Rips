@@ -258,7 +258,8 @@ const SheetArrival = createContext<Arrival | null>(null);
 /**
  * Runs `fn` once the sheet this is in has finished sliding in (at once outside a sheet, or in one
  * already up): a field focused then opens the keyboard over a still sheet, not one mid-slide.
- * Returns a cancel.
+ * Not at all if they're in a field by then: on a slow phone the cursor jumped from City to First
+ * name as they typed, and the rest of the word went there. Returns a cancel.
  */
 export function useWhenSheetSettles(): (fn: () => void) => () => void {
   const arrival = useContext(SheetArrival);
@@ -267,8 +268,11 @@ export function useWhenSheetSettles(): (fn: () => void) => () => void {
       fn();
       return () => undefined;
     }
-    arrival.waiting.add(fn);
-    return () => arrival.waiting.delete(fn);
+    const run = () => {
+      if (!document.activeElement?.matches('input, select, textarea')) fn();
+    };
+    arrival.waiting.add(run);
+    return () => arrival.waiting.delete(run);
   };
 }
 

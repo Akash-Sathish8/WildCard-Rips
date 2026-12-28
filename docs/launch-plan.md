@@ -158,7 +158,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **M15 (P2) Record declined payments** (`payment_declines` is never written).
 - [ ] **M16 (P2) A partial refund takes back the right amount** (today it includes tax).
 - [ ] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments.
-- [ ] **M18 (P2) GET /wallet stops waiting on Whop** (20s timeouts): serve from our DB, refresh in the
+- [x] **M18 (P2) GET /wallet stops waiting on Whop** *(2026-12-27: its two Whop reads, the pending ID check and whether Plaid is offered, get 1 second between them; past that the wallet answers from our database (`pending`, bank only) and Whop's answer is recorded when it comes, so the next read has it. The saved bank already came from our database. `own-payouts.test.ts`, "GET /wallet does not wait for Whop".)* (20s timeouts): serve from our DB, refresh in the
   background.
 - [ ] **M19 (P2) Sell-back is booked as revenue, not inventory**, so the books show the house edge.
 - [ ] **M20 (P2) Demo money is blocked in `packages/core`**, not only in the routes.

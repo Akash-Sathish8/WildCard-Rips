@@ -686,7 +686,8 @@
   --panel-safe: 0px;
   left: auto;
   top: 0;
-  width: 420px;
+  /* RipStage's dockWidth(). */
+  width: min(420px, 54vw);
   max-height: none;
   animation-name: rip-dock;
 }
@@ -716,15 +717,56 @@
 /*
  * A phone on its side: the docked panel is shorter than its contents. The whole panel scrolls
  * instead of squeezing the details (the bottle's name) into a 21px strip (sizes-11), and the
- * pack's name gives its room to the bottle's.
+ * pack's name gives its room to the bottle's. The balance stands over the vault, not the panel,
+ * and everything is a size smaller, so the name and all three choices fit without scrolling.
  */
 @media (max-height: 520px) {
+  .rip-docked .rip-top {
+    right: min(420px, 54vw);
+  }
   .rip-wide .decision {
     justify-content: flex-start;
-    gap: 14px;
+    gap: 8px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-top: calc(56px + var(--safe-top));
+    padding: calc(10px + var(--safe-top)) 16px calc(10px + var(--safe-bottom));
+  }
+  .rip-wide .decision-header {
+    gap: 6px;
+  }
+  .rip-wide .decision-name {
+    gap: 1px;
+  }
+  .rip-wide .decision-title {
+    font-size: var(--text-title3);
+    -webkit-line-clamp: 1;
+  }
+  .rip-wide .decision-stamp {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+  .rip-wide .decision-value {
+    padding: 7px 14px;
+  }
+  .rip-wide .decision-amount {
+    font-size: var(--text-title3);
+  }
+  .rip-wide .decision-delta {
+    padding: 2px 8px;
+    font-size: var(--text-footnote);
+  }
+  .rip-wide .decision-choices {
+    gap: 8px;
+  }
+  .rip-wide .sell {
+    min-height: 52px;
+  }
+  .rip-wide .outcome {
+    gap: 8px;
+  }
+  .rip-wide .outcome-card {
+    padding: 8px 14px;
   }
   .rip-wide .decision-scroll {
     flex: none;

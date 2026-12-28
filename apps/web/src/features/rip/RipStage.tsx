@@ -5,7 +5,7 @@
  * (Sell / Keep / Ship), then Done or "Rip another". Selling sends the bottle up to the balance;
  * keeping (or shipping) drops it away.
  *
- * Phones: the vault fills the screen and the panel rises from the bottom. From 768px: the stage
+ * Phones: the vault fills the screen and the panel rises from the bottom. From 768px, or on its side: the stage
  * fills the viewport keeping the vault's aspect, the panel docked on the right. Keyboard: Space
  * holds the door and lets it go, Enter skips; S, K, P sell, keep, ship; Esc closes.
  */
@@ -60,6 +60,13 @@ const TOP_BAR = 52;
 // pull's name off under the value.
 /** Width of the panel docked on the right on wide screens (rip.css). */
 const DOCK = 420;
+/**
+ * The panel beside the stage: wide screens, and any phone on its side (under it, there is no height for the
+ * name or the choices). 560px: an upright phone with its keyboard up also counts as landscape.
+ */
+const BESIDE = '(min-width: 768px), (orientation: landscape) and (max-height: 520px) and (min-width: 560px)';
+/** rip.css: the panel's width, half and a bit on a small phone. */
+const dockWidth = () => Math.min(DOCK, window.innerWidth * 0.54);
 
 /** Development only: DEMO_RIP_STAGE's sold / vaulted (pick that action once the panel is up). */
 const DEMO_STAGE = import.meta.env.DEV ? new URLSearchParams(location.search).get('stage') : null;
@@ -88,7 +95,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const [pack] = useState(() => packProp);
   const [volatility] = useState(() => volatilityProp);
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
-  const wide = useMedia('(min-width: 768px)');
+  const wide = useMedia(BESIDE);
   /** The pack's vault (finish ids steel, bronze, gold, obsidian): Deuce, Jack, King, Ace. */
   const finish = vaultFinishFor(pack);
   // A For Her pack: the same dark stage, lit in the vanity's colours.
@@ -162,7 +169,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       const h = el.offsetHeight;
       const delta = h - last;
       last = h;
-      if (Math.abs(delta) < 2 || reduced || matchMedia('(min-width: 768px)').matches) return;
+      if (Math.abs(delta) < 2 || reduced || matchMedia(BESIDE).matches) return;
       if (el.getAnimations().some((a) => a.playState === 'running')) return;
       el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], curveTiming(Motion.sheet()));
     };
@@ -368,7 +375,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
           finish={finish}
           light={vanity ? 'vanity' : 'kit'}
           failed={error !== null}
-          reserved={{ top: TOP_BAR, bottom: showPanel && !wide ? panelHeight : 0, right: showPanel && wide ? DOCK : 0 }}
+          reserved={{ top: TOP_BAR, bottom: showPanel && !wide ? panelHeight : 0, right: showPanel && wide ? dockWidth() : 0 }}
           exit={exit}
           exitTo={pillAt}
           onArrive={caught}

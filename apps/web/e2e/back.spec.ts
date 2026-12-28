@@ -69,3 +69,28 @@ for (const wait of [0, 150, 250])
     expect(path(page)).toBe('/packs');
     await expect(stage).toHaveCount(0);
   });
+
+// Closing a sheet takes its entry off the history a moment later, longer on a slow phone. A sheet opened
+// inside that moment was closed again by that late step back, so the tap seemed to do nothing (2026-12-28).
+test('a sheet opened right after another is closed stays open, and Back still closes it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const go = history.go.bind(history);
+    history.go = (n) => void setTimeout(() => go(n), 400);
+  });
+  await page.goto('/wallet');
+  const addFunds = page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Add funds' });
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await addFunds.click();
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await addFunds.click();
+  // Past the late step back, and the sheet's own way out.
+  await page.waitForTimeout(1_200);
+  await expect(sheet).toBeVisible();
+
+  await page.goBack();
+  await expect(sheet).toBeHidden();
+  expect(path(page)).toBe('/wallet');
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/packs');
+});

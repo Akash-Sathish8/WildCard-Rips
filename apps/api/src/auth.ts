@@ -42,6 +42,10 @@ const FAILURE_WINDOW_MS = 24 * 60 * 60_000;
  */
 const WRONG_PASSWORD = '!wrong-password';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
+/** A session in use is pushed out to a full SESSION_TTL_MS again, at most once in this long (one write a day, not one a request). */
+export const SESSION_RENEW_AFTER_MS = 24 * 60 * 60_000;
+/** However much it is used, a session ends this long after its sign-in. */
+export const SESSION_MAX_AGE_MS = 90 * 24 * 60 * 60_000;
 /** NIST 800-63B: at least 8 characters, no composition rules. */
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
@@ -691,23 +695,44 @@ export interface SessionUser {
   user: UserRow;
   /** When this session was opened (sign-in time), for actions that need a recent sign-in. */
   signedInAt: Date;
+  /** This request pushed the session's expiry out. */
+  renewed: boolean;
 }
 
+/**
+ * The signed-in user for a token, or null. A session used after SESSION_RENEW_AFTER_MS of its
+ * last extension gets a full SESSION_TTL_MS from now (never past SESSION_MAX_AGE_MS from sign-in);
+ * `renewed` tells the caller to send the browser its cookie again. Sign-in time never moves, so
+ * actions that need a recent sign-in still do.
+ */
 export async function sessionForToken(db: Db, token: string, now: Date): Promise<SessionUser | null> {
+  const tokenHash = hashToken(token);
   const [row] = await db
-    .select({ user: schema.users, signedInAt: schema.sessions.createdAt })
+    .select({ user: schema.users, signedInAt: schema.sessions.createdAt, expiresAt: schema.sessions.expiresAt })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
     .where(
       and(
-        eq(schema.sessions.tokenHash, hashToken(token)),
+        eq(schema.sessions.tokenHash, tokenHash),
         isNull(schema.sessions.revokedAt),
         gt(schema.sessions.expiresAt, now),
         isNull(schema.users.deletedAt),
         isNull(schema.users.blockedAt),
       ),
     );
-  return row ?? null;
+  if (!row) return null;
+  const expiresAt = new Date(Math.min(now.getTime() + SESSION_TTL_MS, row.signedInAt.getTime() + SESSION_MAX_AGE_MS));
+  let renewed = false;
+  if (expiresAt.getTime() - row.expiresAt.getTime() >= SESSION_RENEW_AFTER_MS) {
+    // Only a session still live and not already pushed further: a logout or a parallel request wins.
+    const updated = await db
+      .update(schema.sessions)
+      .set({ expiresAt, lastSeenAt: now })
+      .where(and(eq(schema.sessions.tokenHash, tokenHash), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, now), lt(schema.sessions.expiresAt, expiresAt)))
+      .returning({ id: schema.sessions.id });
+    renewed = updated.length > 0;
+  }
+  return { user: row.user, signedInAt: row.signedInAt, renewed };
 }
 
 export async function revokeSession(db: Db, token: string, now: Date): Promise<void> {

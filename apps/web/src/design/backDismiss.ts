@@ -74,34 +74,42 @@ export function useBackDismiss(open: boolean, onBack: () => void): void {
 
   useEffect(() => {
     if (!open) return;
-    // Re-run while still on top (StrictMode): the entry is already there.
-    closing.delete(id);
-    let mine: number;
-    const now = top();
-    const handedOver = [...closing].find(([, idx]) => idx === now.idx);
-    if (now.wcLayer === id && typeof now.idx === 'number') {
-      mine = now.idx;
-    } else if (handedOver && typeof now.idx === 'number') {
-      // A layer closed this turn as this one opened (one sheet giving way to the next): take
-      // over its entry rather than stacking a second one that Back would have to step through.
-      closing.delete(handedOver[0]);
-      mine = now.idx;
-      window.history.replaceState({ ...now, wcLayer: id }, '');
-    } else {
-      mine = (now.idx ?? 0) + 1;
-      window.history.pushState({ ...now, idx: mine, wcLayer: id }, '');
-    }
-
+    let mine: number | null = null;
+    let gone = false;
     const onPop = () => {
       // Back past our entry: close. (Forward, or Back off a layer above us, leaves us in place.)
-      if ((top().idx ?? 0) < mine) onBackRef.current();
+      if (mine !== null && (top().idx ?? 0) < mine) onBackRef.current();
     };
-    window.addEventListener('popstate', onPop);
+    const enter = () => {
+      if (gone) return;
+      // Re-run while still on top (StrictMode): the entry is already there.
+      closing.delete(id);
+      const now = top();
+      const handedOver = [...closing].find(([, idx]) => idx === now.idx);
+      if (now.wcLayer === id && typeof now.idx === 'number') {
+        mine = now.idx;
+      } else if (handedOver && typeof now.idx === 'number') {
+        // A layer closed this turn as this one opened (one sheet giving way to the next): take
+        // over its entry rather than stacking a second one that Back would have to step through.
+        closing.delete(handedOver[0]);
+        mine = now.idx;
+        window.history.replaceState({ ...now, wcLayer: id }, '');
+      } else {
+        mine = (now.idx ?? 0) + 1;
+        window.history.pushState({ ...now, idx: mine, wcLayer: id }, '');
+      }
+      window.addEventListener('popstate', onPop);
+    };
+    // Opened while the last layer's entry is still coming off: that step back would take ours
+    // instead, and close this one as it opens. Wait for it.
+    if (removing) void removing.then(enter);
+    else enter();
     return () => {
+      gone = true;
       window.removeEventListener('popstate', onPop);
       // A caller that navigates as it closes has already pushed (navigation is synchronous), so a
       // higher index is on top and the entry stays: the new page sits on it.
-      if ((top().idx ?? 0) >= mine) scheduleRemoval(id, mine);
+      if (mine !== null && (top().idx ?? 0) >= mine) scheduleRemoval(id, mine);
     };
   }, [open, id]);
 }

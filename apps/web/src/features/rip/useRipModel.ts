@@ -16,7 +16,7 @@ export type Purchase =
 
 export type Decision =
   | { kind: 'none' }
-  | { kind: 'working'; what: 'sell' | 'vault' }
+  | { kind: 'working'; what: 'sell' | 'vault' | 'again' }
   | { kind: 'sold'; amount: Cents }
   | { kind: 'vaulted' }
   | { kind: 'shipped' }

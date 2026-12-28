@@ -107,6 +107,26 @@ export function kitGlow(rank: number, light: StageLight = 'kit'): RGB {
   return rgbOf(rank >= 3 ? '#F2E3C6' : '#E5E7EB');
 }
 
+/**
+ * First Light: the light of the vault's bolts, and what it lends the stage. The rarity's own hue
+ * let down with white, so it reads as coloured light on steel, never as neon.
+ */
+export function boltLight(rank: number): RGB {
+  // A legendary burns gold: Volt let down with white goes olive on black.
+  if (rank >= 4) return rgb(0xffe3a0);
+  const c = vaultLight(rank);
+  const k = 0.24;
+  return [c[0] + (1 - c[0]) * k, c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k];
+}
+/** The stage's own light by hand: the kit's, leaning towards the rarity's (a common stays plain). */
+export function handGlow(rank: number, light: StageLight = 'kit'): RGB {
+  const a = kitGlow(rank, light);
+  if (rank <= 0) return a;
+  const b = boltLight(rank);
+  const k = 0.5;
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
 export const rarityCore = (r: Rarity): RGB => rgbOf(RARITY_HEX[r].core);
 export const rarityHighlight = (r: Rarity): RGB => rgbOf(RARITY_HEX[r].highlight);
 

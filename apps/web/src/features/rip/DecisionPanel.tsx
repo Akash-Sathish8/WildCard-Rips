@@ -33,6 +33,10 @@ export interface DecisionPanelProps {
   onVerify: () => void;
   onShip: () => void;
   onAgain: () => void;
+  /** Keep this one and rip the next, in one tap. Absent when the balance can't pay for it. */
+  onKeepAndAgain?: () => void;
+  /** A repeat: the value starts running as the panel lands. */
+  quick?: boolean;
   /**
    * The balance is under the pack's price: "Rip another" becomes "Pay and rip" (the pack page's own), which adds
    * funds first instead of starting a rip that can only be refused (12 Dec 2026 user test,
@@ -45,6 +49,10 @@ export interface DecisionPanelProps {
   onSignIn?: () => void;
   /** The sell offer's window ran out: the owner fetches the pull so the button shows the new offer. */
   onOfferExpired?: () => void;
+  /** The pack's slug, for the link a shared pull carries. */
+  packSlug?: string;
+  /** The share sheet is up: S, K and P must not act on the pull under it. */
+  onSharing?: (open: boolean) => void;
   reduced: boolean;
   /** The stage's light: the kit's, or a For Her pack's (rose, then champagne). */
   light?: StageLight;
@@ -123,7 +131,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         }
       };
       raf = requestAnimationFrame(tick);
-    }, 360);
+    }, p.quick ? 140 : 360);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -167,6 +175,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
               <CheckShield size={14} />
               <span>Provable Odds</span>
             </button>
+            <SharePullButton pull={pull} slug={p.packSlug} onOpenChange={p.onSharing} iconOnly className="decision-share pressable" />
           </div>
           <div className="decision-name-row">
             <div className="decision-name">
@@ -232,6 +241,11 @@ export function DecisionPanel(p: DecisionPanelProps) {
               <ActionTile icon={<Cabinet size={23} />} title="Keep" detail="Sell back later" shortcut="K" loading={decision.kind === 'working' && decision.what === 'vault'} disabled={working} onClick={p.onVault} />
               <ActionTile icon={<ShippingBox size={21} />} title="Ship it" detail={ships} shortcut="P" disabled={working} onClick={p.onShip} />
             </div>
+            {p.onKeepAndAgain && (
+              <button type="button" className="decision-again pressable" onClick={p.onKeepAndAgain} disabled={working} aria-busy={(decision.kind === 'working' && decision.what === 'again') || undefined}>
+                Rip another, keep this
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -309,7 +323,6 @@ function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail
   return (
     <div className="outcome">
       <div className="outcome-card">
-        <SharePullButton pull={p.pull} iconOnly className="outcome-share" />
         <KitBadge name={p.badge} size={64} className="outcome-badge" />
         <span className="outcome-text">
           <span ref={titleRef} className="outcome-title" tabIndex={-1}>

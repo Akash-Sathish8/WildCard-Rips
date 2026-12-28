@@ -34,6 +34,18 @@ describe('an item on one line', () => {
 });
 
 describe('keepUnits', () => {
+  it('every full title drawn on a screen goes through it', () => {
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (entry.name.endsWith('.tsx') && />\s*\{[\w.]*item\.title\}\s*</.test(readFileSync(path, 'utf8'))) offenders.push(path);
+      }
+    };
+    walk(join(__dirname, '../src'));
+    expect(offenders).toEqual([]);
+  });
   const NB = '\u00a0';
   it('keeps a size with its unit', () => {
     expect(keepUnits('Eau de Parfum · 100 ml')).toBe(`Eau de Parfum · 100${NB}ml`);

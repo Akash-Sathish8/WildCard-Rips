@@ -98,6 +98,19 @@ function pulses(events: [number, number][]): number[] {
   return out;
 }
 
+/**
+ * The pull, in the hand: a shape of its own for every rarity, so it could be told with your eyes
+ * shut. A knock; a knock and its echo; three steps up; one long weight; and for a legendary a
+ * swell with a trail of gold after it.
+ */
+const REVEALS: readonly (readonly [number, number])[][] = [
+  [[0, 22]],
+  [[0, 24], [0.13, 12]],
+  [[0, 14], [0.09, 22], [0.19, 34]],
+  [[0, 90], [0.2, 26], [0.34, 12]],
+  [[0, 240], [0.34, 30], ...Array.from({ length: 9 }, (_, i) => [0.48 + i * 0.085, 9] as const)],
+];
+
 export const Haptics = {
   tap: () => vibrate(8),
   success: () => vibrate([12, 60, 18]),
@@ -115,13 +128,14 @@ export const Haptics = {
   tierStep: (step: number) => vibrate(Math.round(14 + 6 * (Math.min(Math.max(step, 1), 4) - 1))),
   /** The light finding the bottle; on a hit, a trail of lighter beats after it. */
   reveal: (rank: number) => {
-    const events: [number, number][] = [[0, 40]];
-    if (rank >= 2) {
-      const sparkles = 2 + rank * 2;
-      for (let i = 0; i < sparkles; i++) events.push([0.2 + i * 0.075, 8]);
-    }
-    vibrate(pulses(events));
+    vibrate(pulses(REVEALS[Math.min(Math.max(rank, 0), 4)]!.map((e) => [...e])));
   },
+  /** First Light: a pair of the vault's bolts thrown on. Each pair lands heavier. */
+  boltsOn: (pair: number) => vibrate(pulses([[0, 10 + 5 * pair], [0.05, 8]])),
+  /** An epic: the bolts beat, lub-dub. */
+  heartbeat: () => vibrate(pulses([[0, 34], [0.12, 20]])),
+  /** First Light: a part of the pull comes into the light. Barely there. */
+  lightCatch: (quarter: number) => vibrate(4 + 2 * quarter),
   /** The legendary second vault: it stands up, its dial ratchets, a bolt draws back, it opens. */
   innerAppear: () => vibrate(pulses([[0, 30], [0.12, 18]])),
   innerDial: () => vibrate(pulses(Array.from({ length: 8 }, (_, i) => [0.85 * (0.5 - 0.5 * Math.cos((Math.PI * i) / 7)), 6] as [number, number]))),

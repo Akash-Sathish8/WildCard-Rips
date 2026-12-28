@@ -67,7 +67,7 @@
 .pk-empty svg {
   margin-bottom: 8px;
 }
-.pk-empty h2 {
+.pk-empty :is(h1, h2) {
   margin: 0;
   font-size: var(--text-title2);
   line-height: var(--lh-title2);
@@ -102,6 +102,10 @@
 .pk-shelf-page > :not(.pk-glow, .page-toolbar, .sheet-backdrop) {
   position: relative;
   z-index: 1;
+}
+/* The shelf switch's tap area hangs a little over the shelf below it, so it goes on top. */
+.pk-shelf-page > .pk-segmented {
+  z-index: 2;
 }
 @media (max-width: 767px) {
   /* iOS 26 toolbar items sit right at the top of the navigation bar. */
@@ -196,6 +200,8 @@
 /* The category row on a shared shelf (For Him: Fragrances, Wallets): text tabs under the shelf
    switch, not a second capsule, so the two rows read as shelf, then category. */
 .pk-segmented.pk-categories {
+  /* Over the boxes (the middle one is at 1), for the same reason. */
+  z-index: 2;
   display: flex;
   justify-content: center;
   gap: 28px;
@@ -217,6 +223,11 @@
   letter-spacing: 0;
   color: var(--text-tertiary);
   transition: color var(--dur-snappy) var(--ease-press);
+}
+/* Its 44px tap area reaches down, off the shelf switch's own just above. */
+.pk-segmented.pk-categories button::after {
+  top: 0;
+  bottom: -10px;
 }
 /* The picked category: bright text over an accent underline (::before; ::after is the 44pt hit area in base.css). */
 .pk-segmented.pk-categories button::before {
@@ -804,10 +815,6 @@
   opacity: 0;
 }
 
-.pk-detail-loading {
-  padding-top: 120px;
-}
-
 .pk-detail {
   display: flex;
   flex-direction: column;
@@ -817,12 +824,12 @@
   display: contents;
 }
 
-/* PackHero: 336pt tall, the box 216pt wide, on the pack's panel. */
+/* PackHero, on the pack's panel: on a phone, low enough that what's inside is on the first screen. */
 .pk-hero {
   position: relative;
   display: grid;
   place-items: center;
-  height: 336px;
+  height: clamp(200px, calc(100dvh - 560px), 300px);
   overflow: hidden;
   border-radius: var(--radius-large);
   background:
@@ -846,7 +853,7 @@
 }
 .pk-hero-box {
   position: relative;
-  width: 216px;
+  width: calc(clamp(200px, calc(100dvh - 560px), 300px) * 0.64);
   /* rotation3DEffect(tilt.x * 8°, y axis, perspective 360pt); PackHero's useTilt sets the turn. */
   transform: perspective(360px) rotateY(0deg);
   will-change: transform;
@@ -963,6 +970,102 @@
   background: var(--surface-pressed);
 }
 
+/* What a pack is, for someone new to one (FirstLook.tsx). */
+.pk-line {
+  margin: 0;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+.pk-inside {
+  min-width: 0;
+}
+.pk-inside > .eyebrow {
+  margin: 0 0 10px;
+}
+.pk-inside-row {
+  display: flex;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding: 0 16px;
+  scrollbar-width: none;
+}
+.pk-inside-row::-webkit-scrollbar {
+  display: none;
+}
+/* 124 px of picture and three lines of words. */
+.pk-inside-blank {
+  width: 124px;
+  height: 124px;
+  margin-bottom: 74px;
+  border-radius: 14px;
+}
+.pk-inside-card {
+  flex: none;
+  width: 124px;
+  display: flex;
+  flex-direction: column;
+  scroll-snap-align: start;
+}
+.pk-inside-tier {
+  margin-top: 8px;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  font-weight: 600;
+}
+.pk-inside-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: calc(2 * var(--lh-footnote));
+  overflow: hidden;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+}
+.pk-inside-value {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pk-inside-value small {
+  font-size: inherit;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.pk-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.pk-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 10px;
+  box-shadow: inset 0 1px 0 var(--hairline-strong);
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-secondary);
+}
+.pk-steps strong {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 /* The buy bar at the bottom of the screen (safeAreaInset(edge: .bottom)); no tab bar under it here. */
 .pk-buybar {
   position: fixed;
@@ -1047,8 +1150,12 @@
     margin-bottom: 16px;
     padding: 0;
   }
+  /* The name is beside the box here; the page's heading stays for screen readers. */
   .pk-navbar-title {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip: rect(0 0 0 0);
   }
   .pk-back {
     background: var(--surface-raised);
@@ -1074,14 +1181,14 @@
   /*
    * The lead column is sticky, so all of it (art, name, odds picker, Rip pack) must fit the
    * window: the art gives way on short laptop screens (1280×720, 1366×768) so Rip pack stays in view.
-   * About 400px of the height goes to the top bar, the name and the buy row (the volatility
+   * About 428px of the height goes to the top bar, the name and the buy row (the volatility
    * board sits in the right column).
    */
   .pk-hero {
-    height: clamp(240px, calc(100dvh - 400px), 460px);
+    height: clamp(220px, calc(100dvh - 428px), 460px);
   }
   .pk-hero-box {
-    width: clamp(140px, calc((100dvh - 400px) * 0.6), 270px);
+    width: clamp(132px, calc((100dvh - 428px) * 0.6), 270px);
   }
   .pk-buybar {
     position: static;
@@ -1097,8 +1204,8 @@
 }
 /*
  * A phone on its side: the art gives way further, so the name and Rip pack are on the first
- * screen (sizes-03: Rip pack started 86px below the fold at 844x390). About 270px goes to the top
- * bar, the back row, the name and the buy row.
+ * screen (sizes-03: Rip pack started 86px below the fold at 844x390). About 318px goes to the top
+ * bar, the back row, the name, its line and the buy row.
  */
 @media (min-width: 768px) and (max-height: 520px) {
   .pk-col-lead {
@@ -1109,10 +1216,10 @@
     margin-bottom: 8px;
   }
   .pk-hero {
-    height: clamp(96px, calc(100dvh - 270px), 460px);
+    height: clamp(64px, calc(100dvh - 318px), 460px);
   }
   .pk-hero-box {
-    width: clamp(64px, calc((100dvh - 270px) * 0.6), 270px);
+    width: clamp(44px, calc((100dvh - 318px) * 0.6), 270px);
   }
 }
 .pk-buybar-rule .hairline {
@@ -1216,11 +1323,12 @@
   -webkit-tap-highlight-color: transparent;
   transition: color var(--dur-fade) var(--ease-fade);
 }
-/* One line tall, so the shelf keeps its room on a short phone; the tap area is bigger than the line. */
+/* One line tall, so the shelf keeps its room on a short phone; the tap area is 44px. It takes the
+   room above (the title), not below, where it would eat into the shelf switch's own 44px. */
 .pk-how::after {
   content: '';
   position: absolute;
-  inset: -12px -8px;
+  inset: -18px -8px -6px;
 }
 @media (hover: hover) {
   .pk-how:hover {
@@ -1229,6 +1337,30 @@
 }
 .pk-how:active {
   color: var(--text-primary);
+}
+/* A first visit: what this is, in one line, with How it works at its end. It takes the link's own
+   line, so the shelf below stands where it did. */
+.pk-intro {
+  display: flex;
+  gap: 8px;
+  margin: -4px 0 12px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  white-space: nowrap;
+}
+.pk-intro p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.pk-intro .pk-how {
+  margin: 0;
+  color: var(--text-primary);
+}
+/* Too narrow for both: the link, as before. */
+@media (max-width: 351px) {
+  .pk-intro p {
+    display: none;
+  }
 }
 
 /* The full pool stays available alongside the browsable selection. */
@@ -1309,3 +1441,11 @@
 }
 .pk-product dt { color: var(--text-secondary); }
 .pk-product dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* The opening's code still on its way: the dark it opens in. */
+.pk-stage-wait {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #000;
+}

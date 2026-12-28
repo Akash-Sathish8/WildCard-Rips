@@ -87,6 +87,23 @@ for (const size of SIZES) {
   });
 }
 
+test('no label on Profile or Provable Odds runs off its card on a 320pt phone, and the city fits at 390', async ({ page, context }) => {
+  const user = createUser({ tag: 'labels' });
+  await deposit(user, 50); // Also saves an address in Chapel Hill.
+  await signIn(context, user);
+  const cut = (selector: string) => page.locator(selector).evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > innerWidth - 32).map((e) => e.textContent));
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const path of ['/profile', '/profile/fairness']) {
+    await page.goto(path);
+    await expect(page.locator('.ls-title').first()).toBeVisible();
+    await expect.poll(() => cut('.ls-title'), { message: path }).toEqual([]);
+  }
+  await page.setViewportSize({ width: 390, height: 660 });
+  await page.goto('/profile');
+  await expect(page.getByText('Chapel Hill', { exact: true })).toBeVisible();
+  expect(await cut('.ls-value')).toEqual([]);
+});
+
 test.describe('390x660', () => {
   test.use({ viewport: { width: 390, height: 660 } });
 
@@ -198,4 +215,32 @@ test.describe('390x660', () => {
     await page.getByRole('region', { name: 'Activity' }).getByRole('listitem').first().click();
     await expectOpen('Details');
   });
+});
+
+/** How tall the part of a control is that a finger really hits, straight up and down from its middle. */
+const tapHeight = (el: Locator) =>
+  el.evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    const x = r.x + r.width / 2;
+    const y = r.y + r.height / 2;
+    const mine = (at: number) => node.contains(document.elementFromPoint(x, at));
+    let up = 0;
+    let down = 0;
+    while (up < 60 && mine(y - up - 0.5)) up += 0.5;
+    while (down < 60 && mine(y + down + 0.5)) down += 0.5;
+    return up + down;
+  });
+
+test('signed out, every control above the boxes takes a 44px tap', async ({ page }) => {
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.goto('/packs');
+    await expect(page.getByRole('button', { name: /^View pack|^See pack/ }).or(page.locator('.pk-box-btn')).first()).toBeVisible();
+    const controls = [page.getByRole('button', { name: 'How It Works' }), ...(await page.locator('.pk-segmented button').all())];
+    expect(controls.length).toBeGreaterThan(3);
+    for (const c of controls) {
+      await settledBox(c);
+      expect(await tapHeight(c), `${await c.textContent()} at ${size.width}x${size.height}`).toBeGreaterThanOrEqual(43.5);
+    }
+  }
 });

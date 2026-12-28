@@ -87,7 +87,8 @@ function ProfileHome() {
   const name = displayName(user);
   // The initial of the name shown beside it (not of the email under it).
   const initial = name.replace(/^@/, '').slice(0, 1).toUpperCase() || '?';
-  const address = user?.address ? `${user.address.city}, ${user.address.region}` : 'Add';
+  // The city alone: with its state, "Chapel Hill, NC" was cut to "Chapel Hill, …" on a phone.
+  const address = user?.address?.city ?? 'Add';
   const isPublic = user?.collectionPublic ?? false;
 
   // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.

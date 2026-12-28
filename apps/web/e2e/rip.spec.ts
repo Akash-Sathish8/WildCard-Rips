@@ -1,6 +1,6 @@
 /**
- * Journey 3: rip three packs. Each time: open, skip the vault once the pull is in (tap on a
- * phone, Space on desktop), then the decision panel. Keep → the bottle is in the collection.
+ * Journey 3: rip three packs. Each time: open, skip the vault once the pull is in (Skip on a
+ * phone, Enter on desktop), then the decision panel. Keep → the bottle is in the collection.
  * Rip another → Sell back → the balance goes up by the offer. Rip another → Ship it → the
  * address (first shipment), the fee, Ship it → Profile > Shipments lists it.
  */
@@ -26,27 +26,21 @@ const purchased = (page: Page) =>
   page.waitForResponse((r) => r.url().includes('/purchase') && r.request().method() === 'POST');
 
 /**
- * The vault opening for one pull: the purchase answers, the vault reports the pull is in (its
- * accessible label turns to "Vault open. …"), then a tap or Space skips to the end and the
- * decision panel rises with the offer.
+ * The vault opening for one pull: the purchase answers, Skip appears (there is something to skip
+ * to), and pressing it (Enter on desktop) goes straight to the pull and the decision panel rises
+ * with the offer. Opening it by hand is e2e/first-light.spec.ts.
  */
 async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Response>): Promise<{ pull: Pull; balance: number }> {
   const res = await purchase;
   expect(res.status()).toBe(200);
   const body = (await res.json()) as { pull: Pull; balanceCents: string };
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  const vault = stage.getByRole('img', { name: /^Vault open\./ });
-  await expect(vault).toBeVisible();
+  const skip = stage.getByRole('button', { name: 'Skip', exact: true });
+  await expect(skip).toBeVisible();
   const sell = stage.getByRole('button', { name: new RegExp(`^Sell back ${formatUsd(BigInt(body.pull.buyback.offerCents)).replace(/[$.,]/g, '\\$&')} `) });
-  // Skip. The tap goes to the upper part of the vault, which the panel (it stops 202px under the
-  // top) never covers: on a slow machine the opening may already have ended
-  // by now, and the tap is then a no-op instead of landing on the panel.
-  if (isPhone) {
-    const box = (await vault.boundingBox())!;
-    await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
-  } else {
-    await page.keyboard.press('Space');
-  }
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
   await expect(sell).toBeVisible();
   await expect(stage.getByText('Retail value')).toBeVisible();
   return { pull: body.pull, balance: Number(body.balanceCents) };

@@ -462,6 +462,10 @@
   padding: 48px 16px;
   text-align: center;
 }
+.gate-finishing.for-account {
+  box-sizing: border-box;
+  min-height: 381px;
+}
 .gate-finishing .btn {
   justify-self: stretch;
 }
@@ -603,5 +607,102 @@
 @media (hover: hover) and (pointer: fine) {
   .sign-in-pill:hover {
     background: #e6e6e6;
+  }
+}
+
+/* The pack the sign-up is for, and the three steps to opening it. */
+/* Beside the (x), over its bar (which is opaque, for what scrolls under it). */
+.gate-pack {
+  position: relative;
+  z-index: 6;
+  pointer-events: none;
+  margin-top: -28px;
+  padding: 0 16px 14px;
+}
+.gate-pack-row {
+  padding-right: 44px;
+}
+.gate-pack-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.gate-pack-box {
+  flex: none;
+  width: 52px;
+}
+.gate-pack-text {
+  display: flex;
+  flex-direction: column;
+}
+.gate-pack-name {
+  font-family: var(--font-display);
+  font-weight: var(--font-display-weight);
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  letter-spacing: -0.02em;
+}
+.gate-pack-price {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.gate-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.gate-steps li {
+  position: relative;
+  padding-top: 11px;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-tertiary);
+}
+.gate-steps li::before,
+.gate-steps li::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+}
+.gate-steps li::after {
+  background: var(--text-primary);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-enter) var(--ease-press);
+}
+.gate-steps li.done::after,
+.gate-steps li[aria-current]::after {
+  transform: none;
+}
+.gate-steps li[aria-current] {
+  color: var(--text-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gate-steps li::after {
+    transition: none;
+  }
+}
+/* A phone on its side: just the steps, so the form keeps its room. */
+@media (min-width: 768px) and (max-height: 520px) {
+  .gate-pack {
+    margin-top: -22px;
+    padding-bottom: 0;
+  }
+  .gate-pack-row {
+    display: none;
+  }
+  .gate-steps {
+    margin: 0 44px 0 0;
+  }
+  .gate-steps li {
+    padding-top: 5px;
   }
 }

@@ -107,6 +107,9 @@ let catalogFreshUntil = 0;
 const EDGE_KEEP_MS = 60_000;
 const PACK_MOVED = new Set(['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']);
 
+/** How the catalog is asked for right now (app/early.ts checks the early copy was asked the same way). */
+export const catalogIsShared = (): boolean => catalogShared;
+
 /** From GET /me. True when it changed: the catalog then has to be asked for again. */
 export function setCatalogShared(shared: boolean): boolean {
   if (shared === catalogShared) return false;

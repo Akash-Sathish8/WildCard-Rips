@@ -4,6 +4,7 @@
  * view and the next few on its shelf (not every pack: 2026-12-15, launch traffic).
  */
 import { expect, test } from '@playwright/test';
+import { crossSection } from '../src/features/packs/pool';
 import { API_PORT } from './env';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
 import { openTab } from './support/ui';
@@ -24,7 +25,7 @@ test('a pack opened from the shelf draws at once, with no spinner', async ({ pag
   await page.exposeFunction('__spun', () => (spun = true));
   await page.evaluate(() => {
     new MutationObserver(() => {
-      if (document.querySelector('.pk-detail-loading')) (window as unknown as { __spun: () => void }).__spun();
+      if (document.querySelector('.early-status')) (window as unknown as { __spun: () => void }).__spun();
     }).observe(document.body, { subtree: true, childList: true });
   });
   await view.click();
@@ -33,6 +34,25 @@ test('a pack opened from the shelf draws at once, with no spinner', async ({ pag
   expect(spun).toBe(false);
   // And only the next few on its shelf, never the whole catalog (PREFETCH_MAX in prefetch.ts).
   expect(asked.size).toBeLessThanOrEqual(6);
+});
+
+test("a link straight to a pack asks for its page before the screen's script is in, and only once", async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.port === String(API_PORT) && /^\/packs\/[^/]+$/.test(u.pathname)) asked.push(u.pathname);
+  });
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/\/PackDetailView[^/]*\.(tsx|js)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/packs/niche-reserve', { waitUntil: 'commit' });
+  await expect.poll(() => asked.length, { timeout: 10_000 }).toBe(1);
+  release();
+  await expect(page.locator('.pk-pool-list')).toBeVisible();
+  expect(asked).toHaveLength(1);
 });
 
 for (const signedIn of [false, true]) {
@@ -55,13 +75,13 @@ for (const signedIn of [false, true]) {
   });
 }
 
-test('signed-out Packs draws without the vault code; How It Works loads it when opened', async ({ page }) => {
+test('signed-out Packs draws without the vault code; How it works loads it when opened', async ({ page }) => {
   const vault: string[] = [];
   page.on('request', (r) => /VaultLoop|HowItWorks\./.test(r.url()) && vault.push(r.url()));
   await page.goto('/packs');
-  await expect(page.getByRole('button', { name: 'How It Works' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'How it works' })).toBeVisible();
   expect(vault, 'nothing of How it works fetched before it is opened').toEqual([]);
-  await page.getByRole('button', { name: 'How It Works' }).click();
+  await page.getByRole('button', { name: 'How it works' }).click();
   const sheet = page.getByRole('dialog', { name: 'How it works' });
   await expect(sheet.locator('.spinner')).toHaveCount(0, { timeout: 10_000 });
   await expect(sheet.getByRole('button', { name: 'Next' })).toBeVisible();
@@ -111,7 +131,17 @@ for (const saveData of [false, true]) {
       return u.port === String(API_PORT) && /^\/packs\/[^/]+$/.test(u.pathname) && r.request().method() === 'GET';
     });
     await page.goto(`/packs/${slug}`);
-    const { ahead, shown } = aheadPhotos(await (await loaded).json());
+    const detail = await (await loaded).json();
+    const { ahead: past, shown } = aheadPhotos(detail);
+    // What could be inside: the cards on screen get their pictures too; the ones off the side don't yet.
+    const cards = page.locator('.pk-inside-card:not(:has(.pk-inside-blank))');
+    await expect(cards.first()).toBeVisible();
+    const onScreen = await cards.evaluateAll((els) => {
+      const row = els[0]!.parentElement!.getBoundingClientRect();
+      return els.filter((e) => e.getBoundingClientRect().left < Math.min(row.right, innerWidth)).length;
+    });
+    const inside = new Set(crossSection(detail).slice(0, onScreen).map((p) => p.row.item.imageUrl));
+    const ahead = past.filter((u) => !inside.has(u));
     const abs = (u: string) => new URL(u, page.url()).href;
     shown.splice(0, shown.length, ...shown.map(abs));
     ahead.splice(0, ahead.length, ...ahead.map(abs));
@@ -147,4 +177,32 @@ test("on Data Saver the shelf doesn't fetch a photo for every pack to warm the V
   const fetched = [...heroes].filter((u) => asked.has(u)).length;
   // The shelf on screen draws its own few; not one per pack.
   expect(fetched).toBeLessThan(heroes.size / 2);
+});
+
+test("a pack link shows the pack, its name and price before the app's own script is in", async ({ page, viewport }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/\/src\/main\.tsx/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/packs/niche-reserve', { waitUntil: 'commit' });
+  const first = page.locator('#early .early-pack');
+  await expect(first.getByText('Ace', { exact: true })).toBeVisible();
+  // A phone's price sits in the bar at the bottom; a wide page's is under the art, with the button.
+  if (viewport!.width < 768) await expect(first.getByText('$250.00')).toBeVisible();
+  await expect(first.locator('.early-hero')).toHaveAttribute('data-drawn', '');
+  const early = (await first.locator('canvas').boundingBox())!;
+  release();
+  await expect(page.locator('.pk-pool-list')).toBeVisible();
+  await expect(first).toBeHidden();
+  // The page's own box is where that one was.
+  const box = (await page.locator('.pk-hero-box').boundingBox())!;
+  for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(box[k] - early[k]), k).toBeLessThanOrEqual(3);
+});
+
+test('the app still opens when nothing could be asked for early', async ({ page }) => {
+  await page.route('**/early.js', (route) => route.abort());
+  await page.goto('/packs/niche-reserve');
+  await expect(page.locator('.pk-pool-list')).toBeVisible();
 });

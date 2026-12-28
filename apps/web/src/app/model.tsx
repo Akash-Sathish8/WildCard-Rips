@@ -106,8 +106,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const applyMe = useCallback(
     (me: Awaited<ReturnType<typeof api.me>>) => {
-      // Asked for with the wrong credentials so far (an admin's own, or the shared one): again.
-      if (setCatalogShared(me.catalogShared === true)) for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
+      // Asked for without the cookie, and this account has a catalog of its own: again, with it. The
+      // other way round (a first visit, asked with it) the answer was already the shared one.
+      if (setCatalogShared(me.catalogShared === true) && me.catalogShared !== true) for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
       setUser(me.user);
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);

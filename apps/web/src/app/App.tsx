@@ -7,6 +7,7 @@ import { shelfKey } from '../lib/categories';
 import { PrimaryButton } from '../design/components';
 import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
+import { EarlyPage, earlyKind } from './EarlyPage';
 import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
@@ -22,6 +23,7 @@ const PacksView = lazy(() => import('../features/packs/PacksView'));
 const PackDetailView = lazy(() => import('../features/packs/PackDetailView'));
 const NotFoundPage = lazy(() => import('../features/packs/NotFoundPage'));
 const CollectionView = lazy(() => import('../features/collection/CollectionView'));
+const SignedOutCollection = lazy(() => import('../features/collection/SignedOutCollection'));
 const CollectorSearch = lazy(() => import('../features/collectors/CollectorSearch').then((m) => ({ default: m.CollectorSearch })));
 const WalletView = lazy(() => import('../features/wallet/WalletView'));
 const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
@@ -41,14 +43,17 @@ export function App() {
     );
   }
   switch (phase) {
-    case 'launching':
+    case 'launching': {
+      const kind = earlyKind(location.pathname);
+      if (kind) return <EarlyPage kind={kind} />;
       // A slow first answer shows the brand, not a black screen with a lone spinner (chaos-08).
       return (
         <div className="center-screen launch-screen" aria-busy="true">
-          <img className="launch-mark" src="/img/brand/wordmark-holo-2x.png" alt="" />
+          <img className="launch-mark" src="/img/brand/wordmark-holo-2x.webp" alt="" />
           <span className="spinner tertiary" />
         </div>
       );
+    }
     case 'unreachable':
       return (
         <div className="center-screen">
@@ -96,16 +101,12 @@ function CollectionRoute() {
   if (phase === 'signedOut' && new URLSearchParams(search).has('collector')) {
     return (
       <>
-        <SignedOutPanel title="Collection" line="Sign in to see your collection." />
+        <SignedOutCollection />
         <CollectorSearch open onClose={() => navigate('/packs', { replace: true })} />
       </>
     );
   }
-  return (
-    <Personal title="Collection" line="Sign in to see your collection.">
-      <CollectionView />
-    </Personal>
-  );
+  return phase === 'signedOut' ? <SignedOutCollection /> : <CollectionView />;
 }
 
 /** Profile: the account's screen, or Sign in and How it works before there is one. */
@@ -117,9 +118,10 @@ function ProfileRoute() {
 /** A lazy screen: blank while its chunk loads, Reload if it can't (reset by moving to another route). */
 function Lazy({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
+  const early = earlyKind(pathname);
   return (
     <ErrorBoundary resetKey={pathname}>
-      <Suspense fallback={<div className="center-screen" aria-busy="true" />}>{children}</Suspense>
+      <Suspense fallback={early ? <EarlyPage kind={early} /> : <div className="center-screen" aria-busy="true" />}>{children}</Suspense>
     </ErrorBoundary>
   );
 }
@@ -156,7 +158,7 @@ function useOnline(): boolean {
 
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */
 function MainTabs() {
-  useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView, SignedOutProfile]), []);
+  useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView, SignedOutCollection, SignedOutProfile]), []);
   // The pack screen is the likeliest next tap: its code comes as soon as the page has loaded, not
   // after the idle wait, so an early View pack doesn't slide over a copy of the shelf (speed-02).
   useEffect(() => {

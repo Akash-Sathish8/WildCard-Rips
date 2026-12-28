@@ -84,12 +84,12 @@ export function useBack(fallback: string): () => void {
 export function NavBar({ title, inline, fallback = '/profile' }: { title: string; inline?: boolean; fallback?: string }) {
   const back = useBack(fallback);
   return (
-    <div className="navbar">
+    <header className="navbar">
       <button type="button" className="navbar-back" onClick={back} aria-label="Back">
         <BackIcon />
       </button>
       {inline && <h1 className="navbar-title">{title}</h1>}
-    </div>
+    </header>
   );
 }
 

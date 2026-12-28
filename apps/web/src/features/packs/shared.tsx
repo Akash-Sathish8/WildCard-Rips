@@ -7,6 +7,7 @@ import { stageTint } from '../../art/products/productSpec';
 import { alpha as fade, css } from '../../art/color';
 import { SecondaryButton } from '../../design/components';
 import { OfflineIcon } from '../../design/icons';
+import { holdBackPrefetch } from '../../lib/network';
 import { ExclamationCircle } from '../rip/icons';
 import { ShippingBoxIcon } from '../wallet/icons';
 
@@ -57,7 +58,8 @@ function useNearScreen<T extends Element>(): [RefObject<T | null>, boolean] {
           io.disconnect();
         }
       },
-      { rootMargin: '200% 0px' },
+      // On Data Saver, only what is on screen (a row that runs off the side has the rest to come).
+      { rootMargin: holdBackPrefetch() ? '0px' : '200% 0px' },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -107,7 +109,7 @@ export function NotFound({ title }: { title: string }) {
   return (
     <div className="pk-error pk-empty pk-not-found" role="status">
       <ShippingBoxIcon size={48} strokeWidth={1.3} />
-      <h2>{title}</h2>
+      <h1>{title}</h1>
       <p>It may have moved, or the link has a typo.</p>
       <Link to="/packs" className="btn btn-secondary btn-compact">
         <span>See packs</span>

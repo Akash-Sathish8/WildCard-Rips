@@ -42,7 +42,8 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
 
   return (
     <>
-      <main className="ob-form">
+      {/* Not a <main>: this is a sheet over a page that has one. */}
+      <div className="ob-form">
         <h1 className="ob-large-title">Before you rip</h1>
 
         <section className="ob-form-section">
@@ -118,7 +119,7 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
             </div>
           </section>
         )}
-      </main>
+      </div>
 
       <footer className="ob-footer">
         <PrimaryButton type="button" loading={working} disabled={!region || !accepted || working || regionError !== null} onClick={() => void save()}>

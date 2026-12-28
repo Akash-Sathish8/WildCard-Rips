@@ -561,6 +561,17 @@ button.ig-row:active:not(:disabled) {
   gap: 20px;
   padding-top: 8px;
 }
+.about-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.about-fields .fld-pair + .fld-hint {
+  margin-top: -8px;
+}
+.about-fields + .addr-group {
+  margin-top: 24px;
+}
 .about-form .addr-footer {
   margin-top: auto;
   padding-top: 16px;
@@ -658,10 +669,10 @@ button.ig-row:active:not(:disabled) {
 }
 /* On a desk the step is a modal as tall as its fields, not a full-height sheet. */
 @media (min-width: 768px) {
-  .sheet.detent-large:has(.about-form) {
+  .sheet.detent-large:has(.about-fields) {
     height: auto;
   }
-  .sheet:has(.about-form) .ship-address {
+  .sheet:has(.about-fields) .ship-address {
     padding-bottom: 20px;
   }
 }

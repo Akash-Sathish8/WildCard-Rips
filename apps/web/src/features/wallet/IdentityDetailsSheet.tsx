@@ -3,7 +3,7 @@
  * sign-up skips the legal name, birthday and home address, so the first deposit (or, for older
  * accounts, the ID check) asks for whatever is missing (IDENTITY_DETAILS_REQUIRED), then carries on.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from 'react';
 import { api } from '../../api/client';
 import { GlassButton, PrimaryButton, Sheet, SheetBar, useWhenSheetSettles } from '../../design/components';
 import { useApp } from '../../app/model';
@@ -31,36 +31,41 @@ export function IdentityDetailsSheet(props: IdentityDetailsSheetProps) {
   );
 }
 
+/**
+ * Everything on one page with one button. It was two full screens in a row, straight after "Pay":
+ * the second came as a surprise (first five minutes walk, 2026-12-27).
+ */
 function DetailsBody({ missing, onClose, onDone }: IdentityDetailsSheetProps & { missing: IdentityDetail[] }) {
   const app = useApp();
+  // As asked when it opened: saving the name updates the user, not the page.
   const needsAbout = missing.includes('name') || missing.includes('birthday');
   const needsAddress = missing.includes('address');
-  const [step, setStep] = useState<'about' | 'address'>(needsAbout ? 'about' : 'address');
-
-  const aboutSaved = () => (needsAddress ? setStep('address') : onDone());
-  const leading =
-    step === 'address' && needsAbout ? <GlassButton onClick={() => setStep('about')}>Back</GlassButton> : <GlassButton onClick={onClose}>Cancel</GlassButton>;
+  const about = useRef<AboutYouHandle>(null);
 
   return (
     <>
-      <SheetBar className="wallet-bar" title={step === 'about' ? 'About you' : 'Home address'} leading={leading} />
-      <div className="ship-address step-fade" key={step}>
-        {/* Why, on the first step: asked out of nowhere before a first payment, it read as a grab. */}
-        {step === (needsAbout ? 'about' : 'address') && (
-          <p className="ios-sheet-note identity-why" data-testid="identity-why">
-            {IDENTITY_WHY}
-          </p>
-        )}
-        {step === 'about' ? (
-          <AboutYouForm onSaved={aboutSaved} />
-        ) : (
+      <SheetBar
+        className="wallet-bar"
+        title={!needsAddress ? 'About you' : needsAbout ? 'Your details' : 'Home address'}
+        leading={<GlassButton onClick={onClose}>Cancel</GlassButton>}
+      />
+      <div className="ship-address">
+        {/* Why, first: asked out of nowhere before a first payment, it read as a grab. */}
+        <p className="ios-sheet-note identity-why" data-testid="identity-why">
+          {IDENTITY_WHY}
+        </p>
+        {needsAddress ? (
           <AddressForm
             askRecipient={false}
+            lead={needsAbout ? <AboutYouFields ref={about} /> : undefined}
+            saveLead={needsAbout ? () => about.current!.save() : undefined}
             onSaved={(user) => {
               app.updateUser(user);
               onDone();
             }}
           />
+        ) : (
+          <AboutYouForm onSaved={onDone} />
         )}
       </div>
     </>
@@ -73,8 +78,54 @@ export const IDENTITY_WHY = 'Asked once, for card payments and withdrawals.';
 /** A name as on an ID: letters (any alphabet), spaces, hyphens, apostrophes and periods. */
 const NAME_RE = /^[\p{L}\p{M}' .’-]+$/u;
 
-/** Legal name and birthday, as on ID (PUT /me/profile). Port of AboutYouStep.swift. */
+interface AboutYouHandle {
+  /** Checks and saves; false (and the first problem focused) when something is missing. Throws what the API said. */
+  save: () => Promise<boolean>;
+}
+
+/** Legal name and birthday on their own, for an account whose address is already saved. */
 function AboutYouForm({ onSaved }: { onSaved: () => void }) {
+  const fields = useRef<AboutYouHandle>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setError(null);
+    setWorking(true);
+    try {
+      if (await fields.current!.save()) onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
+    } finally {
+      setWorking(false);
+    }
+  };
+  return (
+    <form
+      className="addr-form about-form"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!working) void save();
+      }}
+    >
+      <AboutYouFields ref={fields} />
+      {error && (
+        <p className="fld-banner" role="alert">
+          <ExclamationCircleIcon size={16} />
+          <span>{error}</span>
+        </p>
+      )}
+      <div className="addr-footer">
+        <PrimaryButton type="submit" loading={working}>
+          Continue
+        </PrimaryButton>
+      </div>
+    </form>
+  );
+}
+
+/** Legal name and birthday, as on ID (PUT /me/profile). Port of AboutYouStep.swift. */
+function AboutYouFields({ ref }: { ref: Ref<AboutYouHandle> }) {
   const app = useApp();
   const user = app.user;
   const shared = user?.displayName?.trim().split(/\s+/) ?? [];
@@ -83,8 +134,8 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
   const [digits, setDigits] = useState(() => birthdayDigits(user?.dateOfBirth ?? ''));
   // Errors show once a field is left or Continue is pressed, never while typing.
   const [touched, setTouched] = useState({ first: false, last: false, birthday: false });
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** What the server already has from this page: a second try (the address was refused) doesn't send it again. */
+  const saved = useRef('');
   const firstRef = useRef<HTMLInputElement>(null);
   const lastRef = useRef<HTMLInputElement>(null);
   const birthdayRef = useRef<HTMLInputElement>(null);
@@ -109,29 +160,22 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
   };
   const shown = (k: keyof typeof problems) => (touched[k] ? problems[k] : null);
 
-  const submit = () => {
-    setTouched({ first: true, last: true, birthday: true });
-    const firstBad = problems.first ? firstRef : problems.last ? lastRef : problems.birthday ? birthdayRef : null;
-    if (firstBad) {
-      firstBad.current?.focus();
-      return;
-    }
-    if (!working) void save();
-  };
-
-  const save = async () => {
-    setError(null);
-    setWorking(true);
-    try {
-      const { user: updated } = await api.updateProfile({ legalFirstName: first.trim(), legalLastName: last.trim(), dateOfBirth: birthday });
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      setTouched({ first: true, last: true, birthday: true });
+      const firstBad = problems.first ? firstRef : problems.last ? lastRef : problems.birthday ? birthdayRef : null;
+      if (firstBad) {
+        firstBad.current?.focus();
+        return false;
+      }
+      const profile = { legalFirstName: first.trim(), legalLastName: last.trim(), dateOfBirth: birthday };
+      if (JSON.stringify(profile) === saved.current) return true;
+      const { user: updated } = await api.updateProfile(profile);
+      saved.current = JSON.stringify(profile);
       app.updateUser(updated);
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
-    } finally {
-      setWorking(false);
-    }
-  };
+      return true;
+    },
+  }));
 
   const next = (to: RefObject<HTMLInputElement | null>) => (e: KeyboardEvent) => {
     if (e.key === 'Enter') {
@@ -141,14 +185,7 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
   };
 
   return (
-    <form
-      className="addr-form about-form"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
+    <div className="about-fields">
       <div className="fld-pair">
         <Field label="First name" error={shown('first')}>
           {(props) => (
@@ -208,18 +245,7 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
           />
         )}
       </Field>
-      {error && (
-        <p className="fld-banner" role="alert">
-          <ExclamationCircleIcon size={16} />
-          <span>{error}</span>
-        </p>
-      )}
-      <div className="addr-footer">
-        <PrimaryButton type="submit" loading={working}>
-          Continue
-        </PrimaryButton>
-      </div>
-    </form>
+    </div>
   );
 }
 

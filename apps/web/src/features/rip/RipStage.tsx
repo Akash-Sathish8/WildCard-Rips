@@ -7,7 +7,7 @@
  *
  * Phones: the vault fills the screen and the panel rises from the bottom. From 768px: the stage
  * fills the viewport keeping the vault's aspect, the panel docked on the right. Keyboard: Space
- * or Enter skips the reveal; S, K, P sell, keep, ship; Esc closes.
+ * holds the door and lets it go, Enter skips; S, K, P sell, keep, ship; Esc closes.
  */
 import { useRequireAccountIfAny } from '../auth/AccountGate';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
@@ -25,6 +25,7 @@ import { curveTiming, EXIT, FADE } from '../../design/motion';
 import { Haptics } from '../vault/haptics';
 import { Sounds } from '../vault/sounds';
 import { VaultOpening, type VaultExit, type VaultHandle } from '../vault/VaultOpening';
+import { VaultFlags } from '../vault/flags';
 import { vaultFinishFor } from '../vault/metrics';
 import { isVanity } from '../../lib/look';
 import { tierClass } from '../packs/theme';
@@ -60,6 +61,9 @@ const DOCK = 420;
 /** Development only: DEMO_RIP_STAGE's sold / vaulted (pick that action once the panel is up). */
 const DEMO_STAGE = import.meta.env.DEV ? new URLSearchParams(location.search).get('stage') : null;
 
+/** Stages opened since the page loaded. */
+let opens = 0;
+
 function useMedia(query: string): boolean {
   const [on, set] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
   useEffect(() => {
@@ -86,10 +90,16 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const finish = vaultFinishFor(pack);
   // A For Her pack: the same dark stage, lit in the vanity's colours.
   const vanity = isVanity(pack.palette);
+  /** The share sheet is over the stage: the panel's keys (S sells) wait. */
+  const sharing = useRef(false);
   const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility);
   /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
+  // Someone on their third pack of the visit knows how it goes, whichever pack page they came from.
+  const [practised] = useState(() => ++opens > 2);
+  const quick = run > 0 || practised;
   const [showPanel, setShowPanel] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [panelHeight, setPanelHeight] = useState(0);
   const [exit, setExit] = useState<VaultExit | null>(null);
   const [pillCatch, setPillCatch] = useState<number | null>(null);
@@ -190,12 +200,15 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const keep = useCallback(async () => {
     const d = await model.keep();
     if (d.kind === 'vaulted') {
-      Haptics.keep();
-      Sounds.play('land-even', 0.8);
+      // Heard and felt as it touches the shelf (VaultOpening `settled`), not as it's picked up.
+      setTimeout(() => {
+        Haptics.keep();
+        Sounds.play('land-even', 0.8);
+      }, reduced ? 0 : 320);
       // The bottle stays on the stage: it used to drop out of sight, which read as the bottle
       // vanishing (12 Dec 2026 user test, iphone-02). Only a sale sends it somewhere you can see.
     }
-  }, [model]);
+  }, [model, reduced]);
 
   const opened = useCallback(() => setShowPanel(true), []);
 
@@ -220,7 +233,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       leavingPanel.current = false;
       model.reset();
       setShowPanel(false);
+      setRevealed(false);
       setExit(null);
+      setChaining(false);
       setPanelHeight(0);
       setRun((r) => r + 1);
     };
@@ -232,6 +247,16 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     out.onfinish = reset;
     out.oncancel = reset;
   }, [model, reduced, wide]);
+  /** One tap for someone opening several: this one is kept, and the next is on its way. */
+  const [chaining, setChaining] = useState(false);
+  const keepAndAgain = useCallback(async () => {
+    setChaining(true);
+    const d = await model.keep();
+    if (d.kind === 'vaulted') {
+      Haptics.keep();
+      again();
+    } else setChaining(false);
+  }, [model, again]);
   // After a reset the model is idle again: buy once it is.
   useEffect(() => {
     if (run > 0 && model.purchase.kind === 'idle') void buy();
@@ -240,6 +265,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   /** The purchase failed and they try again: re-arm a fresh vault. */
   const { retry: retryPurchase } = model;
   const retry = useCallback(() => {
+    setRevealed(false);
     setRun((r) => r + 1);
     void retryPurchase();
   }, [retryPurchase]);
@@ -255,12 +281,16 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   // Back closes the stage, as its close button does.
   useBackDismiss(true, onClose);
 
+  /** The space bar is holding the door. */
+  const spaceDown = useRef(false);
   const choicesOpen = showPanel && pull !== null && (model.decision.kind === 'none' || model.decision.kind === 'failed');
 
-  // Keyboard: Space / Enter skip; S, K, P act on the panel.
+  // Keyboard: Space is the finger on the door (held, let go, tapped to go on), Enter skips; S, K, P
+  // act on the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (verifying || shipping || e.metaKey || e.ctrlKey || e.altKey) return;
+      // A sheet over the stage took it (Escape closes only that sheet).
+      if (e.defaultPrevented || verifying || shipping || sharing.current || e.metaKey || e.ctrlKey || e.altKey) return;
       trapTab(e, rootRef.current);
       if (e.key === 'Tab') return;
       const target = e.target as HTMLElement | null;
@@ -269,7 +299,11 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         // A focused button gets its own Enter / Space.
         if (target && target.tagName === 'BUTTON') return;
         e.preventDefault();
-        vault.current?.skip();
+        if (e.key === 'Enter') vault.current?.skip();
+        else if (!e.repeat) {
+          spaceDown.current = true;
+          vault.current?.press();
+        }
         return;
       }
       if (e.key === 'Escape') {
@@ -289,8 +323,17 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         setShipping(true);
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || !spaceDown.current) return;
+      spaceDown.current = false;
+      vault.current?.release();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [choicesOpen, keep, onClose, pull, sell, shipping, showPanel, verifying]);
 
   return (
@@ -319,9 +362,12 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
           exit={exit}
           exitTo={pillAt}
           onArrive={caught}
+          settled={chaining ? null : model.decision.kind === 'vaulted' ? 'kept' : model.decision.kind === 'shipped' ? 'boxed' : null}
+          onRevealed={() => setRevealed(true)}
           onOpened={opened}
           panelUp={showPanel}
-          quick={run > 0}
+          quick={quick}
+          hands={VaultFlags.firstLight}
         />
       </div>
 
@@ -338,6 +384,23 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         </div>
         <StagePill ref={pillRef} balance={app.balance} hold={holdBalance} catchAt={pillCatch} reduced={reduced} />
       </div>
+
+      {/* Once the pull is in there is something to skip to. */}
+      {pull && !revealed && !showPanel && !error && (
+        <div className="rip-skip-wrap">
+          <button
+            type="button"
+            className="rip-skip pressable"
+            onClick={() => {
+              vault.current?.skip();
+              // The button goes with the opening: the keyboard stays on the stage.
+              rootRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            Skip
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rip-error-wrap">
@@ -376,7 +439,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         <div ref={panelRef} className={`rip-panel${reduced ? ' still' : ''}`} style={{ '--panel-max': wide ? 'none' : `calc(100% - ${TOP_BAR}px - var(--min-stage) - var(--safe-top))` } as CSSProperties}>
           <DecisionPanel
             pull={pull}
-            decision={model.decision}
+            decision={chaining ? { kind: 'working', what: 'again' } : model.decision}
+            quick={quick}
+            onKeepAndAgain={short ? undefined : () => void keepAndAgain()}
             onSell={() => void sell()}
             onVault={() => void keep()}
             onVerify={() => setVerifying(true)}
@@ -391,6 +456,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
               requireAccount(undefined, 'rip');
             }}
             onOfferExpired={() => void model.refreshOffer()}
+            packSlug={pack.slug}
+            onSharing={(on) => (sharing.current = on)}
             reduced={reduced}
             light={vanity ? 'vanity' : 'kit'}
             context={
@@ -436,9 +503,30 @@ function StagePill({ balance, hold, catchAt, reduced, ref }: { balance: Cents; h
   useImperativeHandle(ref, () => own.current!, []);
   // While a sold bottle is in flight, the old balance stays.
   const [shown, setShown] = useState(balance);
+  const shownRef = useRef(balance);
+  // More money runs up to its new figure, as the value did; less (a purchase) is simply said.
   useEffect(() => {
-    if (!hold) setShown(balance);
-  }, [balance, hold]);
+    if (hold) return;
+    const from = shownRef.current;
+    shownRef.current = balance;
+    if (reduced || balance <= from || catchAt === null) {
+      setShown(balance);
+      return;
+    }
+    let raf = 0;
+    let t0: number | null = null;
+    const tick = (ts: number) => {
+      t0 ??= ts;
+      const k = Math.min(1, (ts - t0) / 650);
+      setShown(k >= 1 ? balance : from + BigInt(Math.round(Number(balance - from) * (1 - (1 - k) ** 3))));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      setShown(balance);
+    };
+  }, [balance, hold, reduced, catchAt]);
   useEffect(() => {
     if (catchAt === null || reduced) return;
     const a = own.current?.animate(SWELL, { duration: 600, easing: 'linear' });

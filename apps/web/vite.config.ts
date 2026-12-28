@@ -1,6 +1,6 @@
 import { readFileSync, createReadStream, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -48,8 +48,47 @@ function requireProductionEnv(): Plugin {
   };
 }
 
+/** The chunk of `module` last, after every chunk it can't run without. */
+function filesOf(bundle: Rolldown.OutputBundle, module: string): string[] {
+  const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
+  const root = chunks.find((c) => c.facadeModuleId?.endsWith(module));
+  if (!root) throw new Error(`early.js: the build has no chunk for ${module}`);
+  const seen = new Set<string>();
+  const walk = (name: string) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    chunks.find((c) => c.fileName === name)?.imports.forEach(walk);
+  };
+  walk(root.fileName);
+  return [...seen].reverse();
+}
+
+/** Tells public/early.js (index.html) where the API is and which files draw the first box (app/earlyBox.ts). */
+export function earlyFiles(): Plugin {
+  let config: ResolvedConfig;
+  return {
+    name: 'early-files',
+    configResolved(c) {
+      config = c;
+    },
+    buildStart() {
+      if (config.command === 'build') this.emitFile({ type: 'chunk', id: 'src/app/earlyBox.ts', name: 'early-box' });
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { bundle }) {
+        // What index.html already loads is left out.
+        const box = bundle ? filesOf(bundle, '/app/earlyBox.ts').filter((f) => !html.includes(f)).map((f) => `/${f}`) : ['/src/app/earlyBox.ts'];
+        const attrs = [`data-api="${config.env.VITE_API_BASE_URL ?? 'http://localhost:4000'}"`, `data-box="${box.join(' ')}"`];
+        if (config.command === 'serve') attrs.push(`data-region="${config.env.VITE_DEV_REGION ?? 'US-NC'}"`);
+        return html.replace('id="early-js"', attrs.join(' '));
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), devBottlePhotos(), requireProductionEnv()],
+  plugins: [react(), devBottlePhotos(), requireProductionEnv(), earlyFiles()],
   server: { port: 5173, strictPort: true, host: 'localhost' },
   preview: { port: 4173, strictPort: true },
   build: { target: 'es2022', sourcemap: true },

@@ -1,6 +1,6 @@
 /**
  * Akash's answers to the open questions from the 12 Dec 2026 user test (13 Dec 2026):
- *  - first-timer-01: signed out, under the Packs title, "How It Works" opens the tour (Akash,
+ *  - first-timer-01: signed out, under the Packs title, "How it works" opens the tour (Akash,
  *    13 Dec 2026; it replaced the tagline "Rip Anything. Win Something Real.").
  *  - new-player-03: the wallet note reads "Rip $X more to unlock withdrawals."
  *  - new-player-14: Share your shelves says where they will be, and makes them public on Save;
@@ -23,11 +23,13 @@ for (const [width, height] of [
   [375, 548],
   [390, 660],
 ] as const) {
-  test(`signed out, Packs has How It Works, and View pack is still on the first screen (${width}x${height})`, async ({ page }) => {
+  test(`signed out, Packs has How it works, and View pack is still on the first screen (${width}x${height})`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('/packs');
     await expectPacks(page);
-    await expect(page.getByRole('button', { name: 'How It Works' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'How it works' })).toBeVisible();
+    // And says what a pack is, beside it.
+    await expect(page.getByText('One random item per pack.')).toBeVisible();
     await expect(page.getByText('Rip Anything. Win Something Real.')).toHaveCount(0);
     const view = page.getByRole('button', { name: /^View pack/ });
     await expect(view).toBeInViewport({ ratio: 1 });
@@ -37,10 +39,10 @@ for (const [width, height] of [
   });
 }
 
-test('signed out, How It Works on Packs walks through the tour and closes on Got it', async ({ page }) => {
+test('signed out, How it works on Packs walks through the tour and closes on Got it', async ({ page }) => {
   await page.goto('/packs');
   await expectPacks(page);
-  await page.getByRole('button', { name: 'How It Works' }).click();
+  await page.getByRole('button', { name: 'How it works' }).click();
   const sheet = page.getByRole('dialog', { name: 'How it works' });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Next' })).toBeVisible({ timeout: 10_000 });
@@ -56,12 +58,28 @@ test('signed out, How It Works on Packs walks through the tour and closes on Got
   await expectPacks(page);
 });
 
-test('signed in, Packs has no How It Works line', async ({ page, context }) => {
+test('what a pack is fits on one line with How it works, or steps aside', async ({ page }) => {
+  await page.goto('/packs');
+  const line = page.getByText('One random item per pack.');
+  const how = page.getByRole('button', { name: 'How it works' });
+  for (const width of [352, 360, 390, 1280]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(line).toBeVisible();
+    const [l, h] = [(await line.boundingBox())!, (await how.boundingBox())!];
+    expect(h.x, `side by side at ${width}`).toBeGreaterThan(l.x + l.width);
+    expect(h.x + h.width, `on the page at ${width}`).toBeLessThanOrEqual(width - 16);
+  }
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(line).toBeHidden();
+  await expect(how).toBeVisible();
+});
+
+test('signed in, Packs has no How it works line', async ({ page, context }) => {
   await signIn(context, createUser({ tag: 'nohow' }));
   await page.goto('/packs');
   await expectPacks(page);
   await expect(page.getByRole('button', { name: /^View pack/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'How It Works' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'How it works' })).toHaveCount(0);
 });
 
 test('the wallet note says how much more to rip, and an empty activity says what goes there', async ({ page, context }) => {

@@ -5,6 +5,7 @@
  * /profile/shipments under its own nav bar and large title.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { keepUnits } from '../../lib/itemLabel';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { SecondaryButton } from '../../design/components';
@@ -114,7 +115,7 @@ export default function ShipmentsView() {
                 <span className="shipment-thumb" aria-hidden="true">
                   {s.item.imageUrl ? <img src={s.item.imageUrl} alt="" loading="lazy" decoding="async" /> : <ShippingBoxIcon size={20} strokeWidth={1.3} />}
                 </span>
-                <span className="t-subheadline">{s.item.title}</span>
+                <span className="t-subheadline">{keepUnits(s.item.title)}</span>
               </div>
             )}
             <span className="t-footnote secondary">{addressOneLine(s.address)}</span>

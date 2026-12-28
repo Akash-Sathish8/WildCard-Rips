@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { DomainError, dbErrorCode, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
-import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
+import { assertSameOrigin, cookieToken, setSessionCookie, type WebSessionConfig } from './web-session';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
@@ -86,6 +86,8 @@ declare module 'fastify' {
     user: UserRow | null;
     /** When the current session was opened (sign-in time). Null when signed out. */
     signedInAt: Date | null;
+    /** The browser's session token, when this request extended its session: the cookie is sent again. */
+    renewedCookie: string | null;
     rawBody?: string;
   }
 }
@@ -148,6 +150,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.decorateRequest('user', null);
   app.decorateRequest('signedInAt', null);
+  app.decorateRequest('renewedCookie', null);
   if (deps.originSecret) {
     const secret = deps.originSecret;
     app.addHook('onRequest', async (req) => {
@@ -161,6 +164,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // iOS: Bearer token. Web: the httpOnly session cookie, which the browser attaches by itself,
     // so cookie-authenticated writes must also prove they come from our own origin.
     let token = bearerToken(req);
+    const fromCookie = !token;
     if (!token) {
       token = cookieToken(req, web);
       if (token) assertSameOrigin(req, web);
@@ -168,8 +172,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const session = token ? await sessionForToken(deps.ctx.db, token, deps.ctx.now()) : null;
     req.user = session?.user ?? null;
     req.signedInAt = session?.signedInAt ?? null;
+    req.renewedCookie = fromCookie && session?.renewed ? token : null;
   });
-  app.addHook('onSend', async (_req, reply) => {
+  app.addHook('onSend', async (req, reply) => {
+    // An extended session's cookie lasts as long again, unless the route set or cleared it (sign-in, logout).
+    if (req.renewedCookie && !reply.hasHeader('set-cookie')) setSessionCookie(reply, web, req.renewedCookie);
     reply.header('x-content-type-options', 'nosniff');
     // Every response is per user or changes often; nothing should sit in a shared cache.
     if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');

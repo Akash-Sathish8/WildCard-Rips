@@ -3,8 +3,8 @@
  * forgot password, re-auth before account deletion, Google's web audience, and the
  * per-client checkout return.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
@@ -457,5 +457,132 @@ describe('Invites (ops)', () => {
     expect(await addInvites(ctx, actor, 'test', [a, b])).toEqual({ added: [], existing: [a], restored: [b] });
     const pending = await listInvites(handle.db, 'pending');
     expect(pending.map((r) => r.email)).toEqual(expect.arrayContaining([a, b]));
+  });
+});
+
+describe('sessions extend while in use (S6)', () => {
+  const DAY = 24 * 60 * 60_000;
+  let start = clock.now;
+  const at = (days: number) => (clock.now = new Date(start.getTime() + days * DAY));
+  const me = (cookie: string) => app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie } });
+  const sessionRow = async (cookie: string) => {
+    const tokenHash = createHash('sha256').update(cookie.split('=')[1]!).digest('hex');
+    const [row] = await handle.db.select().from(schema.sessions).where(eq(schema.sessions.tokenHash, tokenHash));
+    return row!;
+  };
+  beforeEach(() => {
+    start = clock.now;
+  });
+  afterEach(() => {
+    clock.now = start;
+  });
+
+  it('keeps a browser that comes back signed in past 30 days, and sends its cookie again', async () => {
+    const { cookie } = await webSignIn();
+    at(20);
+    const res = await me(cookie);
+    expect(res.statusCode).toBe(200);
+    expect(String(res.headers['set-cookie'])).toBe(`${cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+    at(45);
+    expect((await me(cookie)).statusCode).toBe(200);
+    const row = await sessionRow(cookie);
+    expect(row.expiresAt.getTime()).toBe(start.getTime() + 75 * DAY);
+    expect(row.createdAt.getTime()).toBe(start.getTime());
+  });
+
+  it('still ends a session nobody used for 30 days', async () => {
+    const { cookie } = await webSignIn();
+    at(29);
+    expect((await me(cookie)).statusCode).toBe(200);
+    at(29 + 30.01);
+    const res = await me(cookie);
+    expect(res.statusCode).toBe(401);
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('writes at most once a day', async () => {
+    const { cookie } = await webSignIn();
+    at(0.9);
+    const res = await me(cookie);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 30 * DAY);
+    at(1);
+    expect((await me(cookie)).headers['set-cookie']).toBeDefined();
+    at(1.5);
+    expect((await me(cookie)).headers['set-cookie']).toBeUndefined();
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 31 * DAY);
+  });
+
+  it('extends the iOS app’s token too, with no cookie', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const begin = await app.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', headers: REGION, payload: { email, code: begin.json().devCode } });
+    const authorization = `Bearer ${verify.json().token}`;
+    at(20);
+    const res = await app.inject({ method: 'GET', url: '/me', headers: { ...REGION, authorization } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['set-cookie']).toBeUndefined();
+    at(45);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: { ...REGION, authorization } })).statusCode).toBe(200);
+  });
+
+  it('ends 90 days after the sign-in however much it is used', async () => {
+    const { cookie } = await webSignIn();
+    for (let day = 10; day < 90; day += 10) {
+      at(day);
+      expect((await me(cookie)).statusCode, `day ${day}`).toBe(200);
+    }
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 90 * DAY);
+    at(89.9);
+    expect((await me(cookie)).statusCode).toBe(200);
+    at(90);
+    expect((await me(cookie)).statusCode).toBe(401);
+  });
+
+  it('reaches the full 90 days when the last extension is shorter than a day', async () => {
+    const { cookie } = await webSignIn();
+    at(29.5);
+    expect((await me(cookie)).statusCode).toBe(200);
+    at(59.4);
+    expect((await me(cookie)).statusCode).toBe(200);
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 89.4 * DAY);
+    at(60.5);
+    expect((await me(cookie)).headers['set-cookie']).toBeDefined();
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 90 * DAY);
+    at(61);
+    expect((await me(cookie)).headers['set-cookie']).toBeUndefined();
+    at(89.9);
+    expect((await me(cookie)).statusCode).toBe(200);
+  });
+
+  it('never brings back a logged-out session, and logout still only clears the cookie', async () => {
+    const { cookie } = await webSignIn();
+    at(20);
+    const out = await app.inject({ method: 'POST', url: '/auth/logout', headers: { ...WEB, cookie } });
+    expect(out.statusCode).toBe(200);
+    expect(out.headers['set-cookie']).toBe('rip_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+    const after = await me(cookie);
+    expect(after.statusCode).toBe(401);
+    expect(after.headers['set-cookie']).toBeUndefined();
+    expect((await sessionRow(cookie)).revokedAt).not.toBeNull();
+  });
+
+  it('does not make an old sign-in recent', async () => {
+    const { cookie } = await webSignIn();
+    at(20);
+    expect((await me(cookie)).statusCode).toBe(200);
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: { ...WEB, cookie } });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe('REAUTH_REQUIRED');
+  });
+
+  it('extends once when many requests arrive together', async () => {
+    const { cookie } = await webSignIn();
+    at(20);
+    const all = await Promise.all(Array.from({ length: 12 }, () => me(cookie)));
+    expect(all.map((r) => r.statusCode)).toEqual(Array(12).fill(200));
+    expect(all.filter((r) => r.headers['set-cookie']).length).toBeGreaterThanOrEqual(1);
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 50 * DAY);
   });
 });

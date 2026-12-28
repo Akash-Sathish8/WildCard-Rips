@@ -537,6 +537,9 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
     return () => ro.disconnect();
   }, [open]);
 
+  /** Where the last press began: beside the sheet (true, also for a click with no press) or on it. */
+  const pressedBeside = useRef(true);
+
   // Pull it down by the grabber or the bar to close it (phones; a modal on wide screens isn't
   // dragged). It follows the finger, resists being pulled up, and closes on a quick flick or past
   // a third of its height; otherwise it springs back. The release keeps the finger's speed.
@@ -636,7 +639,23 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   // Drawn at the end of <body>, never inside the page or the sheet that opened it: a sheet over
   // another is never dimmed, hidden or clipped along with the one below it.
   return createPortal(
-    <div ref={backdropRef} className={backdrop} onClick={open ? onClose : undefined}>
+    // Closes on a tap that began beside the sheet. One that began on it and ended beside it (the sheet
+    // slid down under the finger as the keyboard went) is also a click here, and lost the sign-up.
+    <div
+      ref={backdropRef}
+      className={backdrop}
+      onPointerDown={(e) => {
+        pressedBeside.current = !ref.current?.contains(e.target as Node);
+      }}
+      onClick={
+        open
+          ? () => {
+              if (pressedBeside.current) onClose();
+              pressedBeside.current = true;
+            }
+          : undefined
+      }
+    >
       <div ref={dimRef} className="sheet-dim" aria-hidden="true" />
       <div
         ref={ref}

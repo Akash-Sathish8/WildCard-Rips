@@ -52,6 +52,8 @@
  *   user:collect <username|email>            let the balance pay down what a reversed deposit left owed
  *   deposit:check [--dry-run]                 check every payment Whop took in the last 48 hours has its deposit credited;
  *                                             credits one whose webhook never came (the 5-minute tick does this too)
+ *   dispute:round-back <depositId> <dispute id> <reason...>  give back the cents (under $1) a whole-dollar
+ *                                           dispute was rounded up by, once, when the bank took only what it says
  *   deposit:reverse <depositId> <reason...>  take a credited deposit back (refund/chargeback found by hand):
  *                                            out of the balance, the rest owed; holds the user
  *   deposit:credit <whop payment id>         credit one payment Whop took, whatever its age (deposit:check looks back
@@ -144,7 +146,7 @@ import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, PAYOUTS_FLAG,
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
-import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, restoreDeposit, resumePack, setPriceOverrides } from '@rip/core';
+import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, giveBackRounding, restoreDeposit, resumePack, setPriceOverrides } from '@rip/core';
 import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
@@ -929,6 +931,12 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(
         `Deposit ${r.depositId}: reversal ${args[1]} restored: ${usd(r.amountCents)} given back, ${usd(r.toCashCents)} to the balance${r.forgivenCents > 0n ? `, ${usd(r.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays: user:release when it's fine.`,
       );
+    },
+
+    async 'dispute:round-back'(args) {
+      need(args, 3, 'dispute:round-back <depositId> <dispute id> <reason...>');
+      const r = await giveBackRounding(ctx, await adminActor(), args[0]!, args[1]!, args.slice(2).join(' '));
+      io.out(`Deposit ${r.depositId}: ${usd(r.amountCents)} of rounding given back, ${usd(r.toCashCents)} to the balance${r.forgivenCents > 0n ? `, ${usd(r.forgivenCents)} of what they owed cancelled` : ''}. The dispute and their payments hold stand.`);
     },
 
     async 'deposit:reverse'(args) {

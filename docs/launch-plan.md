@@ -157,7 +157,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   shapes from H7 into the fake. *Done when* paycheck and the wallet e2e pass on four browsers.
 - [ ] **M15 (P2) Record declined payments** (`payment_declines` is never written).
 - [ ] **M16 (P2) A partial refund takes back the right amount** (today it includes tax).
-- [ ] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments.
+- [x] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments. *(2026-12-27: `paidPayments` in `apps/api/src/whop.ts` lists by creation, newest first, and after every 20 pages carries on with `created_before` set just over the oldest payment read, so the whole 48 hours is read however busy; each payment is kept once, and it throws rather than answer with part of the list. Before, it stopped at 2,000 without a word, dropping the oldest payments, the ones a missed webhook had left longest. Tested on a fake Whop that pages as the real one does, in `whop-client.test.ts` and through the watch in `apple-pay.test.ts`; not proven live.)*
 - [x] **M18 (P2) GET /wallet stops waiting on Whop** *(2026-12-27: its two Whop reads, the pending ID check and whether Plaid is offered, get 1 second between them; past that the wallet answers from our database (`pending`, bank only) and Whop's answer is recorded when it comes, so the next read has it. The saved bank already came from our database. `own-payouts.test.ts`, "GET /wallet does not wait for Whop".)* (20s timeouts): serve from our DB, refresh in the
   background.
 - [ ] **M19 (P2) Sell-back is booked as revenue, not inventory**, so the books show the house edge.

@@ -721,9 +721,12 @@ export async function sessionForToken(db: Db, token: string, now: Date): Promise
       ),
     );
   if (!row) return null;
-  const expiresAt = new Date(Math.min(now.getTime() + SESSION_TTL_MS, row.signedInAt.getTime() + SESSION_MAX_AGE_MS));
+  const maxAt = row.signedInAt.getTime() + SESSION_MAX_AGE_MS;
+  const expiresAt = new Date(Math.min(now.getTime() + SESSION_TTL_MS, maxAt));
+  const gain = expiresAt.getTime() - row.expiresAt.getTime();
   let renewed = false;
-  if (expiresAt.getTime() - row.expiresAt.getTime() >= SESSION_RENEW_AFTER_MS) {
+  // The last extension, up to the 90-day end, may be shorter than a day: it happens once.
+  if (gain >= SESSION_RENEW_AFTER_MS || (gain > 0 && expiresAt.getTime() === maxAt)) {
     // Only a session still live and not already pushed further: a logout or a parallel request wins.
     const updated = await db
       .update(schema.sessions)

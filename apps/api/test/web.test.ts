@@ -540,6 +540,22 @@ describe('sessions extend while in use (S6)', () => {
     expect((await me(cookie)).statusCode).toBe(401);
   });
 
+  it('reaches the full 90 days when the last extension is shorter than a day', async () => {
+    const { cookie } = await webSignIn();
+    at(29.5);
+    expect((await me(cookie)).statusCode).toBe(200);
+    at(59.4);
+    expect((await me(cookie)).statusCode).toBe(200);
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 89.4 * DAY);
+    at(60.5);
+    expect((await me(cookie)).headers['set-cookie']).toBeDefined();
+    expect((await sessionRow(cookie)).expiresAt.getTime()).toBe(start.getTime() + 90 * DAY);
+    at(61);
+    expect((await me(cookie)).headers['set-cookie']).toBeUndefined();
+    at(89.9);
+    expect((await me(cookie)).statusCode).toBe(200);
+  });
+
   it('never brings back a logged-out session, and logout still only clears the cookie', async () => {
     const { cookie } = await webSignIn();
     at(20);

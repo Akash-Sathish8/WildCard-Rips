@@ -134,6 +134,7 @@ describe('Whop checkout', () => {
 
   it('says exactly how much of a payment is refunded, and lists its refunds by the ids their webhooks carry (fix plan #2)', async () => {
     let refundedAmount: unknown = { amount: '0.00', currency: 'usd' };
+    let total: unknown = null;
     const refundRow = (id: string, over: Record<string, unknown> = {}) => ({ id, account_id: 'biz_ours', payment_id: 'pay_1', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' }, created_at: '2026-12-12T05:00:00.000Z', ...over });
     const { requests, doFetch } = fakeFetch((r) =>
       r.url.includes('/refunds?')
@@ -141,7 +142,7 @@ describe('Whop checkout', () => {
             data: [refundRow('rf_1'), refundRow('rf_2', { amount: { amount: '12.34', currency: 'usd' } }), refundRow('rf_other', { payment_id: 'pay_2' }), refundRow('rf_pending', { status: 'pending' }), refundRow('rf_sub', { account_id: 'biz_player_sub' }), refundRow('rf_noamount', { amount: null })],
             page_info: { has_next_page: false },
           }
-        : { id: 'pay_1', status: 'paid', created_at: '2026-12-12T04:06:00.000Z', paid_at: '2026-12-12T04:07:00.000Z', ...(refundedAmount === undefined ? {} : { refunded_amount: refundedAmount }) },
+        : { id: 'pay_1', status: 'paid', created_at: '2026-12-12T04:06:00.000Z', paid_at: '2026-12-12T04:07:00.000Z', ...(total === null ? {} : { total }), ...(refundedAmount === undefined ? {} : { refunded_amount: refundedAmount }) },
     );
     const payments = whopPayments(cfg(doFetch));
     expect(await payments.paymentRefundedCents!('pay_1')).toBe(0n);
@@ -154,6 +155,10 @@ describe('Whop checkout', () => {
       refundedAmount = odd;
       expect(await payments.paymentRefundedCents!('pay_1')).toBeNull();
     }
+    // The whole charge, tax on top (M16); one Whop shows no total for is never guessed.
+    expect(await payments.paymentChargedCents!('pay_1')).toBeNull();
+    total = { amount: '107.25', currency: 'usd' };
+    expect(await payments.paymentChargedCents!('pay_1')).toBe(10_725n);
     requests.length = 0;
     expect(await payments.paymentRefunds!('pay_1')).toEqual([
       { id: 'rf_1', amountCents: 3000n },

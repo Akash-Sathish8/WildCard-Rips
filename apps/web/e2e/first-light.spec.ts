@@ -189,13 +189,18 @@ test('skipped before it is touched, it stays skipped', async ({ page }) => {
 });
 
 test('held through a purchase that is refused, the door stays shut and says why', async ({ page }) => {
+  // Refused once the door is held: timed from the purchase, a busy machine heard no before it had drawn "Hold".
+  let held = () => {};
+  const pressed = new Promise<void>((r) => (held = r));
   await page.route('**/purchase', async (route) => {
-    await new Promise((r) => setTimeout(r, 1_800));
+    await pressed;
+    await new Promise((r) => setTimeout(r, 1_000));
     await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"x"}}' });
   });
   const { stage, cue, middle } = await rip(page, { pressing: true });
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
+  held();
   await expect(stage.getByRole('button', { name: 'Try again' })).toBeVisible();
   await page.mouse.up();
   await expect(cue).toHaveCount(0);

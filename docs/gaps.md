@@ -50,7 +50,8 @@ and the Whop payment, refund, dispute or payout id and its status were checked):
 - [x] O5: `tools/deploy/freeze.sh <hours>|off|status`; the evening store check skips while it lasts.
 
 Still open: R5, R6, R8. A card decline answered as HTTP 200 with status `failed` isn't recorded as a
-decline (so `DEPOSITS_DECLINING` may miss it). A returned withdrawal doesn't show the player why. Players
+decline (so `DEPOSITS_DECLINING` may miss it). A returned withdrawal doesn't show the player why
+([what the API needs](returned-withdrawal-reason.md)). Players
 outside the US learn it's US-only only after signing up; a creator's link loses its creator after sign-in,
 and a sign-in that redirects loses what the player was about to do.
 

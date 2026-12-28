@@ -120,11 +120,12 @@ export type AccountNotice =
 
 export interface EmailSender {
   readonly name: string;
-  sendLoginCode(to: string, code: string): Promise<void>;
+  /** `maxWaitMs`: how long the email may wait for its turn to go out (the sender's own, short, default). */
+  sendLoginCode(to: string, code: string, maxWaitMs?: number): Promise<void>;
   /** Forgot password. Optional so test doubles can leave it out; then nothing is sent. */
-  sendPasswordResetCode?(to: string, code: string): Promise<void>;
+  sendPasswordResetCode?(to: string, code: string, maxWaitMs?: number): Promise<void>;
   /** Optional so test doubles can leave it out; then nothing is sent. */
-  sendNotice?(to: string, notice: AccountNotice): Promise<void>;
+  sendNotice?(to: string, notice: AccountNotice, maxWaitMs?: number): Promise<void>;
 }
 
 /** The carrier's tracking page, or null for a carrier we don't know (web: ShipmentsView.tsx says the same). */
@@ -213,6 +214,17 @@ export function consoleEmailSender(log: (msg: string) => void): EmailSender {
 /** The email provider couldn't take the email (down, over quota, too slow): the API answers 503. */
 export class EmailUnavailable extends Error {
   readonly code = 'EMAIL_UNAVAILABLE';
+  /**
+   * `pace`: Resend was not asked, because this email's turn at our own pace was too far off
+   * (`turnInMs` from now).
+   */
+  constructor(
+    message: string,
+    readonly reason: 'provider' | 'pace' = 'provider',
+    readonly turnInMs: number | null = null,
+  ) {
+    super(message);
+  }
 }
 
 /**
@@ -242,6 +254,11 @@ export class SendPacer {
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
   ) {}
 
+  /** How far off the next turn is. */
+  turnInMs(): number {
+    return Math.max(0, this.nextAt - this.now());
+  }
+
   /** Wait for a turn; false (no turn taken) when it would be later than `maxWaitMs` from now. */
   async take(maxWaitMs: number): Promise<boolean> {
     const t = this.now();
@@ -253,8 +270,95 @@ export class SendPacer {
   }
 }
 
-/** How long a sign-in email may wait for its turn before the player is told to try again. */
+/** Of our pace for Resend, what is kept for alerts, so emails to players can never use it. */
+export const ALERTS_PER_SECOND = 1;
+
+/**
+ * Something that hands out turns to call Resend. `news` marks routine ops news (a shipment to
+ * pack, a withdrawal asked for): it waits behind every other alert, however long, and is never refused.
+ */
+export interface Turns {
+  take(maxWaitMs: number, news?: boolean): Promise<boolean>;
+}
+
+/**
+ * The alerts' own turns: a line, not a booking, so an alert that matters can step in front of
+ * routine news already waiting. News goes out in order behind it, late rather than not at all.
+ */
+export class AlertLane {
+  private nextAt = 0;
+  private line: { news: boolean; go: () => void }[] = [];
+  private running = false;
+  constructor(
+    readonly perSecond: number,
+    private readonly now: () => number = Date.now,
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+  ) {}
+
+  /** How long a new arrival would wait: news behind the whole line, anything else behind non-news only. */
+  turnInMs(news: boolean): number {
+    const ahead = news ? this.line.length : this.line.filter((w) => !w.news).length;
+    return Math.max(0, this.nextAt - this.now()) + (ahead * 1000) / this.perSecond;
+  }
+
+  take(maxWaitMs: number, news = false): Promise<boolean> {
+    if (!news && this.turnInMs(false) > maxWaitMs) return Promise.resolve(false);
+    return new Promise((done) => {
+      const waiter = { news, go: () => done(true) };
+      const firstNews = news ? -1 : this.line.findIndex((w) => w.news);
+      if (firstNews === -1) this.line.push(waiter);
+      else this.line.splice(firstNews, 0, waiter);
+      void this.run();
+    });
+  }
+
+  private async run(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      while (this.line.length) {
+        const wait = this.nextAt - this.now();
+        if (wait > 0) await this.sleep(wait);
+        const next = this.line.shift()!;
+        this.nextAt = Math.max(this.now(), this.nextAt) + 1000 / this.perSecond;
+        next.go();
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+}
+
+/**
+ * Our pace for Resend, split in two lanes: sign-in emails may now be booked a minute ahead
+ * (EMAIL_QUEUE_WAIT_MS) and an alert waits 20 s at most, so alerts have a lane players never use.
+ * An alert takes whichever lane's turn is sooner: its own when players are queued, the players'
+ * too when they are not (a rush of shipment alerts goes out at the whole pace, as before).
+ * On the alerts' own lane routine news (`Turns`) lets every other alert go first, so twenty
+ * shipments asked for in a crowd cannot use up the turns a LEDGER_DRIFT needs.
+ * Together the lanes never ask Resend for more than `perSecond`.
+ */
+export function resendPacers(perSecond: number, now?: () => number, sleep?: (ms: number) => Promise<void>): { players: SendPacer; alerts: Turns } {
+  const kept = Math.min(ALERTS_PER_SECOND, perSecond / 2);
+  const players = new SendPacer(perSecond - kept, now, sleep);
+  const own = new AlertLane(kept, now, sleep);
+  return {
+    players,
+    alerts: {
+      take: (maxWaitMs, news = false) =>
+        players.turnInMs() < own.turnInMs(news) ? players.take(news ? Number.POSITIVE_INFINITY : maxWaitMs) : own.take(maxWaitMs, news),
+    },
+  };
+}
+
+/** How long an answer waits for its email's turn. */
 const EMAIL_TURN_WAIT_MS = 6_000;
+/**
+ * How long an email sent behind its answer may wait for its turn: a crowd signing up in the same
+ * seconds gets its codes in order over the next minute (480 at 8 a second) instead of "try again".
+ * The queue is this process's memory: a restart loses what is waiting, and the player asks again.
+ */
+export const EMAIL_QUEUE_WAIT_MS = 60_000;
 
 /** Resend's `retry-after` (seconds), else the default, at most 3 s, with jitter so a crowd doesn't retry at once. */
 function retryDelay(res: Response | null, defaultMs: number): number {
@@ -264,8 +368,9 @@ function retryDelay(res: Response | null, defaultMs: number): number {
 }
 
 export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000, pacer?: SendPacer): EmailSender {
-  const attempt = async (to: string, subject: string, text: string): Promise<{ ok: true } | { ok: false; retry: boolean; why: string; res: Response | null }> => {
-    if (pacer && !(await pacer.take(EMAIL_TURN_WAIT_MS))) return { ok: false, retry: false, why: 'too many emails going out right now (our own pace for Resend)', res: null };
+  type Attempt = { ok: true } | { ok: false; retry: boolean; why: string; res: Response | null; turnInMs?: number };
+  const attempt = async (to: string, subject: string, text: string, maxWaitMs: number): Promise<Attempt> => {
+    if (pacer && !(await pacer.take(maxWaitMs))) return { ok: false, retry: false, why: 'too many emails going out right now (our own pace for Resend)', res: null, turnInMs: pacer.turnInMs() };
     try {
       const res = await doFetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -279,34 +384,36 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
       return { ok: false, retry: true, why: `Resend unreachable: ${(err as Error).message}`, res: null };
     }
   };
-  const send = async (to: string, subject: string, text: string) => {
-    let r = await attempt(to, subject, text);
+  const send = async (to: string, subject: string, text: string, maxWaitMs = EMAIL_TURN_WAIT_MS) => {
+    let r = await attempt(to, subject, text, maxWaitMs);
     if (!r.ok && r.retry) {
       const wait = retryDelayMs === 0 ? 0 : retryDelay(r.res, retryDelayMs);
       await new Promise((done) => setTimeout(done, wait));
-      r = await attempt(to, subject, text);
+      r = await attempt(to, subject, text, maxWaitMs);
     }
-    if (!r.ok) throw new EmailUnavailable(r.why);
+    if (!r.ok) throw new EmailUnavailable(r.why, r.turnInMs === undefined ? 'provider' : 'pace', r.turnInMs ?? null);
   };
   return {
     name: 'resend',
-    async sendLoginCode(to, code) {
+    async sendLoginCode(to, code, maxWaitMs) {
       await send(
         to,
         `${code} is your Wildcard code`,
         `Your Wildcard sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
+        maxWaitMs,
       );
     },
-    async sendPasswordResetCode(to, code) {
+    async sendPasswordResetCode(to, code, maxWaitMs) {
       await send(
         to,
         `${code} resets your Wildcard password`,
         `Your Wildcard password reset code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask to reset your password, ignore this email. Your password stays the same.`,
+        maxWaitMs,
       );
     },
-    async sendNotice(to, notice) {
+    async sendNotice(to, notice, maxWaitMs) {
       const { subject, text } = noticeEmail(notice);
-      await send(to, subject, text);
+      await send(to, subject, text, maxWaitMs);
     },
   };
 }
@@ -368,6 +475,13 @@ const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_
 /** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
 const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);
 
+/**
+ * Routine ops news, sent on every ship and withdrawal request and never capped: it waits for a
+ * Resend turn behind every other alert instead of being refused (`Turns`). Both are sent without
+ * the request waiting for them, so a long wait holds nothing up.
+ */
+const OPS_NEWS = new Set(['SHIPMENT_REQUESTED', 'WITHDRAWAL_REQUESTED']);
+
 /** Texts per rolling hour (a phone is a worse place for a burst than a mailbox); then one "paused" text. */
 export const ALERT_TEXTS_PER_HOUR = 12;
 /**
@@ -379,6 +493,10 @@ export const ALERT_TEXTS_PER_CODE_PER_HOUR = 3;
 
 /** How long an alert may wait for its turn at Resend's rate (`SendPacer`). */
 const ALERT_TURN_WAIT_MS = 20_000;
+/** Routine ops news Resend could not take is tried again after these waits (the last one repeats)... */
+const NEWS_RETRY_MS = [5_000, 15_000, 30_000, 60_000];
+/** ...for a day; by then the shipment and withdrawal watches have told ops themselves. */
+const NEWS_GIVE_UP_MS = 24 * 60 * 60_000;
 
 /** How long one try at Resend may take: an alert is awaited by webhooks and the jobs tick. */
 const ALERT_EMAIL_TIMEOUT_MS = 10_000;
@@ -395,19 +513,30 @@ export interface DeliverableAlertSink extends AlertSink {
  * `smsTo`: a phone's email-to-text address. Critical alerts and money warnings also go there as a
  * short text (Akash, 2026-12-13: a second channel, by SMS), so one unread mailbox can't hide them.
  */
-export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: SendPacer } = {}): DeliverableAlertSink {
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: Turns; sleep?: (ms: number) => Promise<void> } = {}): DeliverableAlertSink {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  // Resend down: routine news holds off together, so it neither hammers Resend nor is lost.
+  let newsFailures = 0;
+  let newsHoldUntil = Number.NEGATIVE_INFINITY;
   let textedAt: { at: number; code: string }[] = [];
   let textsPausedAt = Number.NEGATIVE_INFINITY;
-  /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
-  const deliver = async (label: string, payload: Record<string, unknown>): Promise<boolean> => {
+  /**
+   * One try at Resend, retried once unless refused for good; false (and logged) when it never went.
+   * Routine ops news (nobody waits for it) is retried until Resend takes it, for up to a day.
+   */
+  const deliver = async (label: string, payload: Record<string, unknown>, news = false): Promise<boolean> => {
     const body = JSON.stringify({ from, ...payload });
     let why = '';
-    for (let attempt = 0; attempt < 2; attempt++) {
-      // Alerts wait their turn behind sign-in codes, longer than a player would.
-      if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS))) {
+    const started = now();
+    for (let attempt = 0; news ? now() - started < NEWS_GIVE_UP_MS : attempt < 2; attempt++) {
+      while (news && newsHoldUntil > now()) await sleep(newsHoldUntil - now());
+      // Alerts never wait behind queued sign-in emails (resendPacers).
+      if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS, news))) {
         why = 'too many emails going out right now (our own pace for Resend)';
         break;
       }
+      // Another routine email failed while this one waited for its turn: hold off with it.
+      if (news && newsHoldUntil > now()) continue;
       try {
         const res = await doFetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -415,12 +544,19 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
           body,
           signal: AbortSignal.timeout(ALERT_EMAIL_TIMEOUT_MS),
         });
-        if (res.ok) return true;
+        if (res.ok) {
+          if (news) newsFailures = 0;
+          return true;
+        }
         why = `Resend ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`;
         // A refusal for good (a bad key, a bad address) won't change on a retry.
         if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
       } catch (err) {
         why = err instanceof Error ? err.message : String(err);
+      }
+      if (news) {
+        newsHoldUntil = now() + NEWS_RETRY_MS[Math.min(newsFailures++, NEWS_RETRY_MS.length - 1)]!;
+        if (newsFailures === 1) console.error(`${label}, trying again until it is: ${why}`);
       }
     }
     console.error(`${label}: ${why}`);
@@ -496,7 +632,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       to: [to],
       subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
       text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
-    });
+    }, OPS_NEWS.has(alert.code));
     if (emailSlot && !ok) {
       const idx = sentAt.indexOf(emailSlot);
       if (idx !== -1) sentAt.splice(idx, 1);

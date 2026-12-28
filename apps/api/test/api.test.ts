@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from '../deploy/src/edge-cache';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
@@ -336,6 +337,65 @@ describe('Whose catalog is the shared one (GET /me catalogShared)', () => {
     expect((await app.inject({ method: 'GET', url: '/me', headers: auth(tester) })).json().catalogShared).toBe(false);
     // And theirs really does differ: a demo account may rip every category.
     expect(await catalogOf(tester)).not.toEqual(await signedOut());
+  });
+});
+
+describe('A signed-in shelf through the edge (launch plan R2), with the real API behind the Worker’s own cache code', () => {
+  /** The Worker's catalog branch (deploy/src/index.ts), one cache slot per key, this API as origin. */
+  function edge() {
+    const copies = new Map<string, Response>();
+    const gate = new RefreshGate();
+    const inFlight = new InFlight<EdgeAnswer>();
+    const calls = { api: 0 };
+    const ask = async (path: string, headers: Headers) => {
+      calls.api++;
+      const res = await app.inject({ method: 'GET', url: path, headers: Object.fromEntries(headers) });
+      return new Response(res.body, { status: res.statusCode, headers: Object.entries(res.headers).map(([k, v]) => [k, String(v)] as [string, string]) });
+    };
+    const get = (path: string, headers: Record<string, string>) => {
+      const h = new Headers({ ...REGION, ...headers });
+      const key = edgeCatalogKey('GET', new URL(`https://api.test${path}`), h, undefined, true);
+      if (!key) return ask(path, h);
+      return serveCatalog(
+        { key, match: async () => copies.get(key)?.clone(), put: async (c) => void copies.set(key, c), ask: () => ask(path, sharedAskHeaders(h, true)), waitUntil: () => undefined, busy: () => new Response(null, { status: 503 }), now: Date.now },
+        gate,
+        inFlight,
+      );
+    };
+    return { get, calls, copies };
+  }
+
+  it('a player reads the shelf without credentials, as the web does once /me says catalogShared, and gets the edge’s copy: HIT, the same catalog they get signed in', async () => {
+    const token = await signIn();
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().catalogShared).toBe(true);
+    const own = (await app.inject({ method: 'GET', url: '/packs', headers: auth(token) })).json();
+    const e = edge();
+    expect((await e.get('/packs', {})).headers.get('x-edge-cache')).toBe('MISS');
+    const shelf = await e.get('/packs', {});
+    expect(shelf.headers.get('x-edge-cache')).toBe('HIT');
+    expect(e.calls.api).toBe(1);
+    expect(await shelf.json()).toEqual(own);
+  });
+
+  it('a read that carries a session (a demo account, an admin, anyone before /me answers) is never the copy and never becomes it', async () => {
+    const tester = await signIn();
+    const testerId = (await app.inject({ method: 'GET', url: '/me', headers: auth(tester) })).json().user.id as string;
+    await handle.db.insert(schema.featureFlagUsers).values({ flag: 'demo_account', userId: testerId, enabled: true });
+    const e = edge();
+    for (const creds of [{ authorization: `Bearer ${tester}` }, { cookie: `rip_session=${tester}` }] as Array<Record<string, string>>) {
+      for (let i = 0; i < 2; i++) {
+        const res = await e.get('/packs', creds);
+        expect([res.status, res.headers.get('x-edge-cache'), res.headers.get('cache-control')]).toEqual([200, null, 'no-store']);
+      }
+    }
+    expect(e.calls.api).toBe(4);
+    expect(e.copies.size).toBe(0);
+    // And the copy made for everyone else is not the demo account's catalog.
+    const demo = (await app.inject({ method: 'GET', url: '/packs', headers: auth(tester) })).json();
+    await e.get('/packs', {});
+    const shared = await (await e.get('/packs', {})).json();
+    expect(shared).not.toEqual(demo);
+    expect((await e.get('/packs', { authorization: `Bearer ${tester}` })).headers.get('x-edge-cache')).toBeNull();
   });
 });
 

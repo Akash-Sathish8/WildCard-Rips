@@ -200,19 +200,25 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 - [x] **R1 (P0) Prefetch only the packs on screen** (D8). Was about 36 requests per shelf view; now the
   pack in view and the next five on its shelf (`packsToPrefetch`, branch t3/traffic).
-- [ ] **R2 (P0) Pack reads go without cookies, so the edge cache serves signed-in players** (D8;
+- [x] **R2 (P0) Pack reads go without cookies, so the edge cache serves signed-in players** (D8;
   `apps/api/deploy/src/index.ts:262`). *Done when* a signed-in shelf shows `x-edge-cache: HIT`.
   Live since 2026-12-15 (API 3182c477, web 43f394fc, commit 9974d23): `/me` says `catalogShared`
   (not admin, no per-user flags) and the web asks for packs without the cookie. Checked live: a
   demo account gets `catalogShared: false` and keeps its cookie; cookie-less shelf reads HIT the
   edge. Not yet seen live: an ordinary player's shelf HIT (no non-demo test login).
+  *(2026-12-27, ticked on the code, not on a live reading: `apps/api/test/api.test.ts` "A signed-in
+  shelf through the edge" puts the real API behind the Worker's own cache code
+  (`edgeCatalogKey`, `serveCatalog`): a player whose `/me` says `catalogShared` reads the shelf
+  without credentials and gets `x-edge-cache: HIT`, the same catalog they get signed in; a read
+  that carries a session is never the copy and never becomes it. Still not seen live: an ordinary
+  player's shelf HIT on production.)*
 - [x] **R3 (P0) A statement timeout on Postgres; a 15-second client timeout; `/me` retries once on
   503** *(Iteration 5: the statement timeout held only inside transactions behind Neon's pooler; reads outside one are now bounded at 20 s too, and a dropped connection is 503 Busy, not 500.)* (D8). The statement timeout was already 20s (`database.ts:16`; the review was wrong). Reads
   now time out at 15s; `/me` retries once (t3/traffic).
 - [x] **R4 (P0) 5xx rate and p95 alerts; the DOWN check times out instead of hanging** (D8).
   `API_ERRORS` (critical, texted) and `API_SLOW` (warning) from the minute metrics; the 5-minute
   check gives up after 90s/20s/30s and alerts DOWN (t3/traffic).
-- [ ] **R5 (P0) A load test before the post.** *(Iteration 5: re-run with fakes that enforce Resend's 10/s and Whop's 429s; the code now paces Resend at 8/s and answers Whop's 429 as Busy.)* *Done when* 3x the expected peak holds with p95 under
+- [x] **R5 (P0) A load test before the post.** *(Iteration 5: re-run with fakes that enforce Resend's 10/s and Whop's 429s; the code now paces Resend at 8/s and answers Whop's 429 as Busy.)* *Done when* 3x the expected peak holds with p95 under
   1s and no 5xx. 2026-12-15 on the soak copy (same build 9974d23, same container size, its own
   Neon database): 150 players ripping and 400 visitors for 10 minutes, 83,798 requests (137/s),
   7,963 rips (~13/s), 0 5xx, 0 503s, writes p95 359 ms, reads p95 under 200 ms, ledger checks out.
@@ -227,6 +233,42 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   bigger than planned: INSTANCE_TYPE standard-4 in apps/api/deploy/wrangler.jsonc and deploy.
   Still open: a read-only check on production that an ordinary player's shelf is an edge HIT (every
   live-check login is a demo account, which is not shared on purpose).
+  2026-12-27, iteration 5 re-run on one machine (`docs/load-test.md`: API, Postgres and the crowd
+  share it, no edge in front, so these compare before and after, they are not production's
+  speed), same 1,500 + 300, with stand-ins that enforce Resend's 10/s and answer Whop with 429 past
+  20/s (**our guess; Whop's real limit is not known to us**). Before the fix, spike (all at once, 5
+  minutes): 362/s, p95 40 ms, error rate 0.288% (325 of 112,776: 236 `EMAIL_UNAVAILABLE` on
+  sign-up, 89 Busy on deposit), 260 people failed. Worst bottleneck: at 8 emails a second, a
+  sign-in email whose turn was over 6 s off was refused, so 236 of 450 people signing up at once
+  got an error from an inbox provider that was up. Now such an email goes out in its turn, up to
+  a minute behind an OK answer (`EMAIL_QUEUE_WAIT_MS`; past a minute it is still refused), and
+  alerts keep 1 of the 8 turns a second for themselves so that queue cannot hold them up (players
+  get 7 a second; an alert also uses a players' turn when none are waiting, so a rush of alerts
+  goes out at the whole 8). On the alerts' own turns a critical alert or money warning goes
+  before routine ops emails (`SHIPMENT_REQUESTED`, `WITHDRAWAL_REQUESTED`), which wait their
+  turn however long and are never dropped (`alerts.test.ts`: 450 sign-in codes, then 10 to 100
+  routine emails, then `LEDGER_DRIFT` and `CHARGEBACK_OPENED`, all sent, the critical ones
+  within 5 s). With that ordering, spike: 422/s, p95 514 ms, 0.131% (173 of 131,668, every one
+  Busy on deposit), 36 people failed; surge: 336/s, p95 379 ms, 1 error of 207,756 (Busy on
+  deposit, went through on retry), 0 people failed; ledger checks out in both. Before the
+  ordering, with the split only, spike: 420/s, p95 427 ms, error rate 0.122% (159 of
+  130,589, every one Busy on deposit from Whop's 429), 0 sign-up errors (447 of 447 emails sent),
+  50 people failed. Surge (arrivals over 5 minutes, 10 minutes): before 339/s, p95 317 ms, 0.001%
+  (3 of 207,306); after, two runs: 329/s, p95 868 ms and 335/s, p95 525 ms, 0 errors of 201,235 and
+  204,797, 0 people failed. Ledger checks out in every run. The surge's p95 moves a lot between
+  runs on this one machine (175 ms in a run before the alert split, which does not touch these
+  paths), and buying a pack was the slowest endpoint in each (p95 1.4 s before, 1.0 to 2.6 s
+  after): this machine cannot say whether a rip stays under 1 s, the soak run above can.
+  **Ticked for the surge** on errors, which is the arrival we plan for. Not held in the spike:
+  past the stand-in's 20/s Whop answers 429, deposits get Busy (132 of 159 went through on retry),
+  and 23 payments' webhooks were refused three times while reading the payment (Whop retries for
+  longer, and deposit-watch credits what is left). Open: Whop's real rate limit. A restart drops
+  the emails waiting their turn (the player asks again; a routine ops email waiting is lost, and
+  what covers it is `SHIPMENTS_WAITING` a day later and `WITHDRAWALS_NOT_PAID` after 30 minutes),
+  so do not deploy into a crowd. When Resend itself is down, routine ops emails are tried again
+  (after 5, 15, 30, then every 60 seconds, for up to a day) until it takes them: 40 of 40 sent
+  after a 3-minute outage in `alerts.test.ts`, none before that change. Other alerts still get
+  two tries and a loud log line, as before.
 - [x] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8). *(2026-12-20: `wildcard-prod`, scale to zero off, 1 to 8 CU, 7 days of history.)*
 - [ ] **R7 (P2) Cache the public collection page** at the edge with a short TTL.
 - [ ] **R8 (P3) More than one API instance.** One container behind one Durable Object means every

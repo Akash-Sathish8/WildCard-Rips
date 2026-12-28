@@ -933,15 +933,15 @@ describe('overlapping claims, claims without an amount, and what is still cleari
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
 
     // A new one, twice at once and again: taken once, in full.
-    const again = await Promise.all(Array.from({ length: 3 }, () => reverseDeposit(env.ctx, env.admin, depositId, 'a second chargeback')));
+    const again = await Promise.all(Array.from({ length: 3 }, () => reverseDeposit(env.ctx, env.admin, depositId, 'a second chargeback', { byHand: true })));
     expect(again.filter((r) => !r.replayed)).toHaveLength(1);
     expect(again.find((r) => !r.replayed)).toMatchObject({ amountCents: 10_000n, fromCashCents: 10_000n });
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
     await expectInvariants();
     // That one won too, by its name: all of it back. And the one after it is a new claim again.
     expect((await restoreDeposit(env.ctx, env.admin, depositId, 'by_hand:2', 'won')).amountCents).toBe(10_000n);
-    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'a third chargeback')).toMatchObject({ amountCents: 10_000n, replayed: false });
-    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'a third chargeback')).toMatchObject({ amountCents: 10_000n, replayed: true });
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'a third chargeback', { byHand: true })).toMatchObject({ amountCents: 10_000n, replayed: false });
+    expect(await reverseDeposit(env.ctx, env.admin, depositId, 'a third chargeback', { byHand: true })).toMatchObject({ amountCents: 10_000n, replayed: true });
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
     await expectInvariants();
 
@@ -951,12 +951,36 @@ describe('overlapping claims, claims without an amount, and what is still cleari
     await reverseDeposit(env.ctx, env.admin, dep, 'Whop refund', { amountCents: 10_000n, eventKey: 'rf_1' });
     await reverseDeposit(env.ctx, env.admin, dep, 'chargeback seen in Whop');
     await restoreDeposit(env.ctx, env.admin, dep, 'by_hand', 'won');
-    for (let i = 0; i < 2; i++) expect(await reverseDeposit(env.ctx, env.admin, dep, 'a second chargeback')).toMatchObject({ amountCents: 0n, replayed: true, coveredAs: 'by_hand:2' });
+    for (let i = 0; i < 2; i++) expect(await reverseDeposit(env.ctx, env.admin, dep, 'a second chargeback', { byHand: true })).toMatchObject({ amountCents: 0n, replayed: true, coveredAs: 'by_hand:2' });
     expect((await restoreDeposit(env.ctx, env.admin, dep, 'rf_1', 'undone')).amountCents).toBe(0n);
     expect(await getUserCashBalance(env.ctx.db, b)).toBe(0n);
     expect((await restoreDeposit(env.ctx, env.admin, dep, 'by_hand:2', 'won')).amountCents).toBe(10_000n);
     await expectCode(restoreDeposit(env.ctx, env.admin, dep, 'by_hand:2', 'again'), 'INVALID_STATE');
     await expectCode(restoreDeposit(env.ctx, env.admin, dep, 'by_hand', 'again'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, b)).toBe(10_000n);
+    await expectInvariants();
+  });
+
+  it('a reversal with no id that is not made by hand (a webhook) stays the first one for good: after it is restored, the same again moves nothing (review of #48)', async () => {
+    // One that took the money.
+    const user = await createUser(env, 10_000n);
+    const depositId = await depositOf(user);
+    const took = await reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)');
+    expect(took).toMatchObject({ amountCents: 10_000n, replayed: false });
+    const [rev] = await env.ctx.db.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, `deposit:${depositId}:reversed`));
+    await restoreDeposit(env.ctx, env.admin, depositId, rev!.id, 'won');
+    const again = await Promise.all(Array.from({ length: 3 }, () => reverseDeposit(env.ctx, env.admin, depositId, 'Whop dispute (chargeback)')));
+    for (const r of again) expect(r.replayed).toBe(true);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(10_000n);
+
+    // One that took nothing (on record as by_hand).
+    const b = await createUser(env, 10_000n);
+    const dep = await depositOf(b);
+    await reverseDeposit(env.ctx, env.admin, dep, 'Whop refund', { amountCents: 10_000n, eventKey: 'rf_1' });
+    await reverseDeposit(env.ctx, env.admin, dep, 'Whop dispute (chargeback)');
+    await restoreDeposit(env.ctx, env.admin, dep, 'rf_1', 'undone');
+    await restoreDeposit(env.ctx, env.admin, dep, 'by_hand', 'won');
+    expect(await reverseDeposit(env.ctx, env.admin, dep, 'Whop dispute (chargeback)')).toMatchObject({ amountCents: 0n, replayed: true });
     expect(await getUserCashBalance(env.ctx.db, b)).toBe(10_000n);
     await expectInvariants();
   });

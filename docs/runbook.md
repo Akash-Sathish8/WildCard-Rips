@@ -294,7 +294,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   second gives back the $100). Run it with a wrong id and it lists the deposit's reversals. A reversal made
   by hand (`deposit:reverse`) has no dispute id: name it by the ledger transaction id from that list, or
   `by_hand` when it found the deposit already taken back in full and took nothing (it prints the name; once
-  that one is restored, a new `deposit:reverse` is a new claim and takes what is there). The hold
+  that one is restored, a new `deposit:reverse` is a new claim and takes what is there; a Whop webhook
+  with no id never is, so reverse a real second one by hand). The hold
   stays: `user:release` after a look.
 - `DEPOSIT_PAID_TWICE`, `DEPOSIT_SUCCEEDED_AFTER_FAILED`, `DEPOSIT_REFUND_FAILED`: a payment that won't be
   credited, which we refund automatically. Read the end of the alert: "refunded" means nothing to do;

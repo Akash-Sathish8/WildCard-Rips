@@ -456,6 +456,40 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await expectBalancedBooks();
   });
 
+  it('a dispute or refund webhook with no id that took the money, then restored: the same webhook again moves nothing; deposit:reverse is a new claim (review of #48)', async () => {
+    for (const kind of ['dispute', 'refund'] as const) {
+      const u = await newUser();
+      const pay = `pay_NOID_${kind}`;
+      const depositId = await credited(u, pay, '10000');
+      await handle.db.insert(schema.users).values({ email: 'restore-admin@rip.local', role: 'admin', displayName: 'Admin' }).onConflictDoNothing();
+      const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, 'restore-admin@rip.local');
+      const deliver = async (event: 'created' | 'updated') => {
+        if (kind === 'dispute') await whopWebhook(`dispute.${event}`, { payment: { id: pay }, status: 'needs_response' });
+        else await whopWebhook(`refund.${event}`, { payment_id: pay, status: 'succeeded', amount: { amount: '100.00', currency: 'usd' } });
+      };
+      await deliver('created');
+      await deliver('updated');
+      expect(await balance(u)).toBe(0n);
+      const [rev] = await handle.db.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, `deposit:${depositId}:reversed`));
+      await ops['deposit:restore']!([depositId, rev!.id, 'won']);
+      expect(await balance(u)).toBe(10000n);
+      // Delivered again after the restore: a retry, not a new claim.
+      await deliver('created');
+      await deliver('updated');
+      expect(await balance(u)).toBe(10000n);
+      // A person saying there is a second one is a new claim, once.
+      await ops['deposit:reverse']!([depositId, 'a', 'second', 'chargeback']);
+      await ops['deposit:reverse']!([depositId, 'a', 'second', 'chargeback']);
+      await deliver('created');
+      expect(await balance(u)).toBe(0n);
+      await ops['deposit:restore']!([depositId, 'by_hand:2', 'won']);
+      expect(await balance(u)).toBe(10000n);
+      expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+      await releaseHold(ctx, OPS, u.id);
+    }
+    await expectBalancedBooks();
+  });
+
   it.each([
     ['ops deposit:reverse', 'hand'],
     ['a dispute webhook with no id', 'webhook'],
@@ -493,17 +527,25 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     expect(await balance(u)).toBe(10000n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
 
-    // That claim is over. A new one with no id is a new claim: it takes the $100, once, and ops are not told it is held back already.
+    // That claim is over. The same webhook with no id delivered again cannot be told from a new
+    // one, so it moves nothing, however often. Only a person says it is a new claim: deposit:reverse
+    // takes the $100, once, and ops are not told it is held back already.
     out.length = 0;
-    await claim();
-    expect(await balance(u)).toBe(0n);
-    await claim();
-    expect(await balance(u)).toBe(0n);
-    if (how === 'hand') {
-      expect(out[0]).toContain('$100.00');
-      expect(out.join('\n')).not.toContain('holds the money back');
+    for (let i = 0; i < 2; i++) {
+      await whopWebhook('dispute.created', { payment: { id: pay }, status: 'needs_response' });
+      await whopWebhook('dispute.updated', { payment: { id: pay }, status: 'needs_response' });
+      expect(await balance(u)).toBe(10000n);
     }
+    await ops['deposit:reverse']!([depositId, 'a', 'second', 'chargeback']);
+    expect(out[0]).toContain('$100.00');
+    expect(out.join('\n')).not.toContain('holds the money back');
+    expect(await balance(u)).toBe(0n);
+    await ops['deposit:reverse']!([depositId, 'a', 'second', 'chargeback']);
+    await whopWebhook('dispute.created', { payment: { id: pay }, status: 'needs_response' });
+    expect(await balance(u)).toBe(0n);
     await ops['deposit:restore']!([depositId, 'by_hand:2', 'dispute', 'won']);
+    expect(await balance(u)).toBe(10000n);
+    await whopWebhook('dispute.created', { payment: { id: pay }, status: 'needs_response' });
     expect(await balance(u)).toBe(10000n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
     await releaseHold(ctx, OPS, u.id);

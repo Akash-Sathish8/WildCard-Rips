@@ -38,7 +38,9 @@ export interface DepositReversal {
  *
  * `eventKey` (the processor's refund or dispute id) makes each refund or dispute its own reversal,
  * replayed when the same one comes again; never more than the deposit in all. Without it, once per
- * deposit for as long as that one stands: after it is restored, the next is a new claim. Until 2026-12-13 every reversal was once per deposit, so after a partial refund a later
+ * deposit; with `byHand` (a person made it: deposit:reverse) only for as long as that one stands,
+ * and after it is restored the next is a new claim. A webhook with no id never is: it may be the
+ * same one delivered again. Until 2026-12-13 every reversal was once per deposit, so after a partial refund a later
  * chargeback of the rest was taken for a replay and the player kept that money.
  */
 export async function reverseDeposit(
@@ -46,7 +48,7 @@ export async function reverseDeposit(
   actor: Actor,
   depositId: string,
   reason: string,
-  opts: { amountCents?: Cents; eventKey?: string } = {},
+  opts: { amountCents?: Cents; eventKey?: string; byHand?: boolean } = {},
 ): Promise<DepositReversal> {
   const result = await inTransaction(ctx.db, (tx) => reverseDepositTx(tx, ctx.now(), actor, depositId, reason, opts));
   if (!result.replayed) await alertReversed(ctx, reason, result);
@@ -54,7 +56,7 @@ export async function reverseDeposit(
 }
 
 /** reverseDeposit inside a transaction the caller owns. Alerts nobody: the caller does, once it commits. */
-async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: string, reason: string, opts: { amountCents?: Cents; eventKey?: string }): Promise<DepositReversal> {
+async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: string, reason: string, opts: { amountCents?: Cents; eventKey?: string; byHand?: boolean }): Promise<DepositReversal> {
   const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
   if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
   const cash = await lockUserCash(tx, peek.userId);
@@ -64,22 +66,25 @@ async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: stri
 
   // A refund or dispute that took nothing when it came is on record too (coveredReversal): it is
   // not taken again once a restore of another reversal has left room for it.
+  // Only a person can say that one with no id is a new claim (`byHand`: deposit:reverse). A
+  // webhook with no id may be the same one delivered again, so it stays the first one for good.
+  const anew = !opts.eventKey && opts.byHand === true;
   let eventKey = opts.eventKey;
   let coveredAs = opts.eventKey ?? BY_HAND_REVERSAL;
   for (let n = 1; ; n++) {
     // One with no id of its own (made by hand, or a dispute Whop gave no id for) cannot be told
     // from the last such one, so it is that one again for as long as that one stands. Once that
-    // one is restored it is over, and this is a new claim, under the next name (`by_hand:2`).
-    if (!opts.eventKey && n > 1) eventKey = coveredAs = `${BY_HAND_REVERSAL}:${n}`;
+    // one is restored it is over, and one made by hand is a new claim, under the next name (`by_hand:2`).
+    if (anew && n > 1) eventKey = coveredAs = `${BY_HAND_REVERSAL}:${n}`;
     const [done] = await tx.select({ id: schema.ledgerTransactions.id, metadata: schema.ledgerTransactions.metadata }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, depositReversalKey(dep.id, eventKey)));
-    if (done && (opts.eventKey || !(await ledgerReversalRestored(tx, dep.id, done.id)))) {
+    if (done && (!anew || !(await ledgerReversalRestored(tx, dep.id, done.id)))) {
       const m = done.metadata as { fromCashCents?: string; owedCents?: string };
       const fromCashCents = BigInt(m.fromCashCents ?? '0');
       const owedCents = BigInt(m.owedCents ?? '0');
       return { depositId: dep.id, userId: dep.userId, amountCents: fromCashCents + owedCents, fromCashCents, owedCents, replayed: true };
     }
     const covered = await coveredReversal(tx, dep.id, coveredAs);
-    if (covered && (opts.eventKey || !covered.restored)) {
+    if (covered && (!anew || !covered.restored)) {
       return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true, ...(opts.eventKey ? {} : { coveredAs }) };
     }
     if (!done && !covered) break;

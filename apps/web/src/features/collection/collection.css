@@ -131,6 +131,37 @@
   /* SwiftUI snaps the header to whole pixels; this lines the boards up with the app's. */
   padding-top: 0.67px;
 }
+
+/* A small phone (an iPhone SE with Safari's bars): the header takes two lines fewer, so the first shelf
+   is on the screen and not behind the tab bar. */
+@media (max-width: 767px) and (max-height: 620px) {
+  .collection-header {
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 0 12px;
+  }
+  .collection-header > .eyebrow {
+    flex: 0 0 100%;
+  }
+  /* Sort shares its line with what's beside it; the chips keep their own. */
+  .collection-controls {
+    display: contents;
+  }
+  .collection-controls .chip-row {
+    flex: 0 0 100%;
+  }
+  .collection-sort {
+    margin-top: 2px;
+  }
+  .collection-username-nudge {
+    align-self: center;
+    margin-top: 6px;
+  }
+  /* Less air over the first shelf: the tallest thing on it still clears the header. */
+  .collection-shelves {
+    margin-top: -20px;
+  }
+}
 .shelves {
   position: relative;
 }

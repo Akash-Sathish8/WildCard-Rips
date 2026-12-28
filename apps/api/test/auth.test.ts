@@ -944,6 +944,16 @@ describe('sign-in codes in the response', () => {
     // The host decides, not the word somewhere in the URL.
     expect(devCodes({ ...base, DATABASE_URL: 'postgres://localhost:pw@ep-soak.neon.tech/localhost?options=127.0.0.1' })).toBe(false);
     expect(devCodes({ ...base, DATABASE_URL: 'postgres://u:p@localhost.example.com/soak' })).toBe(false);
+    // The driver connects to `?host=`, and to what follows the last @ before the path.
+    for (const url of [
+      'postgres://localhost/soak?host=ep-soak.neon.tech',
+      'postgres://localhost#@ep-soak.neon.tech/soak',
+      'postgres://localhost,ep-soak.neon.tech/soak',
+      'postgres:///soak',
+    ]) {
+      expect(devCodes({ ...base, DATABASE_URL: url })).toBe(false);
+    }
+    expect(devCodes({ ...base, DATABASE_URL: 'postgres://u:p@[::1]:5432/rip' })).toBe(true);
     expect(devCodes({ ...deployed, OPS_SECRET: OPS })).toEqual({ secret: OPS });
     expect(devCodes({ ...base, OPS_SECRET: OPS, NODE_ENV: 'production' })).toBe(false);
     expect(devCodes({ ...base, OPS_SECRET: OPS, EMAIL_PROVIDER: 'resend' })).toBe(false);

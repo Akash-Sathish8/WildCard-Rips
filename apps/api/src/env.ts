@@ -156,6 +156,19 @@ export const googleAudiences = (env: Env): string[] => [...new Set([...list(env.
 const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
 
 /**
+ * Whether the `postgres` driver connects to this machine. Reads the URL the way the driver does
+ * (its parseUrl and hosts): `?host=` wins, else what follows the last @ before the path.
+ */
+function connectsLocally(databaseUrl: string): boolean {
+  const rest = databaseUrl.slice(databaseUrl.indexOf('://') + 3);
+  const end = rest.search(/[/?]/);
+  const authority = end === -1 ? rest : rest.slice(0, end);
+  if (end !== -1 && new URL(`postgres://x${rest.slice(end)}`).searchParams.has('host')) return false;
+  const host = authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d+$/, '');
+  return ['localhost', '127.0.0.1', '[::1]'].includes(host);
+}
+
+/**
  * Who gets a sign-in or reset code back in the response instead of by email. Never production or
  * a real email provider. A copy on a local database: everyone (dev, e2e). A deployed test copy
  * (soak) is on the internet, so only a request carrying its OPS_SECRET (the load scripts), and
@@ -163,7 +176,7 @@ const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
  */
 export function devCodes(env: Pick<Env, 'NODE_ENV' | 'EMAIL_PROVIDER' | 'DATABASE_URL' | 'OPS_SECRET'>): boolean | { secret: string } {
   if (env.NODE_ENV === 'production' || env.EMAIL_PROVIDER !== 'console') return false;
-  if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(env.DATABASE_URL).hostname)) return true;
+  if (connectsLocally(env.DATABASE_URL)) return true;
   return env.OPS_SECRET ? { secret: env.OPS_SECRET } : false;
 }
 

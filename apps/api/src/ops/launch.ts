@@ -1,8 +1,9 @@
 /**
  * Launch-day ops snapshot (O6): deposits, first-time and repeat depositors, withdrawals waiting,
- * API errors & p95, alerts today, and active sold-out / stale-stock wins in one command.
+ * API errors & p95, alerts today, active sold-out / stale-stock wins, and what each creator's link
+ * brought (sign-ups, first deposits, rips) in one command.
  */
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { DEMO_ACCOUNT_FLAG, type CoreContext } from '@rip/core';
 import { schema } from '@rip/db';
@@ -41,8 +42,23 @@ export interface LaunchMetrics {
     byReason: Record<SoldOutWinReason, number>;
     items: SoldOutWinRecord[];
   };
+  /** Players by the creator's link they signed up from (`users.signup_creator`), most sign-ups first. */
+  creators: CreatorMetrics[];
   api: LaunchRequestMetrics | null;
   alerts: AlertSummary | null;
+}
+
+export interface CreatorMetrics {
+  creator: string;
+  /** Accounts created from this creator's link. */
+  signUps: number;
+  signUpsToday: number;
+  /** Of those, the ones with at least one succeeded deposit; today: whose first one landed today. */
+  firstDeposits: number;
+  firstDepositsToday: number;
+  /** Packs those players have ripped. */
+  rips: number;
+  ripsToday: number;
 }
 
 export interface CollectLaunchOptions {
@@ -51,6 +67,7 @@ export interface CollectLaunchOptions {
   alertHistory?: AlertHistory;
 }
 
+const CREATOR_LINES = 20;
 const toBigInt = (v: unknown) => BigInt(String(v ?? 0));
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 const fmtTs = (iso: string) => iso.slice(0, 16).replace('T', ' ') + 'Z';
@@ -77,6 +94,16 @@ export async function collectLaunchMetrics(
             AND ${schema.featureFlagUsers.enabled}
         )`;
 
+  // `realUser`, for a query that reads `users` itself (its subquery on `users` would shadow the row).
+  const realAccount = withDemo
+    ? undefined
+    : sql`${schema.users.email} NOT LIKE ${'%@' + DEMO_EMAIL_DOMAIN} AND NOT EXISTS (
+        SELECT 1 FROM ${schema.featureFlagUsers}
+        WHERE ${schema.featureFlagUsers.flag} = ${DEMO_ACCOUNT_FLAG}
+          AND ${schema.featureFlagUsers.userId} = ${schema.users.id}
+          AND ${schema.featureFlagUsers.enabled}
+      )`;
+
   const perUser = db
     .select({
       userId: schema.deposits.userId,
@@ -89,7 +116,23 @@ export async function collectLaunchMetrics(
     .groupBy(schema.deposits.userId)
     .as('per_user');
 
-  const [[depToday], [depPending], [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList] = await Promise.all([
+  const firstDeposit = db
+    .select({ userId: schema.deposits.userId, firstAt: sql<Date>`min(${schema.deposits.updatedAt})`.as('first_deposit_at') })
+    .from(schema.deposits)
+    .where(eq(schema.deposits.status, 'succeeded'))
+    .groupBy(schema.deposits.userId)
+    .as('first_deposit');
+  const ripsPerUser = db
+    .select({
+      userId: schema.pulls.userId,
+      total: sql<number>`count(*)::int`.as('rips_total'),
+      today: sql<number>`count(*) filter (where ${schema.pulls.createdAt} >= ${startOfDay})::int`.as('rips_today'),
+    })
+    .from(schema.pulls)
+    .groupBy(schema.pulls.userId)
+    .as('rips_per_user');
+
+  const [[depToday], [depPending], [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
@@ -127,6 +170,22 @@ export async function collectLaunchMetrics(
       .innerJoin(schema.users, eq(schema.users.id, schema.withdrawals.userId))
       .where(and(eq(schema.withdrawals.status, 'requested'), realUser(schema.withdrawals.userId))),
     findSoldOutWins(db, now, { includeDemo: withDemo }),
+    db
+      .select({
+        creator: schema.users.signupCreator,
+        signUps: sql<number>`count(*)::int`,
+        signUpsToday: sql<number>`count(*) filter (where ${schema.users.createdAt} >= ${startOfDay})::int`,
+        firstDeposits: sql<number>`count(${firstDeposit.firstAt})::int`,
+        firstDepositsToday: sql<number>`count(*) filter (where ${firstDeposit.firstAt} >= ${startOfDay})::int`,
+        rips: sql<number>`coalesce(sum(${ripsPerUser.total}), 0)::int`,
+        ripsToday: sql<number>`coalesce(sum(${ripsPerUser.today}), 0)::int`,
+      })
+      .from(schema.users)
+      .leftJoin(firstDeposit, eq(firstDeposit.userId, schema.users.id))
+      .leftJoin(ripsPerUser, eq(ripsPerUser.userId, schema.users.id))
+      .where(and(isNotNull(schema.users.signupCreator), realAccount))
+      .groupBy(schema.users.signupCreator)
+      .orderBy(sql`count(*) desc`, schema.users.signupCreator),
   ]);
 
   const byReason: Record<SoldOutWinReason, number> = { sold_out: 0, stale_stock: 0, unverified_stock: 0 };
@@ -169,6 +228,7 @@ export async function collectLaunchMetrics(
       byReason,
       items: soldOutList,
     },
+    creators: creatorRows.map((r) => ({ ...r, creator: r.creator! })),
     api: opts.metrics ? opts.metrics.summary() : null,
     alerts: opts.alertHistory ? opts.alertHistory.summary() : null,
   };
@@ -216,6 +276,19 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
   }
   if (m.soldOutWins.items.length > 10) {
     lines.push(`    … and ${m.soldOutWins.items.length - 10} more`);
+  }
+
+  lines.push('');
+  lines.push('Creators (players who signed up from a creator link; all time, today in brackets)');
+  if (m.creators.length === 0) {
+    lines.push('  No sign-ups from a creator link yet.');
+  } else {
+    for (const c of m.creators.slice(0, CREATOR_LINES)) {
+      lines.push(
+        `  ${c.creator.padEnd(23)} sign-ups ${c.signUps} (${c.signUpsToday}), first deposits ${c.firstDeposits} (${c.firstDepositsToday}), rips ${c.rips} (${c.ripsToday})`,
+      );
+    }
+    if (m.creators.length > CREATOR_LINES) lines.push(`    … and ${m.creators.length - CREATOR_LINES} more (--json lists all)`);
   }
 
   lines.push('');

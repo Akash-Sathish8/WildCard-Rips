@@ -145,12 +145,22 @@ export async function hasInvite(db: DbOrTx, email: string): Promise<boolean> {
 }
 
 /**
+ * A creator's tag as it is stored: lower-cased, 1 to 64 of a-z, 0-9, `.`, `_` and `-`, starting
+ * with a letter or digit. Anything else is no creator: a bad tag never fails a sign-up.
+ */
+export function creatorTag(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const tag = raw.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9._-]{0,63}$/.test(tag) ? tag : null;
+}
+
+/**
  * Create a user, refusing sign-ups from blocked regions (purchases re-check on every request)
  * and, while invite-only, from emails without an invite.
  */
 async function createUser(
   tx: DbOrTx,
-  values: { email: string; displayName?: string | null; passwordHash?: string | null },
+  values: { email: string; displayName?: string | null; passwordHash?: string | null; creator?: unknown },
   region: string | null,
   policy: SignupPolicy,
 ): Promise<UserRow> {
@@ -166,7 +176,7 @@ async function createUser(
   }
   const [user] = await tx
     .insert(schema.users)
-    .values({ email: values.email, displayName: values.displayName ?? null, passwordHash: values.passwordHash ?? null, signupRegion: region })
+    .values({ email: values.email, displayName: values.displayName ?? null, passwordHash: values.passwordHash ?? null, signupRegion: region, signupCreator: creatorTag(values.creator) })
     .returning();
   return user!;
 }
@@ -430,7 +440,7 @@ async function consumeCode(tx: DbOrTx, row: CodeRow, now: Date): Promise<void> {
 export async function verifyEmailLogin(
   ctx: CoreContext,
   secret: string,
-  input: { email: string; code: string; password?: string; region: string | null; userAgent: string | null; ip: string | null },
+  input: { email: string; code: string; password?: string; creator?: unknown; region: string | null; userAgent: string | null; ip: string | null },
   policy: SignupPolicy = OPEN_SIGNUP,
 ): Promise<{ token: string; user: UserRow }> {
   const email = normalizeEmail(input.email);
@@ -474,7 +484,7 @@ export async function verifyEmailLogin(
     if (!user?.passwordHash && typed === false) return null;
     const passwordHash = typed ? row.pendingPasswordHash : null;
     if (!user) {
-      user = await createUser(tx, { email, passwordHash }, region, policy);
+      user = await createUser(tx, { email, passwordHash, creator: input.creator }, region, policy);
     } else if (!user.passwordHash && passwordHash) {
       // An Apple/Google account adding a password: the code just proved the inbox.
       [user] = await tx.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, user.id)).returning();
@@ -612,7 +622,7 @@ async function forgetExpiredIdentityTokens(db: Db): Promise<void> {
 export async function signInWithIdentity(
   ctx: CoreContext,
   identity: VerifiedIdentity,
-  input: SessionMeta & { displayName?: string | null },
+  input: SessionMeta & { displayName?: string | null; creator?: unknown },
   policy: SignupPolicy = OPEN_SIGNUP,
 ): Promise<{ token: string; user: UserRow }> {
   const now = ctx.now();
@@ -632,7 +642,7 @@ export async function signInWithIdentity(
 function signInWithIdentityTx(
   ctx: CoreContext,
   identity: VerifiedIdentity,
-  input: SessionMeta & { displayName?: string | null },
+  input: SessionMeta & { displayName?: string | null; creator?: unknown },
   policy: SignupPolicy,
   now: Date,
   region: string | null,
@@ -656,7 +666,7 @@ function signInWithIdentityTx(
       if (user && !identity.emailAuthoritative) {
         throw new DomainError('UNAUTHENTICATED', 'That email already has an account. Sign in the way you did before.');
       }
-      if (!user) user = await createUser(tx, { email: identity.email, displayName: input.displayName }, region, policy);
+      if (!user) user = await createUser(tx, { email: identity.email, displayName: input.displayName, creator: input.creator }, region, policy);
       await tx.insert(schema.authIdentities).values({
         userId: user.id,
         provider: identity.provider,

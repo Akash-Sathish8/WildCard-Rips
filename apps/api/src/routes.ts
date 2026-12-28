@@ -30,6 +30,7 @@ import {
   sellBack,
   setClientSeed,
   startDeposit,
+  recordPaymentDecline,
   vaultPull,
   shipQuote,
   requestShipment,
@@ -92,7 +93,7 @@ import {
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
-import { WhopError, verifyWhopWebhook, type WhopEvent } from './whop';
+import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
@@ -1346,10 +1347,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         if (err instanceof WhopError && err.permanent) {
           // Recorded like a card declined at checkout, so many players declined at once is heard
           // (decline-watch.ts): Whop refusing every wallet payment looks like this from here.
-          await ctx.db
-            .update(schema.deposits)
-            .set({ failureReason: err.message.slice(0, 500) || 'declined', updatedAt: ctx.now() })
-            .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
+          await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: `wallet:${req.body.confirmationToken}`, reason: err.message });
           throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
         }
         // Rate limited: Whop turned the request away before charging anything. "Busy, try again."
@@ -1368,6 +1366,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           ).catch(() => undefined);
         }
         throw new DomainError('PAYMENT_UNCONFIRMED', "We couldn't confirm that payment yet. If it went through, it's added within 10 minutes.");
+      }
+      // A decline can also come back as an answer (HTTP 200) with a declined status: recorded the same way.
+      if (isDeclinedPaymentStatus(paid.status)) {
+        await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: paid.paymentId, reason: paid.declineReason ?? paid.status });
       }
       return { status: paid.status, clientSecret: paid.clientSecret };
     },

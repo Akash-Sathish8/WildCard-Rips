@@ -9,21 +9,45 @@ import { openTab } from './support/ui';
 
 const PACK = { slug: 'her-niche-reserve', name: 'Ace' };
 
-async function rip(page: Page): Promise<{ stage: Locator; vault: Locator; cue: Locator; middle: { x: number; y: number } }> {
+/**
+ * `pressing`: the test's own press comes next. Left alone for four seconds the door opens by itself, and
+ * on a busy machine the press took longer to arrive (2026-12-28). So the page draws nothing until it
+ * does: time a player saw nothing in isn't counted as theirs (VaultOpening's LONGEST_LOOK).
+ */
+async function rip(page: Page, { pressing = false } = {}): Promise<{ stage: Locator; vault: Locator; cue: Locator; middle: { x: number; y: number } }> {
   await page.goto(`/packs/${PACK.slug}`);
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
   const vault = stage.locator('.vault-stage');
   // One trip to the page, not three: left alone for four seconds the door opens by itself, and on a
   // busy machine the checks used those up before the press.
-  const middle = await page.evaluate(async () => {
+  const middle = await page.evaluate(async (pressing) => {
     for (;;) {
       const door = document.querySelector('.vault-stage .vault-door')?.getBoundingClientRect();
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (door?.width && (still || document.querySelector('.vault-cue .on')?.textContent === 'Hold')) return { x: door.x + door.width / 2, y: door.y + door.height / 2 };
+      if (door?.width && (still || document.querySelector('.vault-cue .on')?.textContent === 'Hold')) {
+        if (pressing) {
+          const { requestAnimationFrame: draw, cancelAnimationFrame: cancel } = window;
+          const held = new Map<number, FrameRequestCallback>();
+          const drawn = new Map<number, number>();
+          let n = 0;
+          let holding = true;
+          window.requestAnimationFrame = (frame) => (holding ? (held.set(--n, frame), n) : draw(frame));
+          // The opening starts its loop again when the purchase answers: the old one must not come back too.
+          window.cancelAnimationFrame = (id) => (id < 0 ? held.delete(id) || cancel(drawn.get(id) ?? 0) : cancel(id));
+          const go = () => {
+            holding = false;
+            for (const [id, frame] of held) drawn.set(id, draw(frame));
+            held.clear();
+          };
+          addEventListener('pointerdown', go, { once: true, capture: true });
+          addEventListener('keydown', go, { once: true, capture: true });
+        }
+        return { x: door.x + door.width / 2, y: door.y + door.height / 2 };
+      }
       await new Promise(requestAnimationFrame);
     }
-  });
+  }, pressing);
   return { stage, vault, cue: stage.locator('.vault-cue .on'), middle };
 }
 const lit = (stage: Locator) => stage.getByRole('img', { name: /^Vault open\./ });
@@ -36,7 +60,7 @@ test.beforeEach(async ({ context }) => {
 });
 
 test('hold, let go, look: the hand opens it', async ({ page }) => {
-  const { stage, cue, middle } = await rip(page);
+  const { stage, cue, middle } = await rip(page, { pressing: true });
   await page.mouse.move(middle.x + 40, middle.y + 60);
   await page.mouse.down();
   // Armed: it says so, and waits for as long as it is held (up to its limit).
@@ -56,7 +80,7 @@ test('hold, let go, look: the hand opens it', async ({ page }) => {
 });
 
 test('a phone that freezes mid-hold still gets to let go', async ({ page }) => {
-  const { stage, cue, middle } = await rip(page);
+  const { stage, cue, middle } = await rip(page, { pressing: true });
   await page.mouse.move(middle.x + 40, middle.y + 60);
   await page.mouse.down();
   await expect(cue).toHaveText('Let go');
@@ -91,7 +115,7 @@ test('left alone, it opens by itself, and finding the pull is felt', async ({ pa
 });
 
 test('a mouse that goes still lets the light search by itself', async ({ page }) => {
-  const { stage, cue, middle } = await rip(page);
+  const { stage, cue, middle } = await rip(page, { pressing: true });
   await page.mouse.move(middle.x + 40, middle.y + 60);
   await page.mouse.down();
   await expect(cue).toHaveText('Let go');
@@ -105,7 +129,7 @@ test('a mouse that goes still lets the light search by itself', async ({ page })
 });
 
 test('a light held in a far corner still ends in the pull', async ({ page }) => {
-  const { stage, cue, middle } = await rip(page);
+  const { stage, cue, middle } = await rip(page, { pressing: true });
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
   await expect(cue).toHaveText('Let go');
@@ -119,7 +143,7 @@ test('a light held in a far corner still ends in the pull', async ({ page }) => 
 });
 
 test('the space bar is a finger on the door; Enter goes straight to the pull', async ({ page }) => {
-  const { stage, cue } = await rip(page);
+  const { stage, cue } = await rip(page, { pressing: true });
   await page.keyboard.down('Space');
   await expect(cue).toHaveText('Let go');
   await page.keyboard.up('Space');
@@ -145,7 +169,7 @@ test('held through a purchase that is refused, the door stays shut and says why'
     await new Promise((r) => setTimeout(r, 1_800));
     await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"x"}}' });
   });
-  const { stage, cue, middle } = await rip(page);
+  const { stage, cue, middle } = await rip(page, { pressing: true });
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
   await expect(stage.getByRole('button', { name: 'Try again' })).toBeVisible();

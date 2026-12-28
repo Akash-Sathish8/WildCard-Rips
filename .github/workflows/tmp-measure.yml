@@ -14,10 +14,9 @@ jobs:
       matrix:
         machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
-      E2E_WORKERS: 1
+      E2E_WORKERS: 2
       PGUSER: postgres
       PGPASSWORD: postgres
-      HOGS: 2
     steps:
       - uses: actions/checkout@v4
       - run: lscpu | grep -E 'Model name|MHz|L3|Thread'
@@ -29,8 +28,17 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @rip/web exec playwright install --with-deps chromium
-      - run: LOADS=quiet,memory pnpm --filter @rip/web e2e --project=chromium-phone zzbudget
-      - run: |
-          sed -i 's/^const SLOW_DPR = 1.25;/const SLOW_DPR = 2;/' apps/web/src/features/vault/VaultOpening.tsx
+      - run: pnpm --filter @rip/web e2e --project=chromium-phone --retries=0 --repeat-each=3 -g "opening stays light|rip.spec|vault-switch"
+      - if: always()
+        run: |
+          echo "VERSION heavier"
+          sed -i 's|^const SLOW_FRAME = 1 / 42;|const SLOW_FRAME = 9;|' apps/web/src/features/vault/VaultOpening.tsx
           git diff --stat
-          HEAVY=heavier LOADS=quiet pnpm --filter @rip/web e2e --project=chromium-phone zzbudget
+          pnpm --filter @rip/web e2e --project=chromium-phone --retries=0 --repeat-each=2 -g "opening stays light" || true
+      - if: always()
+        run: |
+          echo "VERSION blur"
+          git checkout apps/web/src
+          echo '.vault-stage canvas { filter: blur(3px); }' >> apps/web/src/features/vault/vault.css
+          git diff --stat
+          pnpm --filter @rip/web e2e --project=chromium-phone --retries=0 --repeat-each=2 -g "opening stays light" || true

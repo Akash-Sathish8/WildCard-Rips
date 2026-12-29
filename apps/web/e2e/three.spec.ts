@@ -380,5 +380,6 @@ test('the shop itself loads nothing of this', async ({ page }) => {
   await page.goto('/packs');
   await page.waitForLoadState('networkidle');
   expect(asked.length).toBeGreaterThan(5);
-  expect(asked.filter((p) => /three|cannon|\/3d|LiveItem/i.test(p) && !/vault/i.test(p))).toEqual([]);
+  // A pack UUID can start with 3d. Only the /3d route (or its descendants) is the preview.
+  expect(asked.filter((p) => /three|cannon|^\/3d(?:\/|$)|LiveItem/i.test(p) && !/vault/i.test(p))).toEqual([]);
 });

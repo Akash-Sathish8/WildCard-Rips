@@ -14,6 +14,9 @@ import { disposeMaterials } from './materials';
 import { disposeObject } from './dispose';
 import { Reach, type Window } from './reach';
 
+// The Playwright server uses CPU rendering. Canvas CSS size and hit testing stay in CSS pixels.
+const software = import.meta.env.DEV && import.meta.env.VITE_SOFTWARE_3D === '1';
+
 export const STEP = 1 / 120;
 export const GRAVITY = 98.1;
 
@@ -178,7 +181,7 @@ export class Stage implements StageHost {
   private slowFrames = 0;
   /** Its first picture isn't ready: nothing is drawn. */
   private warming = false;
-  private ratio = Math.min(2, window.devicePixelRatio || 1);
+  private ratio = software ? 0.25 : Math.min(2, window.devicePixelRatio || 1);
 
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private drag: { id: number; x0: number; y0: number; x: number; y: number; t0: number; trail: { x: number; y: number; t: number }[]; grab: Grab | null; hit: boolean } | null = null;
@@ -200,7 +203,7 @@ export class Stage implements StageHost {
   ) {
     this.alone = !!alone;
     this.opened = alone?.opened ?? false;
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: !!alone, powerPreference: 'high-performance' }));
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !software, alpha: !!alone, powerPreference: 'high-performance' }));
     this.start = alone ? { yaw: 0, pitch: 0 } : START;
     this.cutout = alone ? cutout() : null;
     r.toneMapping = THREE.CustomToneMapping;
@@ -213,7 +216,7 @@ export class Stage implements StageHost {
     this.light();
     const { key, world } = this;
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.setScalar(software ? 128 : 1024);
     key.shadow.radius = 5;
     key.shadow.bias = -0.0006;
     key.shadow.normalBias = 0.012;
@@ -276,7 +279,7 @@ export class Stage implements StageHost {
     box(0xffffff, 3, 2, 9, -8, 3, -9);
     box(0x8a8c92, 0.9, 24, 24, 0, -7, 0); // floor bounce
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envTarget = pmrem.fromScene(room, 0.07);
+    this.envTarget = pmrem.fromScene(room, 0.07, 0.1, 100, software ? { size: 64 } : undefined);
     pmrem.dispose();
     room.traverse((o) => {
       if (o instanceof THREE.Mesh) {
@@ -892,8 +895,8 @@ function cutout(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
 /** A soft shadow where things meet the floor: their depth seen from below, blurred. */
 class ContactShadow {
   readonly plane: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private readonly a = new THREE.WebGLRenderTarget(256, 256);
-  private readonly b = new THREE.WebGLRenderTarget(256, 256);
+  private readonly a = new THREE.WebGLRenderTarget(software ? 64 : 256, software ? 64 : 256);
+  private readonly b = new THREE.WebGLRenderTarget(software ? 64 : 256, software ? 64 : 256);
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly depth: THREE.MeshDepthMaterial;
   private readonly blurs: THREE.ShaderMaterial[];

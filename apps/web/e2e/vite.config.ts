@@ -10,6 +10,9 @@ import base from '../vite.config.ts';
 import { OUT, WEB_PORT } from './env.ts';
 
 export default mergeConfig(base, {
+  // Hosted runners rasterize WebGL on the CPU. Keep every interaction and physics step,
+  // but use smaller render targets for the 3D stage in the browser tests.
+  define: { 'import.meta.env.VITE_SOFTWARE_3D': JSON.stringify('1') },
   cacheDir: `node_modules/.vite-${OUT}`,
   server: { port: WEB_PORT, strictPort: true, host: 'localhost', hmr: false },
   clearScreen: false,

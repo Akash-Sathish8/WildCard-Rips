@@ -1,8 +1,8 @@
 /* Standalone Help and policy pages use the app's local type and dark palette. */
 @font-face {
   font-family: Inter;
-  src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2');
-  font-weight: 100 900;
+  src: url('/fonts/inter-latin-400-800.woff2') format('woff2');
+  font-weight: 400 800;
   font-display: swap;
 }
 :root {

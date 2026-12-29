@@ -221,21 +221,40 @@ export default function PacksView() {
   useEffect(() => {
     // On Data Saver or a slow connection those bytes would hold up the pack on screen.
     if (all.length === 0 || holdBackPrefetch()) return;
-    const run = () => {
-      const seen = new Set<string>();
+    let gone = false;
+    const run = async () => {
+      const seen = new Map<string, number>();
+      const urls: string[][] = [[], []];
       for (const p of all) {
-        const key = shelfKey(p);
-        const n = [...seen].filter((k) => k.startsWith(`${key}|`)).length;
+        const n = seen.get(shelfKey(p)) ?? 0;
         if (n >= 2) continue;
-        seen.add(`${key}|${p.id}`);
-        for (const url of p.topItems.slice(0, 2).map((i) => stillOf(i))) if (url) void loadImage(url);
+        seen.set(shelfKey(p), n + 1);
+        p.topItems.slice(0, 2).forEach((item, i) => {
+          const url = stillOf(item);
+          if (url) urls[i]!.push(url);
+        });
       }
+      // Each box's first bottle, then its second; a few at a time, so that what the player asks for
+      // meanwhile (a pack, a swipe) isn't in line behind fifty pictures.
+      const next = [...new Set(urls.flat())];
+      await Promise.all([0, 1, 2, 3].map(async () => {
+        for (let url = next.shift(); url && !gone; url = next.shift()) await loadImage(url);
+      }));
     };
-    const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 2000 }) : null;
-    const timer = idle === null ? window.setTimeout(run, 400) : null;
+    // After the page's own load: the shelf on screen, and the pack page's code, go first.
+    let idle = 0;
+    let timer = 0;
+    const later = () => {
+      if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => void run(), { timeout: 2000 });
+      else timer = window.setTimeout(() => void run(), 400);
+    };
+    if (document.readyState === 'complete') later();
+    else window.addEventListener('load', later, { once: true });
     return () => {
-      if (idle !== null) cancelIdleCallback(idle);
-      if (timer !== null) clearTimeout(timer);
+      gone = true;
+      window.removeEventListener('load', later);
+      if (idle) cancelIdleCallback(idle);
+      clearTimeout(timer);
     };
   }, [all]);
 

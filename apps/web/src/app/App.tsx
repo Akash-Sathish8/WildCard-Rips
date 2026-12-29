@@ -34,6 +34,12 @@ const SignedOutProfile = lazy(() => import('../features/profile/SignedOutProfile
 const ThreePage = lazy(() => import('../features/three/ThreePage'));
 const GoogleCallback = lazy(() => import('../features/auth/GoogleCallback'));
 
+/** The code of the screen this address opens, asked for by main.tsx alongside the session check. */
+export function preloadScreen(path: string): void {
+  const kind = earlyKind(path);
+  if (kind) void (kind === 'pack' ? PackDetailView : PacksView).preload();
+}
+
 /** RipApp.swift RootView: one screen per session phase. */
 export function App() {
   const { phase, user, retryLaunch } = useApp();

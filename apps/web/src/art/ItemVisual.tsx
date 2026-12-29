@@ -4,16 +4,15 @@
  * open by hand (LiveItem.tsx, three.js, loaded only then). An item with no model yet is a plain tile
  * with its name. The still arrives with a short fade from its foot. Bottom-aligned in its box.
  */
-import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard } from '../api/types';
 import { alpha, WHITE } from './color';
 import { cx, drawPhoto, useImage, useReducedMotion, useSize } from './images';
 import { fitPhoto } from './fit';
 import { modelOf, stillOf } from './items3d';
+import { liveModule, loadLive, prepareLive } from './live';
 import { linear, prepare } from './paths';
 import './art.css';
-
-const LiveItem = lazy(() => import('./LiveItem'));
 
 /** Room the live item has round the box, as shares of the box's width and height: a cap comes off, a wallet opens. */
 export interface LiveRoom {
@@ -58,6 +57,11 @@ const ZERO = { x: 0, y: 0 };
 export function ItemVisual({ item, tilt = ZERO, reflection = 0, glintRef, small = false, boxed = false, minWidth = 0, live = null, onLive, onHint, onUnboxed, className, style }: ItemVisualProps) {
   const { image, missing, instant } = useImage(stillOf(item, small ? 'small' : boxed ? 'boxed' : undefined));
   const model = modelOf(item);
+  // Its model from now on, not from when the still is in.
+  const wanted = live ? model : null;
+  useEffect(() => {
+    if (wanted) prepareLive(wanted);
+  }, [wanted]);
   return (
     <div className={cx('art-visual', className)} style={style} aria-hidden={live ? undefined : true}>
       {!model || missing ? (
@@ -102,6 +106,18 @@ function Still({
   const mirror = useRef<HTMLCanvasElement>(null);
   const band = useRef<HTMLCanvasElement>(null);
   const [isLive, setLive] = useState(false);
+  // Its code, by hand rather than with lazy(): React holds a Suspense reveal back for 300 ms.
+  const [code, setCode] = useState(liveModule);
+  const asks = !!live && !code;
+  useEffect(() => {
+    if (!asks) return;
+    let here = true;
+    void loadLive().then((m) => here && setCode(m), () => {});
+    return () => {
+      here = false;
+    };
+  }, [asks]);
+  const LiveItem = code?.default;
   const reduced = useReducedMotion();
   // scaledToFit: the largest copy of the still that fits, standing on the bottom edge.
   const { w, h, left, top } = fitPhoto(size, { w: image.naturalWidth, h: image.naturalHeight }, minWidth);
@@ -243,25 +259,23 @@ function Still({
           <canvas ref={mirror} style={{ position: 'absolute', left: 0, top: h, width: w, height: h / 2, opacity: reflection, pointerEvents: 'none' }} />
         ) : null}
       </div>
-      {live && w > 0 ? (
-        <Suspense fallback={null}>
-          <LiveItem
-            model={model}
-            title={title}
-            boxed={boxed}
-            style={{ left: -size.w * live.x, right: -size.w * live.x, top: -size.h * live.top, bottom: -size.h * live.bottom }}
-            spot={{
-              x: (left + size.w * live.x) / (size.w * (1 + 2 * live.x)),
-              y: (top + size.h * live.top) / (size.h * (1 + live.top + live.bottom)),
-              w: w / (size.w * (1 + 2 * live.x)),
-              h: h / (size.h * (1 + live.top + live.bottom)),
-            }}
-            reduced={reduced}
-            onReady={setReady}
-            onHint={onHint}
-            onUnboxed={onUnboxed}
-          />
-        </Suspense>
+      {live && LiveItem && w > 0 ? (
+        <LiveItem
+          model={model}
+          title={title}
+          boxed={boxed}
+          style={{ left: -size.w * live.x, right: -size.w * live.x, top: -size.h * live.top, bottom: -size.h * live.bottom }}
+          spot={{
+            x: (left + size.w * live.x) / (size.w * (1 + 2 * live.x)),
+            y: (top + size.h * live.top) / (size.h * (1 + live.top + live.bottom)),
+            w: w / (size.w * (1 + 2 * live.x)),
+            h: h / (size.h * (1 + live.top + live.bottom)),
+          }}
+          reduced={reduced}
+          onReady={setReady}
+          onHint={onHint}
+          onUnboxed={onUnboxed}
+        />
       ) : null}
     </div>
   );

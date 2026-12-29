@@ -3,7 +3,7 @@
  * after a deploy the old names are gone (the SPA fallback answers them with index.html), and on a
  * flaky network a chunk request can just drop. Without this the whole app would go blank.
  */
-import { lazy, type ComponentType } from 'react';
+import { createElement, lazy, useState, type ComponentProps, type ComponentType } from 'react';
 
 const RELOADED_KEY = 'wc.chunkReload';
 /** How long after a failed preload to wait for the page's beforeunload before reloading. */
@@ -102,11 +102,25 @@ export async function retryOnce<T>(load: () => Promise<T>, waitMs = 400): Promis
 
 /**
  * React.lazy whose import gets one retry (a dropped chunk request on a flaky network), plus
- * `preload()` to fetch the chunk ahead of the first visit.
+ * `preload()` to fetch the chunk ahead of the first visit. One already here is drawn at once:
+ * React.lazy always shows its fallback first, and React then keeps that up for 300 ms, so every
+ * screen came a third of a second after its code did.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- React.lazy's own constraint
 export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  return Object.assign(lazy(() => retryOnce(load)), { preload: () => load().then(() => undefined, () => undefined) });
+  let here: T | null = null;
+  const get = () =>
+    load().then((m) => {
+      here = m.default;
+      return m;
+    });
+  const Later = lazy(() => retryOnce(get));
+  function Screen(props: ComponentProps<T>) {
+    // Picked once: the code arriving later must not swap the screen under the player.
+    const [{ Shown }] = useState(() => ({ Shown: (here ?? Later) as ComponentType<ComponentProps<T>> }));
+    return createElement(Shown, props);
+  }
+  return Object.assign(Screen, { preload: () => get().then(() => undefined, () => undefined) });
 }
 
 /**

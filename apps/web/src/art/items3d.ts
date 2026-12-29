@@ -5,19 +5,17 @@
  * A new model needs no code: its JSON and a line in _passes.json (vite.config.ts threeItems).
  */
 import models from 'virtual:models';
+import { readModels } from './modelIndex';
 
 type Pictured = { imageUrl?: string | null };
 
-/** Model id → the hash of its still, and whether it comes in a box of its own (LEGO). */
-const drawn = new Map(models.split(' ').map((m) => {
-  const [id, hash, box] = m.split('.');
-  return [id!, { hash: hash!, box: box === 'b' }];
-}));
+/** A model's still: its hash, and whether it comes in a box of its own (LEGO). */
+const drawn = readModels(models);
 
 /** The item's 3D model, or null when it has none yet. */
 export function modelOf(item: Pictured | null | undefined): string | null {
   const id = item?.imageUrl?.split('/').pop()!.split('.')[0];
-  return id && drawn.has(id) ? id : null;
+  return id && drawn(id) ? id : null;
 }
 
 /**
@@ -27,7 +25,7 @@ export function modelOf(item: Pictured | null | undefined): string | null {
 export function stillOf(item: Pictured | null | undefined, as?: 'small' | 'boxed'): string | null {
   const id = modelOf(item);
   if (!id) return null;
-  const { hash, box } = drawn.get(id)!;
+  const { hash, box } = drawn(id)!;
   return `/assets/stills/${id}.${hash}${as === 'small' ? '.s' : as === 'boxed' && box ? '.b' : ''}.webp`;
 }
 

@@ -12,9 +12,10 @@
 # this page, Whop's frames and Google Pay's own frame only. Plaid (linking the bank withdrawals go
 # to, Whop's bankConnections): its script and frame from cdn.plaid.com, its API production.plaid.com. Google sign-in is a popup. Cloudflare Web Analytics (injected
 # by the zone; cookie-free) may load its beacon and report. Inline style attributes are allowed
-# (React sets them; Whop's modal dims the page with one); inline scripts are not.
+# (React sets them; Whop's modal dims the page with one); inline scripts are not, but for the two the build puts in index.html
+# (scripts/inline.mjs), each allowed by its own hash.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://appleid.cdn-apple.com https://cdn.apple-mapkit.com https://static.cloudflareinsights.com https://cdn.whop.com https://pay.google.com https://applepay.cdn-apple.com https://js.braintreegateway.com https://assets.braintreegateway.com https://www.paypal.com https://c.paypal.com https://cdn.plaid.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.ripwildcard.com https://content.whop.com https://www.paypalobjects.com; font-src 'self' data: https://applepay.cdn-apple.com; connect-src 'self' https://img.ripwildcard.com https://api.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com https://api.whop.com https://pay.google.com https://google.com https://account.google.com https://www.google.com https://api.basistheory.com https://payments.braintree-api.com https://api.braintreegateway.com https://api-m.paypal.com https://www.paypal.com https://production.plaid.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://cdn.whop.com https://pay.google.com https://checkout.paypal.com https://assets.braintreegateway.com https://www.paypal.com https://cdn.plaid.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-cU6sc9aSsRfu7AkMNqfryP3nOwI7YI3fjH2s3SW63YI=' 'sha256-d78YizCFX+PbjsRf/np/nTt2J0LJaFJbemb/PzrIvBo=' https://appleid.cdn-apple.com https://cdn.apple-mapkit.com https://static.cloudflareinsights.com https://cdn.whop.com https://pay.google.com https://applepay.cdn-apple.com https://js.braintreegateway.com https://assets.braintreegateway.com https://www.paypal.com https://c.paypal.com https://cdn.plaid.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.ripwildcard.com https://content.whop.com https://www.paypalobjects.com; font-src 'self' data: https://applepay.cdn-apple.com; connect-src 'self' https://img.ripwildcard.com https://api.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com https://api.whop.com https://pay.google.com https://google.com https://account.google.com https://www.google.com https://api.basistheory.com https://payments.braintree-api.com https://api.braintreegateway.com https://api-m.paypal.com https://www.paypal.com https://production.plaid.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://cdn.whop.com https://pay.google.com https://checkout.paypal.com https://assets.braintreegateway.com https://www.paypal.com https://cdn.plaid.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://cdn.whop.com" "https://pay.google.com")
@@ -34,6 +35,17 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /img/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# The 3D items: a model, its picture and its mesh keep their names too, and go together, so an hour
+# only: looking at an item again is then instant, and a corrected one is never old for long.
+/three-items/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/favicon.svg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/favicon.ico
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 # Pack link pictures (scripts/og-images.mjs): the name carries the picture's hash, so it never changes.

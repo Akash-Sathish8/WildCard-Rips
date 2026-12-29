@@ -17,9 +17,10 @@ const BUDGET = {
    * Compressed, everything a visit fetches without a tap, the quiet loading ahead of the other screens
    * included: 473 KB, as on a phone. 433 on a computer with Inter or Helvetica Neue installed, which
    * doesn't need the site's copy. (Counted up to the tap, a slower machine counted more of it.)
+   * Since 2026-12-29 about 28 KB less (docs/qa/fast-load-2026-12-29.md), and so is the limit.
    * Without the items' pictures (their 3D models' stills): they are only on a machine that has drawn them.
    */
-  downloadKB: { '/packs': 490, '/packs/daily-wear': 490 },
+  downloadKB: { '/packs': 465, '/packs/daily-wear': 465 },
   /**
    * From the link to a button that takes a tap: 3 trips, 259 and 270 KB, 125 to 156 ms of processor. On slow
    * 4G and a processor four times slower, all of this budget is about 3 s (0.45 + 1.5 + 1), about what it takes now.

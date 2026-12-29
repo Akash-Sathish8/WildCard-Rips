@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
 import { aModel, aSet, address, giveModels, only } from './support/models';
+import { packModels } from '../src/art/modelIndex';
 import { skipOpening } from './support/ui';
 
 const PACK = { slug: 'her-niche-reserve', name: 'Ace' };
@@ -182,7 +183,7 @@ test('no WebGL: the still stays', async ({ page }) => {
 test('a LEGO set (a stand-in: a palette marked as boxed) comes out of a rip in its box', async ({ page, context }) => {
   const id = aModel('palette');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route(/__x00__models/, (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(`${id}.0.b`)}` }));
+  await page.route(/__x00__models/, (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(packModels([{ id, hash: '0', box: true }]))}` }));
   const asked: string[] = [];
   await page.route('**/assets/stills/**', (r) => {
     asked.push(new URL(r.request().url()).pathname);

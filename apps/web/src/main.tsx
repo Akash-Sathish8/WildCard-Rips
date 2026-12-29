@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './design/base.css';
 import './design/components.css';
 import './app/shell.css';
-import { App } from './app/App';
+import { App, preloadScreen } from './app/App';
 import { AppProvider } from './app/model';
 import { followTextSize } from './design/textSize';
 import { applyParity } from './app/parity';
@@ -47,8 +47,7 @@ if (location.pathname === '/' || location.pathname.startsWith('/packs')) {
 }
 // And the screen's own code, alongside the session check rather than after it (the app shows
 // nothing until /me answers, and only then would the lazy screen ask for its chunk).
-if (/^\/(packs\/?)?$/.test(location.pathname)) import('./features/packs/PacksView').catch(() => {});
-else if (/^\/packs\/[^/]+\/?$/.test(location.pathname)) import('./features/packs/PackDetailView').catch(() => {});
+preloadScreen(location.pathname);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

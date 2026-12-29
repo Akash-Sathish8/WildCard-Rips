@@ -65,7 +65,16 @@ export async function serveBuilt(tag: string): Promise<BuiltSite> {
   const web = createServer((q, r) => {
     const path = decodeURIComponent((q.url ?? '/').split('?')[0]!);
     let file = resolve(outDir, `.${path}`);
-    if (!file.startsWith(outDir) || !existsSync(file) || statSync(file).isDirectory()) file = resolve(outDir, 'index.html');
+    if (!file.startsWith(outDir) || !existsSync(file) || statSync(file).isDirectory()) {
+      // As the site's worker (deploy/worker.ts): a file that isn't there is a 404, not the page. A machine
+      // without the items' stills would otherwise count the whole page again for each one.
+      if (path.startsWith('/assets/')) {
+        r.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+        r.end('Not found');
+        return;
+      }
+      file = resolve(outDir, 'index.html');
+    }
     let hit = ready.get(file);
     if (!hit) {
       const ext = extname(file);

@@ -1,8 +1,11 @@
-import { readFileSync, createReadStream, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, createReadStream, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants } from 'node:zlib';
 import { defineConfig, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import react from '@vitejs/plugin-react';
 import { itemFile, OWN_FILE, ownFiles, passedItems } from './scripts/three-items.mjs';
+import { INLINED, inlineText, missingHashes } from './scripts/inline.mjs';
+import { packModels } from './src/art/modelIndex.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -53,8 +56,8 @@ function threeItems(): Plugin {
       const drawn = index();
       const missing = passedItems().filter((i) => !drawn[i.id]);
       if (production && missing.length) throw new Error(`${missing.length} 3D items have no still (${missing[0]!.id} …): run pnpm --filter @rip/web three:stills`);
-      // As one string: it is in the first download.
-      return `export default ${JSON.stringify(passedItems().map((i) => `${i.id}.${drawn[i.id]?.hash ?? 0}${drawn[i.id]?.box ? '.b' : ''}`).join(' '))}`;
+      // As one short string: it is in the first download (art/modelIndex.ts).
+      return `export default ${JSON.stringify(packModels(passedItems().map((i) => ({ id: i.id, hash: String(drawn[i.id]?.hash ?? 0), box: !!drawn[i.id]?.box }))))}`;
     },
     configureServer(server) {
       server.middlewares.use('/three-items/', (req, res, next) => {
@@ -125,7 +128,86 @@ function filesOf(bundle: Rolldown.OutputBundle, module: string): string[] {
   return [...seen].reverse();
 }
 
-/** Tells public/early.js (index.html) where the API is and which files draw the first box (app/earlyBox.ts). */
+/** The app's own stylesheet: always in the page (selfContained), so no screen asks for it again. */
+const APP_CSS = /^assets\/index-[\w-]+\.css$/;
+
+/**
+ * Each screen lists what it needs loaded, the app's stylesheet too. That one is in the page, and a second
+ * copy would come last, over the screen's own styles: the lists name the app's script in its place, which
+ * is always there already. (Vite's own hook for these lists, resolveDependencies, isn't given stylesheets.)
+ */
+function appStylesOnce(): Plugin {
+  return {
+    name: 'app-styles-once',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
+        const entry = chunks.find((c) => c.isEntry && c.facadeModuleId?.endsWith('index.html'));
+        const sheet = Object.keys(bundle).find((f) => APP_CSS.test(f));
+        if (!entry || !sheet) return;
+        for (const c of chunks) {
+          c.code = c.code.replaceAll(`"${sheet}"`, `"${entry.fileName}"`);
+          if (c.code.includes(sheet)) throw new Error(`${c.fileName} still asks for ${sheet}, which is in the page`);
+        }
+      },
+    },
+  };
+}
+
+/** The page with its two scripts and the app's stylesheet inside it. */
+function selfContained(html: string, bundle: Rolldown.OutputBundle): string {
+  const missing = missingHashes();
+  if (missing.length) throw new Error(`public/_headers: script-src needs ${missing.map((m) => `${m.hash} (${m.file})`).join(' and ')} in place of the old hash`);
+  let out = html;
+  /** Exactly one of each, or the page isn't what this was written for. */
+  const swap = (from: RegExp, to: (m: RegExpExecArray) => string) => {
+    const m = from.exec(out);
+    if (!m) throw new Error(`index.html: nothing matches ${from}`);
+    out = out.slice(0, m.index) + to(m) + out.slice(m.index + m[0].length);
+  };
+  for (const file of INLINED) swap(new RegExp(`<script src="/${file.replace('.', '\\.')}"([^>]*)></script>`), (m) => `<script${m[1]}>${inlineText(file)}</script>`);
+  const sheets = Object.keys(bundle).filter((f) => APP_CSS.test(f));
+  if (sheets.length !== 1) throw new Error(`One stylesheet named index-*.css expected, not ${sheets.length}: ${sheets.join(' ')}`);
+  swap(new RegExp(`<link rel="stylesheet"[^>]*href="/${sheets[0]}"[^>]*>`), () => {
+    const css = String((bundle[sheets[0]!] as Rolldown.OutputAsset).source);
+    if (/<\/style/i.test(css) || /url\((?!['"]?(?:\/|data:))/.test(css)) throw new Error("The app's stylesheet can't go in the page as it is");
+    return `<style>${css}</style>`;
+  });
+  return out;
+}
+
+/**
+ * Each script and stylesheet once more, compressed as far as Brotli goes, for deploy/worker.ts to send.
+ * Cloudflare compresses on the fly, quickly rather than well: the app came out a seventh larger.
+ */
+function compressed(): Plugin {
+  let dir = '';
+  return {
+    name: 'compressed',
+    apply: 'build',
+    configResolved(c) {
+      dir = c.mode === 'production' ? `${c.root}/${c.build.outDir}/assets/` : '';
+    },
+    closeBundle() {
+      if (!dir || !existsSync(dir)) return;
+      for (const file of readdirSync(dir)) {
+        if (!/\.(js|css)$/.test(file)) continue;
+        const raw = readFileSync(dir + file);
+        writeFileSync(`${dir}${file}.br`, brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 22, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }));
+      }
+    },
+  };
+}
+
+/**
+ * Makes index.html all the first screen needs. Tells public/early.js where the API is, which files draw
+ * the first box (app/earlyBox.ts) and which are each screen's own; and in a build puts the two small
+ * scripts and the app's stylesheet in the page itself. They hold up the first picture, and as files of
+ * their own they cost a trip to the server each time (the scripts even on a return visit).
+ */
 export function earlyFiles(): Plugin {
   let config: ResolvedConfig;
   return {
@@ -141,9 +223,16 @@ export function earlyFiles(): Plugin {
       handler(html, { bundle }) {
         // What index.html already loads is left out.
         const box = bundle ? filesOf(bundle, '/app/earlyBox.ts').filter((f) => !html.includes(f)).map((f) => `/${f}`) : ['/src/app/earlyBox.ts'];
+        const loaded = new Set([...html.matchAll(/(?:src|href)="\/([^"]+)"/g)].map((m) => m[1]!));
+        const screenOf = (module: string) => {
+          const files = filesOf(bundle!, module);
+          const styles = files.flatMap((f) => [...((bundle![f] as Rolldown.OutputChunk).viteMetadata?.importedCss ?? [])]);
+          return [...new Set([...files, ...styles])].filter((f) => !loaded.has(f)).map((f) => `/${f}`).join(' ');
+        };
         const attrs = [`data-api="${config.env.VITE_API_BASE_URL ?? 'http://localhost:4000'}"`, `data-box="${box.join(' ')}"`];
         if (config.command === 'serve') attrs.push(`data-region="${config.env.VITE_DEV_REGION ?? 'US-NC'}"`);
-        const out = html.replace('id="early-js"', attrs.join(' '));
+        if (bundle) attrs.push(`data-shelf="${screenOf('/features/packs/PacksView.tsx')}"`, `data-pack="${screenOf('/features/packs/PackDetailView.tsx')}"`);
+        const out = (bundle ? selfContained(html, bundle) : html).replace('id="early-js"', attrs.join(' '));
         // The worker's data-state (deploy/worker.ts), in development.
         const state = /^US-([A-Z]{2})$/.exec(config.env.VITE_DEV_REGION ?? 'US-NC')?.[1];
         return config.command === 'serve' && state ? out.replace('<html lang="en">', `<html lang="en" data-state="${state}">`) : out;
@@ -153,8 +242,23 @@ export function earlyFiles(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), devBottlePhotos(), threeItems(), requireProductionEnv(), earlyFiles()],
+  plugins: [react(), devBottlePhotos(), threeItems(), requireProductionEnv(), earlyFiles(), appStylesOnce(), compressed()],
   server: { port: 5173, strictPort: true, host: 'localhost' },
   preview: { port: 4173, strictPort: true },
-  build: { target: 'es2022', sourcemap: true },
+  build: {
+    target: 'es2022',
+    sourcemap: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            // React alone: the first box's code (app/earlyBox.ts) needs it and nothing below.
+            { name: 'react', test: /[\\/]node_modules[\\/]react[\\/]/, priority: 2 },
+            // Two thirds of the app's script, and it only changes when we update it: kept by a browser across deploys.
+            { name: 'vendor', test: /[\\/]node_modules[\\/](react-dom|scheduler|react-router|@tanstack)[\\/]/, priority: 1 },
+          ],
+        },
+      },
+    },
+  },
 });

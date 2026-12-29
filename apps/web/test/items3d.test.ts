@@ -2,7 +2,11 @@ import { globSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ownFiles, itemFile, passedItems } from '../scripts/three-items.mjs';
 
-vi.mock('virtual:models', () => ({ default: 'a-perfume-100.Ab12 lego-a-set.Cd34.b' }));
+vi.mock('virtual:models', async () => {
+  const { packModels } = await import('../src/art/modelIndex');
+  return { default: packModels([{ id: 'a-perfume-100', hash: 'Ab12' }, { id: 'lego-a-set', hash: 'Cd34', box: true }]) };
+});
+const { packModels, readModels } = await import('../src/art/modelIndex');
 const { frontOf, modelOf, stillOf } = await import('../src/art/items3d');
 
 const SRC = new URL('../src/', import.meta.url).pathname;
@@ -38,6 +42,16 @@ describe('items are seen as their 3D models only', () => {
     const set = { imageUrl: 'https://img.example/dev/lego-a-set.0123456789.webp' };
     expect(stillOf(set, 'boxed')).toBe('/assets/stills/lego-a-set.Cd34.b.webp');
     expect(stillOf(set)).toBe('/assets/stills/lego-a-set.Cd34.webp');
+  });
+
+  it('the list in the first download finds every model, in a fraction of its names', () => {
+    const all = passedItems().map((i, n) => ({ id: i.id, hash: n.toString(36).toUpperCase(), box: n % 7 === 0 }));
+    const packed = packModels(all);
+    const find = readModels(packed);
+    expect(all.filter((m) => { const got = find(m.id); return got?.hash !== m.hash || got.box !== m.box; })).toEqual([]);
+    expect(find('no-such-model')).toBeNull();
+    expect(packed.length).toBeLessThanOrEqual(all.length * 10 + 10);
+    expect(() => packModels([all[0]!, all[0]!])).toThrow(/twice/);
   });
 
   it('every item that passed has its file, once', () => {

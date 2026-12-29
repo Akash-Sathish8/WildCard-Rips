@@ -65,8 +65,8 @@ function wrap(parent: T.Group, texture: T.Texture, r: number, bottom: number, to
 
 function vial(p: JokerItem, body: T.Group, lid: T.Group) {
   const dab = p.joker === 'dab';
-  const large = p.title.includes('5 ml');
-  const r = large ? 0.088 : p.title.includes('2 ml') ? 0.077 : 0.064;
+  const large = p.title.includes('0.17 oz');
+  const r = large ? 0.088 : p.title.includes('0.06 oz') ? 0.077 : 0.064;
   const top = dab ? 0.86 : 0.73;
   const accent = '#' + p.accent;
   const glass = new T.MeshPhysicalMaterial({ color: '#effaff', transparent: true, opacity: 0.26, roughness: 0.09, clearcoat: 1, depthWrite: false });
@@ -107,7 +107,7 @@ function vial(p: JokerItem, body: T.Group, lid: T.Group) {
     print(g, p.line, 648, 65, 254, 'bold Georgia');
     g.fillStyle = dark ? '#fff' : '#201a20';
     print(g, p.title.split(' ').slice(-4, -3)[0]!.toUpperCase(), 820, 34);
-    print(g, p.title.split(' ').slice(-3, -1).join(' '), 901, 35);
+    print(g, p.title.endsWith('on card') ? 'SAMPLE' : p.title.split(' ').slice(-3, -1).join(' '), 901, 35);
     print(g, p.brand, 514, 50, 228, 'bold Arial', 128);
   });
   wrap(body, label, r + 0.0007, 0.09, top - 0.146);

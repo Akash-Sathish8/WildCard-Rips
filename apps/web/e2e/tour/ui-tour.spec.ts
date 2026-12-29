@@ -255,6 +255,11 @@ for (const state of STATES) {
       if (r.status() >= 500) findings.push({ check: 'http', detail: `${r.status()} ${r.url()}` });
     });
 
+    // Clean checkouts have model recipes but no generated stills. Only the zero-hash
+    // placeholder gets a fixture, so missing real assets still fail the console audit.
+    await page.route(/\/assets\/stills\/[\w-]+\.0(?:\.[sb])?\.webp$/, (route) =>
+      route.fulfill({ path: fileURLToPath(new URL('../fixtures/bottle.webp', import.meta.url)) }),
+    );
     await state.open({ page, context });
 
     const dir = resolve(outRoot, info.project.name);

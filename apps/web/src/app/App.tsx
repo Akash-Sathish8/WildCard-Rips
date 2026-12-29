@@ -317,9 +317,14 @@ function MainTabs() {
 }
 
 /** A shared shelves link, ripwildcard.com/u/<name>: that collector's shelves on Collection. */
-/** The bare domain opens the packs, keeping the link's query (a creator's tracked link) and hash. */
+/** The bare domain opens the packs on For Him - Fragrances, keeping the link's query (a creator's tracked link) and hash. */
 function ToPacks() {
   const { search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  const linked = params.has('shelf') || params.has('audience');
+  useLayoutEffect(() => {
+    if (!linked) requestHome();
+  }, [linked]);
   return <Navigate to={`/packs${search}${hash}`} replace />;
 }
 

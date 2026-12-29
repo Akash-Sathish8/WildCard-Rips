@@ -99,9 +99,13 @@ describe('the first box', () => {
     expect(firstPack(catalog, '/packs/gone', '', none)).toBeNull();
     expect(firstPack(catalog, '/packs', '', none)?.id).toBe('m1');
   });
-  it('is left to the page once a shelf or a pack was picked', () => {
+  it('is left to the page once a shelf or a pack was picked, except at the root /', () => {
     expect(firstPack(catalog, '/packs', '?shelf=fragrances:her', none)).toBeNull();
-    for (const key of ['packs.shelf', 'packs.audience', 'packs.focus']) expect(firstPack(catalog, '/packs', '', (k) => (k === key ? 'x' : null))).toBeNull();
+    expect(firstPack(catalog, '/', '?shelf=fragrances:her', none)).toBeNull();
+    for (const key of ['packs.shelf', 'packs.audience', 'packs.focus']) {
+      expect(firstPack(catalog, '/packs', '', (k) => (k === key ? 'x' : null))).toBeNull();
+      expect(firstPack(catalog, '/', '', (k) => (k === key ? 'x' : null))?.id).toBe('m1');
+    }
   });
 });
 

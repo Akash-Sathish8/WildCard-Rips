@@ -18,7 +18,7 @@ import { useApp } from '../../app/model';
 import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
-import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
+import { PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
 import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { AccountPill, useAccountReady, useGateReturn, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
@@ -26,8 +26,8 @@ import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
 import { BeforeYouPay } from '../trust/BeforeYouPay';
-import { cannotChoose, packKind } from './choices';
-import { InsideLoading, InsidePack, PackFacts, PackLine, PackSteps } from './FirstLook';
+import { packKind } from './choices';
+import { InsideLoading, InsidePack, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import type { PayBreakdown } from '../wallet/DepositSheet';
@@ -344,7 +344,6 @@ function PackContent({
     return () => io.disconnect();
   }, [onHeadOnScreen]);
   const kind = packKind(pack, useCategories().data);
-  const fixed = cannotChoose(pack.categoryId, detail?.odds);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
@@ -352,9 +351,6 @@ function PackContent({
         <div className="pk-detail-head">
           <p className="eyebrow pk-kind">{kind}</p>
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
-          <PackLine detail={pack} />
-          <PackFacts pack={pack} detail={detail} />
-          {fixed && <p className="pk-fixed">{fixed}</p>}
           <OpenInBrowser />
         </div>
         {buyBar}
@@ -484,7 +480,20 @@ function WaitingPull() {
   );
 }
 
-/** The bar under the page: price and balance, and the one action. */
+/** Price readout: large whole dollars with subdued cents, keeping exact "$X.XX" text. */
+function PriceDisplay({ value }: { value: Cents }) {
+  const formatted = formatMoney(value);
+  const dot = formatted.lastIndexOf('.');
+  if (dot < 0) return <span className="pk-buybar-amount">{formatted}</span>;
+  return (
+    <span className="pk-buybar-amount">
+      {formatted.slice(0, dot)}
+      <span className="pk-buybar-cents">{formatted.slice(dot)}</span>
+    </span>
+  );
+}
+
+/** The dock under the page (or under the title on wide screens): tier-lit price + Rip pack action. */
 function BuyBar({
   pack: detail,
   loaded,
@@ -505,14 +514,20 @@ function BuyBar({
   onOpen: () => void;
   onPay: () => void;
 }) {
+  const c = packColors(detail.tier, detail.palette);
   return (
     <div className="pk-buybar">
-      <div className="pk-buybar-rule">
-        <Hairline />
-      </div>
-      <div className="pk-buybar-row">
+      <div
+        className="pk-buybar-row"
+        style={
+          {
+            '--buy-spot': alpha(c.light, 0.14),
+            '--buy-ring': alpha(c.foil, 0.28),
+          } as CSSProperties
+        }
+      >
         <div className="pk-buybar-price">
-          <span className="pk-buybar-amount">{formatMoney(cents(detail.priceCents))}</span>
+          <PriceDisplay value={cents(detail.priceCents)} />
           {signedIn && rippable && !affordable && <span className="pk-buybar-balance short">Balance too low</span>}
         </div>
         {!rippable ? (

@@ -9,6 +9,13 @@ let pending = false;
 
 export function requestHome(): void {
   pending = true;
+  try {
+    localStorage.removeItem('packs.shelf');
+    localStorage.removeItem('packs.audience');
+    sessionStorage.removeItem('packs.focus');
+  } catch {
+    // Private mode: nothing stored to clear.
+  }
   window.dispatchEvent(new Event(EVENT));
 }
 

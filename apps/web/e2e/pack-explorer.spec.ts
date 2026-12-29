@@ -6,9 +6,7 @@ test('browse the real pool, save a find and revisit it without paying', async ({
   page.on('request', (r) => { if (r.url().endsWith('/purchase')) purchases.push(r.url()); });
   await page.goto('/packs/daily-wear');
   const pool = page.getByRole('region', { name: 'Every item' });
-  const stats = page.locator('.pk-economics');
-  await expect(stats).toContainText('Below pack price');
-  const before = await stats.innerText();
+  await expect(page.locator('.pk-economics')).toHaveCount(0);
   await pool.getByRole('button', { name: 'Near price' }).click();
   await expect(pool.getByRole('status')).toContainText('$20–$30');
   const first = pool.locator('.pk-row').first();
@@ -16,7 +14,6 @@ test('browse the real pool, save a find and revisit it without paying', async ({
   await expect(first.locator('small')).toContainText('%');
   await first.click();
   await pool.getByRole('button', { name: 'Save item' }).click();
-  await expect(stats).toHaveText(before.replace(/\n/g, ' '), { useInnerText: true });
   await page.reload();
   await pool.getByRole('button', { name: 'Saved', exact: true }).click();
   await expect(pool.locator('.pk-row')).toHaveCount(1);

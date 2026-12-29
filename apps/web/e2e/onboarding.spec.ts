@@ -41,13 +41,8 @@ test('signed out: browse packs and odds, personal tabs ask to sign in', async ({
   await expect(page.getByRole('button', { name: 'Rip pack' })).toBeVisible();
   await expect(page.getByText('Balance too low')).toBeHidden();
   await expect(page.getByText(/Every item/i).first()).toBeVisible();
-  // What a pack is, for someone a link brought here: one line, what it can hold, and what happens.
-  await expect(page.getByText(/^One bottle, picked at random\. \S/)).toBeInViewport();
-  // What most pulls are worth, and how many fall short, before any picture of the best of it (W5).
-  const facts = page.locator('.pk-facts > div');
-  await expect(facts.nth(0)).toHaveText(/^Most likely\$\d[\d,]*( to \$\d[\d,]*)?[\d.]+% of pulls$/);
-  await expect(facts.nth(0)).toBeInViewport();
-  await expect(facts.nth(1)).toHaveText(/^Below pack price[\d.]+%of pulls$/);
+  await expect(page.locator('.pk-line')).toHaveCount(0);
+  await expect(page.locator('.pk-facts')).toHaveCount(0);
   const inside = page.getByRole('list', { name: 'What could be inside' });
   // Every tier the board lists is in its first cards, not only the best.
   const tiers = await page.getByRole('list', { name: 'Odds by tier' }).getByRole('listitem').count();

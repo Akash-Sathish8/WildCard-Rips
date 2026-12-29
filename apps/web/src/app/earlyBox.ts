@@ -19,8 +19,8 @@ type Catalog = { packs: PackSummary[]; categories: CategoryManifest[] };
 export function firstPack({ packs, categories }: Catalog, path: string, search: string, stored: (key: string) => string | null): PackSummary | null {
   const slug = /^\/packs\/([^/]+)\/?$/.exec(path)?.[1];
   if (slug) return packs.find((p) => encodeURIComponent(p.slug) === slug) ?? null;
-  // A shelf picked before, or linked to, is the page's to find.
-  if (search || stored('packs.shelf') || stored('packs.audience') || stored('packs.focus')) return null;
+  // A shelf picked before, or linked to, is the page's to find (unless opening the root `/`).
+  if (search || (path !== '/' && (stored('packs.shelf') || stored('packs.audience') || stored('packs.focus')))) return null;
   const tab = shelfGroups(shelvesFor(categories, packs)).filter((g) => g.id !== 'vault')[0]?.tabs[0];
   return (tab && packs.find((p) => shelfKey(p) === tab.key)) ?? null;
 }

@@ -3,6 +3,7 @@
  * apps/ios/Rip/Features/Collection/CollectionView.swift.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { modelOf, stillOf } from '../../art/items3d';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -154,12 +155,12 @@ export default function CollectionView() {
   const shownCategory = owned.includes(category) ? category : 'all';
   // The whole collection on oak shelves, life-size in AR (iPhone and iPad Safari).
   const [arBusy, setArBusy] = useState(false);
-  const withPhotos = holdings?.items.filter((p) => p.item.imageUrl) ?? [];
-  const canAR = withPhotos.length > 0 && canQuickLook();
+  const withModels = holdings?.items.filter((p) => modelOf(p.item)) ?? [];
+  const canAR = withModels.length > 0 && canQuickLook();
   const shelfInAR = async () => {
     setArBusy(true);
     try {
-      const bottles = (await Promise.all(withPhotos.slice(0, 24).map(async (p) => ({ image: await loadImage(p.item.imageUrl!), heightCm: p.item.display.heightCm }))))
+      const bottles = (await Promise.all(withModels.slice(0, 24).map(async (p) => ({ image: await loadImage(stillOf(p.item)!), heightCm: p.item.display.heightCm }))))
         .filter((b): b is { image: HTMLImageElement; heightCm: number | null } => b.image !== null);
       if (!(await viewShelfInAR(bottles))) setError('Couldn’t open AR.');
     } catch {

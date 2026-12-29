@@ -6,15 +6,13 @@
  *  - speed-14: "Show all" opened on empty tiles; its photos were asked for only then.
  *  - first-timer-17, desktop-14: a black bottle in the dark box window was a silhouette.
  *  - bottles-04: sample vials were lines 3 to 6 px wide in the 40 px tile.
- * The seeded items have no photos (the apps draw them), so the test gives them photo addresses
- * and answers those itself, when it chooses.
+ * The pictures are the stills of the items' 3D models: the test gives every item a model and
+ * answers for its still itself, when it chooses.
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { API_PORT, WEB_URL } from './env';
+import { giveModels, STILLS } from './support/models';
 
-/** Served by the test from the page's own origin, so a canvas the photo is drawn on can be read. */
-const PHOTOS = `${WEB_URL}/__e2e_photos/`;
 /** A 24x48 cutout: a plain block standing on the bottom edge. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAwCAYAAAALiLqjAAAAQElEQVR42u3PsRUAEBBEQdSnAnUoQx0q0B8xKbL54QU770KQFM/DaGXeDObat830+wMAAAAAAAAAAAAAAADetQBwUgRQ9b3RlAAAAABJRU5ErkJggg==', 'base64');
 
@@ -23,15 +21,6 @@ const REAL = readFileSync(new URL('./fixtures/bottle.webp', import.meta.url));
 
 /** A 12x120 cutout: a sample vial's shape (1:10). */
 const VIAL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAB4CAYAAADGxhMwAAAAbklEQVR4nO3LoQHAMBDDwI8GKs7+KLgLpdRQ5T4srZmZc947wt7PYn6ig4CJUgcDVYUOBqoKHQxUFToYqCp0MFBV6GCgqtDBQFWhg4GqQgcDVYUOBqoKHQxUFToYqCp0MFBV6GCgqtDBQFWhwwgfjloE8Jiur7UAAAAASUVORK5CYII=', 'base64');
-
-interface Item {
-  id: string;
-  imageUrl: string | null;
-}
-interface PackBody {
-  topItems?: Item[];
-  odds?: { item: Item }[];
-}
 
 test.beforeEach(() => {
   test.skip(!test.info().project.name.endsWith('-phone'), 'phone first');
@@ -53,27 +42,6 @@ async function paintedTiles(page: Page): Promise<number> {
   );
 }
 
-/** Every item the pack endpoints return gets a photo address of its own. */
-async function givePhotos(page: Page): Promise<void> {
-  await page.route(
-    (url) => url.port === String(API_PORT) && url.pathname.startsWith('/packs'),
-    async (route) => {
-      if (route.request().method() !== 'GET') return route.fallback();
-      const res = await route.fetch();
-      if (!res.ok()) return route.fulfill({ response: res });
-      const body = (await res.json()) as PackBody & { packs?: PackBody[] };
-      const stamp = (item: Item) => {
-        item.imageUrl = `${PHOTOS}${item.id}.png`;
-      };
-      for (const pack of body.packs ?? [body]) {
-        pack.topItems?.forEach(stamp);
-        pack.odds?.forEach((row) => stamp(row.item));
-      }
-      await route.fulfill({ response: res, json: body });
-    },
-  );
-}
-
 /** The first box's photo is asked for before the page's load event, which waits for it: with photos held, don't wait for that. */
 const HELD = { waitUntil: 'domcontentloaded' } as const;
 
@@ -83,7 +51,7 @@ async function holdPhotos(page: Page, opts: { fail?: boolean } = {}): Promise<{ 
   const waiting: Route[] = [];
   let open = false;
   const answer = (route: Route) => (opts.fail ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
-  await page.route(`${PHOTOS}**`, async (route) => {
+  await page.route(STILLS, async (route) => {
     asked.add(route.request().url());
     if (open) await answer(route);
     else waiting.push(route);
@@ -101,7 +69,7 @@ async function holdPhotos(page: Page, opts: { fail?: boolean } = {}): Promise<{ 
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 test('a pack box is one box while its bottle loads: the window empty, then the bottle in it', async ({ page }) => {
-  await givePhotos(page);
+  await giveModels(page);
   const photos = await holdPhotos(page);
   await page.goto('/packs', HELD);
   const boxes = page.locator('.art-box');
@@ -130,7 +98,7 @@ test('a pack box is one box while its bottle loads: the window empty, then the b
 });
 
 test('pool rows: a plain tile while the photo loads, then the photo; never a drawn stand-in', async ({ page }) => {
-  await givePhotos(page);
+  await giveModels(page);
   const photos = await holdPhotos(page);
   await page.goto('/packs/minis', HELD);
   const rows = page.locator('.pk-pool-list > li');
@@ -148,7 +116,7 @@ test('pool rows: a plain tile while the photo loads, then the photo; never a dra
 });
 
 test('pool rows: a photo that never comes leaves the tile plain', async ({ page }) => {
-  await givePhotos(page);
+  await giveModels(page);
   const photos = await holdPhotos(page, { fail: true });
   await page.goto('/packs/minis', HELD);
   await expect(page.locator('.pk-pool-list > li')).toHaveCount(6);
@@ -159,7 +127,7 @@ test('pool rows: a photo that never comes leaves the tile plain', async ({ page 
 });
 
 test('Show all opens on photos: the next rows are fetched before the tap', async ({ page }) => {
-  await givePhotos(page);
+  await giveModels(page);
   const photos = await holdPhotos(page);
   await page.goto('/packs/minis', HELD);
   await expect(page.locator('.pk-pool-list > li')).toHaveCount(6);
@@ -185,8 +153,8 @@ test('Show all opens on photos: the next rows are fetched before the tap', async
 });
 
 test('a vial is never a hairline in its tile', async ({ page }) => {
-  await givePhotos(page);
-  await page.route(`${PHOTOS}**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: VIAL }));
+  await giveModels(page);
+  await page.route(STILLS, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: VIAL }));
   await page.goto('/packs/minis');
   const tile = page.locator('.pk-pool-list .pk-thumb').first();
   const photo = tile.locator('.art-layer canvas').first();
@@ -201,8 +169,8 @@ test('a vial is never a hairline in its tile', async ({ page }) => {
 test('pool rows: a real photo is painted on its tile, in every engine', async ({ page }) => {
   // In WebKit a photo drawn after it loaded but before it decoded painted nothing: blank tiles
   // in Safari (live, 12 Dec 2026).
-  await givePhotos(page);
-  await page.route(`${PHOTOS}**`, (route) => route.fulfill({ status: 200, contentType: 'image/webp', body: REAL }));
+  await giveModels(page);
+  await page.route(STILLS, (route) => route.fulfill({ status: 200, contentType: 'image/webp', body: REAL }));
   await page.goto('/packs/minis');
   await expect(page.locator('.pk-pool-list > li')).toHaveCount(6);
   await expect.poll(() => paintedTiles(page), 'tiles showing the photo').toBe(6);

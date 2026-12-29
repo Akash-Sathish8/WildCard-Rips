@@ -7,10 +7,10 @@
  */
 import { mergeConfig } from 'vite';
 import base from '../vite.config.ts';
-import { WEB_PORT } from './env.ts';
+import { OUT, WEB_PORT } from './env.ts';
 
 export default mergeConfig(base, {
-  cacheDir: 'node_modules/.vite-e2e',
+  cacheDir: `node_modules/.vite-${OUT}`,
   server: { port: WEB_PORT, strictPort: true, host: 'localhost', hmr: false },
   clearScreen: false,
 });

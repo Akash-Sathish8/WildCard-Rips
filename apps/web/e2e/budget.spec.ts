@@ -17,6 +17,7 @@ const BUDGET = {
    * Compressed, everything a visit fetches without a tap, the quiet loading ahead of the other screens
    * included: 473 KB, as on a phone. 433 on a computer with Inter or Helvetica Neue installed, which
    * doesn't need the site's copy. (Counted up to the tap, a slower machine counted more of it.)
+   * Without the items' pictures (their 3D models' stills): they are only on a machine that has drawn them.
    */
   downloadKB: { '/packs': 490, '/packs/daily-wear': 490 },
   /**
@@ -78,9 +79,13 @@ for (const [path, name] of [
     const cdp = await cheapPhone(page);
     let bytes = 0;
     let last = Date.now();
-    cdp.on('Network.requestWillBeSent', () => (last = Date.now()));
+    const stills = new Set<string>();
+    cdp.on('Network.requestWillBeSent', (e) => {
+      last = Date.now();
+      if (e.request.url.includes('/assets/stills/')) stills.add(e.requestId);
+    });
     cdp.on('Network.loadingFinished', (e) => {
-      bytes += e.encodedDataLength;
+      if (!stills.has(e.requestId)) bytes += e.encodedDataLength;
       last = Date.now();
     });
     await page.addInitScript(() => {

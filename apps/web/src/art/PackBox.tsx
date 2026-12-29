@@ -5,6 +5,7 @@
  * Width over height is 0.80 (depth included): give it a width.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { stillOf } from './items3d';
 import type { ItemCard, PackSummary } from '../api/types';
 import { alpha, css, WHITE } from './color';
 import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, heroRim, PACK_ASPECT, packArtIsReady, packArtReady } from './drawPack';
@@ -52,9 +53,9 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
   const [box, size] = useSize<HTMLDivElement>();
   const W = size.w;
   const H = size.w / PACK_ASPECT;
-  const url = front?.imageUrl ?? null;
+  const url = stillOf(front);
   const { image: hero, missing, instant } = useImage(url);
-  const heroUrls = (heroes ?? []).map((i) => i.imageUrl).filter((u): u is string => !!u);
+  const heroUrls = (heroes ?? []).map((i) => stillOf(i)).filter((u): u is string => !!u);
   // The box has its bottle window from the first frame when a photo is coming: the photo
   // arriving changes nothing but the bottle (it used to be a second box, with the seal in the
   // middle and the name lower, cross-fading into this one: 12 Dec 2026 user test, speed-08).
@@ -121,7 +122,7 @@ function renderFace(key: string, theme: PackTheme, name: string, hero: HTMLImage
 export async function prewarmPackFace(pack: Pick<PackSummary, 'tier' | 'palette' | 'name'>, front: ItemCard | null | undefined, w: number): Promise<void> {
   if (!cachesFace(w)) return;
   await packArtReady();
-  const url = front?.imageUrl ?? null;
+  const url = stillOf(front);
   const hero = url ? await loadImage(url) : null;
   // As PackBox derives them for a photo already in memory (or one that failed, or none).
   const windowed = hero !== null;

@@ -20,6 +20,12 @@
   padding-bottom: var(--safe-bottom);
 }
 
+.vault-said {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .vault-bg,
 .vault-bg-glow,
 .vault-bg-dim {

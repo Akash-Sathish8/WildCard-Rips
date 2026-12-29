@@ -24,8 +24,8 @@
  */
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react';
 import type { ItemCard, Rarity } from '../../api/types';
-import { ItemVisual, type GlintHandle } from '../../art/ItemVisual';
-import type { GlassStyle } from '../../art/glass/useGlass';
+import { ItemVisual, type GlintHandle, type LiveRoom } from '../../art/ItemVisual';
+import { stillOf } from '../../art/items3d';
 import { stageTint } from '../../art/products/productSpec';
 import { RarityChip } from '../../design/components';
 import { rarityRank } from '../../lib/rarity';
@@ -73,6 +73,9 @@ import { itemLabel, keepUnits } from '../../lib/itemLabel';
 import './vault.css';
 
 export type { VaultExit };
+
+/** Round the pull, for the live item: a cap comes off, a wallet opens, a LEGO box is swiped away. */
+const LIVE_ROOM: LiveRoom = { x: 0.7, top: 0.35, bottom: 0.3 };
 
 export interface VaultHandle {
   /** Straight to the open vault (only once the pull is in, and not after it's finished). */
@@ -365,7 +368,6 @@ export function VaultOpening(props: VaultOpeningProps) {
   /** The glint across the bottle's glass, moved without a render. */
   const glintRef = useRef<GlintHandle>(null);
   /** The reveal and the exit each kick the liquid once. */
-  const kicked = useRef<{ reveal: number | null; exit: boolean }>({ reveal: null, exit: false });
   const glint = useRef<number | null>(null);
   /** The frame clock (seconds, rAF's timestamp): one moment for everything drawn in a frame. */
   const clock = useRef(now());
@@ -375,6 +377,20 @@ export function VaultOpening(props: VaultOpeningProps) {
   const [run, setRun] = useState(0);
   // The pull is named to screen readers only once the reveal has played.
   const [announced, setAnnounced] = useState(false);
+  /** The opening is over: from here the pull is the live 3D item, in its still's place. */
+  const [atRest, setAtRest] = useState(false);
+  /** Its box is swiped away: from here the light falls round the set. */
+  const [unboxed, setUnboxed] = useState(false);
+  const onUnboxed = () => {
+    setUnboxed(true);
+    // Its parts fall in from above: they come out from under the bar at the top, never across its words.
+    const el = bottleRef.current?.querySelector<HTMLElement>('.live-item');
+    const from = stageRef.current?.getBoundingClientRect().top;
+    if (!el || from === undefined) return;
+    const r = el.getBoundingClientRect();
+    const under = (from + insets.top + reserved.top - r.top) / r.height;
+    if (under > 0) el.style.maskImage = `linear-gradient(transparent ${(under * 100).toFixed(2)}%, #000 ${(under * 100 + 5).toFixed(2)}%)`;
+  };
   const announcedRef = useRef(false);
   // Keyed on the item's id, not the object: a refetch hands over an equal item after the reveal,
   // and un-announcing it then (with the loop already still) left the label at "Opening the vault".
@@ -382,6 +398,8 @@ export function VaultOpening(props: VaultOpeningProps) {
   useEffect(() => {
     announcedRef.current = false;
     setAnnounced(false);
+    setAtRest(false);
+    setUnboxed(false);
   }, [run, itemId]);
   /**
    * The timeline's zero: the first frame drawn (or the first ask, if the score asks first), not
@@ -419,11 +437,6 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   const vt = useCallback(() => (freeze !== null ? freeze : now() - startAt(now())), [freeze]);
   const rank = rarity ? rarityRank(rarity) : null;
-  /** The bottle as glass. Its light follows the tier (set per frame); epic and legendary split it into colour. */
-  const glassStyle = useMemo<GlassStyle>(
-    () => ({ env: [1, 1, 1], envStrength: 0.4, dispersion: rank === 4 ? 1 : rank === 3 ? 0.6 : 0 }),
-    [rank],
-  );
   const pulled = item !== null && rarity !== null;
   /** The juice's colour, for the light it throws on the floor. */
   const juice = useMemo<[number, number, number]>(() => {
@@ -521,7 +534,8 @@ export function VaultOpening(props: VaultOpeningProps) {
     return { x: e.clientX - box.left, y: e.clientY - box.top };
   };
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!e.isPrimary || e.button !== 0) return;
+    // The live item is held by its own hand (art/three/stage.ts).
+    if (!e.isPrimary || e.button !== 0 || (e.target as Element).closest('.live-item')) return;
     // The finger may leave the stage (the panel, the edge of the glass): it still holds the door.
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -566,7 +580,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     const id = setTimeout(() => {
       const el = bottleRef.current;
       if (!el) return;
-      void subjectFor(el, item.imageUrl).then((s) => {
+      void subjectFor(el, stillOf(item, unboxed ? undefined : 'boxed')).then((s) => {
         if (!live || !s) return;
         relight.current?.load(s);
         air.current?.glow.setShape(s.image);
@@ -584,7 +598,7 @@ export function VaultOpening(props: VaultOpeningProps) {
       live = false;
       clearTimeout(id);
     };
-  }, [hands, itemId, measured]);
+  }, [hands, itemId, measured, unboxed]);
 
   // Size and safe area.
   useLayoutEffect(() => {
@@ -786,6 +800,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     fired.current.beat = Math.max(fired.current.beat, t);
     if (tl.finishedAt !== null && t >= tl.finishedAt && !fired.current.opened) {
       fired.current.opened = true;
+      setAtRest(true);
       queueMicrotask(() => onOpenedRef.current?.());
     }
 
@@ -1110,22 +1125,6 @@ export function VaultOpening(props: VaultOpeningProps) {
       const g = reduced ? null : Math.round(v('glint') * 100) / 100;
       if (g !== glint.current && (g === null || g > 0 || glint.current !== null)) glint.current = g;
       glintRef.current?.set(glint.current);
-      // The glass: lit by the vault's light (the tier climb animates it), and the liquid kicked
-      // once when the bottle comes forward and once when it leaves.
-      const handle = glintRef.current;
-      if (handle) {
-        handle.env([tint[0], tint[1], tint[2]], (0.35 + 0.65 * rev) * (0.8 + 0.12 * (rank ?? 0)));
-        const revealAt = tl.revealAt.value(t);
-        if (revealAt !== null && kicked.current.reveal !== revealAt) {
-          kicked.current.reveal = revealAt;
-          if (!frozen) handle.kick(2.2 + 0.5 * (rank ?? 0));
-        }
-        if (!exitKind) kicked.current.exit = false;
-        if (exitKind && e > 0 && !kicked.current.exit) {
-          kicked.current.exit = true;
-          if (!frozen) handle.kick(exitKind === 'toBalance' ? -3.2 : 2.6);
-        }
-      }
     }
 
     // The door: painted cool and (once the countdown starts) warm, at drawD, only when one of the
@@ -1671,7 +1670,7 @@ export function VaultOpening(props: VaultOpeningProps) {
   return (
     <>
     {/* Said once the reveal has played (a label change alone isn't announced). Outside the
-        role="img" stage: screen readers skip everything inside an image, live regions too. */}
+        role="img" picture: screen readers skip everything inside an image, live regions too. */}
     <p className="visually-hidden" aria-live="polite">
       {announced && item && rarity ? label : ''}
     </p>
@@ -1686,9 +1685,9 @@ export function VaultOpening(props: VaultOpeningProps) {
       onPointerCancel={hands ? onUp : undefined}
       onPointerLeave={hands ? onLeave : undefined}
       onContextMenu={hands ? (e) => e.preventDefault() : undefined}
-      role="img"
-      aria-label={label}
     >
+      {/* The stage as one picture. Beside the live item, not round it: nothing inside a picture can be reached. */}
+      <div className="vault-said" role="img" aria-label={label} />
       <div ref={probeRef} className="vault-probe" aria-hidden="true" />
       <div className="vault-bg" aria-hidden="true">
         <div
@@ -1705,8 +1704,8 @@ export function VaultOpening(props: VaultOpeningProps) {
       <canvas ref={glowRef} className="vault-layer" aria-hidden="true" />
       {byHand && <canvas ref={boltsRef} className="vault-local" aria-hidden="true" />}
       <div ref={haloRef} className="vault-halo" aria-hidden="true" />
-      <div ref={bottleRef} className="vault-bottle" aria-hidden="true">
-        {item && <ItemVisual item={item} glintRef={glintRef} glass={glassStyle} style={{ width: '100%', height: '100%' }} />}
+      <div ref={bottleRef} className="vault-bottle">
+        {item && <ItemVisual item={item} boxed onUnboxed={onUnboxed} glintRef={glintRef} live={atRest && !loops && !frozen ? LIVE_ROOM : null} style={{ width: '100%', height: '100%' }} />}
       </div>
       {settled && (
         <div ref={settledRef} className={`vault-settled ${settled}`} aria-hidden="true">

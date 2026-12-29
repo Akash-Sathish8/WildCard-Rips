@@ -24,6 +24,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { modelOf, stillOf } from '../../art/items3d';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ItemCard, PackSummary } from '../../api/types';
@@ -227,7 +228,7 @@ export default function PacksView() {
         const n = [...seen].filter((k) => k.startsWith(`${key}|`)).length;
         if (n >= 2) continue;
         seen.add(`${key}|${p.id}`);
-        for (const item of p.topItems.slice(0, 2)) if (item.imageUrl) void loadImage(item.imageUrl);
+        for (const url of p.topItems.slice(0, 2).map((i) => stillOf(i))) if (url) void loadImage(url);
       }
     };
     const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 2000 }) : null;
@@ -753,7 +754,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
  * crossfading in the window over a box drawn once (PackBox's rotating hero), not redrawn per bottle.
  */
 const ShelfBox = memo(function ShelfBox({ pack, rotates }: { pack: PackSummary; rotates: boolean }) {
-  const heroes = useMemo(() => pack.topItems.filter((i) => i.imageUrl), [pack.topItems]);
+  const heroes = useMemo(() => pack.topItems.filter((i) => modelOf(i)), [pack.topItems]);
   const front: ItemCard | null = heroes[0] ?? pack.topItems[0] ?? null;
   return (
     <span className="pk-box" data-paused={pack.status === 'paused' || undefined}>

@@ -4,8 +4,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { WEB_URL } from './env';
 import { createUser, deposit, signIn } from './support/backend';
+import { address, aModel, STILLS } from './support/models';
 
 const PACK = { slug: 'her-niche-reserve', name: 'Ace' };
 
@@ -55,21 +55,21 @@ const withClips = (page: Page) =>
 
 const BOTTLE = readFileSync(new URL('./fixtures/bottle.webp', import.meta.url));
 
-/** The seeded items have no photo; a real pull always does. */
-async function photographed(page: Page) {
-  await page.route(`${WEB_URL}/__e2e_photos/**`, (r) => r.fulfill({ contentType: 'image/webp', body: BOTTLE }));
+/** Whatever is pulled has a 3D model, and its still comes. */
+async function modelled(page: Page) {
+  await page.route(STILLS, (r) => r.fulfill({ contentType: 'image/webp', body: BOTTLE }));
   await page.route(/\/packs\/[^/]+\/purchase$/, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const res = await route.fetch();
     const body = await res.json();
-    if (body.pull) body.pull.item.imageUrl = `${WEB_URL}/__e2e_photos/pull.webp`;
+    if (body.pull) body.pull.item.imageUrl = address(aModel('bottle'));
     await route.fulfill({ response: res, json: body });
   });
 }
 
 /** `still`: with Reduce Motion the opening ends by itself, so soon that Skip can go before it's tapped. */
 async function pulled(page: Page, { still = false } = {}) {
-  await photographed(page);
+  await modelled(page);
   await page.goto(`/packs/${PACK.slug}`);
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });

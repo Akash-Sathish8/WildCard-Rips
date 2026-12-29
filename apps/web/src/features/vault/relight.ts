@@ -1,6 +1,6 @@
 /**
- * First Light: the pull's own photo, lit by the light in the player's hand. One small WebGL2
- * canvas the size of the pull. The photo has no depth, so it borrows some from its cutout
+ * First Light: the still of the pull's 3D model, lit by the light in the player's hand. One small WebGL2
+ * canvas the size of the pull. The picture has no depth, so it borrows some from its cutout
  * (art/glass/maps: rounded edges) and from its own print (the label's lines catch the light).
  *
  * What shows, and when, is the point: from a way off only the edge that faces the light; close
@@ -25,59 +25,20 @@ export interface Subject {
 }
 
 /**
- * The subject for what `el` (the bottle's box) shows: the product's photo, or, with no photo, the
- * drawing standing in for it. Null when its pixels can't be read; the stage then lights the
- * element itself, more simply.
+ * The subject for what `el` (the pull's box) shows: its model's still. Null without one, or when its
+ * pixels can't be read; the stage then lights the element itself, more simply.
  */
-export async function subjectFor(el: HTMLElement, imageUrl: string | null): Promise<Subject | null> {
+export async function subjectFor(el: HTMLElement, still: string | null): Promise<Subject | null> {
   const bw = el.clientWidth;
   const bh = el.clientHeight;
   if (bw <= 0 || bh <= 0) return null;
-  const photo = imageUrl ? await loadImage(imageUrl) : null;
-  const source = photo ? await readableImage(photo) : await drawing(el, bw, bh);
+  const photo = still ? await loadImage(still) : null;
+  const source = photo && (await readableImage(photo));
   if (!source) return null;
   const maps = await surfaceMaps(source);
   if (!maps) return null;
-  const fit = photo ? fitPhoto({ w: bw, h: bh }, { w: source.naturalWidth, h: source.naturalHeight }) : { left: 0, top: 0, w: bw, h: bh };
+  const fit = fitPhoto({ w: bw, h: bh }, { w: source.naturalWidth, h: source.naturalHeight });
   return { image: source, maps, box: { x: fit.left / bw, y: fit.top / bh, w: fit.w / bw, h: fit.h / bh } };
-}
-
-/** The drawn stand-in (a canvas or an SVG) as a picture of its whole box. */
-async function drawing(el: HTMLElement, bw: number, bh: number): Promise<HTMLImageElement | null> {
-  try {
-    const c = document.createElement('canvas');
-    const k = 640 / Math.max(bw, bh);
-    c.width = Math.round(bw * k);
-    c.height = Math.round(bh * k);
-    const ctx = c.getContext('2d');
-    if (!ctx) return null;
-    const art = el.querySelector<HTMLCanvasElement | SVGSVGElement>('.art-layer canvas, .art-layer svg');
-    if (!art) return null;
-    // Laid out inside the box, which the camera scales: measure both and undo it.
-    const outer = el.getBoundingClientRect();
-    const r = art.getBoundingClientRect();
-    const s = c.width / outer.width;
-    let picture: CanvasImageSource;
-    if (art instanceof HTMLCanvasElement) picture = art;
-    else {
-      const copy = art.cloneNode(true) as SVGSVGElement;
-      copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-      copy.setAttribute('width', String(Math.round(r.width * s)));
-      copy.setAttribute('height', String(Math.round(r.height * s)));
-      picture = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`);
-    }
-    ctx.drawImage(picture, (r.left - outer.left) * s, (r.top - outer.top) * s, r.width * s, r.height * s);
-    return await decoded(c.toDataURL());
-  } catch {
-    return null;
-  }
-}
-
-async function decoded(src: string): Promise<HTMLImageElement> {
-  const i = new Image();
-  i.src = src;
-  await i.decode();
-  return i;
 }
 
 const VERTEX = `#version 300 es

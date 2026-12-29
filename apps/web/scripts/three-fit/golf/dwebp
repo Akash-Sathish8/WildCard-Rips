@@ -1,0 +1,3 @@
+#!/bin/sh
+# lib/image.mjs calls dwebp -quiet -pam <input> -o -
+exec ffmpeg -v error -i "$3" -frames:v 1 -pix_fmt rgba -c:v pam -f image2pipe -

@@ -1,0 +1,56 @@
+import { globSync, readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { ownFiles, itemFile, passedItems } from '../scripts/three-items.mjs';
+
+vi.mock('virtual:models', () => ({ default: 'a-perfume-100.Ab12 lego-a-set.Cd34.b' }));
+const { frontOf, modelOf, stillOf } = await import('../src/art/items3d');
+
+const SRC = new URL('../src/', import.meta.url).pathname;
+const code = globSync('**/*.{ts,tsx,css}', { cwd: SRC }).map((f) => ({ f, text: readFileSync(SRC + f, 'utf8') }));
+const files = (has: RegExp, not: RegExp) => code.filter(({ f, text }) => !not.test(f) && has.test(text)).map(({ f }) => f);
+
+describe('items are seen as their 3D models only', () => {
+  it("nothing but art/items3d.ts reads an item's photo", () => {
+    expect(files(/imageUrl/, /^(art\/items3d\.ts|api\/types\.ts)$/)).toEqual([]);
+    expect(files(/img\.ripwildcard\.com|dev-img|\/bottles\//, /^$/)).toEqual([]);
+  });
+
+  it("an item's own files are the skins and meshes its JSON names, and nothing else", () => {
+    const json = JSON.stringify({ id: 'a-b', photo: 'a-b.webp', skin: { file: 'a-b.skin.webp', back: 'a-b-back.skin.webp' }, scan: { file: 'a-b.mesh.bin' }, built: { skin: 'a-b.set.skin.webp' }, other: '../a-b.skin.webp' });
+    expect(ownFiles('a-b', json)).toEqual(['a-b-back.skin.webp', 'a-b.mesh.bin', 'a-b.set.skin.webp', 'a-b.skin.webp']);
+  });
+  it('the only picture of a product is the skin of its model', () => {
+    const paths = code.filter(({ f }) => f.startsWith('art/three/')).flatMap(({ text }) => text.match(/[^\s'"`]*\.(webp|png|jpe?g)\b/g) ?? []);
+    expect(paths.filter((p) => !p.replaceAll('\\', '').endsWith('.skin.webp') && !p.startsWith('/img/brand/'))).toEqual([]);
+  });
+
+  it('an address names its model; one without a model has no picture', () => {
+    const item = { imageUrl: 'https://img.example/bottles/dev/a-perfume-100.0123456789.webp' };
+    expect(modelOf(item)).toBe('a-perfume-100');
+    expect(stillOf(item)).toBe('/assets/stills/a-perfume-100.Ab12.webp');
+    expect(stillOf(item, 'small')).toBe('/assets/stills/a-perfume-100.Ab12.s.webp');
+    expect(stillOf(item, 'boxed')).toBe(stillOf(item));
+    for (const none of [null, undefined, { imageUrl: null }, { imageUrl: 'https://img.example/dev/other.0123456789.webp' }]) expect(stillOf(none)).toBeNull();
+    expect(frontOf([{ imageUrl: null }, item])).toBe(item);
+  });
+
+  it('a LEGO set comes out of a rip in its box, and is out of it everywhere else', () => {
+    const set = { imageUrl: 'https://img.example/dev/lego-a-set.0123456789.webp' };
+    expect(stillOf(set, 'boxed')).toBe('/assets/stills/lego-a-set.Cd34.b.webp');
+    expect(stillOf(set)).toBe('/assets/stills/lego-a-set.Cd34.webp');
+  });
+
+  it('every item that passed has its file, once', () => {
+    const ids = passedItems().map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => !itemFile(`${id}.json`))).toEqual([]);
+  });
+
+  it('How it works shows items that have a model', () => {
+    const loop = code.find(({ f }) => f.endsWith('VaultLoop.tsx'))!.text;
+    const ids = [...loop.matchAll(/^ {2}round\('([\w-]+)'/gm)].map((m) => m[1]);
+    expect(ids).toHaveLength(3);
+    const passed = new Set(passedItems().map((i) => i.id));
+    expect(ids.filter((id) => !passed.has(id!))).toEqual([]);
+  });
+});

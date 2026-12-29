@@ -30,6 +30,8 @@ const WalletView = lazy(() => import('../features/wallet/WalletView'));
 const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
 const ProfileView = lazy(() => import('../features/profile/ProfileView'));
 const SignedOutProfile = lazy(() => import('../features/profile/SignedOutProfile'));
+/** Unlinked preview: three.js and the physics load only here. */
+const ThreePage = lazy(() => import('../features/three/ThreePage'));
 const GoogleCallback = lazy(() => import('../features/auth/GoogleCallback'));
 
 /** RipApp.swift RootView: one screen per session phase. */
@@ -306,6 +308,7 @@ function MainTabs() {
           />
           <Route path="/wallet/return" element={<WalletReturn />} />
           <Route path="/profile/*" element={<ProfileRoute />} />
+          <Route path="/3d" element={<ThreePage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Lazy>

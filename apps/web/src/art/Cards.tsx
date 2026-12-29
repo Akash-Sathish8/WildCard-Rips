@@ -1,16 +1,14 @@
 /**
- * Port of Cards.swift (ItemFrontCard, Monogram, CardMetrics) and BottleArt.swift's BottleThumb:
- * the face-up card for a bottle (the Collection tab's detail view) and the small product tile
- * for lists and odds.
+ * Port of Cards.swift (ItemFrontCard, Monogram, CardMetrics): the face-up card for an item (the
+ * ship sheet).
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ItemCard, Rarity } from '../api/types';
 import { keepUnits } from '../lib/itemLabel';
 import { RARITY_HEX, RARITY_LABEL } from '../lib/rarity';
 import { stageTint } from './products/productSpec';
 import { alpha, css, hex, WHITE } from './color';
-import { ItemVisual, type GlintHandle } from './ItemVisual';
-import type { GlassStyle } from './glass/useGlass';
+import { ItemVisual } from './ItemVisual';
 import { SvgPath, roundedRect } from './paths';
 import { cx, useSize } from './images';
 import './art.css';
@@ -100,28 +98,12 @@ export interface ItemFrontCardProps {
   item: ItemCard;
   rarity: Rarity;
   tilt?: { x: number; y: number };
-  /** Extra liquid lean, -1…1, for the swing after a flip. */
-  slosh?: number;
-  /** Draw the photo as glass, lit by the rarity's colour, with the juice settling as it opens. */
-  glass?: boolean;
   className?: string;
   style?: CSSProperties;
 }
 
 /** The face-up card: the bottle on a tinted stage, with a collector label below. Give it a width. */
-export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, glass = false, className, style }: ItemFrontCardProps) {
-  const glassStyle = useMemo<GlassStyle | null>(() => {
-    if (!glass) return null;
-    const c = parseInt(RARITY_HEX[rarity].highlight.slice(1), 16);
-    return { env: [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255], envStrength: 0.7, dispersion: rarity === 'legendary' ? 1 : rarity === 'epic' ? 0.6 : 0 };
-  }, [glass, rarity]);
-  const glassRef = useRef<GlintHandle>(null);
-  // The card arrives with the sheet: give the juice one push so it settles as it lands.
-  useEffect(() => {
-    if (!glass) return;
-    const t = setTimeout(() => glassRef.current?.kick(1.6), 380);
-    return () => clearTimeout(t);
-  }, [glass, item.id]);
+export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, className, style }: ItemFrontCardProps) {
   const tint = useMemo(() => stageTint(item), [item]);
   const [ref, size] = useSize<HTMLDivElement>();
   const w = size.w;
@@ -171,7 +153,7 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
                   background: `linear-gradient(to right, ${css(alpha(WHITE, 0))}, ${css(alpha(WHITE, 0.16))}, ${css(alpha(WHITE, 0))})`,
                 }}
               />
-              <ItemVisual item={item} tilt={tilt} slosh={slosh} glass={glassStyle} glintRef={glass ? glassRef : undefined} style={{ position: 'absolute', left: w * 0.14, right: w * 0.14, top: h * 0.07, bottom: h * 0.05 }} />
+              <ItemVisual item={item} tilt={tilt} style={{ position: 'absolute', left: w * 0.14, right: w * 0.14, top: h * 0.07, bottom: h * 0.05 }} />
               {badge ? (
                 <span
                   style={{
@@ -233,37 +215,6 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
             <path d={continuousRectD(w, h, CardMetrics.corner, 0.5)} fill="none" stroke="#fff" strokeOpacity={0.22} strokeWidth={1} />
           </svg>
         </>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * Small product tile for lists and odds: a bottle on a dark plate, the same in light and dark
- * mode (like a product photo). Give it a width; it is square.
- */
-export function BottleThumb({ item, corner = 8, className, style }: { item: ItemCard; corner?: number; className?: string; style?: CSSProperties }) {
-  const tint = useMemo(() => stageTint(item), [item]);
-  const [ref, size] = useSize<HTMLDivElement>();
-  const w = size.w;
-  const d = w > 0 ? continuousRectD(w, w, corner) : null;
-  return (
-    <div
-      ref={ref}
-      className={cx('art-thumb', className)}
-      style={{
-        background: `radial-gradient(circle 40px at 50% 60%, ${css(alpha(tint, 0.22))}, ${css(alpha(tint, 0))}), radial-gradient(circle at 50% 62%, ${css(alpha(WHITE, 0.14))}, ${css(alpha(WHITE, 0))} 72%), #2C2C2E`,
-        clipPath: d ? `path('${d}')` : undefined,
-        borderRadius: d ? undefined : corner,
-        ...style,
-      }}
-      aria-hidden="true"
-    >
-      <ItemVisual item={item} drawnWhileLoading={false} drawnWhenMissing={false} style={{ position: 'absolute', left: 0, right: 0, top: 5, bottom: 5 }} />
-      {w > 0 ? (
-        <svg width={w} height={w} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-          <path d={continuousRectD(w, w, corner, 0.5)} fill="none" stroke="#fff" strokeOpacity={0.08} strokeWidth={1} />
-        </svg>
       ) : null}
     </div>
   );

@@ -12,6 +12,7 @@
   },
   "include": [
     ".",
+    "../src/art/virtual-models.d.ts",
     "../playwright.config.ts",
     "../playwright.tour.config.ts"
   ]

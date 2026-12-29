@@ -5,6 +5,7 @@
  * over the same box is in the same place.
  */
 import type { CategoryManifest, PackSummary } from '../api/types';
+import { frontOf, stillOf } from '../art/items3d';
 import { drawPackFace, PACK_ASPECT, packArtReady } from '../art/drawPack';
 import { loadImage } from '../art/images';
 import { packTheme } from '../art/packTheme';
@@ -42,7 +43,7 @@ async function run(): Promise<void> {
   const holder = document.querySelector<HTMLElement>(kind === 'pack' ? '.early-hero' : '.early-first');
   const canvas = holder?.querySelector('canvas');
   if (!holder || !canvas) return;
-  const url = pack.topItems[0]?.imageUrl;
+  const url = stillOf(frontOf(pack.topItems));
   const photo = url ? loadImage(url) : null;
   await packArtReady();
   const draw = (hero: HTMLImageElement | null) => {

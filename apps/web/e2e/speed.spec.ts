@@ -6,6 +6,7 @@
 import { expect, test } from '@playwright/test';
 import { crossSection } from '../src/features/packs/pool';
 import { API_PORT } from './env';
+import { askedStill, giveModels } from './support/models';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
 import { openTab } from './support/ui';
 
@@ -122,6 +123,7 @@ for (const saveData of [false, true]) {
         Object.defineProperty(Navigator.prototype, 'connection', { configurable: true, get: () => ({ saveData: true, effectiveType: '4g' }) });
       });
     }
+    await giveModels(page);
     const asked = new Set<string>();
     page.on('request', (r) => asked.add(r.url()));
     const slug = 'her-niche-reserve';
@@ -140,20 +142,17 @@ for (const saveData of [false, true]) {
       const row = els[0]!.parentElement!.getBoundingClientRect();
       return els.filter((e) => e.getBoundingClientRect().left < Math.min(row.right, innerWidth)).length;
     });
-    const inside = new Set(crossSection(detail).slice(0, onScreen).map((p) => p.row.item.imageUrl));
+    const inside = new Set(crossSection(detail, (i) => !!i.imageUrl).slice(0, onScreen).map((p) => p.row.item.imageUrl));
     const ahead = past.filter((u) => !inside.has(u));
-    const abs = (u: string) => new URL(u, page.url()).href;
-    shown.splice(0, shown.length, ...shown.map(abs));
-    ahead.splice(0, ahead.length, ...ahead.map(abs));
     expect(ahead.length).toBeGreaterThan(0);
     // The rows on screen get theirs either way.
-    await expect.poll(() => shown.filter((u) => asked.has(u)).length, { timeout: 15_000 }).toBe(shown.length);
+    await expect.poll(() => shown.filter((u) => askedStill(asked, u)).length, { timeout: 15_000 }).toBe(shown.length);
     if (!saveData) {
-      await expect.poll(() => ahead.filter((u) => asked.has(u)).length, { timeout: 15_000 }).toBe(ahead.length);
+      await expect.poll(() => ahead.filter((u) => askedStill(asked, u)).length, { timeout: 15_000 }).toBe(ahead.length);
     } else {
       // Long enough for the fetch-ahead to have started if it were going to.
       await page.waitForTimeout(2_000);
-      expect(ahead.filter((u) => asked.has(u))).toEqual([]);
+      expect(ahead.filter((u) => askedStill(asked, u))).toEqual([]);
     }
   });
 }
@@ -162,6 +161,7 @@ test("on Data Saver the shelf doesn't fetch a photo for every pack to warm the V
   await page.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, 'connection', { configurable: true, get: () => ({ saveData: true, effectiveType: '4g' }) });
   });
+  await giveModels(page);
   const asked = new Set<string>();
   page.on('request', (r) => asked.add(r.url()));
   const listed = page.waitForResponse((r) => {
@@ -170,11 +170,11 @@ test("on Data Saver the shelf doesn't fetch a photo for every pack to warm the V
   });
   await page.goto('/packs');
   const { packs } = (await (await listed).json()) as { packs: { topItems: { imageUrl?: string }[] }[] };
-  const heroes = new Set(packs.flatMap((p) => p.topItems[0]?.imageUrl ?? []).map((u) => new URL(u, page.url()).href));
+  const heroes = new Set(packs.flatMap((p) => p.topItems[0]?.imageUrl ?? []));
   await expect(page.getByRole('button', { name: /^View pack, / })).toBeVisible();
   // Idle long enough for the warm-up (it waits for an idle moment, up to 2 s).
   await page.waitForTimeout(4_000);
-  const fetched = [...heroes].filter((u) => asked.has(u)).length;
+  const fetched = [...heroes].filter((u) => askedStill(asked, u)).length;
   // The shelf on screen draws its own few; not one per pack.
   expect(fetched).toBeLessThan(heroes.size / 2);
 });

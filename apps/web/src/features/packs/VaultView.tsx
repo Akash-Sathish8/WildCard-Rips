@@ -5,6 +5,7 @@
  * 13 Dec 2026). Dark brand look. Behind the `vault` feature flag (GET /packs -> features).
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { frontOf, stillOf } from '../../art/items3d';
 import { useNavigate } from 'react-router';
 import type { CategoryManifest, PackSummary } from '../../api/types';
 import { ChipRow } from '../../design/components';
@@ -72,9 +73,10 @@ function previews(packs: readonly PackSummary[]) {
   const out: { id: string; url: string; title: string }[] = [];
   for (const p of packs) {
     for (const i of p.topItems) {
-      if (!i.imageUrl || seen.has(i.imageUrl)) continue;
-      seen.add(i.imageUrl);
-      out.push({ id: i.id, url: i.imageUrl, title: i.title });
+      const url = stillOf(i);
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      out.push({ id: i.id, url, title: i.title });
       break;
     }
     if (out.length === 4) break;
@@ -160,7 +162,7 @@ export function VaultView({ packs, categories, category, onCategoryChange }: {
         aria-label={`${c.displayName} ${p.name}, ${formatMoney(cents(p.priceCents))}${shelf ? ` · ${shelf}` : ''}${isSoon ? ', coming soon' : ''}`}
       >
         {/* One look in the Vault: every box in the brand's dark, For Her too, so the rows don't flip colour. */}
-        <PackBox pack={{ ...p, palette: 'standard' }} front={p.topItems[0] ?? null} className="vv-box" deferFace />
+        <PackBox pack={{ ...p, palette: 'standard' }} front={frontOf(p.topItems)} className="vv-box" deferFace />
         <span className="vv-name">{p.name}</span>
         <span className="vv-price">
           {formatMoney(cents(p.priceCents))}

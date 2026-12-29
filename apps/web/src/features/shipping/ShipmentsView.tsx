@@ -5,6 +5,7 @@
  * /profile/shipments under its own nav bar and large title.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { stillOf } from '../../art/items3d';
 import { keepUnits } from '../../lib/itemLabel';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
@@ -139,7 +140,7 @@ export default function ShipmentsView() {
             <li key={s.id} className="ig-section ig-row shipment-row">
               <div className="shipment-item">
                 <span className="shipment-thumb" aria-hidden="true">
-                  <Photo url={s.item?.imageUrl} />
+                  <Photo url={stillOf(s.item)} />
                 </span>
                 <span className="shipment-words">
                   <span className="shipment-status">{STATUS[s.status]}</span>

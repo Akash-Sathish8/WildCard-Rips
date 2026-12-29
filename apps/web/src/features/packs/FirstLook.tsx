@@ -8,11 +8,12 @@ import { itemLabel } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { RARITY_LABEL, rarityColor } from '../../lib/rarity';
 import { crossSection } from './pool';
+import { modelOf } from '../../art/items3d';
 import { BottleThumb } from './shared';
 
 /** A row of what it can hold: the likeliest item of every tier, then the next of each. */
 export function InsidePack({ detail }: { detail: PackDetail }) {
-  const picks = useMemo(() => crossSection(detail), [detail]);
+  const picks = useMemo(() => crossSection(detail, (i) => modelOf(i) !== null), [detail]);
   if (picks.length < 3) return null;
   return (
     <section className="pk-inside" aria-labelledby="pk-inside-title">

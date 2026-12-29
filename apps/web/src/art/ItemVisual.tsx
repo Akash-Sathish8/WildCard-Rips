@@ -1,147 +1,117 @@
 /**
- * OWNER: art. Port of apps/ios/Rip/Features/Rip/Art/ItemVisual.swift: an item's real photo (a
- * cutout) when it has one; while it loads or when it doesn't, it is drawn by its art kind: the
- * bottle (BottleArt), a product (ProductArt: watch, bag, lipstick, compact, sneaker, ring), or a
- * neutral block (ObjectArt) for kinds this build doesn't know. Glass and liquid
- * are bottle-only. The photo arrives with a short crossfade from its foot, so the swap reads as one
- * object settling in, not two swapping. Bottom-aligned in its box.
+ * OWNER: art. An item, as its own 3D model shows it (art/items3d.ts): the model's still, fitted and
+ * standing on the foot of its box, and with `live` the model itself in the same place, to turn and
+ * open by hand (LiveItem.tsx, three.js, loaded only then). An item with no model yet is a plain tile
+ * with its name. The still arrives with a short fade from its foot. Bottom-aligned in its box.
  */
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard } from '../api/types';
-import { BottleArt } from './BottleArt';
-import { bottleSpec, isBottle } from './bottle';
-import { ObjectArt } from './ObjectArt';
-import { ProductArt } from './products/ProductArt';
-import { isProductKind } from './products/productSpec';
 import { alpha, WHITE } from './color';
-import type { Tilt } from './drawBottle';
 import { cx, drawPhoto, useImage, useReducedMotion, useSize } from './images';
 import { fitPhoto } from './fit';
-import { useGlass, type GlassStyle } from './glass/useGlass';
-import { IS_WEBKIT } from '../lib/webkit';
-import { layer, linear, prepare } from './paths';
+import { modelOf, stillOf } from './items3d';
+import { linear, prepare } from './paths';
 import './art.css';
+
+const LiveItem = lazy(() => import('./LiveItem'));
+
+/** Room the live item has round the box, as shares of the box's width and height: a cap comes off, a wallet opens. */
+export interface LiveRoom {
+  x: number;
+  top: number;
+  bottom: number;
+}
 
 export interface ItemVisualProps {
   item: ItemCard;
   /** -1…1 lean from device or pointer tilt. */
   tilt?: { x: number; y: number };
-  /** -1…1 extra liquid lean on the drawn bottle (the swing after a flip). Optional, added by the art port. */
-  slosh?: number;
-  /** 0…1: how strongly the surface under the bottle mirrors it. */
+  /** 0…1: how strongly the surface under the item mirrors it. */
   reflection?: number;
-  /** Show the drawn bottle while the photo loads (off on the collection's shelves and in list tiles). */
-  drawnWhileLoading?: boolean;
-  /**
-   * Show the drawn bottle when the photo was asked for and didn't come. Off in list tiles: the
-   * tile stays plain rather than show a generic bottle beside a real name. An item with no photo
-   * at all is always drawn.
-   */
-  drawnWhenMissing?: boolean;
-  /** 0…1: a band of light crossing the glass; null = none. */
-  glint?: number | null;
-  /**
-   * Moves the glint without a render (the vault sweeps it every frame): `set(g)` repaints only
-   * the band's own canvas. Takes over from `glint` once used.
-   */
+  /** Moves a band of light across the item without a render (the vault sweeps it every frame). */
   glintRef?: Ref<GlintHandle>;
-  /**
-   * Draw the photo as glass (WebGL2): lens, lit rim, key light, a liquid that stays level, and
-   * the glint bending around the curve. null/absent = the flat photo. Falls back to the flat
-   * photo when WebGL2 isn't there.
-   */
-  glass?: GlassStyle | null;
-  /** Small tiles: the least width (px) a thin cutout is drawn at (see fitPhoto). */
+  /** In a list: the small still. */
+  small?: boolean;
+  /** As it comes out of a rip: a LEGO set in its box, to be swiped away once live. */
+  boxed?: boolean;
+  /** Small tiles: the least width (px) a thin item is drawn at (see fitPhoto). */
   minWidth?: number;
+  /** The item itself, in 3D, in the still's place once it is ready. One at a time on screen. */
+  live?: LiveRoom | null;
+  /** The live item is there (true), or gone. */
+  onLive?: (on: boolean) => void;
+  /** Two or three words on what to try with the live item; '' once done. */
+  onHint?: (hint: string) => void;
+  /** The live item's box is gone and the set is there instead (`boxed`). */
+  onUnboxed?: () => void;
   className?: string;
   style?: CSSProperties;
 }
 
-/** The glint, driven from outside React (see `glintRef`). */
+/** The glint, driven from outside React (see `glintRef`): 0 off the left edge … 1 off the right; null = none. */
 export interface GlintHandle {
   set(glint: number | null): void;
-  /** An impulse to the liquid (rad/s) when the bottle itself moves suddenly. Glass only. */
-  kick(impulse: number): void;
-  /** The light around the glass right now, 0…1 per channel. Glass only. */
-  env(color: [number, number, number], strength: number): void;
 }
 
-const ZERO: Tilt = { x: 0, y: 0 };
-/** Longest the drawing waits for its fade-out's end (--dur-snappy, 280 ms, plus a late start). */
-const SWAP_FALLBACK_MS = 600;
+const ZERO = { x: 0, y: 0 };
 
-export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, drawnWhenMissing = true, glint = null, glintRef, glass = null, minWidth = 0, className, style }: ItemVisualProps) {
-  const bottle = isBottle(item);
-  const spec = useMemo(() => bottleSpec(item), [item]);
-  const { image, missing, instant } = useImage(item.imageUrl);
-  const drawn = !image && (!item.imageUrl || (missing ? drawnWhenMissing : drawnWhileLoading));
-
-  // Keep the drawing on screen while the photo blurs in over it, then let it go.
-  const [leaving, setLeaving] = useState(false);
-  const wasDrawn = useRef(drawn);
-  useLayoutEffect(() => {
-    if (wasDrawn.current && !drawn && image && !instant) {
-      setLeaving(true);
-      // Gone when its fade ends (onAnimationEnd); this only covers a fade that never runs.
-      const t = setTimeout(() => setLeaving(false), SWAP_FALLBACK_MS);
-      wasDrawn.current = drawn;
-      return () => clearTimeout(t);
-    }
-    wasDrawn.current = drawn;
-  }, [drawn, image, instant]);
-
+export function ItemVisual({ item, tilt = ZERO, reflection = 0, glintRef, small = false, boxed = false, minWidth = 0, live = null, onLive, onHint, onUnboxed, className, style }: ItemVisualProps) {
+  const { image, missing, instant } = useImage(stillOf(item, small ? 'small' : boxed ? 'boxed' : undefined));
+  const model = modelOf(item);
   return (
-    <div className={cx('art-visual', className)} style={style} aria-hidden="true">
-      {drawn || leaving ? (
-        <div className={`art-layer${leaving ? ' art-blur-out' : ''}`} onAnimationEnd={leaving ? (e) => e.target === e.currentTarget && setLeaving(false) : undefined}>
-          {bottle ? (
-            <BottleArt spec={spec} tilt={tilt} slosh={slosh} />
-          ) : isProductKind(item.display.art.kind) ? (
-            <ProductArt item={item} kind={item.display.art.kind} />
-          ) : (
-            <ObjectArt item={item} />
-          )}
+    <div className={cx('art-visual', className)} style={style} aria-hidden={live ? undefined : true}>
+      {!model || missing ? (
+        <div className="art-none">
+          <span>{item.display.name}</span>
         </div>
       ) : null}
-      {image ? (
+      {image && model ? (
         <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
-          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} glass={bottle && !IS_WEBKIT ? glass : null} minWidth={minWidth} />
+          <Still image={image} tilt={tilt} reflection={reflection} glintRef={glintRef} minWidth={minWidth} live={live} boxed={boxed} model={model} title={item.title} onLive={onLive} onHint={onHint} onUnboxed={onUnboxed} />
         </div>
       ) : null}
     </div>
   );
 }
 
-/**
- * A product cutout standing on the stage: fitted, bottom-aligned, leaning slightly with the
- * device, with a band of light that slides across the glass as it tilts.
- */
-function PhotoBottle({
+/** The still on its stage: fitted, bottom-aligned, leaning slightly with the device. */
+function Still({
   image,
   tilt,
   reflection,
-  glint,
   glintRef,
-  glass,
   minWidth,
+  live,
+  boxed,
+  model,
+  title,
+  onLive,
+  onHint,
+  onUnboxed,
 }: {
   image: HTMLImageElement;
-  tilt: Tilt;
+  tilt: { x: number; y: number };
   reflection: number;
-  glint: number | null;
-  glintRef?: Ref<GlintHandle>;
-  glass: GlassStyle | null;
   minWidth: number;
-}) {
+  boxed: boolean;
+  model: string;
+  title: string;
+} & Pick<ItemVisualProps, 'glintRef' | 'live' | 'onLive' | 'onHint' | 'onUnboxed'>) {
   const [box, size] = useSize<HTMLDivElement>();
   const canvas = useRef<HTMLCanvasElement>(null);
   const mirror = useRef<HTMLCanvasElement>(null);
   const band = useRef<HTMLCanvasElement>(null);
-  const glassCanvas = useRef<HTMLCanvasElement>(null);
+  const [isLive, setLive] = useState(false);
   const reduced = useReducedMotion();
-  // scaledToFit: the largest copy of the photo that fits, standing on the bottom edge.
+  // scaledToFit: the largest copy of the still that fits, standing on the bottom edge.
   const { w, h, left, top } = fitPhoto(size, { w: image.naturalWidth, h: image.naturalHeight }, minWidth);
-  const lit = useGlass(glassCanvas, image, { w, h }, glass, tilt, reduced, glint);
+  const said = useRef(onLive);
+  said.current = onLive;
+  // Not live any more (closed, no WebGL): the still is what is seen.
+  const setReady = useRef((on: boolean) => {
+    setLive(on);
+    said.current?.(on);
+  }).current;
 
   useLayoutEffect(() => {
     const el = canvas.current;
@@ -149,32 +119,12 @@ function PhotoBottle({
     const ctx = prepare(el, w, h);
     if (!ctx) return;
     drawPhoto(() => ctx.drawImage(image, 0, 0, w, h));
-    // Light on the glass only: drawn on its own layer, cut to the photo's alpha.
-    const light = layer(ctx, w, h);
-    if (!light) return;
-    const o = tilt.x * 0.3;
-    // topLeading → bottomTrailing across the photo's frame.
-    light.save();
-    light.fillStyle = linear(light, 0, 0, w, h, [
-      [alpha(WHITE, 0), Math.max(0, 0.25 + o)],
-      [alpha(WHITE, 0.22), Math.min(1, 0.42 + o)],
-      [alpha(WHITE, 0), Math.min(1, 0.58 + o)],
-    ]);
-    light.fillRect(0, 0, w, h);
-    light.restore();
-    light.save();
-    light.globalCompositeOperation = 'destination-in';
-    drawPhoto(() => light.drawImage(image, 0, 0, w, h));
-    light.restore();
-    // On the photo these land as plain white over it, not added (.plusLighter inside the
-    // overlay's own layer): measured against the iOS card, additive is twice as far off.
-    ctx.drawImage(light.canvas, 0, 0, w, h);
-  }, [image, w, h, tilt.x]);
+  }, [image, w, h]);
 
   // The glint: a hard, narrow highlight travelling across the glass (off the left edge at 0, off
   // the right at 1), on a canvas of its own over the photo, so moving it repaints only the band:
   // the photo's alpha is resampled once per size into `mask`, not every frame.
-  const shown = useRef<number | null>(glint);
+  const shown = useRef<number | null>(null);
   const mask = useRef<{ image: HTMLImageElement; w: number; h: number; canvas: HTMLCanvasElement } | null>(null);
   /** The photo resampled to the band canvas's pixels (its alpha cuts the band to the glass). */
   const maskFor = (pw: number, ph: number) => {
@@ -218,7 +168,7 @@ function PhotoBottle({
     ctx.drawImage(m, 0, 0);
     ctx.restore();
   };
-  const banded = glintRef !== undefined || glint !== null;
+  const banded = glintRef !== undefined;
   // Make the mask ahead of the first glint (the reveal, the busiest frame there is), once idle.
   useEffect(() => {
     if (!banded || w <= 0 || h <= 0) return;
@@ -234,29 +184,17 @@ function PhotoBottle({
     };
     // `maskFor` reads the same image and size.
   }, [banded, image, w, h]);
-  useLayoutEffect(() => {
-    shown.current = glint;
-    paintBand.current();
-    lit.control.glint(glint);
-  }, [glint, lit.control]);
   useLayoutEffect(() => paintBand.current(), [image, w, h]);
   useImperativeHandle(
     glintRef,
     () => ({
       set(g: number | null) {
-        lit.control.glint(g);
         if (g === shown.current) return;
         shown.current = g;
         paintBand.current();
       },
-      kick(impulse: number) {
-        lit.control.kick(impulse);
-      },
-      env(color: [number, number, number], strength: number) {
-        lit.control.env(color, strength);
-      },
     }),
-    [lit.control],
+    [],
   );
 
   useLayoutEffect(() => {
@@ -294,20 +232,37 @@ function PhotoBottle({
           height: h,
           transform,
           transformOrigin: '50% 100%',
+          visibility: isLive && live ? 'hidden' : undefined,
         }}
       >
         <canvas ref={canvas} style={{ display: 'block', width: w, height: h }} />
         {banded ? (
-          <canvas ref={band} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none', visibility: lit.active ? 'hidden' : undefined }} />
-        ) : null}
-        {glass ? (
-          // Over the flat photo (which stays underneath until the glass is ready, and if it never is).
-          <canvas ref={glassCanvas} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none', opacity: lit.active ? 1 : 0 }} />
+          <canvas ref={band} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none' }} />
         ) : null}
         {reflection > 0 ? (
           <canvas ref={mirror} style={{ position: 'absolute', left: 0, top: h, width: w, height: h / 2, opacity: reflection, pointerEvents: 'none' }} />
         ) : null}
       </div>
+      {live && w > 0 ? (
+        <Suspense fallback={null}>
+          <LiveItem
+            model={model}
+            title={title}
+            boxed={boxed}
+            style={{ left: -size.w * live.x, right: -size.w * live.x, top: -size.h * live.top, bottom: -size.h * live.bottom }}
+            spot={{
+              x: (left + size.w * live.x) / (size.w * (1 + 2 * live.x)),
+              y: (top + size.h * live.top) / (size.h * (1 + live.top + live.bottom)),
+              w: w / (size.w * (1 + 2 * live.x)),
+              h: h / (size.h * (1 + live.top + live.bottom)),
+            }}
+            reduced={reduced}
+            onReady={setReady}
+            onHint={onHint}
+            onUnboxed={onUnboxed}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

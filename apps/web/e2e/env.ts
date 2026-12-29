@@ -8,6 +8,9 @@ export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5190);
 export const API_URL = `http://localhost:${API_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 
+/** What the run's files in test-results/ are named after. */
+export const OUT = process.env.E2E_OUT ?? 'e2e';
+
 /**
  * The run's Postgres database: dropped, recreated and migrated every run (e2e/start-api.ts), so
  * it must be named rip_test* (packages/db/src/testing.ts refuses anything else). PGUSER and

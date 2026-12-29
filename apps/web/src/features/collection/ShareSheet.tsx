@@ -4,6 +4,7 @@
  * only opens its share sheet straight from a tap. Nothing leaves until then.
  */
 import { useEffect, useRef, useState } from 'react';
+import { stillOf } from '../../art/items3d';
 import type { PullView } from '../../api/types';
 import { useReducedMotion } from '../../art/images';
 import { GlassButton, PrimaryButton, SecondaryButton, SheetBar } from '../../design/components';
@@ -50,7 +51,7 @@ export default function ShareSheet({ pull, link, onClose }: { pull: PullView; li
   const [scene, setScene] = useState<ShareScene | null>(null);
   const [failed, setFailed] = useState(false);
   const [image, setImage] = useState<File | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const [clip, setClip] = useState<File | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -60,7 +61,8 @@ export default function ShareSheet({ pull, link, onClose }: { pull: PullView; li
     let live = true;
     let url: string | null = null;
     void (async () => {
-      const [photo, mark] = await Promise.all([pull.item.imageUrl ? load(pull.item.imageUrl) : null, load(MARK), document.fonts?.load('600 28px "Inter Tight"').catch(() => undefined)]);
+      const still = stillOf(pull.item);
+      const [photo, mark] = await Promise.all([still ? load(still) : null, load(MARK), document.fonts?.load('600 28px "Inter Tight"').catch(() => undefined)]);
       if (!live) return;
       if (!photo) return setFailed(true);
       try {
@@ -74,7 +76,7 @@ export default function ShareSheet({ pull, link, onClose }: { pull: PullView; li
         if (!blob) return setFailed(true);
         url = URL.createObjectURL(blob);
         setImage(new File([blob], 'wildcard-pull.png', { type: 'image/png' }));
-        setImageUrl(url);
+        setPictureUrl(url);
         setScene(s);
       } catch {
         if (live) setFailed(true);
@@ -178,12 +180,12 @@ export default function ShareSheet({ pull, link, onClose }: { pull: PullView; li
       <div className="share-body">
         <div className="share-frame" role="img" aria-label={`${itemLabel(pull.item)}, ${RARITY_LABEL[pull.rarity]}, from the ${pull.packName} pack`}>
           {failed ? (
-            <p className="share-failed">Couldn’t load the photo. You can still copy the link.</p>
+            <p className="share-failed">Couldn’t load the picture. You can still copy the link.</p>
           ) : kind === 'clip' && scene ? (
             <canvas ref={canvas} width={SHARE_W * 2} height={SHARE_H * 2} />
-          ) : imageUrl ? (
+          ) : pictureUrl ? (
             // A real picture: inside an app with no Share, holding it can still save it.
-            <img src={imageUrl} alt="" />
+            <img src={pictureUrl} alt="" />
           ) : (
             <span className="spinner tertiary" />
           )}

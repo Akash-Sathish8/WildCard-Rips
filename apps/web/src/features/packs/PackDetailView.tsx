@@ -9,6 +9,7 @@
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { frontOf } from '../../art/items3d';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -409,7 +410,7 @@ function PackHero({ detail, paused }: { detail: PackSummary; paused: boolean }) 
     >
       <GuillocheWaves />
       <div className="pk-hero-box">
-        <PackBox pack={detail} front={detail.topItems[0] ?? null} tilt="css" style={{ width: '100%' }} />
+        <PackBox pack={detail} front={frontOf(detail.topItems)} tilt="css" style={{ width: '100%' }} />
       </div>
     </div>
   );

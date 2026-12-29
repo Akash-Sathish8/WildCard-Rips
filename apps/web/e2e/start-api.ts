@@ -14,10 +14,10 @@ import { createWriteStream, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resetTestDatabase } from '@rip/db/testing';
-import { API_ENV, DATABASE_URL } from './env';
+import { API_ENV, DATABASE_URL, OUT } from './env';
 
 const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const logPath = resolve(webDir, 'test-results/e2e-api.log');
+const logPath = resolve(webDir, `test-results/${OUT}-api.log`);
 mkdirSync(dirname(logPath), { recursive: true });
 const log = createWriteStream(logPath);
 const env = { ...process.env, ...API_ENV };

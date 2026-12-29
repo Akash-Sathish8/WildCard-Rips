@@ -199,7 +199,7 @@ function ShelfBottle({
       {/* Where the glass meets the wood. */}
       <span className="shelf-contact" aria-hidden="true" />
       <span className="shelf-visual">
-        <ItemVisual item={pull.item} reflection={palette.reflection} drawnWhileLoading={false} style={FILL} />
+        <ItemVisual item={pull.item} reflection={palette.reflection} style={FILL} />
       </span>
     </>
   );

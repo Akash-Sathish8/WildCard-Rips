@@ -1,4 +1,4 @@
-import type { OddsRow, PackDetail } from '../../api/types';
+import type { ItemCard, OddsRow, PackDetail } from '../../api/types';
 import { percentFromPpm } from '../../lib/money';
 import { RARITIES } from '../../lib/rarity';
 
@@ -30,14 +30,14 @@ export interface Inside {
 
 /**
  * A fair cross-section of a pack: the likeliest item of each tier, best tier first, then the next
- * likeliest of each. Never a row of only its best: the first screen shows every tier it holds.
+ * likeliest of each. `seen`: has a 3D model to show. Never a row of only its best: the first screen shows every tier it holds.
  */
-export function crossSection(detail: Pool, count = 8): Inside[] {
+export function crossSection(detail: Pool, seen: (item: ItemCard) => boolean, count = 8): Inside[] {
   const total = Number(detail.totalWeight);
   if (!(total > 0)) return [];
   const tiers = [...RARITIES]
     .reverse()
-    .map((r) => groupOdds(detail.odds).filter((g) => g.row.rarity === r && g.weight > 0 && g.row.item.imageUrl).sort((a, b) => b.weight - a.weight))
+    .map((r) => groupOdds(detail.odds).filter((g) => g.row.rarity === r && g.weight > 0 && seen(g.row.item)).sort((a, b) => b.weight - a.weight))
     .filter((t) => t.length > 0);
   const out: Inside[] = [];
   for (let i = 0; out.length < count && tiers.some((t) => t.length > i); i++)

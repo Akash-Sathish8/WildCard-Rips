@@ -72,7 +72,7 @@ async function ripToDecision(c: Ctx, slug: string): Promise<void> {
   const vault = stage.getByRole('img', { name: /^Vault open\./ });
   await expect(vault).toBeVisible({ timeout: 60_000 });
   const box = (await vault.boundingBox())!;
-  if (test.info().project.use.hasTouch) await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  if (test.info().project.use.hasTouch) await c.page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.2);
   else await c.page.keyboard.press('Space');
   await expect(stage.getByText('Retail value')).toBeVisible({ timeout: 30_000 });
   await c.page.waitForTimeout(2_500);

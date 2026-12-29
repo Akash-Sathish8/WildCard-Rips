@@ -5,6 +5,7 @@
  * Public endpoints, so it works signed out.
  */
 import { useQuery } from '@tanstack/react-query';
+import { modelOf } from '../../art/items3d';
 import { api } from '../../api/client';
 import type { ItemCard } from '../../api/types';
 
@@ -29,14 +30,14 @@ async function loadShowcase(): Promise<Showcase> {
   const byKey = new Map<string, ItemCard>();
   const fallback: ItemCard[] = [];
   const add = (item: ItemCard) => {
-    if (!item.imageUrl) return;
+    if (!modelOf(item)) return;
     const key = catalogKey(item.title);
     if (!byKey.has(key)) byKey.set(key, item);
   };
   for (const p of packs) {
     for (const item of p.topItems) {
       add(item);
-      if (item.imageUrl && !fallback.some((f) => f.title === item.title)) fallback.push(item);
+      if (modelOf(item) && !fallback.some((f) => f.title === item.title)) fallback.push(item);
     }
   }
   // The fragrance For Him shelf holds the bottles the onboarding art uses; its pools are read in parallel.

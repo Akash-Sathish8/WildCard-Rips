@@ -13,9 +13,8 @@ import { ShippingBoxIcon } from '../wallet/icons';
 import './packs.css';
 
 /**
- * BottleArt.swift BottleThumb: the bottle on a small dark tile. While its photo loads, and if it
- * never comes, the tile is plain: a drawn stand-in that turned into the real bottle a moment
- * later read as the wrong product (12 Dec 2026 user test, bottles-05).
+ * The item on a small dark tile, as its 3D model's still. While that loads the tile is plain (12 Dec
+ * 2026 user test, bottles-05).
  */
 export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; corner?: number; size?: number }) {
   const [ref, near] = useNearScreen<HTMLDivElement>();
@@ -33,10 +32,13 @@ export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; c
       }
       aria-hidden="true"
     >
-      {near ? <ItemVisual item={item} drawnWhileLoading={false} drawnWhenMissing={false} minWidth={size * THIN_MIN} className="pk-thumb-visual" /> : null}
+      {near ? <ItemVisual item={item} small={size <= SMALL} minWidth={size * THIN_MIN} className="pk-thumb-visual" /> : null}
     </div>
   );
 }
+
+/** The small still is sharp up to this size, points. */
+const SMALL = 56;
 
 /** The least width of a bottle in its tile, as a share of the tile: a vial is never a hairline. */
 const THIN_MIN = 0.25;

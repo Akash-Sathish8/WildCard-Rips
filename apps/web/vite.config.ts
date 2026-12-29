@@ -2,6 +2,7 @@ import { readFileSync, createReadStream, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import react from '@vitejs/plugin-react';
+import { itemFile, OWN_FILE, ownFiles, passedItems } from './scripts/three-items.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -26,6 +27,67 @@ function devBottlePhotos(): Plugin {
         res.setHeader('cache-control', 'public, max-age=31536000, immutable');
         createReadStream(file).pipe(res);
       });
+    },
+  };
+}
+
+/**
+ * The 3D items (art/items3d.ts): a small JSON each (and, for some, a picture skin
+ * and a mesh, not in git), fetched when an item is opened, and its stills
+ * (three-stills/, drawn by scripts/three-stills.mjs, not in git), named by their picture so they are
+ * cached for good. `virtual:models` tells the app which there are. Development serves every
+ * fitted item; the list and a build have only those that passed as real renders (_passes.json).
+ */
+function threeItems(): Plugin {
+  const stills = fileURLToPath(new URL('three-stills/', import.meta.url));
+  const index = () => (existsSync(`${stills}_index.json`) ? JSON.parse(readFileSync(`${stills}_index.json`, 'utf8')) : {}) as Record<string, { hash: string; box?: true }>;
+  let production = false;
+  return {
+    name: 'three-items',
+    configResolved(config) {
+      production = config.command === 'build' && config.mode === 'production';
+    },
+    resolveId: (id) => (id === 'virtual:models' ? '\0models' : undefined),
+    load(id) {
+      if (id !== '\0models') return;
+      const drawn = index();
+      const missing = passedItems().filter((i) => !drawn[i.id]);
+      if (production && missing.length) throw new Error(`${missing.length} 3D items have no still (${missing[0]!.id} …): run pnpm --filter @rip/web three:stills`);
+      // As one string: it is in the first download.
+      return `export default ${JSON.stringify(passedItems().map((i) => `${i.id}.${drawn[i.id]?.hash ?? 0}${drawn[i.id]?.box ? '.b' : ''}`).join(' '))}`;
+    },
+    configureServer(server) {
+      server.middlewares.use('/three-items/', (req, res, next) => {
+        const file = (req.url ?? '').replace(/^\//, '').split('?')[0]!;
+        // An empty page for scripts/three-stills.mjs and scripts/three-fit/render.mjs.
+        if (file === 'blank.html') return void res.setHeader('content-type', 'text/html').end('<!doctype html>');
+        // Its description, or its skin or mesh.
+        const path = (/^[\w-]+\.json$/.test(file) || OWN_FILE.test(file)) && (file === '_passes.json' || itemFile(file));
+        if (!path) return next();
+        res.setHeader('content-type', file.endsWith('.webp') ? 'image/webp' : file.endsWith('.bin') ? 'application/octet-stream' : 'application/json');
+        if (file === '_passes.json') res.end(JSON.stringify(passedItems()));
+        else createReadStream(path as string).pipe(res);
+      });
+      server.middlewares.use('/assets/stills/', (req, res) => {
+        const [, id, kind] = /^\/([\w-]+)\.\w+?(\.[sb])?\.webp$/.exec(req.url ?? '') ?? [];
+        const path = `${stills}${id}${kind ?? ''}.webp`;
+        if (!id || !existsSync(path)) return void Object.assign(res, { statusCode: 404 }).end();
+        res.setHeader('content-type', 'image/webp');
+        createReadStream(path).pipe(res);
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'three-items/_passes.json', source: JSON.stringify(passedItems()) });
+      const drawn = index();
+      for (const { id } of passedItems()) {
+        this.emitFile({ type: 'asset', fileName: `three-items/${id}.json`, source: readFileSync(itemFile(`${id}.json`)!, 'utf8') });
+        for (const file of ownFiles(id)) {
+          const path = itemFile(file);
+          if (path) this.emitFile({ type: 'asset', fileName: `three-items/${file}`, source: readFileSync(path) });
+          else if (production) throw new Error(`three-items: ${file} isn't on this machine (skins and meshes are not in git)`);
+        }
+        if (drawn[id]) for (const s of ['', '.s', ...(drawn[id].box ? ['.b'] : [])]) this.emitFile({ type: 'asset', fileName: `assets/stills/${id}.${drawn[id].hash}${s}.webp`, source: readFileSync(`${stills}${id}${s}.webp`) });
+      }
     },
   };
 }
@@ -91,7 +153,7 @@ export function earlyFiles(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), devBottlePhotos(), requireProductionEnv(), earlyFiles()],
+  plugins: [react(), devBottlePhotos(), threeItems(), requireProductionEnv(), earlyFiles()],
   server: { port: 5173, strictPort: true, host: 'localhost' },
   preview: { port: 4173, strictPort: true },
   build: { target: 'es2022', sourcemap: true },

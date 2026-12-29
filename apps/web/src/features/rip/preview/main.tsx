@@ -17,6 +17,7 @@
  * here, the way MockAPIClient answers them, with the mock's $1,000 balance.
  */
 import { StrictMode, useEffect, useRef, useState } from 'react';
+import { modelOf, pictured } from '../../../art/items3d';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '../../../design/base.css';
@@ -54,7 +55,7 @@ function rarityOf(fmv: bigint, price: bigint): Rarity {
   return 'legendary';
 }
 
-const keyOf = (item: ItemCard) => item.imageUrl?.split('/').pop()?.split('.')[0] ?? null;
+const keyOf = modelOf;
 
 interface Pick {
   pack: PackSummary;
@@ -81,10 +82,9 @@ async function resolve(): Promise<Pick> {
   const pool = [...detail.odds].sort((a, b) => Number(BigInt(b.item.fmvCents) - BigInt(a.item.fmvCents)));
   const row = (itemKey && pool.find((o) => keyOf(o.item) === itemKey)) || pool[0]!;
   const rarity = forcedRarity ?? rarityOf(BigInt(row.item.fmvCents), BigInt(detail.priceCents));
-  // &photo=<dev path>: show this dev photo for the pull (a local DB seeded without IMAGE_BASE_URL has none).
-  const photo = q.get('photo');
-  // A full URL (e.g. https://img.ripwildcard.com/bottles/...) is used as is: the CDN, cross-origin.
-  const item = photo ? { ...row.item, imageUrl: /^https?:/.test(photo) ? photo : `/dev-img/bottles/${photo}` } : row.item;
+  // &model=<id>: show this 3D model for the pull (a local DB seeded without IMAGE_BASE_URL names none).
+  const model = q.get('model');
+  const item = model ? { ...row.item, ...pictured(model) } : row.item;
   return { pack: detail, item, rarity };
 }
 

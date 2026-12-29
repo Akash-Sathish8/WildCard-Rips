@@ -5,11 +5,6 @@
 :where(.art-visual) {
   position: relative;
 }
-:where(.art-bottle) {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
 /* Width over height 0.80, depth included: give it a width. */
 :where(.art-box) {
   position: relative;
@@ -22,12 +17,6 @@
   width: 100%;
   aspect-ratio: 0.68;
 }
-:where(.art-thumb) {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1;
-  flex: none;
-}
 
 /* Art layers (ItemVisual, PackBox). */
 .art-layer {
@@ -36,8 +25,8 @@
 }
 
 /*
- * SwiftUI's .blurReplace, without the blur: the photo comes in over the drawing on opacity and a
- * small scale from its foot, on the press curve. An animated blur on every arriving photo (a pool
+ * SwiftUI's .blurReplace, without the blur: the still comes in on opacity and a
+ * small scale from its foot, on the press curve. An animated blur on every arriving still (a pool
  * list, a shelf, the vault's bottle under its own filter) cost frames for a softness nobody saw.
  */
 @keyframes art-blur-in {
@@ -46,20 +35,9 @@
     transform: scale(0.97);
   }
 }
-@keyframes art-blur-out {
-  to {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-}
 .art-blur-in {
   animation: art-blur-in var(--dur-snappy) var(--ease-press) both;
   transform-origin: 50% 100%;
-}
-.art-blur-out {
-  animation: art-blur-out var(--dur-snappy) var(--ease-press) both;
-  transform-origin: 50% 100%;
-  pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   @keyframes art-blur-in {
@@ -67,9 +45,119 @@
       opacity: 0;
     }
   }
-  @keyframes art-blur-out {
-    to {
-      opacity: 0;
-    }
+}
+
+/* An item with no model yet: plain, with its name (in a small tile the name is beside it). */
+.art-none {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.art-none span {
+  max-height: 100%;
+  padding: 8px 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgb(127 127 134 / 0.16);
+  color: var(--text-secondary);
+  font: 500 12px/1.25 var(--font-sans);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 63px) {
+  .art-none span {
+    display: none;
   }
+}
+
+/* The live item (LiveItem.tsx), over its still. Up and down is the page's; sideways turns it. */
+.live-item {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: pan-y;
+  cursor: grab;
+  opacity: 0;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.live-item[data-ready] {
+  opacity: 1;
+}
+.live-item:active {
+  cursor: grabbing;
+}
+.live-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+.live-item canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Its parts, for the keyboard and screen readers: seen only while focused. Fingers use the item itself. */
+.stage-keys {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.stage-keys button {
+  min-width: 44px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+/* A whole target for a screen reader, but unseen, and fingers go through it to the item. */
+.stage-keys button:not(:focus-visible) {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.stage-keys button:focus-visible {
+  pointer-events: auto;
+}
+
+/* One item, large (ItemStage.tsx). */
+.item-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 18px;
+}
+.item-stage-badge {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  color: #d4d4d8;
+  font: 600 11px/1.3 var(--font-sans);
+  pointer-events: none;
+}
+.item-stage-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  color: #d4d4d8;
+  font: 500 13px/1.3 var(--font-sans);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 400ms ease;
+  pointer-events: none;
+}
+.item-stage-hint[data-on] {
+  opacity: 1;
 }

@@ -16,7 +16,9 @@ import { SELL_BACK_SCHEDULE, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
 import { useStableCallback } from './chrome';
-import { ItemFrontCard } from '../../art/Cards';
+import { ItemStage } from '../../art/ItemStage';
+import { stillOf } from '../../art/items3d';
+import { keepUnits } from '../../lib/itemLabel';
 import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import { useCategoryNoun } from '../../lib/categories';
@@ -32,7 +34,7 @@ const STATUS_TEXT: Record<PullStatus, string> = {
   sold: 'Sold back',
 };
 
-/** Facts the card's label already shows (brand, name and the detail line): not repeated in the table. */
+/** Facts the heading already shows (brand, name and the detail line): not repeated in the table. */
 const CARD_FACTS = new Set(['Brand', 'Fragrance', 'Product', 'Model', 'Concentration', 'Size']);
 
 export function CollectionItemSheet({
@@ -121,9 +123,9 @@ export function CollectionItemSheet({
   });
   const closeProof = useStableCallback(() => setShowProof(false));
 
-  // Life-size in AR (iPhone and iPad Safari). The model is made on the device from the photo.
+  // Life-size in AR (iPhone and iPad Safari). Made on the device from its 3D model's still.
   const [arBusy, setArBusy] = useState(false);
-  const arUrl = pull.item.imageUrl;
+  const arUrl = stillOf(pull.item);
   const canAR = arUrl !== null && canQuickLook();
   const viewInAR = async () => {
     if (!arUrl) return;
@@ -149,9 +151,10 @@ export function CollectionItemSheet({
         <div className="item-sheet cx-full-sheet">
           <SheetBar className="cx-bar" title={`Your ${noun.one}`} trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
           <div className="item-sheet-body">
-            {/* The card's label already says the house, name, concentration and size. */}
-            <ItemFrontCard item={pull.item} rarity={pull.rarity} glass className="item-sheet-card" style={{ width: "clamp(96px, calc((100dvh - 440px) * 0.7), 200px)" }} />
+            <ItemStage item={pull.item} badge={pull.item.display.highlight} className="item-sheet-stage" />
             <div className="item-sheet-heading">
+              <h2 className="item-sheet-name">{pull.item.display.name}</h2>
+              <p className="t-footnote secondary">{keepUnits([pull.item.display.brand, pull.item.display.detail].filter(Boolean).join(' · '))}</p>
               <p className="item-sheet-status">
                 <KitBadge name={statusBadge(pull.status)} size={56} />
                 <span className="t-subheadline">{STATUS_TEXT[pull.status]}</span>

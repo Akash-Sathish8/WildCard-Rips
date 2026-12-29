@@ -9,6 +9,8 @@ import { holdBackPrefetch } from '../../lib/network';
 import { rarityColor } from '../../lib/rarity';
 import { groupOdds, productKey } from './pool';
 import { BottleThumb } from './shared';
+import { ItemStage } from '../../art/ItemStage';
+import { stillOf } from '../../art/items3d';
 
 type Filter = 'All' | 'Near price' | 'Saved';
 const SAVED_KEY = 'wildcard.savedProducts.v1';
@@ -64,7 +66,7 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
   // ahead, once the rows on screen have theirs (12 Dec 2026 user test, speed-14).
   useEffect(() => {
     let live = true;
-    const urls = (from: number, to: number) => groups.slice(from, to).flatMap((g) => g.row.item.imageUrl ?? []);
+    const urls = (from: number, to: number) => groups.slice(from, to).flatMap((g) => stillOf(g.row.item, 'small') ?? []);
     void Promise.all(urls(0, POOL_PREVIEW).map(loadImage)).then(() => {
       // On Data Saver or a slow connection, only the rows on screen: the rest when asked for.
       if (live && !holdBackPrefetch()) for (const url of urls(POOL_PREVIEW, POOL_PREVIEW + POOL_AHEAD)) void loadImage(url);
@@ -114,7 +116,7 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
                 </button>
                 {expanded && (
                   <div className="pk-product">
-                    <BottleThumb item={row.item} size={158} corner={18} />
+                    <ItemStage item={row.item} className="pk-product-stage" />
                     <dl>{row.item.facts.map(({ label, value }) => (
                       <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
                     ))}</dl>

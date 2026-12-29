@@ -3,6 +3,7 @@
  * moving part moves under the finger, and nothing is drawn at rest. Reads window.__three.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { aModel } from './support/models';
 import { passedItems } from '../scripts/three-items.mjs';
 
 interface State {
@@ -297,9 +298,9 @@ test('no WebGL: the still, or a line of text', async ({ page }) => {
 
 /** Catalog items: one that passed from each generator. */
 test.describe('catalog items', () => {
-  const passes = passedItems() as { id: string; title: string; kind: string }[];
+  const passes = passedItems();
   const load = async (page: Page, kind: string) => {
-    const item = passes.find((p) => p.kind === kind)!;
+    const item = passes.find((p) => p.id === aModel(kind))!;
     await page.goto(`/3d?item=${item.id}`);
     await expect(page.getByRole('heading', { name: item.title })).toBeVisible();
     await page.waitForTimeout(1500);
@@ -364,12 +365,12 @@ test.describe('catalog items', () => {
   test('the picker finds an item and steps through them', async ({ page }) => {
     await page.goto('/3d');
     const pick = page.getByRole('group', { name: 'All items' });
-    const last = passes.at(-1)!;
-    await pick.getByRole('searchbox').fill(last.title);
-    await pick.getByRole('button', { name: last.title, exact: true }).click();
-    await expect(page.getByRole('heading', { name: last.title })).toBeVisible();
+    const first = passes[0]!;
+    await pick.getByRole('searchbox').fill(first.title);
+    await pick.getByRole('button', { name: first.title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: first.title })).toBeVisible();
     await pick.getByRole('button', { name: 'Next item' }).click();
-    await expect(page.getByRole('heading', { name: passes[0]!.title })).toBeVisible();
+    await expect(page.getByRole('heading', { name: passes[1]!.title })).toBeVisible();
   });
 });
 

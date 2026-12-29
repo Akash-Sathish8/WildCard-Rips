@@ -341,7 +341,7 @@ test.describe('catalog items', () => {
     expect(s.out).toBeCloseTo(s.far, 1);
     const c = await where(page, name);
     // Its upper part is the part that shows.
-    await drag(page, [c[0], c[1] - 40], [0, 160], 150);
+    await drag(page, [c[0], c[1] - 15], [0, 160], 150);
     await atRest(page);
     s = await state(page);
     expect(s.open).toBe(false);

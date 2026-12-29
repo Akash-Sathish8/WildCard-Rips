@@ -207,7 +207,9 @@ export function cardHolder(host: StageHost, item: WalletItem): Item {
       if (!s) return null;
       const slot = s;
       const start = slot.out;
-      const to = host.follow((t) => new THREE.Vector3(at.x, at.y - start + t, at.z).applyMatrix4(group.matrixWorld), start, 0, slot.far);
+      // On phones a card can travel less than 70px even face-on. Keep the projected
+      // drag direction unless the card is nearly edge-on.
+      const to = host.follow((t) => new THREE.Vector3(at.x, at.y - start + t, at.z).applyMatrix4(group.matrixWorld), start, 0, slot.far, 8);
       let moved = false;
       return {
         move(_ray, dx, dy) {

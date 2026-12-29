@@ -94,7 +94,7 @@ export interface StageHost {
   /** Looks from at least this high, gently (into an open bag). */
   glance(pitch: number): void;
   /** Drag pixels to how far a part has moved along its `path` (world), so it stays under the finger. */
-  follow(path: (t: number) => THREE.Vector3, now: number, min: number, max: number): (dx: number, dy: number) => number;
+  follow(path: (t: number) => THREE.Vector3, now: number, min: number, max: number, depthThreshold?: number): (dx: number, dy: number) => number;
 }
 
 // Colours stay as they are made; only highlights roll off. (The Neutral curve crushes dark leather.)
@@ -631,7 +631,7 @@ export class Stage implements StageHost {
     if (this.pitch < pitch) this.toPitch = pitch;
   }
 
-  follow(path: (t: number) => THREE.Vector3, now: number, min: number, max: number): (dx: number, dy: number) => number {
+  follow(path: (t: number) => THREE.Vector3, now: number, min: number, max: number, depthThreshold = 70): (dx: number, dy: number) => number {
     const N = 48;
     const spot = (t: number): [number, number] => {
       const p = path(t).project(this.camera);
@@ -647,7 +647,7 @@ export class Stage implements StageHost {
     let at = ((now - min) / (max - min)) * N;
     return (dx, dy) => {
       // It moves straight at the viewer: a pull down brings it closer.
-      if (long < 70) return clamp(now + ((max - min) * dy) / 130, min, max);
+      if (long < depthThreshold) return clamp(now + ((max - min) * dy) / 130, min, max);
       let best = Infinity;
       let to = 0;
       for (let i = 0; i <= N; i++) {

@@ -136,7 +136,10 @@ def read_makeup():
                                  image=f"https://media.ulta.com/i/ulta/{sku}?w=1000&h=1000&fmt=png"))
     out, seen = [], set()
     for p in products:
-        if SKIN_OR_OTHER.search(p["name"]) and p["type"] not in ("foundation", "concealer", "primer", "gloss", "lip-oil", "blush", "set"):
+        # Complexion products must match the wearer, including Dior 01 Fair marketed as translucent.
+        if p["type"] in ("foundation", "concealer") or (p["retailer"] == "sephora" and p["sku"] == "2995884"):
+            continue
+        if SKIN_OR_OTHER.search(p["name"]) and p["type"] not in ("primer", "gloss", "lip-oil", "blush", "set"):
             continue
         ident = (p["brand"].lower(), re.sub(r"[^a-z0-9]", "", p["name"].lower()))
         if ident in seen:

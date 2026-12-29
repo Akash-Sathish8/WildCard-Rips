@@ -75,6 +75,7 @@ describe('makeup', () => {
   it('carries no product that has to match the buyer, and a shade wherever the retailer sells one', () => {
     const products = Object.values(catalogJson.products);
     expect(products.filter((p) => p.type === 'foundation' || p.type === 'concealer')).toEqual([]);
+    expect(products.filter((p) => p.type === 'powder' && /\b(fair|light|medium|tan|deep|dark)\b/i.test(p.shade ?? ''))).toEqual([]);
     const single = new Set(['palette', 'set', 'primer']);
     expect(products.filter((p) => !single.has(p.type) && !p.shade).map((p) => `${p.brand} ${p.product}`)).toEqual([]);
   });

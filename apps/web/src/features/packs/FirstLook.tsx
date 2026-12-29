@@ -1,19 +1,24 @@
 /**
  * What a pack can hold and what happens after, for someone who has never opened one.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { PackDetail, PackSummary } from '../../api/types';
 import { useCategoryNoun } from '../../lib/categories';
-import { itemLabel } from '../../lib/itemLabel';
+import { itemLabel, keepUnits } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { RARITY_LABEL, rarityColor } from '../../lib/rarity';
 import { crossSection } from './pool';
 import { modelOf } from '../../art/items3d';
+import { ItemStage } from '../../art/ItemStage';
+import { GlassButton, Sheet, SheetBar } from '../../design/components';
 import { BottleThumb } from './shared';
 
 /** A row of what it can hold: the likeliest item of every tier, then the next of each. */
 export function InsidePack({ detail }: { detail: PackDetail }) {
   const picks = useMemo(() => crossSection(detail, (i) => modelOf(i) !== null), [detail]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const preview = picks.find(({ row }) => row.item.id === selected);
+  const close = () => setSelected(null);
   if (picks.length < 3) return null;
   return (
     <section className="pk-inside" aria-labelledby="pk-inside-title">
@@ -33,9 +38,29 @@ export function InsidePack({ detail }: { detail: PackDetail }) {
               {formatMoney(cents(row.item.fmvCents))}
               <small>{chance}</small>
             </span>
+            <button
+              type="button"
+              className="pk-inside-preview"
+              aria-label={`View ${row.item.title} in 3D`}
+              aria-haspopup="dialog"
+              onClick={() => setSelected(row.item.id)}
+            />
           </li>
         ))}
       </ul>
+      <Sheet open={!!preview} onClose={close} label={preview?.row.item.title ?? '3D preview'}>
+        <SheetBar title="3D preview" trailing={<GlassButton onClick={close}>Done</GlassButton>} />
+        {preview && (
+          <div className="pk-preview-body">
+            <ItemStage item={preview.row.item} className="pk-preview-stage" />
+            <h2>{keepUnits(preview.row.item.title)}</h2>
+            <div className="pk-inside-value">
+              {formatMoney(cents(preview.row.item.fmvCents))}
+              <small>{preview.chance} chance</small>
+            </div>
+          </div>
+        )}
+      </Sheet>
     </section>
   );
 }

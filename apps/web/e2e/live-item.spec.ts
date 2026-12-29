@@ -264,3 +264,20 @@ test('a LEGO set: its box out of the rip, swiped away, and the set stands built'
   await page.waitForTimeout(900);
   await shot(page, 'lego-5-collection');
 });
+
+test('What could be inside opens the tapped product in 3D and returns to the carousel', async ({ page }) => {
+  await giveModels(page);
+  await page.goto('/packs/wallets-deuce');
+  const cards = page.locator('.pk-inside-card button');
+  for (const index of [0, 1, 2]) {
+    const card = cards.nth(index);
+    await expect(card).toBeVisible();
+    const title = (await card.getAttribute('aria-label'))!.slice(5, -6);
+    await card.click();
+    const preview = page.getByRole('dialog', { name: title, exact: true });
+    await expect(preview.getByRole('application')).toHaveAccessibleName(`${title} in 3D. Arrow keys turn it, plus and minus zoom, Tab for its parts.`);
+    await expect(preview.locator('.live-item[data-ready] canvas')).toBeVisible({ timeout: 30_000 });
+    await preview.getByRole('button', { name: 'Done' }).click();
+    await expect(preview).toBeHidden();
+  }
+});

@@ -32,7 +32,7 @@ export interface Dozen {
 const MM = 0.01, R = 21.335 * MM;
 
 /** Normals of a ball with 362 dimples, in the ball's own axes, laid out as SphereGeometry's uv. */
-function dimples(): THREE.DataTexture {
+export function dimples(): THREE.DataTexture {
   const W = 1024, H = 512, data = new Uint8Array(W * H * 4), n = new THREE.Vector3(), c = new THREE.Vector3();
   const put = (i: number, x: number, y: number, z: number) => { const l = 127.5 / Math.hypot(x, y, z); data[i] = 127.5 + x * l; data[i + 1] = 127.5 + y * l; data[i + 2] = 127.5 + z * l; data[i + 3] = 255; };
   const at = (px: number, py: number) => { const f = ((px + 0.5) / W) * 2 * Math.PI, t = (1 - (py + 0.5) / H) * Math.PI, s = Math.sin(t); return n.set(-Math.cos(f) * s, Math.cos(t), Math.sin(f) * s); };

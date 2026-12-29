@@ -19,7 +19,9 @@ const OUT = `${WEB}three-stills/`;
 const SIZES = [640, 160];
 const args = process.argv.slice(2);
 const all = args.includes('--all');
-const named = args.filter((a) => !a.startsWith('--'));
+const named = args.includes('--joker')
+  ? JSON.parse(readFileSync(WEB + 'three-items-joker/_passes.json', 'utf8')).map(({ id }) => id)
+  : args.filter((a) => !a.startsWith('--'));
 
 const hash = (...parts) => {
   const h = createHash('sha256');

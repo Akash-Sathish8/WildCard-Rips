@@ -1,3 +1,4 @@
+import groups from '../src/features/three/joker.json';
 import { globSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ownFiles, itemFile, passedItems } from '../scripts/three-items.mjs';
@@ -52,6 +53,15 @@ describe('items are seen as their 3D models only', () => {
     expect(find('no-such-model')).toBeNull();
     expect(packed.length).toBeLessThanOrEqual(all.length * 10 + 10);
     expect(() => packModels([all[0]!, all[0]!])).toThrow(/twice/);
+  });
+
+  it('the Joker gallery contains all new models and only renderable items', () => {
+    const ids = groups.flatMap((group) => group.items.map((item) => item.id));
+    const models = new Set(passedItems().map((item) => item.id));
+    const additions = JSON.parse(readFileSync(new URL('../three-items-joker/_passes.json', import.meta.url), 'utf8')) as { id: string }[];
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => !models.has(id))).toEqual([]);
+    expect(additions.filter(({ id }) => !ids.includes(id))).toEqual([]);
   });
 
   it('every item that passed has its file, once', () => {

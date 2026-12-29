@@ -314,6 +314,7 @@ function MainTabs() {
           />
           <Route path="/wallet/return" element={<WalletReturn />} />
           <Route path="/profile/*" element={<ProfileRoute />} />
+          <Route path="/joker" element={<ThreePage key="joker" joker />} />
           <Route path="/3d" element={<ThreePage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

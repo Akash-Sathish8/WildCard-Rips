@@ -8,6 +8,7 @@ import { sauvage } from '../../art/three/items/sauvage';
 import { pictured, stillOf } from '../../art/items3d';
 import { stageKey, StageKeys } from '../../art/StageKeys';
 import '../../art/art.css';
+import groups from './joker.json';
 import './three.css';
 
 interface Entry {
@@ -35,12 +36,16 @@ const json = async (file: string) => {
   return r.json();
 };
 
-export default function ThreePage() {
+const gallery = groups.flatMap((group) => group.items);
+const first = gallery[0]!;
+const loading = { id: first.id, name: first.title, make: null };
+
+export default function ThreePage({ joker = false }: { joker?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const foot = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
-  const [item, setItem] = useState(ITEMS[0]!);
+  const [item, setItem] = useState<Entry | typeof loading>(joker ? loading : ITEMS[0]!);
   const [list, setList] = useState<Listed[]>([]);
   const [words, setWords] = useState('');
   /** The last item asked for: a slower one before it is dropped. */
@@ -84,6 +89,7 @@ export default function ThreePage() {
     });
     bar.observe(canvas.current!);
     bar.observe(foot.current!);
+    bar.observe(title.current!);
     return () => {
       bar.disconnect();
       s.dispose();
@@ -93,6 +99,7 @@ export default function ThreePage() {
   }, [reduced, flat]);
 
   useEffect(() => {
+    if (!item.make) return;
     stage.current?.show(item.make);
     // The part that moves stirs once, unless the player found it first.
     const t = setTimeout(() => stage.current?.nudge(), 1300);
@@ -110,6 +117,12 @@ export default function ThreePage() {
     }
   };
   useEffect(() => {
+    if (joker) {
+      setList(gallery);
+      const id = new URLSearchParams(location.search).get('item');
+      void open(gallery.find((i) => i.id === id)?.id ?? first.id);
+      return;
+    }
     json('_passes').then(
       (all: Listed[]) => {
         setList(all);
@@ -118,17 +131,21 @@ export default function ThreePage() {
       },
       () => {},
     );
-  }, []);
+  }, [joker]);
   const at = list.findIndex((i) => i.id === item.id);
   const go = (by: number) => void open(list[(at < 0 ? (by > 0 ? 0 : list.length - 1) : at + by + list.length) % list.length]!.id);
   const said = words.toLowerCase().split(/\s+/).filter(Boolean);
   const found = said.length ? list.filter((i) => said.every((w) => i.title.toLowerCase().includes(w))).slice(0, 6) : [];
 
-  const still = stillOf(pictured(item.still ?? item.id));
+  const still = stillOf(pictured(('still' in item && item.still) || item.id));
   const press = (a: Action, down: boolean) => stage.current?.act(a.id, down);
   return (
-    <main className="three">
-      <h1 className="three-name" ref={title}>{item.name}</h1>
+    <main className="three" data-joker={joker || undefined}>
+      <h1 className="three-name" ref={title}>
+        {joker && <span className="three-kicker">$5 Joker · 3D preview</span>}
+        {item.name}
+      </h1>
+      {!flat && !item.make && still && <img className="three-photo" src={still} alt={item.name} />}
       {flat ? (
         still ? (
           <img className="three-photo" src={still} alt={item.name} />
@@ -151,7 +168,16 @@ export default function ThreePage() {
           {ui.hint}
         </p>
         <div className="three-tabs" role="group" aria-label="Item">
-          {ITEMS.map((i) => (
+          {joker ? groups.map((group) => (
+            <button
+              type="button"
+              key={group.label}
+              aria-pressed={group.items.some((i) => i.id === item.id)}
+              onClick={() => { setWords(''); void open(group.items[0]!.id); }}
+            >
+              {group.label}
+            </button>
+          )) : ITEMS.map((i) => (
             <button
               key={i.id}
               type="button"

@@ -17,7 +17,7 @@ const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pictures = JSON.parse(readFileSync(join(WEB, 'deploy/og-images.json'), 'utf8'));
 const dataUrl = (file, type) => `data:${type};base64,${readFileSync(join(WEB, file)).toString('base64')}`;
 const html = `<!doctype html><meta charset="utf-8"><style>
-@font-face { font-family: 'Inter Tight'; src: url(${dataUrl('public/fonts/inter-tight-latin-wght-normal.woff2', 'font/woff2')}) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Inter Tight'; src: url(${dataUrl('public/fonts/inter-tight-latin-500-800.woff2', 'font/woff2')}) format('woff2'); font-weight: 100 900; }
 body { margin: 0; width: 1200px; height: 630px; overflow: hidden; position: relative; background: #000; color: #fff; font-family: 'Inter Tight', sans-serif; }
 .items { position: absolute; inset: 0; background: url(${dataUrl(`public${pictures['niche-reserve']}`, 'image/jpeg')}); }
 /* The Ace's own words are covered; its light fades in from here. */

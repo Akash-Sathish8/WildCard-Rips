@@ -44,3 +44,40 @@ describe('the state "Before you rip" starts on', () => {
     expect(likelyState({ dataset: {} })).toBeNull();
   });
 });
+
+describe('scripts and stylesheets', () => {
+  const asked: string[] = [];
+  const files: Record<string, string> = { '/assets/app-1.js': 'plain', '/assets/app-1.js.br': 'small', '/assets/old-1.css': 'plain' };
+  const site = {
+    ASSETS: {
+      fetch: async (r: Request) => {
+        const path = new URL(r.url).pathname;
+        asked.push(path);
+        return files[path] === undefined ? html() : new Response(files[path], { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable', 'content-security-policy': "default-src 'self'" } });
+      },
+    },
+  };
+  const ask = (path: string, encodings: string, init: RequestInit = {}) => worker.fetch(Object.assign(new Request(`https://ripwildcard.com${path}`, init), { cf: { clientAcceptEncoding: encodings } }), site);
+
+  it('go out as their well-compressed copy, said to be what they are, with the same headers', async () => {
+    const res = await ask('/assets/app-1.js', 'gzip, deflate, br, zstd');
+    expect(await res.text()).toBe('small');
+    expect(res.headers.get('content-encoding')).toBe('br');
+    expect(res.headers.get('content-type')).toMatch(/^text\/javascript/);
+    expect(res.headers.get('vary')).toMatch(/accept-encoding/i);
+    expect(res.headers.get('cache-control')).toContain('immutable');
+    expect(res.headers.get('content-security-policy')).toBe("default-src 'self'");
+  });
+  it('go out as they are to a browser that reads no Brotli, for part of one, or with no such copy', async () => {
+    for (const encodings of ['gzip', '', 'gzip, br;q=0']) expect(await (await ask('/assets/app-1.js', encodings)).text()).toBe('plain');
+    expect(await (await ask('/assets/app-1.js', 'br', { headers: { range: 'bytes=0-1' } })).text()).toBe('plain');
+    const old = await ask('/assets/old-1.css', 'br');
+    expect(await old.text()).toBe('plain');
+    expect(old.headers.get('content-encoding')).toBeNull();
+  });
+  it('that are gone are still a 404 nobody keeps', async () => {
+    const res = await ask('/assets/gone-1.js', 'br');
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+});

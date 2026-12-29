@@ -140,6 +140,31 @@ export function abroad(request: Request): boolean {
   return /^[A-Z]{2}$/.test(country) && country !== 'US' && country !== 'XX';
 }
 
+/** A script or stylesheet of the build: each also there as <name>.br (vite.config.ts compressed). */
+const COMPRESSED = /^\/assets\/[^/]+\.(js|css)$/;
+const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+
+/** The well-compressed copy, for a browser that reads Brotli (all of today's do); null: send the file as usual. */
+async function smallest(request: Request, url: URL, env: Env): Promise<Response | null> {
+  const kind = COMPRESSED.exec(url.pathname)?.[1];
+  if (!kind || request.method !== 'GET' || request.headers.has('range')) return null;
+  // Cloudflare rewrites Accept-Encoding on its way here; this is what the browser itself said.
+  const accepts = (request as Request & { cf?: { clientAcceptEncoding?: string } }).cf?.clientAcceptEncoding ?? request.headers.get('accept-encoding') ?? '';
+  if (!/\bbr\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))/i.test(accepts)) return null;
+  const res = await env.ASSETS.fetch(new Request(new URL(`${url.pathname}.br`, url)));
+  // Not in this build: the asset server answers with index.html.
+  if (res.status !== 200 || (res.headers.get('content-type') ?? '').includes('text/html')) {
+    await res.body?.cancel();
+    return null;
+  }
+  const headers = new Headers(res.headers);
+  headers.set('content-type', TYPES[kind]!);
+  headers.set('content-encoding', 'br');
+  headers.append('vary', 'accept-encoding');
+  // `manual`: the body is compressed already.
+  return new Response(res.body, { status: 200, headers, encodeBody: 'manual' } as ResponseInit);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -149,6 +174,8 @@ export default {
       url.protocol = 'https:';
       return Response.redirect(url.toString(), 301);
     }
+    const small = await smallest(request, url, env);
+    if (small) return small;
     const res = await env.ASSETS.fetch(request);
     // Pages and everything else: as the asset server answers (index.html for app routes), the
     // app's pages with their link preview.

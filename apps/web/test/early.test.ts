@@ -17,7 +17,7 @@ function visit(path: string, { stored = null as string | null, answer = (url: st
   const words: Record<string, { textContent: string }> = { name: { textContent: '' }, price: { textContent: '' } };
   const added: Record<string, unknown>[] = [];
   const root: Record<string, string> = {};
-  const attrs: Record<string, string> = { 'data-api': API, 'data-box': '/assets/a.js /assets/box.js' };
+  const attrs: Record<string, string> = { 'data-api': API, 'data-box': '/assets/a.js /assets/box.js', 'data-pack': '/assets/pack.js /assets/pack.css', 'data-shelf': '/assets/shelf.js' };
   const window: { __early?: Parameters<typeof takeEarly>[1] } = {};
   runInNewContext(script, {
     window,
@@ -26,7 +26,10 @@ function visit(path: string, { stored = null as string | null, answer = (url: st
     document: {
       currentScript: { getAttribute: (k: string) => attrs[k] ?? null },
       documentElement: { setAttribute: (k: string, v: string) => (root[k] = v), getAttribute: (k: string) => root[k] ?? null },
-      createElement: () => ({}),
+      createElement: () => {
+        const el: Record<string, unknown> = {};
+        return Object.assign(el, { setAttribute: (k: string, v: string) => (el[k] = v) });
+      },
       head: { appendChild: (el: Record<string, unknown>) => added.push(el) },
       querySelector: (q: string) => words[/"(\w+)"/.exec(q)![1]!],
     },
@@ -46,7 +49,11 @@ describe('public/early.js', () => {
     expect(v.asked.map((a) => a.url)).toEqual([`${API}/packs`, `${API}/packs/p1`]);
     expect(v.words).toEqual({ name: { textContent: 'Ace' }, price: { textContent: '$1,250.00' } });
     expect(v.root['data-early']).toBe('pack');
-    expect(v.added).toMatchObject([{ rel: 'modulepreload', href: '/assets/a.js' }, { type: 'module', src: '/assets/box.js' }]);
+    expect(v.added).toMatchObject([{ rel: 'modulepreload', href: '/assets/a.js' }, { type: 'module', src: '/assets/box.js' }, { rel: 'modulepreload', href: '/assets/pack.js', fetchpriority: 'low' }, { rel: 'preload', as: 'style', href: '/assets/pack.css', fetchpriority: 'low' }]);
+  });
+
+  it("asks for this screen's own code, behind everything else, and no other's", () => {
+    expect(visit('/packs').added.slice(2)).toMatchObject([{ rel: 'modulepreload', href: '/assets/shelf.js', fetchpriority: 'low' }]);
   });
 
   it('asks the way the app does: the cookie unless the catalog is known to be shared, never a cache', () => {

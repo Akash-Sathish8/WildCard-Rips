@@ -6,20 +6,20 @@
  * from surface steps and hairlines, never drop shadows.
  */
 /*
- * The brand's display face, Inter Tight (variable, OFL: public/fonts/inter-tight-OFL.txt):
+ * The brand's display face, Inter Tight (variable, only the weights the app uses, OFL: public/fonts/inter-tight-OFL.txt):
  * headlines, pack names, prices, buttons, nav (always caps) at 700, stamps at 800.
  */
 @font-face {
   font-family: 'Inter Tight';
-  src: url('/fonts/inter-tight-latin-wght-normal.woff2') format('woff2');
-  font-weight: 100 900;
+  src: url('/fonts/inter-tight-latin-500-800.woff2') format('woff2');
+  font-weight: 500 800;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Inter';
-  src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2');
-  font-weight: 100 900;
+  src: url('/fonts/inter-latin-400-800.woff2') format('woff2');
+  font-weight: 400 800;
   font-style: normal;
   font-display: swap;
 }

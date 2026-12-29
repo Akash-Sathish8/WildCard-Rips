@@ -12,13 +12,65 @@ import { makerOf, type CatalogItem } from './three/generators/catalog';
 /** Takes the one before away: only one item is live at a time. */
 let leave: (() => void) | null = null;
 
-/** What still moves the page under it (a sheet coming up) has ended. */
-const settled = (el: HTMLElement) =>
+type Make = NonNullable<Awaited<ReturnType<typeof makerOf>>>;
+
+/** An item's own files, named in its description: its pictures and its mesh. */
+const OWN_FILES = /"([\w-]+(?:\.\w+)?\.(?:skin\.webp|mesh\.bin))"/g;
+
+/** What the model is made of, read and ready to build. null: it has no description here, or no maker. */
+async function read(model: string, asked: Promise<Response | null> | null): Promise<Make | null> {
+  const r = (await asked) ?? (await fetch(`/three-items/${model}.json`));
+  if (!r.ok) return null;
+  const text = await r.text();
+  // Its family's code asks for these only once it is here itself: they are then on their way, or here.
+  for (const [, file] of text.matchAll(OWN_FILES)) {
+    if (file!.endsWith('.webp')) new Image().src = `/three-items/${file}`;
+    else void fetch(`/three-items/${file}`).catch(() => {});
+  }
+  return makerOf(JSON.parse(text) as CatalogItem);
+}
+
+/** The one read ahead of its opening (art/live.ts). Used once: what it made is thrown away with its item. */
+let ahead: { model: string; make: Promise<Make | null> } | null = null;
+export function prepare(model: string, asked: Promise<Response | null> | null = null): void {
+  if (ahead?.model === model) return;
+  const make = read(model, asked);
+  // Told by whoever takes it; one nobody opens fails quietly.
+  make.catch(() => {});
+  ahead = { model, make };
+}
+const take = (model: string): Promise<Make | null> => {
+  const ready = ahead?.model === model ? ahead.make : null;
+  if (ready) ahead = null;
+  // One that failed ahead of time is asked for again.
+  return ready ? ready.catch(() => read(model, null)) : read(model, null);
+};
+
+/** The code a category's items are built by, as generators/catalog.ts picks it. */
+export async function warmFamily(category: string): Promise<void> {
+  if (category === 'golf') await import('./three/generators/golf');
+  else if (category === 'tech') await import('./three/generators/tech');
+  else if (category === 'lego') await import('./three/generators/lego');
+  else if (category === 'makeup') await Promise.all([import('./three/generators/cases'), import('./three/generators/tubes')]);
+  else await Promise.all([import('./three/generators'), import('./three/generators/dressed')]);
+}
+
+/**
+ * What still moves the page under it (a sheet coming up) has all but ended. A spring is where it
+ * belongs well before its time is up: the rest is a pixel or two, which the browser moves by itself.
+ */
+const LANDED = 0.65;
+const AFTER_OFFER_MS = 500;
+const settled = (el: HTMLElement, landed: number) =>
   Promise.allSettled(
     document
       .getAnimations()
       .filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity && (a.effect as KeyframeEffect | null)?.target?.contains(el))
-      .map((a) => a.finished),
+      .map((a) => {
+        const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
+        const left = end * landed - Number(a.currentTime ?? 0);
+        return Number.isFinite(left) ? Promise.race([a.finished, new Promise((r) => setTimeout(r, Math.max(0, left)))]) : a.finished;
+      }),
   );
 
 export default function LiveItem({
@@ -74,9 +126,10 @@ export default function LiveItem({
       s?.dispose();
     };
     const begin = async () => {
-      const r = await fetch(`/three-items/${model}.json`);
-      const make = r.ok ? await makerOf((await r.json()) as CatalogItem) : null;
-      await settled(el);
+      const make = await take(model);
+      await settled(el, boxed ? 1 : LANDED);
+      // After a rip the offer is just coming in: building the model then costs a weak phone those frames.
+      if (boxed) await new Promise((r) => setTimeout(r, AFTER_OFFER_MS));
       if (gone || !make) return;
       leave?.();
       leave = end;

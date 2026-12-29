@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holdBackPrefetch } from '../src/lib/network';
+import { holdBackHeavy, holdBackPrefetch } from '../src/lib/network';
 
 describe('holding back photos nobody asked for yet', () => {
   it('Data Saver, or 3G and slower: hold back', () => {
@@ -11,5 +11,14 @@ describe('holding back photos nobody asked for yet', () => {
   it('a good connection, or a browser that does not say (Safari): warm as before', () => {
     expect(holdBackPrefetch({ connection: { saveData: false, effectiveType: '4g' } })).toBe(false);
     expect(holdBackPrefetch({})).toBe(false);
+  });
+});
+
+describe('holdBackHeavy', () => {
+  it('also holds back on a slow line Chrome calls 4g, and not where the browser says nothing', () => {
+    expect(holdBackHeavy({ connection: { effectiveType: '4g', downlink: 1.6 } })).toBe(true);
+    expect(holdBackHeavy({ connection: { effectiveType: '4g', downlink: 10 } })).toBe(false);
+    expect(holdBackHeavy({ connection: { saveData: true, downlink: 10 } })).toBe(true);
+    expect(holdBackHeavy({})).toBe(false);
   });
 });

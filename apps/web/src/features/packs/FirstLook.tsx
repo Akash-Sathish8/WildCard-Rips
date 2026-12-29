@@ -1,7 +1,7 @@
 /**
  * What a pack can hold and what happens after, for someone who has never opened one.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PackDetail, PackSummary } from '../../api/types';
 import { useCategoryNoun } from '../../lib/categories';
 import { itemLabel, keepUnits } from '../../lib/itemLabel';
@@ -9,6 +9,7 @@ import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { RARITY_LABEL, rarityColor } from '../../lib/rarity';
 import { crossSection } from './pool';
 import { modelOf } from '../../art/items3d';
+import { prepareLive, warmLive } from '../../art/live';
 import { ItemStage } from '../../art/ItemStage';
 import { GlassButton, Sheet, SheetBar } from '../../design/components';
 import { BottleThumb } from './shared';
@@ -19,7 +20,10 @@ export function InsidePack({ detail }: { detail: PackDetail }) {
   const [selected, setSelected] = useState<string | null>(null);
   const preview = picks.find(({ row }) => row.item.id === selected);
   const close = () => setSelected(null);
-  if (picks.length < 3) return null;
+  // Tapped, a card is a 3D model, and so is what a rip gives.
+  const shown = picks.length >= 3;
+  useEffect(() => (shown ? warmLive(detail.categoryId) : undefined), [shown, detail.categoryId]);
+  if (!shown) return null;
   return (
     <section className="pk-inside" aria-labelledby="pk-inside-title">
       <h2 className="eyebrow" id="pk-inside-title">
@@ -43,6 +47,11 @@ export function InsidePack({ detail }: { detail: PackDetail }) {
               className="pk-inside-preview"
               aria-label={`View ${row.item.title} in 3D`}
               aria-haspopup="dialog"
+              // A mouse button going down is a click a moment early; a finger may only be swiping the row.
+              onPointerDown={(e) => {
+                const model = e.pointerType === 'mouse' ? modelOf(row.item) : null;
+                if (model) prepareLive(model);
+              }}
               onClick={() => setSelected(row.item.id)}
             />
           </li>

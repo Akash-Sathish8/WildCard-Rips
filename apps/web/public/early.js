@@ -2,8 +2,13 @@
  * What the first screen needs, asked for with the page instead of after the app's script (index.html;
  * the tag's data- attributes are written by the build, vite.config.ts). On a slow phone the app's
  * script takes a second and a half to arrive, and the packs and the pack's own page used to be asked
- * for only then, one after the other. (The screen's own code is not: on a slow line it only pushed
- * the app's script back, and everything was ready to tap later. Measured, 27 Dec 2026.)
+ * for only then, one after the other. The screen's own code is asked for here too, but as the least
+ * urgent of it all: at the usual urgency it only pushed the app's script back on a slow line, and
+ * everything was ready to tap later (measured, 27 Dec 2026); behind it, it fills the wait instead.
+ *
+ * The build puts this file inside index.html, so that it runs with the page instead of a round trip
+ * later. The site's security headers allow it by its hash (public/_headers): after a change here the
+ * build, and test/inline.test.ts, say the new one.
  *
  * The packs are asked for by the page itself, exactly as the app would (api/client.ts: same address,
  * same cookie rule, never from a cache), and handed over once (app/early.ts). Only the catalog: who
@@ -82,5 +87,21 @@
       el.href = files[i];
     }
     document.head.appendChild(el);
+  }
+  // This screen's own code and styles, ready for when the app asks for them.
+  var screen = (tag.getAttribute(pack ? 'data-pack' : 'data-shelf') || '').split(' ');
+  for (var k = 0; k < screen.length; k++) {
+    if (!screen[k]) continue;
+    var ahead = document.createElement('link');
+    ahead.setAttribute('fetchpriority', 'low');
+    if (/\.css$/.test(screen[k])) {
+      ahead.rel = 'preload';
+      ahead.as = 'style';
+    } else {
+      ahead.rel = 'modulepreload';
+    }
+    ahead.crossOrigin = '';
+    ahead.href = screen[k];
+    document.head.appendChild(ahead);
   }
 })();

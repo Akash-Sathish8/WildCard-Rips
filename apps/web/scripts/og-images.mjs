@@ -37,7 +37,7 @@ const LIGHT = {
 const TIER_NAME = { minis: 'Deuce', starter: 'Jack', core: 'King', elite: 'Ace' };
 
 const dataUrl = (file, type) => `data:${type};base64,${readFileSync(join(WEB, file)).toString('base64')}`;
-const FONT = dataUrl('public/fonts/inter-tight-latin-wght-normal.woff2', 'font/woff2');
+const FONT = dataUrl('public/fonts/inter-tight-latin-500-800.woff2', 'font/woff2');
 const LOGO = dataUrl('public/img/brand/lockup-compact-holo@3x.png', 'image/png');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const rgba = (hex, a) => {

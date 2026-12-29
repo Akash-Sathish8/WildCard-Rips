@@ -61,19 +61,19 @@ jobs:
 
   # The web app against a real local API on a throwaway database (apps/web/playwright.config.ts):
   # every journey in WebKit and Chromium, at phone and desktop sizes, with fake payments.
-  # Split over eight machines (Playwright's --shard; together every test runs once, each machine with
-  # its own API and database): one machine took 50 to 65 minutes, the slowest part here about 10.
-  # All eight must pass: the deploy guard reads the whole run's result.
+  # Split over sixteen machines (Playwright's --shard; together every test runs once, each machine with
+  # its own API and database): one machine took 50 to 65 minutes.
+  # All shards must pass: the deploy guard reads the whole run's result.
   e2e:
     needs: plan
     if: needs.plan.outputs.tests == 'true'
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       # A failure in one part doesn't hide what the others would find.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     # The API runs on its own Postgres database (rip_test_e2e, dropped and recreated by
     # apps/web/e2e/start-api.ts), on the same kind of server as the check job (tools/ci/postgres.sh).
     env:

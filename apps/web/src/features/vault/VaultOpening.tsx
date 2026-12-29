@@ -1395,7 +1395,7 @@ export function VaultOpening(props: VaultOpeningProps) {
       const hf = handFrame.current;
       const l = torch.current;
       const fg = finger.current;
-      const dt = frozen ? 0 : Math.min(0.05, Math.max(0, at - hf.at));
+      const elapsed = frozen ? 0 : Math.max(0, at - hf.at);
       hf.at = at;
       const b = bottleBox();
       const looking = tl.lookAt !== null && t >= tl.lookAt - 0.2 && tl.revealAt.value(t) === null;
@@ -1409,7 +1409,11 @@ export function VaultOpening(props: VaultOpeningProps) {
       let tx = ox;
       let ty = oy;
       let response = 0.45;
-      if (theirs && !mouseIdle) {
+      // The automatic sweep follows elapsed time. At low frame rates a 50ms cap made
+      // the light trail its path and underexpose the pull until the timeout.
+      const manual = theirs && !mouseIdle;
+      const dt = Math.min(looking && !manual ? 0.2 : 0.05, elapsed);
+      if (manual) {
         // On the pull, the light sits above the fingertip: a finger mustn't cover what it lights.
         const lift = fg.touch && tl.detonatedAt.value(t) !== null ? LIFT : 0;
         tx = fg.x;
@@ -1456,7 +1460,7 @@ export function VaultOpening(props: VaultOpeningProps) {
           l.place(tx, ty);
         } else {
           // Alone, it's a little quicker than a hand; past the limit, it floods.
-          const rate = (quick ? 6.5 : 3.4) * (theirs ? 1 : 1.35) * (late ? 8 : 1);
+          const rate = (quick ? 6.5 : 3.4) * (manual ? 1 : 1.35) * (late ? 8 : 1);
           l.expose(b, dt, d * POOL_LOOK * (quick ? 1 : 0.8) * (late ? 4 : 1), rate);
           const got = l.found / FOUND_AT;
           // Each quarter of it found is felt in the fingertip.

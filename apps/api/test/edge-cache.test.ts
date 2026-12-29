@@ -34,9 +34,9 @@ describe('the edge copy of a signed-out catalog answer', () => {
     expect(edgeCopyState(String(stored), stored + (EDGE_KEEP_SECONDS - 1) * 1000)).toBe('stale');
   });
 
-  it('past a minute is not served on its own, only when the API fails (for up to 10 minutes)', () => {
+  it('past 10 minutes is not served on its own, only when the API fails (for up to an hour)', () => {
     expect(edgeCopyState(String(stored), stored + EDGE_KEEP_SECONDS * 1000 + 1)).toBe('rescue');
-    expect(EDGE_RESCUE_SECONDS).toBe(600);
+    expect(EDGE_RESCUE_SECONDS).toBe(3600);
   });
 
   it('starts one refresh per copy at a time, not one per visitor', () => {
@@ -61,7 +61,7 @@ describe('the edge copy of a signed-out catalog answer', () => {
 
   it('is kept longer than it is fresh, but not for long', () => {
     expect(EDGE_KEEP_SECONDS).toBeGreaterThan(EDGE_FRESH_SECONDS);
-    expect(EDGE_KEEP_SECONDS).toBeLessThanOrEqual(60);
+    expect(EDGE_KEEP_SECONDS).toBeLessThanOrEqual(600);
   });
 
   it('a visitor with a rescue copy waits a few seconds for the API, not its whole start', async () => {

@@ -43,7 +43,8 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
   const whenSettled = useWhenSheetSettles();
   useEffect(() => whenSettled(() => input.current?.focus({ preventScroll: true })), []);
 
-  const canSave = usernameProblem(name) === null && normalizeUsername(name) !== app.user?.username;
+  // In the sheet, Save also makes the shelves public: still to do if only the name went through.
+  const canSave = usernameProblem(name) === null && (normalizeUsername(name) !== app.user?.username || (inSheet && !app.user?.collectionPublic));
   const problem = name !== '' ? usernameProblem(name) : null;
 
   const onChange = (next: string) => {
@@ -105,7 +106,7 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
         </p>
         {inSheet && (
           <p className="cx-form-footer">
-            Your shelves will be at ripwildcard.com/u/{normalizeUsername(name) || '…'}
+            Anyone can see your shelves at ripwildcard.com/u/{normalizeUsername(name) || '…'}
           </p>
         )}
       </div>

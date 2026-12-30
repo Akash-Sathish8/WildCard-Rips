@@ -92,7 +92,7 @@ describe("a provider's answer in alerts and the log", () => {
   it('a decline that comes back as an answer: its code or a message we list', async () => {
     const pay = (payment: object) =>
       whopPayments({ env: 'sandbox', apiKey: 'k', accountId: 'biz_ours', returnUrls: { app: 'a://r', web: 'https://w/r' }, fetch: (async () => Response.json({ id: 'pay_1', status: 'failed', ...payment })) as typeof fetch }).payWallet!({
-        depositId: 'd', userId: 'u', amount: 1000n, quoteId: 'q', confirmationToken: TOKEN,
+        depositId: 'd', chargeId: 'charge-1', userId: 'u', amount: 1000n, quoteId: 'q', confirmationToken: TOKEN,
         payer: { email: 'a@b.co', firstName: 'A', lastName: 'B', ip: null, address: { line1: STREET, city: 'X', region: 'NC', postalCode: '27514', country: 'US' } } as never,
       });
     expect((await pay({ failure_message: `Token ${TOKEN} declined`, decline_code: 'expired_card' })).declineReason).toBe('expired_card');

@@ -80,7 +80,7 @@ export const whopApiBase = (env: WhopEnv) => (env === 'production' ? 'https://ap
  * `bad_request` with a message and no code; read 2026-12-30). Not `api_error`, `conflict`, `rate_limit`
  * and the like, which say nothing about the request itself.
  */
-const REFUSAL_TYPES = new Set(['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']);
+const REFUSAL_TYPES = new Set(['bad_request', 'invalid_parameters', 'invalid_request', 'not_found', 'unprocessable_entity']);
 /** The statuses those types come with. Another one (a 425, say) with such a type isn't an answer we know. */
 const REFUSAL_STATUSES = new Set([400, 404, 422]);
 /** A 4xx that means "try again", whatever code comes with it: timed out, in conflict with something under way, too early, too many. */
@@ -102,6 +102,13 @@ export function readRefusal(status: number, body: unknown): { codes: string[]; c
   }
   if (typeof code === 'string') return { codes: [code], clear: isFinal(status) };
   return { codes: Array.isArray(code) ? code.filter((c) => typeof c === 'string') : [], clear: false };
+}
+
+const RATE_LIMIT_WORDS = ['rate_limit_exceeded', 'rate_limit', 'too_many_requests'];
+/** Whop itself turned the request away before doing anything. A 429 that doesn't say so (a proxy's page) isn't known to be that. */
+export function isRateLimit(status: number, body: unknown): boolean {
+  const e = (body as { error?: { type?: unknown; code?: unknown } | null } | null)?.error;
+  return status === 429 && [e?.type, e?.code].some((v) => typeof v === 'string' && RATE_LIMIT_WORDS.includes(v));
 }
 
 /**
@@ -153,6 +160,9 @@ export class WhopNoAnswer extends Error {
  */
 const DECLINED_PAYMENT_STATUSES = ['failed', 'canceled', 'cancelled', 'void', 'uncollectible', 'declined', 'requires_payment_method'];
 export const isDeclinedPaymentStatus = (status: string | null | undefined): boolean => DECLINED_PAYMENT_STATUSES.includes((status ?? '').toLowerCase());
+
+/** Taken, by Whop's word (apps/web/src/lib/walletPayStatus.ts reads the same). */
+export const isPaidPaymentStatus = (status: string | null | undefined): boolean => ['paid', 'succeeded'].includes((status ?? '').toLowerCase());
 
 type Method = 'GET' | 'POST';
 
@@ -530,9 +540,11 @@ function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
   // webhook refuses these too, and alerts): a player could pay themselves and be credited.
   if (r.account_id && r.account_id !== accountId) return null;
   const depositId = r.metadata?.deposit_id;
+  const chargeId = r.metadata?.charge_id;
   return {
     paymentId: r.id,
     depositId: typeof depositId === 'string' ? depositId : null,
+    chargeId: typeof chargeId === 'string' ? chargeId : null,
     // The same reading as the webhook's (whop-webhook.ts): the subtotal is what's credited.
     amountCents: centsFromDecimal(r.subtotal?.amount),
     currency: r.subtotal?.currency ?? r.currency ?? '',
@@ -573,7 +585,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       if (!quote.id || total === null || (quote.total?.currency ?? 'usd').toLowerCase() !== 'usd') throw new Error('Whop returned no usable quote');
       return { quoteId: quote.id, totalCents: total, sheet: { accountId: cfg.accountId, environment: cfg.env === 'production' ? 'production' : 'sandbox' } };
     },
-    async payWallet({ depositId, userId, amount, payer, quoteId, confirmationToken }) {
+    async payWallet({ depositId, chargeId, userId, amount, payer, quoteId, confirmationToken }) {
       const payment = await call<{ id?: string; status?: string; client_secret?: string | null; failure_message?: string | null; decline_code?: string | null }>('POST', '/payments', {
         // One charge per token: a retried request can't charge the same sheet twice.
         idempotencyKey: `wallet:${depositId}:${confirmationToken}`,
@@ -584,8 +596,8 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
           variant: depositVariant(amount),
           shipping_address: taxAddress(payer),
           email: payer.email,
-          // Copied onto every webhook about the payment: the webhook credits the deposit.
-          metadata: { deposit_id: depositId, user_id: userId },
+          // Copied onto every webhook about the payment: the webhook credits the deposit and settles the charge.
+          metadata: { deposit_id: depositId, user_id: userId, charge_id: chargeId },
           return_url: cfg.returnUrls.web,
         },
       });

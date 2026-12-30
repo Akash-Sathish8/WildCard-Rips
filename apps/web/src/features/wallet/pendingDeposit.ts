@@ -126,10 +126,10 @@ export function checkoutOutcome(search: string): 'succeeded' | 'failed' | 'cance
 }
 
 /**
- * A deposit the player paid (or may have paid) that isn't credited yet, kept on this device across
+ * A deposit the player paid (or is paying, or may have paid) that isn't credited yet, kept on this device across
  * reloads (localStorage, not this tab's sessionStorage): the app watches it again on start, and Add
  * funds says it's processing instead of offering a second payment. Ids only: nothing secret.
- * Dropped once it's credited or failed, or after IN_FLIGHT_MS: by then the server's own check
+ * Dropped once it's credited, declined or failed, or after IN_FLIGHT_MS: by then the server's own check
  * (apps/api deposit-watch, 10 minutes) has credited it or told ops, and paying again is allowed.
  */
 export interface DepositInFlight {
@@ -138,6 +138,8 @@ export interface DepositInFlight {
   userId: string;
   /** When it went in flight (ms since the epoch). */
   since: number;
+  /** The wallet charge it waits on (saved just before it's sent). The server says if that one was declined. */
+  chargeId?: string;
 }
 
 /** Each payer's own, then the one every page before 2026-12-31 used for everyone: kept there too while it isn't someone else's. */
@@ -161,7 +163,7 @@ function flightAt(key: string, now: number): DepositInFlight | null {
       localStorage.removeItem(key);
       return null;
     }
-    return { depositId: d.depositId, userId: d.userId, since: d.since };
+    return { depositId: d.depositId, userId: d.userId, since: d.since, chargeId: typeof d.chargeId === 'string' ? d.chargeId : undefined };
   } catch {
     return null;
   }

@@ -542,6 +542,35 @@ export const depositRefunds = pgTable(
   ],
 );
 
+export const chargeStatus = pgEnum('charge_status', ['in_flight', 'declined', 'unknown', 'paid']);
+
+/**
+ * Each wallet charge (Apple Pay, Google Pay) of a deposit, written before the processor is asked, so
+ * one that never got its answer is still known (payments/charges.ts). Never the sheet's token or the
+ * processor's words. One open charge a deposit: another waits for how it ended.
+ */
+export const depositCharges = pgTable(
+  'deposit_charges',
+  {
+    /** Named by the app that charges, so it can tell its own charge from an earlier one. */
+    id: id(),
+    depositId: uuid('deposit_id')
+      .notNull()
+      .references(() => deposits.id),
+    status: chargeStatus('status').notNull().default('in_flight'),
+    /** Why it was declined, as one of our own codes (ChargeDecline). */
+    reason: text('reason'),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
+  },
+  (t) => [
+    index('deposit_charges_deposit_idx').on(t.depositId, t.createdAt),
+    uniqueIndex('deposit_charges_open_uq')
+      .on(t.depositId)
+      .where(sql`${t.status} IN ('in_flight', 'unknown')`),
+  ],
+);
+
 /** Every declined card charge, kept server-side with the processor's raw reason (card-testing caps). */
 export const paymentDeclines = pgTable(
   'payment_declines',

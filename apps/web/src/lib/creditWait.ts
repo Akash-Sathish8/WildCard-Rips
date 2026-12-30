@@ -9,6 +9,19 @@
  */
 export type CreditOutcome = { kind: 'succeeded'; balanceCents: string } | { kind: 'failed' } | { kind: 'left' } | { kind: 'slow' };
 
+/**
+ * How a deposit stands for whoever sent this charge: also 'declined', once the server says that very
+ * charge was. The latest charge may still be an earlier one (this one's request on its way), and that
+ * says nothing about this.
+ */
+export function depositStands(
+  res: { deposit: { status: string }; charge?: { id: string; status: string } | null; balanceCents: string },
+  chargeId: string | undefined,
+): { status: string; balanceCents: string } {
+  const declined = res.deposit.status === 'pending' && chargeId !== undefined && res.charge?.id === chargeId && res.charge.status === 'declined';
+  return { status: declined ? 'declined' : res.deposit.status, balanceCents: res.balanceCents };
+}
+
 export async function waitForCredit(opts: {
   /** Still on screen (the sheet is open). */
   here: () => boolean;
@@ -25,7 +38,7 @@ export async function waitForCredit(opts: {
     const res = await opts.status();
     if (!res) continue;
     if (res.status === 'succeeded') return { kind: 'succeeded', balanceCents: res.balanceCents };
-    if (res.status === 'failed') return { kind: 'failed' };
+    if (res.status === 'failed' || res.status === 'declined') return { kind: 'failed' };
   }
   return { kind: 'slow' };
 }
@@ -38,8 +51,8 @@ export async function waitForCredit(opts: {
  */
 export const WATCH_DELAYS_MS: readonly number[] = [...Array<number>(40).fill(3_000), ...Array<number>(30).fill(20_000)];
 
-/** How the watch ended: credited, failed, stopped (another took over, or signed out), or still pending when it ran out. */
-export type WatchOutcome = 'credited' | 'failed' | 'stopped' | 'slow';
+/** How the watch ended: credited, failed, declined (pay again), stopped (another took over, or signed out), or still pending when it ran out. */
+export type WatchOutcome = 'credited' | 'failed' | 'declined' | 'stopped' | 'slow';
 
 export async function watchCredit(opts: {
   stopped: () => boolean;
@@ -59,7 +72,7 @@ export async function watchCredit(opts: {
       opts.onCredited(res.balanceCents);
       return 'credited';
     }
-    if (res.status === 'failed') return 'failed';
+    if (res.status === 'failed' || res.status === 'declined') return res.status;
   }
   return 'slow';
 }

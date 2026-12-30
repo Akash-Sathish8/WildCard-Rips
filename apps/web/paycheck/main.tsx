@@ -42,6 +42,7 @@ createRoot(document.getElementById('root')!).render(
         w.__events.push('createDeposit');
         throw new Error('pay check: no deposit is ever made');
       }}
+      onCharge={() => undefined}
       onPaid={(id) => void w.__events.push(`paid:${id}`)}
       onFail={(m) => void w.__events.push(`fail:${m}`)}
     />

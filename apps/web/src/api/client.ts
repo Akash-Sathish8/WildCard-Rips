@@ -9,6 +9,7 @@ import type {
   CategoryManifest,
   Volatility,
   Deposit,
+  DepositCharge,
   FairnessState,
   BankDetails,
   PayoutAccount,
@@ -90,6 +91,9 @@ export function setPageUser(id: string | null): void {
 export function newIdempotencyKey(scope: string): string {
   return `${scope}-${uuid()}`;
 }
+
+/** Names one wallet charge, so its outcome can be asked for after a reload. */
+export const newChargeId = (): string => uuid();
 
 /** A random v4 UUID. iOS 15.0-15.3 Safari has no `crypto.randomUUID` (it came in 15.4). */
 function uuid(): string {
@@ -372,13 +376,14 @@ export const api = {
       body: { amountCents, userId },
       idempotencyKey,
     }),
-  depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
+  /** `charge`: its latest Apple Pay / Google Pay charge. An API older than 2026-12-31 doesn't say. */
+  depositStatus: (id: string) => send<{ deposit: Deposit; charge?: DepositCharge | null; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
   /** Apple Pay / Google Pay: the total for this amount (plus the sales tax for the player’s address), priced before the tap opens the sheet. */
   depositQuote: (amountCents: string) =>
     send<{ quoteId: string; totalCents: string; accountId: string; environment: 'production' | 'sandbox' }>('POST', '/wallet/deposit/quote', { body: { amountCents } }),
   /** Charge the wallet sheet's token for this deposit at that quote; Whop's webhook credits it. */
-  payDepositWithWallet: (depositId: string, quoteId: string, confirmationToken: string) =>
-    send<{ status: string; clientSecret: string | null }>('POST', `/wallet/deposits/${depositId}/apple-pay`, { body: { quoteId, confirmationToken } }),
+  payDepositWithWallet: (depositId: string, quoteId: string, confirmationToken: string, chargeId: string) =>
+    send<{ status: string; clientSecret: string | null }>('POST', `/wallet/deposits/${depositId}/apple-pay`, { body: { quoteId, confirmationToken, chargeId } }),
   /**
    * `userId`: whose withdrawal this is. Refused if someone else is signed in by now (another tab).
    * `asksName`: this page can ask about the name when the bank can't confirm it. `confirmsName`: the refused

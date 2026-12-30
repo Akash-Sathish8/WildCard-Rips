@@ -75,7 +75,7 @@ describe('Whop checkout', () => {
     const variant = { title: 'Wildcard balance', billing_type: 'one_time', currency: 'usd', initial_price: 10, override_tax_type: 'exclusive' };
     expect(requests[0]!.body).toMatchObject({ account_id: 'biz_ours', variant, shipping_address: where });
 
-    const paid = await payments.payWallet!({ depositId: 'dep-1', userId: 'user-1', amount: 1000n, payer: home, quoteId: 'pq_1', confirmationToken: 'ctok_abc' });
+    const paid = await payments.payWallet!({ depositId: 'dep-1', chargeId: 'charge-1', userId: 'user-1', amount: 1000n, payer: home, quoteId: 'pq_1', confirmationToken: 'ctok_abc' });
     expect(paid).toEqual({ paymentId: 'pay_1', status: 'pending', clientSecret: 'pay_1_secret', declineReason: null });
     const r = requests[1]!;
     expect(path(r)).toBe('/payments');
@@ -482,6 +482,7 @@ describe('Whop idempotency keys', () => {
     const { requests, doFetch } = fakeFetch(() => ({ id: 'pay_1', status: 'paid' }));
     await whopPayments(cfg(doFetch)).payWallet!({
       depositId: 'dep-1',
+      chargeId: 'charge-1',
       userId: 'user-1',
       amount: 1000n,
       payer: { ...payer, address: { line1: '1 Main St', city: 'Durham', region: 'NC', postalCode: '27701', country: 'US' } },
@@ -493,6 +494,14 @@ describe('Whop idempotency keys', () => {
   });
 });
 
+describe('reading a refusal', () => {
+  it('a type on its own says no only with the statuses it comes with; invalid_parameters is one, as in Whop\'s API overview', () => {
+    const body = { error: { type: 'invalid_parameters', message: 'initial_price must be greater than 0' } };
+    for (const status of [400, 404, 422]) expect(readRefusal(status, body), String(status)).toEqual({ codes: [], clear: true });
+    for (const status of [402, 409, 425, 429, 500]) expect(readRefusal(status, body), String(status)).toEqual({ codes: [], clear: false });
+  });
+});
+
 describe("Whop's list of paid payments", () => {
   it('reads every page, newest first, with what the webhook would have said', async () => {
     // As a real payment lists (seen live): settlement_time_at is when Whop settles it.
@@ -500,7 +509,7 @@ describe("Whop's list of paid payments", () => {
     const { requests, doFetch } = fakeFetch((r) =>
       r.url.includes('after=cur_2')
         ? { data: [row(3, { refunded_amount: { amount: '5.00', currency: 'usd' } }), row(4, { status: 'open' }), row(5, { metadata: null, paid_at: null, settlement_time_at: null, created_at: '2026-12-11T00:00:00.000Z' })], page_info: { has_next_page: false } }
-        : { data: [row(1), row(2)], page_info: { has_next_page: true, end_cursor: 'cur_2' } },
+        : { data: [row(1, { metadata: { deposit_id: 'dep-1', charge_id: 'charge-1' } }), row(2)], page_info: { has_next_page: true, end_cursor: 'cur_2' } },
     );
     const since = new Date('2026-12-10T00:00:00.000Z');
     const paid = await whopPayments(cfg(doFetch)).paidPayments!(since);
@@ -509,11 +518,11 @@ describe("Whop's list of paid payments", () => {
       '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=created_at&direction=desc&first=100&after=cur_2',
     ]);
     expect(paid).toEqual([
-      { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
-      { paymentId: 'pay_2', depositId: 'dep-2', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
-      { paymentId: 'pay_3', depositId: 'dep-3', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true, refundedCents: 500n },
+      { paymentId: 'pay_1', depositId: 'dep-1', chargeId: 'charge-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_2', depositId: 'dep-2', chargeId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_3', depositId: 'dep-3', chargeId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true, refundedCents: 500n },
       // Not paid: left out. No paid time: its creation time. No metadata: no deposit. No settlement time: null.
-      { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_5', depositId: null, chargeId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false, refundedCents: 0n },
     ]);
   });
   /** Whop's list as the real one answers: the window asked for, newest created first, 100 a page at most, by cursor. */

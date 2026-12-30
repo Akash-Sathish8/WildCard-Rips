@@ -11,7 +11,7 @@ import { forgetCreator } from '../lib/creator';
 import { confirmSignOut } from '../lib/signOut';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
-import { WATCH_DELAYS_MS, watchCredit } from '../lib/creditWait';
+import { WATCH_DELAYS_MS, depositStands, watchCredit } from '../lib/creditWait';
 import { IN_FLIGHT_MS, clearDepositInFlight, readDepositInFlight, saveDepositInFlight } from '../features/wallet/pendingDeposit';
 import { reportSignInNotKept } from './problems';
 
@@ -54,15 +54,19 @@ export interface AppModel {
   /** `whose`: who asked for it. Someone else here by the time it comes keeps their own. */
   applyFairness(f: FairnessState, whose: string | undefined): void;
   /**
-   * A deposit paid (or maybe paid) and not credited yet: kept on this device and watched until it's
+   * A deposit paid (or being paid, or maybe paid) and not credited yet: kept on this device and watched until it's
    * credited or failed, across reloads. Add funds says it's processing meanwhile. `payer`: who paid, as
    * it was at the tap. Someone else signed in since sees nothing of it; it waits for the payer.
+   * `chargeId`: the wallet charge about to be sent. If that is declined, it's over.
    */
-  watchDeposit(id: string, payer: string | undefined): void;
-  /** That deposit was seen credited or failed elsewhere (the sheet's own wait, /wallet/return). */
-  depositSettled(id: string, payer: string | undefined): void;
+  watchDeposit(id: string, payer: string | undefined, chargeId?: string): void;
+  /** That deposit was seen credited or failed elsewhere (the sheet's own wait, /wallet/return). `declined`: and nobody has said so yet. */
+  depositSettled(id: string, payer: string | undefined, declined?: boolean): void;
   /** The deposit in flight, if any (cleared after IN_FLIGHT_MS even if nothing was heard). */
   depositInFlight: string | null;
+  /** The payment last in flight was declined, and the player hasn't been told: Add funds says so. */
+  depositDeclined: boolean;
+  declineSaid(): void;
 }
 
 const Ctx = createContext<AppModel | null>(null);
@@ -87,7 +91,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [fairness, setFairness] = useState<FairnessState | null>(null);
   const [holdingsVersion, setHoldingsVersion] = useState(0);
   const depositWatch = useRef<AbortController | null>(null);
-  const [inFlight, setInFlight] = useState<{ id: string; since: number } | null>(null);
+  const [inFlight, setInFlight] = useState<{ id: string; since: number; chargeId?: string } | null>(null);
+  const [depositDeclined, setDepositDeclined] = useState(false);
   // Read by callbacks a sheet holds on to across a payment (its `app` from before the payment).
   const inFlightRef = useRef(inFlight);
   inFlightRef.current = inFlight;
@@ -229,17 +234,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   /** Watch a deposit in flight until it's credited or failed (resumed: ask at once, it may have landed). */
-  const watch = useCallback((id: string, payer: string, since: number, resumed: boolean) => {
+  const watch = useCallback((id: string, payer: string, since: number, resumed: boolean, chargeId?: string) => {
     depositWatch.current?.abort();
     const ctl = new AbortController();
     depositWatch.current = ctl;
-    inFlightRef.current = { id, since };
-    setInFlight({ id, since });
+    inFlightRef.current = { id, since, chargeId };
+    setInFlight(inFlightRef.current);
+    setDepositDeclined(false);
     void watchCredit({
       stopped: () => ctl.signal.aborted,
       status: async () => {
         const res = await api.depositStatus(id).catch(() => null);
-        return res ? { status: res.deposit.status, balanceCents: res.balanceCents } : null;
+        return res ? depositStands(res, chargeId) : null;
       },
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       delays: resumed ? [0, ...WATCH_DELAYS_MS] : WATCH_DELAYS_MS,
@@ -249,7 +255,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setHoldingsVersion((v) => v + 1);
       },
     }).then((out) => {
-      if (out !== 'credited' && out !== 'failed') return;
+      if (out !== 'credited' && out !== 'failed' && out !== 'declined') return;
+      if (out === 'declined') setDepositDeclined(true);
       clearDepositInFlight(id, payer);
       setInFlight((f) => (f?.id === id ? null : f));
     });
@@ -260,9 +267,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const userId = user?.id ?? null;
   useEffect(() => {
     const saved = userId ? readDepositInFlight(userId) : null;
-    if (saved) return watch(saved.depositId, saved.userId, saved.since, true);
+    if (saved) return watch(saved.depositId, saved.userId, saved.since, true, saved.chargeId);
     depositWatch.current?.abort();
     setInFlight(null);
+    setDepositDeclined(false);
   }, [userId, watch]);
 
   // Nothing heard for IN_FLIGHT_MS: Add funds offers paying again (the server's own check has
@@ -357,23 +365,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (userRef.current?.id === whose) setFairness(f);
       },
       /** A payment went through (or may have) but wasn't credited yet: keep checking, past the server's own 10-minute check. */
-      watchDeposit(id, payer) {
+      watchDeposit(id, payer, chargeId) {
         if (!payer) return;
-        const before = readDepositInFlight(payer) ?? { depositId: inFlightRef.current?.id, since: inFlightRef.current?.since };
-        const since = (before.depositId === id && before.since) || Date.now();
-        saveDepositInFlight({ depositId: id, userId: payer, since });
-        if (userRef.current?.id === payer) watch(id, payer, since, false);
+        const before = readDepositInFlight(payer) ?? { depositId: inFlightRef.current?.id, since: inFlightRef.current?.since, chargeId: inFlightRef.current?.chargeId };
+        // The same payment, further along: since when and which charge are kept. Another charge starts again.
+        const same = before.depositId === id && (chargeId === undefined || before.chargeId === chargeId);
+        const now = { since: (same && before.since) || Date.now(), chargeId: same ? before.chargeId : chargeId };
+        saveDepositInFlight({ depositId: id, userId: payer, ...now });
+        if (userRef.current?.id === payer) watch(id, payer, now.since, false, now.chargeId);
       },
-      depositSettled(id, payer) {
+      depositSettled(id, payer, declined = false) {
         if (payer) clearDepositInFlight(id, payer);
+        // Its watch heard first (and said so), or another payment has begun since: nothing more to say.
+        if (!declined) setDepositDeclined(false);
         if (inFlightRef.current?.id !== id) return;
+        setDepositDeclined(declined);
         depositWatch.current?.abort();
         inFlightRef.current = null;
         setInFlight(null);
       },
       depositInFlight: inFlight?.id ?? null,
+      depositDeclined,
+      declineSaid: () => setDepositDeclined(false),
     }),
-    [phase, user, pageUser, updateUser, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, watch],
+    [phase, user, pageUser, updateUser, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, depositDeclined, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

@@ -89,6 +89,11 @@ export interface CategoryManifest {
    */
   art: ItemArtKind;
   /**
+   * What the pack's fixed-odds chase items are called next to their published odds:
+   * { one: 'console', many: 'consoles' } reads "Any console: 1 in 500". Lower case.
+   */
+  chaseNoun: { one: string; many: string };
+  /**
    * From `CategoryPlugin.rippable`: false shows "Not available yet" in place of the rip button.
    * Older apps don't read it; the server refuses the purchase with the same message.
    */

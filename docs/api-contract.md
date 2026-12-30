@@ -157,6 +157,7 @@ interface CategoryManifest {
   noun: { one: string; many: string };  // app copy: "3 bottles", "Ship a bottle". "item" once several categories show
   shelves: { id: string; label: string; palette?: 'standard' | 'rose' }[];  // Packs-screen tabs; [] = one tab (displayName)
   art: ArtKind;                // the category's default art kind
+  chaseNoun: { one: string; many: string };  // what fixed-odds chase items are called: "Any console: 1 in 500". Default "chase item"
   rippable: boolean;           // false: packs show, but buying says "Not available yet" (409 PACK_UNAVAILABLE)
 }
 
@@ -190,6 +191,7 @@ interface PackSummary {
     evRatioBps: number; chanceAtLeastPricePpm: number;
     oddsVersion: string | null;  // sha256 hex of the level's `itemId:weight\n` lines in ascending itemId order; null when not offered
     offerVersion: string | null; // sha256 hex of `offer-v1\nprice:<priceCents>\n` then the level's `itemId:weight:fmvCents\n` lines in the same order (empty value when unpriced): everything shown, not only the odds; null when not offered
+    chaseOneIn: number | null;   // fixed published chance of any chase item at this level ("1 in N"), split equally between the chase items; null: no fixed chase
   }[];
 }
 
@@ -199,6 +201,7 @@ interface OddsRow {
   weight: number;
   probabilityPpm: number;        // Classic
   probabilityPpmBy: Record<Volatility, number | null>;  // null where the level isn't offered
+  chase: boolean;               // shares the level's chaseOneIn equally with the other chase items
 }
 
 interface PackDetail extends PackSummary {

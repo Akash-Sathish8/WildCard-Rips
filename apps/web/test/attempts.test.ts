@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { ApiError } from '../src/api/client';
-import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../src/lib/attempts';
+import { neverHappened, purchaseAttempt, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../src/lib/attempts';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -72,6 +72,14 @@ describe('a withdrawal, kept under two names', () => {
     settleAttempt(what, 'u1');
     expect(readAttempt(what, 'u1')).toBeNull();
   });
+});
+
+it('with one name, a second player’s is kept too: it is the one that could be sent again', () => {
+  const first = { key: 'k1', userId: 'u1', request: 'jack', since: Date.now() - 1_000 };
+  const second = { ...first, key: 'k2', userId: 'u2', since: Date.now() };
+  saveAttempt(purchaseAttempt('p'), first);
+  saveAttempt(purchaseAttempt('p'), second);
+  expect(readAttempt(purchaseAttempt('p'), 'u2')).toEqual(second);
 });
 
 describe('what a refusal proves', () => {

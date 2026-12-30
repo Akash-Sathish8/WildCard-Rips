@@ -29,6 +29,8 @@ const SHIP_TOPUP_FEE = depositFee(1000);
 /** Store delivery to the winner, per product, from docs/designs/gaming-prices.csv (each store's own shipping page, or modeled where marked). */
 /** The store's own price in cents, before the price job rounds it up to the dollar (VALUE=exact simulates that). */
 let EXACT = new Map<string, number>();
+/** Christmas and winter items, which sell out or are cleared after the season. NO_SEASONAL=1 simulates the packs without them. */
+let SEASONAL = new Set<string>();
 const DELIVERY = (() => {
   const parse = (line: string) => {
     const out: string[] = [];
@@ -44,6 +46,8 @@ const DELIVERY = (() => {
   };
   const [head, ...lines] = readFileSync('docs/designs/gaming-prices.csv', 'utf8').trim().split(/\r?\n/).map(parse);
   const k = head!.indexOf('key'), d = head!.indexOf('shipping_to_winner_usd'), v = head!.indexOf('regular_price_usd');
+  const z = head!.indexOf('seasonal');
+  SEASONAL = new Set(lines.filter((c) => c[z] === 'yes').map((c) => c[k]!));
   EXACT = new Map(lines.map((c) => [c[k]!, Math.round(Number(c[v]) * 100)] as const));
   return new Map(lines.map((c) => [c[k]!, Math.round(Number(c[d]) * 100)] as const));
 })();
@@ -75,7 +79,7 @@ const catalog = parseGamingCatalog(catalogJson);
 const fail = (key: string): never => { throw new Error(`${key} has no row in gaming-prices.csv`); };
 
 function rowsFor(pool: string): Row[] {
-  return catalog.pools[pool]!.flatMap((c) => {
+  return catalog.pools[pool]!.filter((c) => !(process.env.NO_SEASONAL && SEASONAL.has(c.key))).flatMap((c) => {
     const type = (c.unitAttributes(0) as { type: string }).type;
     const value = process.env.VALUE === 'exact' ? EXACT.get(c.key) ?? fail(c.key) : Number(c.valueCents);
     return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase === true }));

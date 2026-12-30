@@ -5,9 +5,9 @@ old=list(csv.DictReader(open(R2+'prices-v1.csv')))
 def jl(f): return [json.loads(l) for l in open(R2+f)] if os.path.exists(R2+f) else []
 gsid=lambda u: (re.search(r'/(\d+)\.html',u) or [None,None])[1]
 GS={gsid(j['url']):j for j in jl('gs3.jsonl') if 'error' not in j}
-GEN={j['url']:j for j in jl('gen2.jsonl')+jl('gen2m.jsonl')+jl('gen2f.jsonl')+jl('gen2r.jsonl')}
+GEN={j['url']:j for j in jl('gen2.jsonl')+jl('gen2m.jsonl')+jl('gen2f.jsonl')+jl('gen2r.jsonl')+jl('gen2x.jsonl')}
 NIN={}
-for x in csv.DictReader(open(R2+'nintendo.csv')): NIN[x['url']]=x
+for x in csv.DictReader(open(os.environ.get('SEED_DIR',R2+'seed').rstrip('/')+'/nintendo.csv')): NIN[x['url']]=x
 money=lambda s: [float(m.replace(',','')) for m in re.findall(r'\$\s?([\d,]+\.\d{2})',s or '')]
 def win(s,n=110):
     i=(s or '').find('$'); return (s or '')[max(0,i-40):i+n] if i>=0 else (s or '')[:n]
@@ -60,7 +60,7 @@ def evid(url):
     if 'gamestop.com' in url:
         j=GS.get(gsid(url)); return (gs_eval(j) if j else None), (j['url'] if j else url)
     j=GEN.get(url); return (gen_eval(j,url) if j else None), url
-BANQ=re.compile(r'replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|hair tie|t-?shirt|\btee\b|hoodie|sweat|beanie|\bhat\b|\bcap\b|pajama|pants|shirt|jacket|dress|leggings|slippers|apparel|wrist strap|game card case|cardboard model|playstand|- (xs|s|m|l|xl|xxl|2xl|3xl)$',re.I)
+BANQ=re.compile(r'replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|hair tie|t-?shirt|\btee\b|hoodie|sweat|beanie|\bhat\b|\bcap\b|pajama|pants|shirt|jacket|dress|leggings|slippers|apparel|wrist strap|joy-con\W*2? straps|pompompurin|sanrio|hello kitty|game card case|cardboard model|playstand|- (xs|s|m|l|xl|xxl|2xl|3xl)$',re.I)
 HOME=re.compile(r'my mario|fisher-price|little people|infant|grabber|bath toy|hello, mario|wood block|kitchen|apron|oven mitt|hot pad|measuring cup|casserole|gratin|platter|ceramic containers|cookie jar|salt and pepper|soap dispenser|freeze pack|drip hanger|bento|hair pin|compact mirror|headband|eye mask|necktie|wallet|id holder|wristlet|protection case|lunch tote|picnic blanket|insulated bag',re.I)
 BAN=re.compile(r'refurb|recertif|pre-owned|digital code|download|gift card|code in box|e-?shop card|madden|\bfc ?2\d|nba 2k|\bmlb\b|\bnhl\b|\bpga\b|wwe 2k|membership|subscription',re.I)
 TRIV=re.compile(r'\s*\((metallic|flocked|glow[^)]*|chrome|diamond[^)]*|blacklight|gitd|translucent)\)',re.I)
@@ -102,7 +102,9 @@ for url,j in GEN.items():
         if 'razer.com' in url: key='g-razer-'+slug; meta=dict(brand='Razer',type='Accessory',platform='PC',retailer='Razer',retailer_id='razer',id_type='SKU',identifier=str(j.get('sku') or slug))
         else:
             code=slug.split('-')[-1].upper(); key='g-mattel-'+code.lower(); meta=dict(brand='Hot Wheels',type='Collectible',platform='',retailer='Mattel Shop',retailer_id='mattel',id_type='Model',identifier=code)
-        rec(key,url,e,'primary'); rows.append(dict(key=key,name=re.sub(r'\s+',' ',e['name']).strip(),url=url,ev=e,old_excl='',**meta)); continue
+        nm=re.sub(r'\s+',' ',e['name']).strip()
+        if 'razer.com' in url: nm=re.sub(r'\bV(\d)',r'V\1',' '.join(w.upper() if re.fullmatch(r'v\d|niko',w) else w.capitalize() for w in slug.split('-'))).replace('Niko','NiKo')+' Gaming Mouse Mat'
+        rec(key,url,e,'primary'); rows.append(dict(key=key,name=nm,url=url,ev=e,old_excl='',**meta)); continue
     if 'nintendo.com' not in url: continue
     n=NIN.get(url); e=gen_eval(j,url); key='g-nintendo-'+re.sub(r'[^a-z0-9]+','-',((n or {}).get('upc') or (n or {}).get('sku') or url.rstrip('/').split('-')[-1]).lower()).strip('-')
     rec(key,url,e,'primary')
@@ -178,7 +180,9 @@ for o in out:
         if 10<=v<=200: p.append('g25')
         if v>=30: p.append('g75')
     o['pools']='|'.join(p)
+    o['seasonal']='yes' if re.search(r'ornament|winter collection|christmas|holiday|winter greeting',o['name'],re.I) else ''
     if not p: o['in_catalog']='no'; o['exclusion']='value below the $10 pack range ($5.99 minimum)'
+for o in out: o.setdefault('seasonal','')
 w=csv.DictWriter(open(REPO+'gaming-prices.csv','w',newline=''),fieldnames=list(out[0].keys()),lineterminator='\n'); w.writeheader(); w.writerows(out)
 w=csv.DictWriter(open(REPO+'gaming-recheck.csv','w',newline=''),fieldnames=list(recheck[0].keys()),lineterminator='\n'); w.writeheader(); w.writerows(recheck)
 inc=[o for o in out if o['in_catalog']=='yes']

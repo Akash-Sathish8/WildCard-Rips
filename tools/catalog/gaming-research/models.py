@@ -1,6 +1,5 @@
 """Write docs/designs/gaming-models.csv: one spec row per catalog product, from gaming-prices.csv and dims.jsonl (product-page text only, no images)."""
-import csv, json, re, html
-import os
+import os, csv, json, re, html
 REPO=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../docs/designs/'); R2=os.environ.get('RESEARCH_DIR','research-out').rstrip('/')+'/'
 rows=[r for r in csv.DictReader(open(REPO+'gaming-prices.csv')) if r['in_catalog']=='yes']
 D={}
@@ -20,6 +19,14 @@ def family(r):
     return {'Collectible':'figure','Merch':'merch','Accessory':'accessory','Controller':'controller'}.get(t,'other')
 U={'"':25.4,'”':25.4,'in':25.4,'inch':25.4,'inches':25.4,'cm':10,'mm':1}
 def dims(j):
+    L=(j or {}).get('dims',[])
+    t=' | '.join(L)
+    m=re.search(r'Product Length \| ([\d.]+): Product Width \| ([\d.]+): Product Height(?: \| ([\d.]+))?',t)
+    if m:
+        v=[round(float(x)*25.4) for x in m.groups() if x]
+        if len(v)>=2: return 'x'.join(map(str,v)),'product page specs (inches): '+m.group(0)
+    return dims0(j)
+def dims0(j):
     for l in j.get('dims',[]) if j else []:
         if re.search(r'weight|lbs?\b|oz\b|resolution|dpi|cable length|storage|battery',l,re.I) and not re.search(r'dimension|height|width|depth|size',l,re.I): continue
         m=re.search(r'(\d+(?:\.\d+)?)\s*(?:"|”|in\b|inch(?:es)?|cm\b|mm\b)?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:"|”|in\b|inch(?:es)?|cm\b|mm\b)?(?:\s*[x×]\s*(\d+(?:\.\d+)?))?\s*(\"|”|in\b|inch(?:es)?|cm\b|mm\b)',l,re.I)

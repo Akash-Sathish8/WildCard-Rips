@@ -2,7 +2,7 @@
 
 These read product pages in a real Chrome over CDP (`http://localhost:29229`) as a signed-out
 visitor. They don't log in or get around blocks, CAPTCHAs or rate limits. Output goes to
-`$RESEARCH_DIR` (default `research-out/`, not committed).
+`$RESEARCH_DIR` (default `research-out/`, not committed). The first-pass Nintendo CSV is read from `$SEED_DIR` (default `$RESEARCH_DIR/seed`). `models.py` writes `docs/designs/gaming-models.csv` from catalog rows and `dims.jsonl` (page text only, no images); dimensions not stated on the page stay blank.
 
 | Script | Reads | Writes |
 |---|---|---|

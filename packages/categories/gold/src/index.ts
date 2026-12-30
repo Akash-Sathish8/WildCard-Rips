@@ -135,7 +135,8 @@ export function createGoldPlugin(deps: GoldPluginDeps): CategoryPlugin<GoldAttri
           { label: 'Condition', value: 'New' },
         ],
         display: {
-          brand: a.brand,
+          brand: null,
+          label: a.product,
           name: a.product,
           detail: `${oz} · ${metal}`,
           highlight: null,

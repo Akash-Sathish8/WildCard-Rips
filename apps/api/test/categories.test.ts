@@ -118,6 +118,8 @@ afterAll(async () => {
 describe('plug-and-play categories', () => {
   it('keeps catalog variants distinct on receipts and their stored keys unchanged', async () => {
     const labels = new Map<string, string>();
+    const repeated = new Set<string>();
+    const bullion = new Set<string>();
     const earlier = new Map([
       ['mac-mini', 'Desktop'],
       ['2000000058252', 'Golf balls'],
@@ -127,8 +129,10 @@ describe('plug-and-play categories', () => {
       for (const p of Object.values(pools).flat()) {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const card = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes, photos: [], photoCredit: null, fmvCents: p.valueCents });
-        const { brand, label, fullLabel } = card.display;
-        if (brand) expect(label.toLowerCase().startsWith(`${brand} ${brand} `.toLowerCase()), p.key).toBe(false);
+        const { label, fullLabel } = card.display;
+        const brand = String(attributes.brand ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (brand && (label.match(new RegExp(`(?<![\\p{L}\\p{N}])${brand}(?![\\p{L}\\p{N}])`, 'giu'))?.length ?? 0) > 1) repeated.add(label);
+        if (categoryId === 'gold' && label !== p.title) bullion.add(label);
         expect(labels.get(fullLabel) ?? p.key, fullLabel).toBe(p.key);
         labels.set(fullLabel, p.key);
         const facts = attributes.confirmed as Record<string, string> | undefined;
@@ -168,6 +172,20 @@ describe('plug-and-play categories', () => {
       }
     }
     expect(earlier.size).toBe(0);
+    // These product lines and collaborations include the maker's name in the title.
+    expect(repeated).toEqual(new Set([
+      'Dior Miss Dior Blooming Bouquet',
+      'Burberry My Burberry Black',
+      'Half Magic Overcompensating x Half Magic Set',
+      'Fenty Beauty The Fenty Beauty Lip Vault 10-Piece Gloss + Liner Gift Set',
+      'Dior Rouge Dior On Stage Ink Blur Matte Liquid Lipstick',
+      'Dior Rouge Dior Forever Liquid Sequin Duo',
+      'Full Swing KIT Launch Monitor + Full Swing Software',
+      'LEGO Nike Dunk x LEGO Set',
+      'LEGO Nike Air Force 1 x LEGO Set',
+      'LEGO Nike Air Max 95 x LEGO Set',
+    ]));
+    expect(bullion.size).toBe(0);
   });
 
   it('serves every category manifest, with defaults for what a category leaves out', async () => {

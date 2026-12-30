@@ -11,10 +11,12 @@ import {
   clearClosedAccountDetails,
   type DeletionExpectation,
   inTransaction,
+  inTransactionOrDryRun,
   isRegionListed,
   loadComplianceSnapshot,
   normalizeRegion,
   writeAudit,
+  type Actor,
   type CoreContext,
 } from '@rip/core';
 import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
@@ -24,7 +26,7 @@ import { TERMS_VERSION } from './terms';
 export type UserRow = typeof schema.users.$inferSelect;
 export type AddressRow = typeof schema.addresses.$inferSelect;
 
-const CODE_TTL_MS = 10 * 60_000;
+export const CODE_TTL_MS = 10 * 60_000;
 const MAX_CODES_PER_WINDOW = 5;
 /** The most codes of one kind an email is ever sent per window, counting the ones past five (see `budgetSpent`). */
 const MAX_CODES_HARD = 2 * MAX_CODES_PER_WINDOW;
@@ -663,17 +665,25 @@ function signInWithIdentityTx(
     // First, so a second request with the same token waits here for this one: if this sign-in
     // commits, the other finds the token used; if it rolls back, the token is still unused.
     await useIdentityToken(tx, identity);
-    const [linked] = await tx
-      .select({ user: schema.users })
-      .from(schema.authIdentities)
-      .innerJoin(schema.users, eq(schema.users.id, schema.authIdentities.userId))
-      .where(and(eq(schema.authIdentities.provider, identity.provider), eq(schema.authIdentities.subject, identity.subject)));
-    let user = linked?.user;
+    const linkedUser = () =>
+      tx
+        .select({ userId: schema.authIdentities.userId })
+        .from(schema.authIdentities)
+        .where(and(eq(schema.authIdentities.provider, identity.provider), eq(schema.authIdentities.subject, identity.subject)));
+    let user: UserRow | undefined;
+    const [link] = await linkedUser();
+    if (link) {
+      // The account's row first, then the link again: ops moving the account to another email
+      // (accounts.ts) takes the row in the same order, removes the link and ends every session, so
+      // this either finishes before that (its session is ended too) or finds the link gone.
+      const [locked] = await tx.select().from(schema.users).where(eq(schema.users.id, link.userId)).for('no key update');
+      if ((await linkedUser()).length > 0) user = locked;
+    }
 
     if (!user) {
       if (!identity.email) throw new DomainError('VALIDATION', 'No email was shared. Try another option.');
       if (!identity.emailVerified) throw new DomainError('UNAUTHENTICATED', 'Verify that email with your provider first.');
-      [user] = await tx.select().from(schema.users).where(eq(schema.users.email, identity.email));
+      [user] = await tx.select().from(schema.users).where(eq(schema.users.email, identity.email)).for('no key update');
       // Joining an existing account needs a provider that actually controls the address.
       if (user && !identity.emailAuthoritative) {
         throw new DomainError('UNAUTHENTICATED', 'That email already has an account. Sign in the way you did before.');
@@ -804,9 +814,53 @@ export async function endAppleAccess(ctx: CoreContext, subject: string): Promise
 // Account deletion
 // ---------------------------------------------------------------------------
 
+/**
+ * Remove every way into the account: Apple and Google links, sessions, wallet-link codes, and what
+ * its email address was sent or invited to. Used when the account closes and when it moves to
+ * another address; call it with the user's row locked. Returns the encrypted Apple tokens to revoke
+ * at Apple once this has committed.
+ */
+export async function removeSignIns(tx: DbOrTx, user: Pick<UserRow, 'id' | 'email'>): Promise<string[]> {
+  const identities = await tx
+    .delete(schema.authIdentities)
+    .where(eq(schema.authIdentities.userId, user.id))
+    .returning({ provider: schema.authIdentities.provider, refreshTokenEnc: schema.authIdentities.refreshTokenEnc });
+  await tx.delete(schema.sessions).where(eq(schema.sessions.userId, user.id));
+  await tx.delete(schema.walletLinkRequests).where(eq(schema.walletLinkRequests.userId, user.id));
+  await tx.delete(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, user.email));
+  await tx.delete(schema.invites).where(eq(schema.invites.email, user.email));
+  const requests = await tx.select({ id: schema.auditLog.id }).from(schema.auditLog).where(and(openInviteRequest(), eq(schema.auditLog.entityId, user.email)));
+  for (const request of requests) {
+    await writeAudit(tx, { actor: { type: 'system', name: 'signup' }, action: 'invite.closed', entityType: 'invite_request', entityId: request.id.toString() });
+  }
+  return identities.flatMap((i) => (i.provider === 'apple' && i.refreshTokenEnc ? [i.refreshTokenEnc] : []));
+}
+
+/** Ops never close or move our own accounts: staff, or an address with its own way in (`reserved`: App Review's fixed code). Call it with the user's row locked. */
+export function assertPlayersAccount(user: Pick<UserRow, 'email' | 'role'>, reserved: string[]): void {
+  if (user.role === 'admin') throw new DomainError('FORBIDDEN', "This is a staff account: it can't be closed or moved. Nothing was done.");
+  if (reserved.map(normalizeEmail).includes(user.email)) throw new DomainError('FORBIDDEN', "This is App Review's account: it can't be closed or moved. Nothing was done.");
+}
+
+/** An operator closing an account at the player's request. */
+export interface OperatorClosing {
+  /** Addresses that are ours (`assertPlayersAccount`). */
+  reserved: string[];
+  /** Who, why, and the code of the dry run they checked. Left out, this is that dry run: every check, nothing saved or sent. */
+  confirmed?: { actor: Actor; reason: string; code: string };
+}
+
 export interface DeletedAccount {
+  /** It was closed before this call: nothing was done. */
+  alreadyClosed: boolean;
   forfeitedCents: bigint;
   forfeitedItems: number;
+  /** Of those, waiting to ship: canceled. */
+  shipmentsCanceled: number;
+  /** The address it had. */
+  email: string;
+  /** What an operator's real run must bring back from the dry run. */
+  code: string;
   /** Encrypted Apple refresh tokens to revoke at Apple once the deletion has committed. */
   appleRefreshTokens: string[];
 }
@@ -815,30 +869,29 @@ export interface DeletedAccount {
  * Close the account and remove sign-in and profile data. Keep the user ID for
  * financial and audit records. The balance and items must match the confirmation.
  */
-export async function deleteAccount(ctx: CoreContext, userId: string, expect: DeletionExpectation = {}): Promise<DeletedAccount> {
+export async function deleteAccount(
+  ctx: CoreContext,
+  userId: string,
+  expect: DeletionExpectation = {},
+  /** Default: the player closes it themselves. */
+  operator?: OperatorClosing,
+): Promise<DeletedAccount> {
   const now = ctx.now();
-  const { deleted, canceledShipments } = await inTransaction(ctx.db, async (tx) => {
-    const forfeited = await forfeitHoldings(tx, userId, now, expect);
+  const by = operator?.confirmed;
+  const dryRun = operator !== undefined && !by;
+  const { deleted, canceledShipments } = await inTransactionOrDryRun(ctx.db, dryRun, async (tx) => {
+    // Locks the user's row, and refuses an account blocked or on hold.
+    const forfeited = await forfeitHoldings(tx, userId, now, by ? { ...expect, code: by.code } : expect);
     const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
     if (!user) throw new DomainError('NOT_FOUND', 'Account not found');
-    if (user.deletedAt) return { deleted: { forfeitedCents: 0n, forfeitedItems: 0, appleRefreshTokens: [] }, canceledShipments: [] };
-
-    const identities = await tx
-      .delete(schema.authIdentities)
-      .where(eq(schema.authIdentities.userId, userId))
-      .returning({ provider: schema.authIdentities.provider, refreshTokenEnc: schema.authIdentities.refreshTokenEnc });
+    if (operator) assertPlayersAccount(user, operator.reserved);
+    const given = { forfeitedCents: forfeited.cents, forfeitedItems: forfeited.items, shipmentsCanceled: forfeited.shipmentsCanceled, email: user.email, code: forfeited.code };
+    if (user.deletedAt) return { deleted: { alreadyClosed: true, ...given, appleRefreshTokens: [] }, canceledShipments: [] };
+    const appleRefreshTokens = await removeSignIns(tx, user);
     await tx.delete(schema.addresses).where(eq(schema.addresses.userId, userId));
-    await tx.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
     // A wallet linked to a deleted account must not keep claiming transfers (and can link elsewhere).
     await tx.delete(schema.linkedWallets).where(eq(schema.linkedWallets.userId, userId));
-    await tx.delete(schema.walletLinkRequests).where(eq(schema.walletLinkRequests.userId, userId));
     await tx.delete(schema.wantedProducts).where(eq(schema.wantedProducts.userId, userId));
-    await tx.delete(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, user.email));
-    await tx.delete(schema.invites).where(eq(schema.invites.email, user.email));
-    const requests = await tx.select({ id: schema.auditLog.id }).from(schema.auditLog).where(and(openInviteRequest(), eq(schema.auditLog.entityId, user.email)));
-    for (const request of requests) {
-      await writeAudit(tx, { actor: { type: 'system', name: 'signup' }, action: 'invite.closed', entityType: 'invite_request', entityId: request.id.toString() });
-    }
     await tx
       .update(schema.users)
       .set({
@@ -857,21 +910,19 @@ export async function deleteAccount(ctx: CoreContext, userId: string, expect: De
       .where(eq(schema.users.id, userId));
     await clearClosedAccountDetails(tx, userId);
     await writeAudit(tx, {
-      actor: { type: 'user', userId },
+      actor: by?.actor ?? { type: 'user', userId },
       action: 'account.deleted',
       entityType: 'user',
       entityId: userId,
+      reason: by?.reason,
       after: { forfeitedCents: forfeited.cents, forfeitedItems: forfeited.items },
     });
     return {
-      deleted: {
-        forfeitedCents: forfeited.cents,
-        forfeitedItems: forfeited.items,
-        appleRefreshTokens: identities.flatMap((i) => (i.provider === 'apple' && i.refreshTokenEnc ? [i.refreshTokenEnc] : [])),
-      },
+      deleted: { alreadyClosed: false, ...given, appleRefreshTokens },
       canceledShipments: forfeited.canceledShipments,
     };
   });
+  if (dryRun) return deleted;
   // The team may already have bought or packed the bottle: a canceled shipment is never silent.
   for (const s of canceledShipments) {
     await ctx.alerts.send({

@@ -204,8 +204,9 @@ uploaded with `tools/images/upload.sh`.
 Whop is the only processor (settings: the [runbook](docs/runbook.md#4-money)). `PAYMENTS_PROVIDER=fake`
 settles deposits instantly; `none` closes them; `whop` makes a Whop checkout per deposit
 (`apps/api/src/whop.ts`): the web embeds it (`WhopCheckout.tsx`), iOS opens the hosted page in a web
-view (`HostedCheckout.swift`), and only Whop's signed `payment.succeeded` webhook
-(`POST /webhooks/whop`, `apps/api/src/whop-webhook.ts`) credits it, once, on the pre-tax subtotal.
+view (`HostedCheckout.swift`), and Whop's signed `payment.succeeded` webhook
+(`POST /webhooks/whop`, `apps/api/src/whop-webhook.ts`) normally credits the pre-tax subtotal, once. The deposit watch and
+`ops deposit:credit` can recover a missed credit; these recovery paths are **not proven live**.
 Refunds and disputes take the money back out. Deposits are $10 to $2,500. Needs `WHOP_API_KEY`,
 `WHOP_ACCOUNT_ID` and `WHOP_WEBHOOK_SECRET` (`WHOP_ENV=sandbox` against sandbox.whop.com).
 
@@ -231,13 +232,14 @@ No Swift package resolution is tracked. CI doesn't run the native tests. Run the
 mock API (`RIP_API_MODE=mock`). See [Demo.swift](apps/ios/Rip/App/Demo.swift) for Debug
 launch options. Beta connects to production.
 
-To upload a TestFlight build, bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then:
+Only if the iOS work resumes: to upload a TestFlight build, bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then:
 
 ```sh
 cd apps/ios && xcodegen generate
+archive="build/Wildcard-Beta-$(awk '/CURRENT_PROJECT_VERSION:/ {print $2; exit}' project.yml).xcarchive"
 xcodebuild -project Rip.xcodeproj -scheme Rip -configuration Beta -destination 'generic/platform=iOS' \
-  -derivedDataPath build-archive -archivePath build/Wildcard-Beta-<n>.xcarchive -allowProvisioningUpdates archive
-xcodebuild -exportArchive -archivePath build/Wildcard-Beta-<n>.xcarchive -exportPath build/export \
+  -derivedDataPath build-archive -archivePath "$archive" -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath "$archive" -exportPath build/export \
   -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates
 ```
 

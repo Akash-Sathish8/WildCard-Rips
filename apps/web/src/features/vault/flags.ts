@@ -1,6 +1,5 @@
 /**
- * Switches for parts of the opening that need a product (and legal) decision before they're on
- * for everyone. Read at build time from Vite env:
+ * Feature switches for the vault opening. Read at build time from Vite env:
  *
  *   VITE_VAULT_LIGHT=0    the vault opens by itself, as before First Light (by hand by default)
  *   VITE_VAULT_SECOND=0   turn off the legendary second vault (on by default)

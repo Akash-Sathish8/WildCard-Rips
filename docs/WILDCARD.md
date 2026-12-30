@@ -30,8 +30,8 @@ a retailer. After the reveal the player can:
 ### Categories and packs
 
 Categories are plug-ins (`packages/categories/*`, registered in `apps/api/src/registry.ts`). Each
-category has four tiers: Deuce, Jack, King, Ace. The catalogs hold 28 packs in 6 categories; `GET /packs`
-is what is on sale now.
+category has four tiers: Deuce, Jack, King, Ace. The six rippable categories have 28 regular packs.
+`GET /packs` shows what is available to the caller.
 
 | Category | Shelf | Deuce | Jack | King | Ace |
 |---|---|---|---|---|---|
@@ -71,8 +71,7 @@ in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances F
   the Mac reads price and stock for Tech, Golf, LEGO, Makeup and Wallets from Target, PGA TOUR
   Superstore, Ulta, Sephora, Nordstrom, Ekster, LEGO and Apple, then `ops reprice` applies it. A sold-out item stays
   in its packs; a win of it sends `SOLD_OUT_WIN`. Check dates in `ops launch`. The morning job flags missed stores with `store_check_stale`.
-- **Fragrances** are not in the store check: FragranceNet blocks automated reads. Their prices come
-  from `docs/catalog-prices.csv` ([refresh](fragrance-prices.md)).
+- **Fragrances** use a [separate price refresh](fragrance-prices.md).
 - **Sold out when won or at ship time:** buy it from another store by hand (`SOLD_OUT_WIN`). If it can't be had anywhere,
   `ops ship:cancel` then `ops pull:buyout` pays 100% of its value at the reveal (runbook 5.2).
 
@@ -96,12 +95,14 @@ in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances F
 
 ### Sell-back
 
+- A sale across the 24-hour boundary is **not proven live**.
 - Offer = value at the reveal × a rate that decays: **100% for 2 minutes, 90% for the next 24 hours, 80%
   after** (`packages/core/src/buyback/policy.ts`, every category). Offers may only go down.
 - Proceeds go to the balance and count as played, so they can be withdrawn.
 
 ### Shipping
 
+- A shipment from order to delivery is **not proven live**.
 - $9.99 on every shipment from the balance, whatever the item is worth (`SHIPPING_FEE_CENTS`).
 - Fragrance ships by ground only: Alaska, Hawaii and US territories are refused (`AIR_ONLY_REGIONS`).
 - Fulfilment is by hand. Each request emails ops the item, its store, item number and link
@@ -112,8 +113,8 @@ in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances F
 
 - **Ways in:** email with a password and a 6-digit emailed code; Google (web popup or redirect, iOS
   client); Sign in with Apple (iOS natively, web through Services ID `com.ripwildcard.web`).
-- **Limits:** 5 tries per code, 5 codes per 15 minutes per email.
-  Password reset: an 8-digit code.
+- **Limits:** each code allows five tries. Sign-in and reset have separate sending limits, and each network has its own.
+  See [Email and password](api-contract.md#email-and-password).
 - **Sessions:** web uses an httpOnly `__Host-rip_session` cookie (30 days); cookie writes must carry
   an allowed `Origin`. iOS uses Bearer tokens.
 - **Browse first:** shelves, pack pages and odds need no account (`GET /categories`, `/packs`,
@@ -162,13 +163,17 @@ Code: `apps/api/src/whop.ts`,
    `/wallet/deposits/:id/apple-pay`). iOS opens Whop's hosted page in a web view.
 3. Sales tax is on top: the player pays the amount plus their state's tax and is credited the amount
    (`override_tax_type: 'exclusive'`).
-4. Only Whop's signed `payment.succeeded` webhook (`POST /webhooks/whop`) credits, once.
+4. Whop's signed `payment.succeeded` webhook (`POST /webhooks/whop`) normally credits the pre-tax subtotal, once.
 5. If the webhook never comes, the 5-minute tick credits it from Whop's payment list after 10 minutes
-   and alerts `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (`deposit-watch.ts`). A second payment for one deposit
+   and alerts `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (`deposit-watch.ts`); `ops deposit:credit` does it by hand.
+   Both are **not proven live**. A second payment for one deposit
    is refunded (`DEPOSIT_PAID_TWICE`).
-6. Add funds starts at $100 preselected (decision 2026-12-16).
+6. Add funds defaults to $100. Pack and shipping screens can suggest a different amount.
+7. Refunds and disputes are **not proven live**.
 
 ### Withdrawals
+
+Returned payouts, withdrawals after clearing and the others unchecked in [gaps.md](gaps.md) are **not proven live**.
 
 1. `GET /wallet/withdrawals/quote` shows Whop's fee first (about $2.50 + 1%, paid by the player).
    `POST /wallet/withdrawals` then sends at once, after the checks: ID check, play-through, clearing,
@@ -182,7 +187,7 @@ Code: `apps/api/src/whop.ts`,
      own Whop sub-account. Each withdrawal is a transfer to the sub-account, then a payout from it.
      Whop refuses metadata on those payouts, so the withdrawal is named in the notes.
 4. Payouts are paid only from settled money in Whop's balance. With too little, the withdrawal waits
-   ("Payout in progress") and retries every tick. Keep a float in Whop.
+   ("Waiting to send") and retries every tick. Keep a float in Whop.
 5. `payout-watch.ts` follows each payout to the bank: `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`,
    `WITHDRAWAL_RETURNED` (money back in the balance), `WITHDRAWALS_LATE` (past Whop's window).
    `WITHDRAWALS_NOT_PAID` tells ops when one is unpaid after 30 minutes, then every 6 hours.
@@ -213,9 +218,9 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 | `apps/ios` | SwiftUI, iOS 18+, Swift 6, XcodeGen; Metal shaders for the vault opening |
 | `packages/core` | Ledger, packs and odds, fairness, sell-back, compliance, payments, shipping. No category code |
 | `packages/fairness` | Draw steps and the WebCrypto verifier |
-| `packages/db` | Drizzle schema, SQL migrations `0000`-`0017`, ledger guards in SQL, the runtime |
+| `packages/db` | Drizzle schema, SQL migrations `0000`-`0018`, ledger guards in SQL, the runtime |
 | `packages/categories/*` | `fragrances`, `makeup`, `bags` (Bags and Wallets), `retail` (Tech, Golf, LEGO), `gold`, `_template` |
-| `tools/` | `deploy/`, `launch/`, `stock-check/`, `catalog/`, `images/`, `new-category.mjs` |
+| `tools/` | `deploy/`, `stock-check/`, `catalog/`, `images/`, `new-category.mjs` |
 
 ### Money rules
 
@@ -230,7 +235,7 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
   (`standard-3`: 2 vCPU, 8 GiB) behind a Durable Object. One instance. A 5-minute cron calls
   `/internal/jobs/tick` (payouts, deposit and payout watches, shipments, the daily ledger check,
   maintenance, pricing). The Worker sets IP and location from Cloudflare, adds `ORIGIN_SECRET`, limits per IP
-  (sign-in email 30/min, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), keeps the
+  (sign-in email, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), keeps the
   signed-out catalog at the edge (`x-edge-cache`: fresh for 10 seconds, then served while it refreshes for up to
   10 minutes, and for up to an hour if the API fails), and answers a signed-out `/me` itself. A container
   whose Node stops answering is restarted. KV `MODE` (`open`, `readonly`, `closed`, `frozen`) pauses
@@ -280,8 +285,8 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 from `~/.config/wildcard/prod.env`; it runs inside the API (`POST /ops/run`) and is audited.
 
 - Money: `launch`, `stats`, `deposit:check|credit|restore|reverse`, `dispute:round-back`, `wd:list|check|send|pay|reject|return|returned|reclaim`, `user:collect`
-- Players: `user:hold|release|block|unblock|identity|kyc|kyc-sync|rename|clear-username|role`, `reports`
-- Shipping: `ship:list|mark|delivered|cancel`, `pull:buyout`
+- Players: `user:hold|release|block|unblock|identity|kyc|kyc-sync|rename|clear-username|role|close|move-email`, `reports`
+- Shipping: `ship:list|mark|delivered|cancel|credit|replaced`, `pull:buyout`
 - Packs and prices: `pack:pause|activate|price|ev`, `price:override`, `reprice`, `rebalance`,
   `pool:remove`, `pools:restore`, `catalog:stock|restock|prune|check|link|photos|titles|facts`
 - Switches: `flag:list|set|user` (US rows win: use `deposits US off`, not `'*' off`; runbook section 0)
@@ -291,7 +296,7 @@ from `~/.config/wildcard/prod.env`; it runs inside the API (`POST /ops/run`) and
 
 ## 6. Live checks
 
-Paths still to be checked with real money are listed in [gaps.md](gaps.md).
+Money paths still unchecked in [gaps.md](gaps.md) are **not proven live**.
 
 ---
 

@@ -4,7 +4,7 @@
 
 FragranceNet's CDN serves a transparent, bottle-only PNG per size variant
 (images/photos/bottle/900x900/<sku>.png), so no cutout pass is needed: trim the empty
-margin, scale to 640 px tall, and write WebP. Unlicensed placeholders; the folder is
+margin, scale to 640 px tall, and write WebP. Development placeholders; the folder is
 gitignored and excluded from Release builds. Items whose image is missing keep the
 drawn bottle.
 

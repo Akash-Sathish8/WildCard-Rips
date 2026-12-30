@@ -18,6 +18,7 @@ import { Motion } from '../vault/curves';
 import { BrandHero } from './BrandHero';
 import { takeOutcome } from './google';
 import { clearCodeStep, readCodeStep, saveCodeStep } from './codeStep';
+import { refusedInApp } from './refused';
 import { GoogleButton } from './GoogleButton';
 import { AppleButton, type AppleCredential } from './AppleButton';
 import { APPLE_SERVICES_ID } from './apple';
@@ -75,7 +76,7 @@ const DevLogin = {
 /** Stagger index for the entrance (Motion.entrance's `index`). */
 const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
+const messageOf = (e: unknown) => refusedInApp(e, IN_APP) ?? (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 /** Sheet titles by what the visitor was doing when it asked. */
 const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', verify: 'Sign in to verify', account: 'Sign in' } as const;

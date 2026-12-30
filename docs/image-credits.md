@@ -22,5 +22,5 @@ excluded from Release builds.
 
 Harvested catalog items (`"source": "fragrancenet"` in the catalog) use the bottle-only image for
 their size variant (`tools/dev-images/fragrancenet.py`, keyed by `sku`). The "photo coming soon"
-graphic is detected and dropped. A size with no photo borrows a sibling size's photo of the same
-line, or falls back to the drawn bottle.
+graphic is detected and dropped. If the bottle image is missing, the script tries
+the main product photo for the same SKU. Otherwise the app uses the drawn bottle.

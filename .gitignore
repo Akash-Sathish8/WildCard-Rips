@@ -13,7 +13,7 @@ apps/ios/build/
 apps/ios/build-archive/
 apps/ios/qa/
 apps/ios/*.xcodeproj
-# Unlicensed retailer product photos: dev placeholders only, never committed or shipped
+# Development placeholder photos: never committed
 apps/ios/Rip/Resources/BottlesDev/
 
 # FragranceNet harvest (retailer listing data) used to rebuild docs/fragrance-catalog.json; local only
@@ -22,7 +22,7 @@ tools/catalog/data/
 # Promo takes, working files and finished cuts (tools/promo): large, and rebuilt from the app.
 tools/promo/out/
 
-# Marketing site: raw captures, and dev-photo screenshots/video (unlicensed bottles, local preview only)
+# Marketing site: raw captures, and dev-photo screenshots/video (local preview only)
 # Local secrets for `wrangler pages dev` (ADMIN_PASSWORD)
 .wrangler/
 

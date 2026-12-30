@@ -475,6 +475,33 @@ button.ig-row:active:not(:disabled) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* Where a withdrawal is and what to do, over its facts. */
+.tx-next {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding-bottom: 16px;
+  text-align: center;
+}
+.tx-next p {
+  margin: 0;
+  text-wrap: balance;
+}
+.tx-next + .tx-detail-facts {
+  margin-bottom: 16px;
+}
+.tx-next .btn {
+  margin-top: 12px;
+}
+.tx-support {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .tx-proof {
   margin-top: 12px;
 }

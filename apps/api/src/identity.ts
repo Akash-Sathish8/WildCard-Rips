@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, timingSafeEqual } from 'node:crypto';
 import { SignJWT, createRemoteJWKSet, customFetch, importPKCS8, jwtVerify, type JWK, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { DomainError } from '@rip/core';
+import type { Env } from './env';
 
 /** A Sign in with Apple / Google account, after its ID token has been checked. */
 export interface VerifiedIdentity {
@@ -279,6 +280,13 @@ export interface AppleTokenOptions {
 
 const APPLE_TOKEN_URL = 'https://appleid.apple.com/auth/token';
 const APPLE_REVOKE_URL = 'https://appleid.apple.com/auth/revoke';
+
+/** The client this process's Sign in with Apple key makes, or null without one. */
+export function appleTokensFromEnv(env: Pick<Env, 'APPLE_TEAM_ID' | 'APPLE_KEY_ID' | 'APPLE_PRIVATE_KEY' | 'APPLE_BUNDLE_ID'>): AppleTokenClient | null {
+  return env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
+    ? appleTokenClient({ clientId: env.APPLE_BUNDLE_ID, teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_KEY_ID, privateKey: env.APPLE_PRIVATE_KEY })
+    : null;
+}
 
 export function appleTokenClient(opts: AppleTokenOptions): AppleTokenClient {
   const doFetch = opts.fetch ?? fetch;

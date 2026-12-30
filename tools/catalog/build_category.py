@@ -14,11 +14,11 @@ harvested at human pace through a signed-in Chrome from the retailers' own listi
 
 Every product is a new, full-price item from an authorized retailer (sale, outlet and
 pre-owned listings were left out at harvest). Shown value = the retailer's price rounded up
-to the dollar; cost = the same (dropshipped at retail).
+to the dollar; cost = the same.
 
 Photos: each product's retailer image is downloaded once (cache in tools/catalog/data/img/),
 lifted with tools/cutout (Apple Vision), trimmed and saved as
-apps/ios/Rip/Resources/BottlesDev/<key>.webp (UNLICENSED dev placeholders, like the bottles).
+apps/ios/Rip/Resources/BottlesDev/<key>.webp (development placeholders, like the bottles).
 Its aspect (width/height) and main colour go into the catalog, so frames fit the item and
 the stage light matches it. Then: python3 tools/images/manifest.py && tools/images/upload.sh.
 

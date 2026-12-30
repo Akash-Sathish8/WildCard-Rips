@@ -1,27 +1,41 @@
 # Live checks still to record
 
-CLAUDE.md, money rule 5: a money path stays on this list until real money has gone through it in
-production and the provider's own record (id and status) was checked. Add a line when a new money path
-ships and tick it when it is proven. Keep each line to the path's name.
+Unchecked money paths are **not proven live**. Tick one only after real money has gone through it in production and
+someone has checked the provider's own record, its id and status (CLAUDE.md, money rule 5). Keep the evidence private.
+Add a line when a new money path ships. A tick says it worked once: after a change to that path, check it again.
 
 ## Deposits
 
-- [x] Card, Apple Pay on the web
+- [x] Card, on the web
+- [x] Apple Pay, on the web
+- [ ] Google Pay, on the current web flow
 - [ ] Apple Pay in the iOS app
 - [ ] Deposits from inside the Instagram and TikTok browsers
-- [ ] A deposit credited by the deposit watch
-- [ ] Clearing dates
-- [ ] Full and partial refunds
-- [ ] Disputes, and one that is won
 - [ ] First payment with the details step
+- [ ] A payment whose answer from Whop was unclear (a timeout or an error after it was taken)
+- [ ] A deposit credited by the deposit watch, without its webhook
+- [ ] Clearing dates
+
+## Refunds and disputes
+
+- [ ] A full refund and a partial one
+- [ ] A partial refund of a taxed payment
+- [ ] A payment refunded in part before its credit
+- [ ] A dispute, and one that is won
+- [ ] A dispute listed in whole dollars
+- [ ] A refund or dispute whose webhook never came
 
 ## Withdrawals
 
 - [x] Bank typed in the app: arrived
 - [x] Bank linked with Plaid
-- [ ] Returned payouts
+- [ ] A withdrawal once its deposit has cleared
 - [ ] A withdrawal that waits for funds
+- [ ] A payout whose answer from Whop was unclear
+- [ ] A returned payout
+- [ ] A payout the bank sends back late, without a webhook
 - [ ] A replaced bank's wait
+- [ ] The state, fee and net amount shown in Activity, against Whop's record
 
 ## Everything else
 
@@ -29,5 +43,7 @@ ships and tick it when it is proven. Keep each line to the path's name.
 - [ ] The hosted ID check end to end
 - [ ] Account deletion with a small balance
 - [ ] Sell-back across the 24-hour boundary
-- [ ] The ops commands `deposit:credit`, `deposit:restore`, `wd:reclaim`, `pull:buyout`, and the payouts switch
+- [ ] The ops commands `deposit:credit`, `deposit:restore`, `dispute:round-back`, `wd:reclaim`, `pull:buyout`, and the payouts switch
+- [ ] `ship:credit`: the balance, the two wallet rows, the email and `ops db:verify`; then a withdrawal of that money
+- [ ] `user:close` and `user:move-email` on a real account
 - [ ] The want list, signed in

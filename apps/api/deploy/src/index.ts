@@ -21,7 +21,7 @@ import { plainMime } from './mail';
 import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from './edge-cache';
 import { EdgeCounts } from './edge-counts';
 import { tick } from './tick';
-import { type LimitKind, limitKindFor, routedPath } from './limits';
+import { type LimitKind, limitKey, limitKindFor, refusal, routedPath } from './limits';
 import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
 import { answersHealth, hungStep } from './hung';
 import { instanceType, PASSTHROUGH } from './passthrough';
@@ -229,7 +229,8 @@ const edgeCounts = new EdgeCounts();
 
 function tooMany(request: Request, env: Env, kind: LimitKind): Response {
   edgeCounts.rateLimited(kind, Date.now());
-  return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers: errorHeaders(request, env, 30) });
+  const { message, retryAfterSeconds, details } = refusal(kind);
+  return Response.json({ error: { code: 'RATE_LIMITED', message, details } }, { status: 429, headers: errorHeaders(request, env, retryAfterSeconds) });
 }
 
 // Signed-out catalog answers are the same for every visitor from one region: shared (edge-cache.ts).
@@ -279,10 +280,10 @@ export default {
     // The decoded path, as the API routes it (/auth/email/%73tart is /auth/email/start).
     const kind = limitKindFor(path, request.method);
     const limiter = limiterFor(kind, env);
-    const ip = request.headers.get('cf-connecting-ip');
-    if (limiter && kind && ip) {
+    const key = limitKey(request.headers);
+    if (limiter && kind && key) {
       // A failing limiter never blocks players.
-      const { success } = await limiter.limit({ key: ip }).catch(() => ({ success: true }));
+      const { success } = await limiter.limit({ key }).catch(() => ({ success: true }));
       if (!success) return tooMany(request, env, kind);
     }
     // A visitor with no session: the 401 from here, so the shop opens without the API (signed-out.ts).

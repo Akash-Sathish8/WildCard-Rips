@@ -123,10 +123,10 @@ export async function deposit(user: TestUser, dollars: number): Promise<void> {
 }
 
 /** Buy a pack (by slug) and leave the pull in the collection. */
-export async function ripPack(user: TestUser, slug: string): Promise<{ title: string }> {
+export async function ripPack(user: TestUser, slug: string): Promise<{ name: string }> {
   const { packs } = await apiCall<{ packs: { id: string; slug: string; priceCents: string }[] }>(user, 'GET', '/packs');
   const pack = packs.find((p) => p.slug === slug);
   if (!pack) throw new Error(`no pack ${slug}`);
-  const res = await apiCall<{ pull: { item: { title: string } } }>(user, 'POST', `/packs/${pack.id}/purchase`, { expectedPriceCents: pack.priceCents }, true);
-  return { title: res.pull.item.title };
+  const res = await apiCall<{ pull: { item: { display: { fullLabel: string } } } }>(user, 'POST', `/packs/${pack.id}/purchase`, { expectedPriceCents: pack.priceCents }, true);
+  return { name: res.pull.item.display.fullLabel };
 }

@@ -19,7 +19,8 @@ Give each creator one short name and use it everywhere:
 - The first creator's link a person opens is the one that counts, for as long as their browser keeps it. A later link doesn't change it.
 - It survives moving around the site, coming back later, and Open in Safari or Chrome from Instagram and TikTok.
 - It is saved once, when the account is made. Someone who already has an account is never counted.
-- `ops launch` lists sign-ups, first deposits and rips per creator. Demo and staff accounts are left out.
+- `ops launch` shows the top 20 creators by sign-ups, with first deposits and rips; `ops launch --json` has them all. Demo and staff
+  accounts are left out unless you add `--with-demo`.
 
 **Not counted:** someone who opens the link and later types ripwildcard.com on another phone or browser, or signs up in the iPhone app.
 Safari may also forget it after 7 days without a visit. So the numbers run a little low.

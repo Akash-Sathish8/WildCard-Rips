@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Switches for parts of the opening that need a product (and legal) decision before they're on
-/// for everyone (VaultFlags in apps/web/src/features/vault/flags.ts).
+/// Feature switches for the vault opening (VaultFlags in apps/web/src/features/vault/flags.ts).
 ///
 /// - secondVault: legendary pulls open a second, inner vault after the tier light has already
 ///   climbed to legendary. Celebration of an outcome the user can already see. On.

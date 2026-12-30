@@ -22,6 +22,8 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 - [ ] Upload the 18 new Apple photos, 3D skins and the redrawn stills, deploy, then restock one pack first.
 - [ ] Golf values: 80 golf products sell below our value today (we use the regular price). Decide whether a
   long markdown should lower the value. The Elyte driver is $620 here and $299.98 at the store.
+- [ ] Golf Jack's Callaway Chase stand bag is valued $180, but the store hides its price until it is in the cart:
+  check the real one by hand.
 - [ ] `tech-apple-iphone-17` is valued $899; Apple's unlocked 256GB price is $929.
 - [ ] $100 makeup, $15 fragrances, LEGO, wallets, Golf Jack and Ace: no change. They need Sephora, FragranceNet
   and Nordstrom prices (they refuse automated reads), or 3D models of new products.

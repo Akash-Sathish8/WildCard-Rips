@@ -1,3 +1,4 @@
+/* global document */
 // node gen2.mjs urls.txt out.jsonl : rendered product page; JSON-LD offer, strike-through / list prices, stock, seen text
 import { chromium } from '../../../node_modules/.pnpm/playwright-core@1.65.0/node_modules/playwright-core/index.mjs';
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ for (const url of urls) {
     await p.waitForTimeout(5500);
     const r = await p.evaluate(() => {
       const lds = [];
-      document.querySelectorAll('script[type="application/ld+json"]').forEach(s => { try { const j = JSON.parse(s.textContent); (Array.isArray(j) ? j : j['@graph'] || [j]).forEach(x => lds.push(x)); } catch {} });
+      document.querySelectorAll('script[type="application/ld+json"]').forEach(s => { try { const j = JSON.parse(s.textContent); (Array.isArray(j) ? j : j['@graph'] || [j]).forEach(x => lds.push(x)); } catch { /* not on this page */ } });
       const prod = lds.find(x => [].concat(x['@type']).some(k => k === 'Product' || k === 'ProductGroup'));
       let o = prod?.offers; if (Array.isArray(o)) o = o[0]; if (o?.offers) o = [].concat(o.offers)[0];
       const spec = [].concat(o?.priceSpecification || []).map(s => `${s.priceType || ''}:${s.price}`).join(' ');

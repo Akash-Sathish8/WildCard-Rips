@@ -1,3 +1,4 @@
+/* global document */
 // node dims.mjs urls.txt out.jsonl : rendered product page; description, dimension/size text and color words for the model spec sheet
 import { chromium } from '../../../node_modules/.pnpm/playwright-core@1.65.0/node_modules/playwright-core/index.mjs';
 import fs from 'node:fs';
@@ -14,15 +15,15 @@ for (const url of urls) {
     await p.waitForTimeout(4500);
     for (const label of ['Specifications', 'Specs', 'Details', 'Product Details', 'Specs & Details', 'Tech Specs', 'Product Information', 'Description']) {
       const el = p.getByText(label, { exact: true }).first();
-      try { if (await el.isVisible({ timeout: 300 })) { await el.click({ timeout: 1000 }); await p.waitForTimeout(500); } } catch {}
+      try { if (await el.isVisible({ timeout: 300 })) { await el.click({ timeout: 1000 }); await p.waitForTimeout(500); } } catch { /* not on this page */ }
     }
     const r = await p.evaluate(() => {
       let desc = '';
-      document.querySelectorAll('script[type="application/ld+json"]').forEach(s => { try { const j = JSON.parse(s.textContent); for (const x of (Array.isArray(j) ? j : j['@graph'] || [j])) if (!desc && x.description) desc = String(x.description); } catch {} });
+      document.querySelectorAll('script[type="application/ld+json"]').forEach(s => { try { const j = JSON.parse(s.textContent); for (const x of (Array.isArray(j) ? j : j['@graph'] || [j])) if (!desc && x.description) desc = String(x.description); } catch { /* not on this page */ } });
       desc = desc || document.querySelector('meta[name="description"]')?.content || '';
       const t = document.body.innerText.replace(/[ \t]+/g, ' ');
       const lines = t.split('\n').map(s => s.trim()).filter(Boolean);
-      const dimRe = /(dimension|size|height|width|depth|length|tall|measures|diameter|\d+(\.\d+)?\s?(\"|”|in\b|inch|inches|cm\b|mm\b)|\d+(\.\d+)?\s?x\s?\d)/i;
+      const dimRe = /(dimension|size|height|width|depth|length|tall|measures|diameter|\d+(\.\d+)?\s?("|”|in\b|inch|inches|cm\b|mm\b)|\d+(\.\d+)?\s?x\s?\d)/i;
       const dims = [];
       lines.forEach((l, i) => { if (dimRe.test(l) && l.length < 220 && !/\$\d/.test(l)) dims.push(lines[i - 1] && lines[i - 1].length < 40 && !dimRe.test(lines[i - 1]) ? `${lines[i - 1]}: ${l}` : l); });
       const colorRe = /\b(black|white|red|blue|green|yellow|pink|purple|orange|gray|grey|silver|gold|brown|beige|cream|teal|navy|lavender|mint|neon|pastel|turquoise|clear|translucent|glow)\b/gi;

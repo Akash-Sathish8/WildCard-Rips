@@ -1,3 +1,4 @@
+/* global document */
 import { chromium } from '../../../node_modules/.pnpm/playwright-core@1.65.0/node_modules/playwright-core/index.mjs';
 import fs from 'node:fs';
 const urls = process.argv.slice(2);

@@ -1,3 +1,4 @@
+/* global document */
 // node gs3.mjs urls.txt out.jsonl : GameStop rendered page, New condition evidence from the condition cards
 import { chromium } from '../../../node_modules/.pnpm/playwright-core@1.65.0/node_modules/playwright-core/index.mjs';
 import fs from 'node:fs';

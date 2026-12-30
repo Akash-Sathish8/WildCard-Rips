@@ -1,3 +1,4 @@
+/* global document */
 // node links.mjs pattern url... : print unique anchor hrefs matching pattern (rendered, scrolled)
 import { chromium } from '../../../node_modules/.pnpm/playwright-core@1.65.0/node_modules/playwright-core/index.mjs';
 const [pat, ...urls] = process.argv.slice(2); const re = new RegExp(pat);

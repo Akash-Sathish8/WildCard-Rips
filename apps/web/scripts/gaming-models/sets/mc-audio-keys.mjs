@@ -1007,3 +1007,5 @@ export default id([
   [695254, a6()], [695255, a8()], [695258, t669()], [700395, solocast()], [675513, seiren()],
   [686972, waveStand()], [663690, nexigo()], [668646, neewer()], [686973, neo()], [659328, gk30()], [690144, aura()],
 ]);
+
+export { crown, cushion, ear, g321, HEAD, lead, moves, OUT, oval, over, swing };

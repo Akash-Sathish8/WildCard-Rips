@@ -89,10 +89,9 @@ describe('Pay and rip across the hosted checkout', () => {
     expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
   });
 
-  it('back from the checkout as someone else: no payment to come back from', () => {
+  it('a payment on its way through the checkout says whose it is', () => {
     savePendingDeposit({ depositId: 'dep-1', resumeTo: '/wallet', userId: 'u1' });
-    expect(readPendingDeposit('u2')).toBeNull();
-    expect(readPendingDeposit('u1')).toEqual({ depositId: 'dep-1', resumeTo: '/wallet' });
+    expect(readPendingDeposit()).toEqual({ depositId: 'dep-1', resumeTo: '/wallet', userId: 'u1' });
   });
 });
 
@@ -160,11 +159,31 @@ describe('a deposit in flight across a reload', () => {
     expect(readDepositInFlight('u1', now)).toBeNull();
   });
 
+  it('two players on one device: each keeps their own, whoever paid last', () => {
+    saveDepositInFlight({ depositId: 'dep-a', userId: 'u1', since: now });
+    saveDepositInFlight({ depositId: 'dep-b', userId: 'u2', since: now + 1_000 });
+    expect(readDepositInFlight('u1', now + 2_000)?.depositId).toBe('dep-a');
+    expect(readDepositInFlight('u2', now + 2_000)?.depositId).toBe('dep-b');
+    // Where a page from before looks: the first one's, until it's done.
+    expect(JSON.parse(store.get('wallet.depositInFlight')!)).toMatchObject({ depositId: 'dep-a', userId: 'u1' });
+    clearDepositInFlight('dep-b', 'u2', now + 2_000);
+    expect(readDepositInFlight('u1', now + 2_000)?.depositId).toBe('dep-a');
+    clearDepositInFlight('dep-a', 'u1', now + 2_000);
+    expect(store.size).toBe(0);
+  });
+
+  it('one kept by a page from before is found', () => {
+    store.set('wallet.depositInFlight', JSON.stringify({ depositId: 'dep-1', userId: 'u1', since: now }));
+    expect(readDepositInFlight('u1', now)?.depositId).toBe('dep-1');
+    clearDepositInFlight('dep-1', 'u1', now);
+    expect(store.size).toBe(0);
+  });
+
   it('clearing one deposit leaves a newer one alone', () => {
     saveDepositInFlight({ depositId: 'dep-2', userId: 'u1', since: now });
-    clearDepositInFlight('dep-1');
+    clearDepositInFlight('dep-1', 'u1', now);
     expect(readDepositInFlight('u1', now)?.depositId).toBe('dep-2');
-    clearDepositInFlight('dep-2');
+    clearDepositInFlight('dep-2', 'u1', now);
     expect(readDepositInFlight('u1', now)).toBeNull();
   });
 });

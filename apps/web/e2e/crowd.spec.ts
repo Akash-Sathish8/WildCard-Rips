@@ -7,7 +7,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { API_PORT } from './env';
 import { apiCall, createSession, createUser, deposit, revokeSession, ripPack, signIn, sql, type TestUser } from './support/backend';
-import { hear, skipOpening } from './support/ui';
+import { hear, skipOpening, taken } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
@@ -285,15 +285,6 @@ test.describe('the answer is lost everywhere else', () => {
   });
 });
 
-/** Someone else has the page now: it says so, and nothing the first one opened is left. */
-async function taken(page: Page, says = 'Another account is signed in now. Sign back in to carry on.') {
-  const said = page.getByRole('alertdialog', { name: 'Account changed' });
-  await expect(said).toContainText(says);
-  await expect(stageOf(page)).toHaveCount(0);
-  await said.getByRole('button', { name: 'OK' }).click();
-  await expect(said).toHaveCount(0);
-}
-
 /** The opening's code, on its way until the returned call. */
 async function holdStage(page: Page): Promise<() => void> {
   let arrive = () => {};
@@ -492,6 +483,7 @@ test.describe('someone else signs in meanwhile', () => {
     await hear(page);
     arrive();
     await taken(page);
+    await expect(stageOf(page)).toHaveCount(0);
     await page.waitForTimeout(1_500);
     expect([pulls(a), pulls(b)]).toEqual([0, 0]);
     await expect(ripButton(page)).toBeEnabled();
@@ -518,6 +510,7 @@ test.describe('someone else signs in meanwhile', () => {
     await signIn(page.context(), b);
     await hear(page);
     await taken(page);
+    await expect(stageOf(page)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Balance \$10\.00/ })).toBeVisible();
 
     // The payment itself, from a link.
@@ -563,6 +556,7 @@ test.describe('someone else signs in meanwhile', () => {
       await signIn(page.context(), b);
       await stageOf(page).getByRole('button', { name: new RegExp(`^${choice}`) }).click();
       await taken(page);
+      await expect(stageOf(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: /^Balance \$40\.00/ })).toBeVisible();
       expect(sql(`select status from pulls where user_id = '${a.id}'`)).toBe('revealed');
     });

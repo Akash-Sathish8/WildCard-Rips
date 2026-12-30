@@ -94,3 +94,11 @@ export async function hear(page: Page): Promise<void> {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
   await me;
 }
+
+/** Someone else has the page now, and it says so. */
+export async function taken(page: Page, says = 'Another account is signed in now. Sign back in to carry on.'): Promise<void> {
+  const said = page.getByRole('alertdialog', { name: 'Account changed' });
+  await expect(said).toContainText(says);
+  await said.getByRole('button', { name: 'OK' }).click();
+  await expect(said).toHaveCount(0);
+}

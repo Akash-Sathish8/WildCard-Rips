@@ -5,7 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { API_PORT } from './env';
 import { apiCall, createSession, createUser, signIn, sql, type TestUser } from './support/backend';
-import { hear } from './support/ui';
+import { hear, taken } from './support/ui';
 
 test.beforeEach(() => {
   test.skip(!test.info().project.name.endsWith('-phone'), 'phone first');
@@ -14,13 +14,6 @@ test.beforeEach(() => {
 const api = (path: string) => (url: URL) => url.port === String(API_PORT) && url.pathname === path;
 const saving = (page: Page, path: string) => page.waitForResponse((r) => api(path)(new URL(r.url())) && r.request().method() === 'PUT');
 const street = (user: TestUser) => sql(`select coalesce(string_agg(line1, ','), '') from addresses where user_id = '${user.id}'`);
-
-/** Someone else has the page now: it says so, and the form is gone. */
-async function taken(page: Page) {
-  const said = page.getByRole('alertdialog', { name: 'Account changed' });
-  await expect(said).toContainText('Another account is signed in now. Sign back in to carry on.');
-  await said.getByRole('button', { name: 'OK' }).click();
-}
 
 async function typeAddress(page: Page, line1: string) {
   await page.getByRole('textbox', { name: 'Street address' }).fill(line1);

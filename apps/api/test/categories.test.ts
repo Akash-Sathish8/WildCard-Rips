@@ -140,7 +140,7 @@ describe('plug-and-play categories', () => {
           if (value) expect(fullLabel.toLowerCase(), p.key).toContain(String(value).toLowerCase());
         }
         expect(fullLabel, p.key).not.toMatch(/\b(SKU|unspecified)\b/i);
-        expect(fullLabel).not.toMatch(/Single shade|Full size|Apple I(Phone|Mac|Pad)\b/);
+        expect(fullLabel).not.toMatch(/· Other\b|Single shade|Full size|Apple I(Phone|Mac|Pad)\b/);
         if (label.includes('KIT Launch Monitor')) expect(label).toBe('Full Swing KIT Launch Monitor + Full Swing Software');
         if (label.includes("Charlotte's Palette")) expect(fullLabel).toContain('Denim Dimension');
         if (label.includes('Z-Star Diamond 3')) expect(fullLabel).toContain('12 balls');

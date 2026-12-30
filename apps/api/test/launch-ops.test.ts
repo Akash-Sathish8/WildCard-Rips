@@ -626,6 +626,23 @@ describe('ops launch (O6)', () => {
     expect(section('All time')).toMatch(/Withdrawals sent +\$65\.00 {2}5/);
   });
 
+  it('ops stats still counts an item as kept when it was sold just after the report started', async () => {
+    const at = clock.now;
+    const cy = await createUser('cy@example.com');
+    const pullId = await setupPackAndWin(cy.id, 'fragrances:late', 'Late', { inStock: true, source: 'store-check:sephora', asOf: at }, at);
+    clock.now = new Date(at.getTime() + 32);
+    await sellBack(ctx, { userId: cy.id, pullId, idempotencyKey: randomUUID(), geo: { ipRegion: 'US-NC', addressRegion: 'US-NC' } });
+    const count = async (label: string) => (await runAdmin('stats', ['7'])).filter((l) => l.startsWith(`  ${label}`)).map((l) => /\$[\d.]+ {2}\d*/.exec(l)![0].trim());
+
+    clock.now = at;
+    expect(await count('Kept (value')).toEqual(['$22.50  1', '$22.50  1', '$22.50  1']);
+    expect(await count('Sold back')).toEqual(['$0.00  0', '$0.00  0', '$0.00  0']);
+    expect(await count('House kept')).toEqual(['$2.50', '$2.50', '$2.50']);
+    clock.now = new Date(at.getTime() + 32);
+    expect(await count('Kept (value')).toEqual(['$0.00  0', '$0.00  0', '$0.00  0']);
+    expect((await count('Sold back')).every((l) => l.endsWith('  1'))).toBe(true);
+  });
+
   it('says so when nobody has signed up from a creator link', async () => {
     await createUser('plain@example.com');
     const lines: string[] = [];

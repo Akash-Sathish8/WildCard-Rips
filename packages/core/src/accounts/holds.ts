@@ -104,9 +104,9 @@ export async function holdUser(ctx: CoreContext, actor: Actor, userId: string, r
 /**
  * Lift a hold, for every reason it was placed. A blocked user stays blocked. Returns false if there
  * was no hold. `code`: the hold the caller checked (`openHold`); refused, listing the reasons, when
- * it isn't the one there now. An operator's release always passes it, null when they gave none.
+ * it isn't the one there now, or when it is null (none given).
  */
-export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string, opts: { code?: string | null } = {}): Promise<boolean> {
+export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string, opts: { code: string | null }): Promise<boolean> {
   return inTransaction(ctx.db, async (tx) => {
     const [before] = await tx
       .select({ at: schema.users.paymentsHoldAt, reason: schema.users.holdReason })
@@ -115,7 +115,7 @@ export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string
       .for('update');
     if (!before?.at) return false;
     const open = await openHold(tx, userId);
-    if (opts.code !== undefined && open.code !== opts.code) {
+    if (open.code !== opts.code) {
       const list = open.reasons.map((r) => `  ${r.at.toISOString().slice(0, 10)}  ${r.reason}`).join('\n');
       throw new DomainError('INVALID_STATE', `${opts.code ? `Code ${opts.code} is for another hold: this one changed since. ` : ''}Releasing lifts every reason, ${open.reasons.length} now:\n${list}\nCheck each one, then release with this hold's code: ${open.code}`);
     }

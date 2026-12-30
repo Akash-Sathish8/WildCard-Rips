@@ -150,7 +150,7 @@ describe('deposit reversal (#11, #15)', () => {
     await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback');
     expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
     // Ops look and release the hold; the player has $30 of new, played money.
-    await releaseHold(env.ctx, env.admin, user);
+    await releaseHold(env.ctx, env.admin, user, await openHold(env.ctx.db, user));
     await setKycStatus(env.ctx, user, 'verified', 'test');
     await fund(env, user, 3_000n);
     await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
@@ -552,8 +552,8 @@ describe('payments holds and blocks (#22)', () => {
     await holdUser(env.ctx, env.admin, second.user, 'x');
     await expectCode(requestShipment(env.ctx, { userId: second.user, pullId: second.pullId, idempotencyKey: idem(), geo: GEO_NC }), 'PAYMENTS_HOLD');
 
-    expect(await releaseHold(env.ctx, env.admin, user)).toBe(true);
-    expect(await releaseHold(env.ctx, env.admin, user)).toBe(false);
+    expect(await releaseHold(env.ctx, env.admin, user, await openHold(env.ctx.db, user))).toBe(true);
+    expect(await releaseHold(env.ctx, env.admin, user, await openHold(env.ctx.db, user))).toBe(false);
     expect((await markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ref')).status).toBe('paid');
     await expectInvariants();
   });

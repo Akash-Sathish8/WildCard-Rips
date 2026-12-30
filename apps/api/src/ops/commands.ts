@@ -487,7 +487,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
           })
           .from(schema.pulls)
           .where(and(since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
-        // Sell-backs by when they were sold, kept bottles by when they were pulled.
+        // Sell-backs by when they were sold, kept bottles by when they were pulled (one sold after the
+        // report's clock was still kept then).
         const [sold] = await db
           .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.pulls.soldForCents}), 0)` })
           .from(schema.pulls)
@@ -495,7 +496,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         const [kept] = await db
           .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.pulls.fmvAtRevealCents}), 0)` })
           .from(schema.pulls)
-          .where(and(sql`${schema.pulls.status} <> 'sold'`, since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
+          .where(and(sql`(${schema.pulls.status} <> 'sold' OR ${schema.pulls.soldAt} > ${now})`, since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
         const gmv = n(rips!.gmv);
         const soldCents = n(sold!.cents);
         const keptCents = n(kept!.cents);

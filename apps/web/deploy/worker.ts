@@ -205,17 +205,17 @@ export default {
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
       return withPreview(res, url.pathname, bot, stateOf(request), abroad(request), request.headers.get('if-none-match'));
     }
-    // Apple's files have no extension, so the asset server would call them text/html (and the
-    // check below would 404 them); say what they are. A missing file is still a 404 below.
+    const type = res.headers.get('content-type') ?? '';
+    if (res.status === 404 || type.includes('text/html')) {
+      await res.body?.cancel();
+      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain' } });
+    }
+    // Set the type of an extensionless Apple file only after ruling out the SPA fallback.
     const appleType = APPLE_FILES[url.pathname];
     if (appleType && res.ok) {
       const headers = new Headers(res.headers);
       headers.set('content-type', appleType);
       return new Response(res.body, { status: res.status, headers });
-    }
-    const type = res.headers.get('content-type') ?? '';
-    if (type.includes('text/html')) {
-      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain' } });
     }
     return res;
   },

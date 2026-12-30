@@ -1,5 +1,11 @@
 {
   "extends": "../../../../tsconfig.base.json",
-  "compilerOptions": { "types": [] },
+  "compilerOptions": {
+    "types": [],
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "outDir": ".wrangler/types"
+  },
   "include": ["worker.ts", ".wrangler/worker-configuration.d.ts"]
 }

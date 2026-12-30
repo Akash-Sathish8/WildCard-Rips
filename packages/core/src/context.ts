@@ -109,3 +109,22 @@ export function isUniqueViolation(err: unknown, constraint?: string): boolean {
 export function inTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return dbInTransaction(db, fn);
 }
+
+/**
+ * `inTransaction`, or with `dryRun` the same work undone at the end: every check and lock runs, so the
+ * answer is what a real run would do now, and nothing is saved.
+ */
+export async function inTransactionOrDryRun<T>(db: Db, dryRun: boolean, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  if (!dryRun) return inTransaction(db, fn);
+  const undo = new Error('dry run: rolled back');
+  let result: { value: T } | undefined;
+  try {
+    await inTransaction(db, async (tx) => {
+      result = { value: await fn(tx) };
+      throw undo;
+    });
+  } catch (err) {
+    if (err !== undo) throw err;
+  }
+  return result!.value;
+}

@@ -328,7 +328,7 @@ const PAUSED_WHY = "payouts are stopped (flag:set payouts '*' off): nothing leav
 
 /**
  * Whether ops stopped every payout (flag:set payouts '*' off). Nothing leaves our Whop balance or a
- * player's sub-account; withdrawals stay "requested" (the player sees "Payout in progress") and go
+ * player's sub-account; withdrawals stay "requested" (the player sees "Processing") and go
  * out by themselves at the next tick after it's switched back on. Requests are still taken (to stop
  * those too: flag:set withdrawals US off). Before 2026-12-19 only the "frozen" mode, the whole site
  * down, stopped queued payouts.
@@ -382,7 +382,7 @@ async function sendClaimed(
 ): Promise<PayResult | 'unknown'> {
   {
     // A refund or chargeback (reverseDeposit), ops user:hold or user:block can land while a payout
-    // waits for Whop's balance: check right before any money leaves. It stays "Payout in progress"
+    // waits for Whop's balance: check right before any money leaves. It stays "requested" (the player sees "On hold")
     // until ops release the hold (user:release) or reject the withdrawal (wd:reject).
     const hold = await holdStateOf(ctx.db, w.userId);
     if (!hold || hold.blockedAt || hold.paymentsHoldAt || hold.deletedAt) {
@@ -621,7 +621,7 @@ async function tellOpsShortOfFunds(ctx: CoreContext, payouts: PayoutsProvider, w
   await sendReminderAlert(ctx.db, ctx.alerts, [SHORT_OF_FUNDS_KEY], now, {
     severity: 'critical',
     code: 'PAYOUTS_SHORT_OF_FUNDS',
-    message: `${payouts.name}'s balance can't pay withdrawals: ${err.availableCents === null ? 'too little' : formatUsd(err.availableCents)} available, and ${count === 1 ? `withdrawal ${w.id} needs ${formatUsd(w.amountCents)}` : `${count} waiting withdrawals need ${formatUsd(needed)}`}. They wait (players see "Payout in progress") and go out by themselves once the balance covers them: top up the ${payouts.name} balance.`,
+    message: `${payouts.name}'s balance can't pay withdrawals: ${err.availableCents === null ? 'too little' : formatUsd(err.availableCents)} available, and ${count === 1 ? `withdrawal ${w.id} needs ${formatUsd(w.amountCents)}` : `${count} waiting withdrawals need ${formatUsd(needed)}`}. They wait (players see "Waiting to send") and go out by themselves once the balance covers them: top up the ${payouts.name} balance.`,
     data: { withdrawalId: w.id, amountCents: w.amountCents.toString(), availableCents: err.availableCents?.toString() ?? null, waiting: count, neededCents: needed.toString() },
   });
 }

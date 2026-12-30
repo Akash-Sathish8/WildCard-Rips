@@ -1,7 +1,7 @@
 # Why a withdrawal came back: what the web needs from the API
 
-2026-12-28. When a withdrawal comes back, Activity says "Came back to your balance" (or "Returned to your balance") and
-nothing about why. The player tries the same bank again and it comes back again. They also get no email about it.
+2026-12-28. When a withdrawal comes back, Activity says "Returned" (or "Declined"), where the
+money is and what to do next, and nothing about why. The player tries the same bank again and it comes back again. They also get no email about it.
 
 **The API doesn't send a reason, so the web can't show one.** `withdrawalDto` (`apps/api/src/routes.ts`) has the status, the
 bank (`destination`) and the dates. The reason exists, but only for us:

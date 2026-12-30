@@ -124,6 +124,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   SESSION_SECRET="$(grep -E '^SESSION_SECRET=' ~/.config/wildcard/prod.env | cut -d= -f2-)" \
   SEED_ENCRYPTION_KEY="$(grep -E '^SEED_ENCRYPTION_KEY=' ~/.config/wildcard/prod.env | cut -d= -f2-)" \
   NODE_ENV=development EMAIL_PROVIDER=console PAYMENTS_PROVIDER=none PAYOUTS_PROVIDER=fake KYC_PROVIDER=manual \
+  WHOP_ENV=sandbox ALERT_EMAIL= \
   OPS_URL= pnpm -s --filter @rip/api ops flag:set deposits US off )
 ```
 
@@ -237,7 +238,7 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 ### 3.7 The container won't start after a deploy
 - **See:** `/health/ready` keeps failing after `api.sh`; the Workers Logs show the container exiting.
 - **Fix:** "Invalid environment" names a missing or bad secret: `npx -y wrangler@4.156.0 secret put <NAME>`
-  in `apps/api/deploy` (that restarts it). A code error: roll forward (3.2). **Never `wrangler rollback`.**
+  in `apps/api/deploy` , then deploy again (section 4). A code error: roll forward (3.2). **Never `wrangler rollback`.**
 - Meanwhile the catalog is served from the edge for 10 minutes; payments wait at Whop and are credited
   once it starts (the webhook retries, then `ops deposit:check`).
 
@@ -250,15 +251,26 @@ edit `apps/api/deploy/wrangler.jsonc`. Set `PAYMENTS_PROVIDER=none` to close dep
 `PAYOUTS_PROVIDER=manual` for manual transfers (requires `SUPPORT_EMAIL`) or `KYC_PROVIDER=manual`
 for manual ID checks. Keep the webhook and keys for payments already in flight.
 
-- In Whop → Developer, retain checkout, payment, refund and payout permissions. ID checks need
+- In Whop → Developer, the key keeps checkout configuration, payment (read, refund) and payout (methods,
+  quotes, payouts) permissions, and recipient (bill-pay) payouts stay on for the business. ID checks need
   `company:create_child`, `identity:read`, `identity:write` and `webhook_receive:identity_profiles`.
   Subscribe `https://api.ripwildcard.com/webhooks/whop` to `identity_profile.updated` alongside
   payment, refund, dispute and payout events.
+- Before turning the ID check on, or after changing the key, ask Whop what the key may do. Every line
+  should say `"granted":true`:
+
+  ```sh
+  curl -s -H "Authorization: Bearer $(grep -E '^WHOP_API_KEY=' ~/.config/wildcard/prod.env | cut -d= -f2-)" -H "api-version-date: 2026-12-04" \
+    "https://api.whop.com/api/v1/permissions?resource_id=biz_nBo93Zj6DK3APi&actions=company:create_child,identity:read,identity:write,webhook_receive:identity_profiles"
+  ```
+
+- Apple Pay on the web needs `ripwildcard.com` registered with Whop.
 - To rotate a secret, update the operator copy in `~/.config/wildcard/prod.env`. From
   `apps/api/deploy` on `main`, use the `secret put` command in section 3.7 with
   `WHOP_API_KEY` or `WHOP_WEBHOOK_SECRET` and enter the value at the prompt.
   During webhook rotation, comma-separate the old and new secrets until deliveries switch over.
-- After either change, run `tools/deploy/api.sh` from the repo root on clean, pushed `main`.
+- A settings change goes through a pull request first. After either change, run `tools/deploy/api.sh` from the
+  repo root on clean, pushed `main` with CI passed.
   Check readiness and webhook deliveries before retiring old credentials.
 
 ### 4.1 A player paid and wasn't credited

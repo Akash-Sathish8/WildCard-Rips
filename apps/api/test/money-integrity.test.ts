@@ -24,6 +24,7 @@ import {
   pausePack,
   getUserReceivable,
   markWithdrawalPaid,
+  openHold,
   releaseHold,
   setKycStatus,
   type Alert,
@@ -337,7 +338,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await whopWebhook('refund.updated', { id: 'rf_p', payment_id: 'pay_P1', status: 'succeeded', amount: { amount: '10.00', currency: 'usd' } });
     expect(codes()).toEqual(['DEPOSIT_REVERSED']);
     expect(await balance(u)).toBe(1500n);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
   });
 
   it('a refund in the dashboard-made webhook shape (payment.id, bare amount) is reversed too; an unmatched one alerts', async () => {
@@ -350,7 +351,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     alerts.length = 0;
     await whopWebhook('refund.created', { id: 'rf_x', payment: { id: 'pay_nobody' }, status: 'succeeded', amount: 10 });
     expect(codes()).toEqual(['REFUND_UNMATCHED']);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     await expectBalancedBooks();
   });
 
@@ -383,7 +384,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     expect(await balance(u)).toBe(0n);
     await whopWebhook('dispute.updated', { id: 'dspt_2', payment: { id: 'pay_D1' }, amount: 50, status: 'won' });
     expect(codes()).toEqual(['DEPOSIT_REVERSED', 'CHARGEBACK_WON']);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     await expectBalancedBooks();
   });
 
@@ -420,7 +421,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await whopWebhook('refund.created', { id: 'rf_w1', payment_id: 'pay_RW1', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' } });
     expect(await balance(u)).toBe(7000n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     await expectBalancedBooks();
   });
 
@@ -438,7 +439,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     expect(await balance(u)).toBe(7000n);
     await expect(ops['deposit:restore']!([depositId, 'dspt_w2', 'again'])).rejects.toThrow(/restored already/);
     expect(await balance(u)).toBe(7000n);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     await expectBalancedBooks();
   });
 
@@ -471,7 +472,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await expect(ops['deposit:restore']!([depositId, 'dspt_na1', 'again'])).rejects.toThrow(/restored already/);
     expect(await balance(u)).toBe(10000n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     await expectBalancedBooks();
   });
 
@@ -504,7 +505,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
       await ops['deposit:restore']!([depositId, 'by_hand:2', 'won']);
       expect(await balance(u)).toBe(10000n);
       expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
-      await releaseHold(ctx, OPS, u.id);
+      await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     }
     await expectBalancedBooks();
   });
@@ -567,7 +568,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await whopWebhook('dispute.created', { payment: { id: pay }, status: 'needs_response' });
     expect(await balance(u)).toBe(10000n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     await expectBalancedBooks();
   });
 
@@ -597,7 +598,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await dispute();
     expect(await balance(u)).toBe(10000n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     await expectBalancedBooks();
   });
 
@@ -1098,7 +1099,7 @@ describe('Card money clears before it can be withdrawn', () => {
     await whopWebhook('refund.created', { id: 'rf_clr_pr', payment_id: 'pay_NEW_PR', status: 'succeeded', amount: { amount: '4.00', currency: 'usd' } });
     await whopWebhook('refund.updated', { id: 'rf_clr_pr', payment_id: 'pay_NEW_PR', status: 'succeeded', amount: { amount: '4.00', currency: 'usd' } }); // again
     expect(await wallet(u)).toMatchObject({ balanceCents: '3100', unplayedCents: '600', clearingCents: '600', withdrawableCents: '2500' });
-    await releaseHold(ctx, OPS, u.id);
+    await releaseHold(ctx, OPS, u.id, await openHold(ctx.db, u.id));
     expect((await withdraw(u, '2600')).json().error.code).toBe('INSUFFICIENT_FUNDS');
     expect((await withdraw(u, '2500')).statusCode).toBe(200);
     // The rest disputed: nothing of it is credited, so nothing is clearing.

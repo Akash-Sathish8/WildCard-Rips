@@ -47,7 +47,7 @@ Keep the brand on the collectible side, not the casino side. This matters for St
 
 ## Bios
 - **X:** Rip everything. (current) / Alt: Digital rips. Real stuff. Cologne first.
-- **LinkedIn Page:** Wildcard is a digital pack-ripping platform for real-world collectibles. Rip a pack, vault your pull, then ship it home or sell it back. First drop: fragrance.
+- **LinkedIn Page:** Wildcard is a digital pack-ripping platform for real products. Rip a pack, vault your pull, then ship it home or sell it back. First drop: fragrance.
 - **Instagram / TikTok:** Rip everything. 📦 Real items, digital rips. Waitlist ↓
 
 ## Waitlist + CTA lines

@@ -66,8 +66,6 @@ export interface BuyFrom {
   /** The store's own number for exactly this item. */
   itemNumber: string | null;
   url: string | null;
-  /** The version to order, when the title doesn't say ("Right-handed · 34 in"). */
-  spec: string | null;
 }
 
 export type { Db, DbOrTx, Tx };

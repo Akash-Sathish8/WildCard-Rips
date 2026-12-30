@@ -5,7 +5,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import type { PackDetail, PackSummary } from '../../api/types';
 import { lazyRetry } from '../../app/recovery';
 import { useCategoryNoun } from '../../lib/categories';
-import { itemLabel, keepUnits } from '../../lib/itemLabel';
+import { fullItemLabel, itemLabel, keepUnits } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { RARITY_LABEL, rarityColor } from '../../lib/rarity';
 import { crossSection } from './pool';
@@ -49,7 +49,7 @@ export function InsidePack({ detail }: { detail: PackDetail }) {
             <button
               type="button"
               className="pk-inside-preview"
-              aria-label={`View ${row.item.title} in 3D`}
+              aria-label={`View ${fullItemLabel(row.item)} in 3D`}
               aria-haspopup="dialog"
               // A mouse button going down is a click a moment early; a finger may only be swiping the row.
               onPointerDown={(e) => {
@@ -62,14 +62,14 @@ export function InsidePack({ detail }: { detail: PackDetail }) {
         ))}
       </ul>
       {sheetMounted && (
-        <Sheet open={!!preview} onClose={close} label={preview?.row.item.title ?? '3D preview'}>
+        <Sheet open={!!preview} onClose={close} label={preview ? fullItemLabel(preview.row.item) : '3D preview'}>
           <SheetBar title="3D preview" trailing={<GlassButton onClick={close}>Done</GlassButton>} />
           {preview && (
             <div className="pk-preview-body">
               <Suspense fallback={<div className="pk-preview-stage" />}>
                 <ItemStage item={preview.row.item} className="pk-preview-stage" />
               </Suspense>
-              <h2>{keepUnits(preview.row.item.title)}</h2>
+              <h2>{keepUnits(fullItemLabel(preview.row.item))}</h2>
               <div className="pk-inside-value">
                 {formatMoney(cents(preview.row.item.fmvCents))}
                 <small>{preview.chance} chance</small>

@@ -18,7 +18,7 @@ const PACK = { slug: 'her-niche-reserve', name: 'Ace', price: 25_000 };
 interface Pull {
   id: string;
   fmvAtRevealCents: string;
-  item: { title: string; fmvCents: string };
+  item: { display: { fullLabel: string }; fmvCents: string };
   buyback: { available: boolean; offerCents: string };
 }
 
@@ -40,7 +40,7 @@ async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Respo
   const sell = stage.getByRole('button', { name: new RegExp(`^Sell back ${formatUsd(BigInt(body.pull.buyback.offerCents)).replace(/[$.,]/g, '\\$&')} `) });
   if (isPhone) await skip.tap();
   else await page.keyboard.press('Enter');
-  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
+  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toHaveAccessibleName(new RegExp(escape(body.pull.item.display.fullLabel)));
   await expect(sell).toBeVisible();
   await expect(stage.getByText('Retail value')).toBeVisible();
   return { pull: body.pull, balance: Number(body.balanceCents) };
@@ -122,9 +122,9 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
 
   // The kept bottle is in the collection (the sold and shipped ones aren't).
   await openTab(page, 'Collection');
-  await expect(page.getByRole('button', { name: new RegExp(`^${escape(first.pull.item.title)}, `) })).toBeVisible();
-  if (second.pull.item.title !== first.pull.item.title) {
-    await expect(page.getByRole('button', { name: new RegExp(`^${escape(second.pull.item.title)}, `) })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(`^${escape(first.pull.item.display.fullLabel)}, `) })).toBeVisible();
+  if (second.pull.item.display.fullLabel !== first.pull.item.display.fullLabel) {
+    await expect(page.getByRole('button', { name: new RegExp(`^${escape(second.pull.item.display.fullLabel)}, `) })).toHaveCount(0);
   }
 
   // Profile > Shipments has the shipment, getting ready, to that address.
@@ -133,6 +133,7 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Shipments' })).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: 'Getting ready' });
   await expect(row).toHaveCount(1);
+  await expect(row.locator('.shipment-title')).toHaveText(third.pull.item.display.fullLabel);
   await expect(row).toContainText('1 Franklin St, Chapel Hill, NC 27514');
 
   // And the wallet shows the money moves.
@@ -198,4 +199,43 @@ test('a rip on terms that moved is refused, charges nothing, and goes back to th
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const bought = await openAndSkip(page, isPhone, purchase);
   expect(bought.balance).toBe(100_000 - PACK.price);
+});
+
+test('sound off creates no AudioContext and fetches no sound files', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'sound-off' });
+  await deposit(user, 500);
+  await signIn(context, user);
+
+  await page.addInitScript(() => {
+    localStorage.setItem('rip.sound', '0');
+    const win = window as unknown as { __audioCreated?: number; AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+    win.__audioCreated = 0;
+    const wrap = (Ctor: typeof AudioContext | undefined) =>
+      Ctor
+        ? new Proxy(Ctor, {
+            construct(target, args, newTarget) {
+              win.__audioCreated = (win.__audioCreated ?? 0) + 1;
+              return Reflect.construct(target, args, newTarget);
+            },
+          })
+        : undefined;
+    if (win.AudioContext) win.AudioContext = wrap(win.AudioContext);
+    if (win.webkitAudioContext) win.webkitAudioContext = wrap(win.webkitAudioContext);
+  });
+
+  const soundFetches: string[] = [];
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname.startsWith('/sounds/')) soundFetches.push(req.url());
+  });
+
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+  const purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  await openAndSkip(page, isPhone, purchase);
+
+  const created = await page.evaluate(() => (window as unknown as { __audioCreated?: number }).__audioCreated ?? 0);
+  expect(created).toBe(0);
+  expect(soundFetches).toEqual([]);
 });

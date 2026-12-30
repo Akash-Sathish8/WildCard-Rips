@@ -190,7 +190,19 @@ export function regionOffMessage(region: string, decidedBy?: string): string {
   return decidedBy === 'US' || decidedBy === '*' ? PAUSED_MESSAGE : 'Not available in your state yet.';
 }
 
-/** Region-level gate for a feature (and optionally a category). Throws a DomainError when blocked. */
+/** Whether ops switched a category off for every US player: the US (or "*") row is off and no state's own row is on. */
+function categoryPaused(flags: readonly FlagRow[], flag: string, region: string): boolean {
+  if (countryOf(region) !== 'US') return false;
+  const { enabled, by } = decideFlag(flags, flag, region, true);
+  return !enabled && (by === 'US' || by === '*') && !flags.some((r) => r.flag === flag && r.enabled && countryOf(r.region) === 'US');
+}
+
+/**
+ * Region-level gate for a feature (and optionally a category). Throws a DomainError when blocked.
+ * Every region is looked at before answering, and the reason that lasts longest is the one told:
+ * a blocked region, then a place where it's off, then this account, then a pause. "Paused" would
+ * be untrue for a player who still couldn't play once the pause ends.
+ */
 export async function assertRegionAllows(
   ctx: CoreContext,
   geo: GeoContext,
@@ -201,31 +213,29 @@ export async function assertRegionAllows(
     loadComplianceSnapshot(ctx.db),
     opts.categoryId ? loadViewerFlags(ctx.db, opts.userId) : Promise.resolve(NO_VIEWER),
   ]);
+  const blocked = regions.find((region) => isRegionListed(snap.blockedRegions, region));
+  if (blocked) throw new DomainError('REGION_BLOCKED', 'This service is not available in your region', { region: blocked });
+
+  const off: { why: 'place' | 'account' | 'paused'; message: string; details: Record<string, string> }[] = [];
   for (const region of regions) {
-    if (isRegionListed(snap.blockedRegions, region)) {
-      throw new DomainError('REGION_BLOCKED', 'This service is not available in your region', { region });
-    }
     const decided = decideFlag(snap.flags, opts.feature, region);
     if (!decided.enabled) {
       // Shown to the player as is (the pay sheet, the rip button): say where or that it's paused, not the flag's name.
-      throw new DomainError('FEATURE_DISABLED', regionOffMessage(region, decided.by), {
-        region,
-        feature: opts.feature,
-      });
+      const message = regionOffMessage(region, decided.by);
+      off.push({ why: message === PAUSED_MESSAGE ? 'paused' : 'place', message, details: { region, feature: opts.feature } });
     }
-    if (opts.categoryId) {
-      const plugin = ctx.registry.get(opts.categoryId);
-      if (!categoryEnabled(plugin, snap.flags, region, viewer)) {
-        // Ops pausing the category for everyone is a pause too, like the features above.
-        const by = decideFlag(snap.flags, categoryFlag(plugin.id), region, true);
-        const paused = !by.enabled && countryOf(region) === 'US' && (by.by === 'US' || by.by === '*') && !isRegionListed(plugin.restrictedRegions ?? [], region);
-        throw new DomainError('FEATURE_DISABLED', paused ? PAUSED_MESSAGE : `${plugin.displayName} is not available in your region`, {
-          region,
-          categoryId: opts.categoryId,
-        });
-      }
-    }
+    if (!opts.categoryId) continue;
+    const plugin = ctx.registry.get(opts.categoryId);
+    if (categoryEnabled(plugin, snap.flags, region, viewer)) continue;
+    const flag = categoryFlag(plugin.id);
+    const details = { region, categoryId: opts.categoryId };
+    if (isRegionListed(plugin.restrictedRegions ?? [], region)) off.push({ why: 'place', message: `${plugin.displayName} is not available in your region`, details });
+    else if (viewer.overrides.get(flag) === false) off.push({ why: 'account', message: `${plugin.displayName} is not available on your account`, details });
+    else if (categoryPaused(snap.flags, flag, region)) off.push({ why: 'paused', message: PAUSED_MESSAGE, details });
+    else off.push({ why: 'place', message: `${plugin.displayName} is not available in your region`, details });
   }
+  const told = off.find((o) => o.why === 'place') ?? off.find((o) => o.why === 'account') ?? off[0];
+  if (told) throw new DomainError('FEATURE_DISABLED', told.message, told.details);
 }
 
 /** Categories a user in `region` may see (`userId` adds their admin role and per-user flags). */

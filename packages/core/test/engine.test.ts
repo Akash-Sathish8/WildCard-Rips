@@ -4,10 +4,13 @@ import { rawAll, schema } from '@rip/db';
 import {
   activatePack,
   addToPool,
+  assertRegionAllows,
   CategoryRegistry,
   categoryManifest,
   checkEvBand,
   createPack,
+  DEMO_ACCOUNT_FLAG,
+  type DomainError,
   SOLVE_TOLERANCE_BPS,
   checkLedgerInvariants,
   enabledCategoriesFor,
@@ -560,6 +563,92 @@ describe('compliance', () => {
     expect(await rip('US-NC')).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Paused for a few minutes. Your balance is safe.' });
     expect(await rip('CA-QC')).toMatchObject({ code: 'FEATURE_DISABLED', message: expect.stringContaining('not available in your region') });
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
+  });
+
+  it('why a category is refused, for every mix of IP, address, account and switch: blocked, then place, then account, then paused', async () => {
+    await setup();
+    const PAUSED = 'Paused for a few minutes. Your balance is safe.';
+    const PLACE = expect.stringMatching(/ is not available in your region$/);
+    const ACCOUNT = expect.stringMatching(/ is not available on your account$/);
+    // US-NC: open. US-TX: the category is off there by its own row. CA-QC: restricted. US-WA: blocked. GB: abroad.
+    const places = ['US-NC', 'US-TX', 'CA-QC', 'US-WA', 'GB'];
+    const viewers = { signedOut: null, plain: await createUser(env, 0n), off: await createUser(env, 0n), on: await createUser(env, 0n), admin: await createUser(env, 0n), demo: await createUser(env, 0n) };
+    await env.ctx.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, viewers.admin));
+    await env.ctx.db.insert(schema.featureFlagUsers).values([
+      { flag: 'category:widgets', userId: viewers.off, enabled: false },
+      { flag: 'category:widgets', userId: viewers.on, enabled: true },
+      { flag: DEMO_ACCOUNT_FLAG, userId: viewers.demo, enabled: true },
+    ]);
+    const wrong: string[] = [];
+    let tried = 0;
+    for (const everyone of ['on', 'US off', '* off'] as const) {
+      await env.ctx.db.delete(schema.featureFlags).where(eq(schema.featureFlags.flag, 'category:widgets'));
+      await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: 'US-TX', enabled: false });
+      if (everyone !== 'on') await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: everyone === 'US off' ? 'US' : '*', enabled: false });
+      for (const ipRegion of places)
+        for (const addressRegion of [null, ...places])
+          for (const [who, userId] of Object.entries(viewers)) {
+            const at = [ipRegion, addressRegion];
+            const byRows = who === 'signedOut' || who === 'plain';
+            const want = at.includes('US-WA')
+              ? { code: 'REGION_BLOCKED', message: 'This service is not available in your region' }
+              : at.includes('CA-QC')
+                ? { code: 'FEATURE_DISABLED', message: PLACE }
+                : who === 'off'
+                  ? { code: 'FEATURE_DISABLED', message: ACCOUNT }
+                  : !byRows
+                    ? null
+                    : at.includes('US-TX') || (at.includes('GB') && everyone === '* off')
+                      ? { code: 'FEATURE_DISABLED', message: PLACE }
+                      : at.includes('US-NC') && everyone !== 'on'
+                        ? { code: 'FEATURE_DISABLED', message: PAUSED }
+                        : null;
+            const got = await assertRegionAllows(env.ctx, { ipRegion, addressRegion }, { feature: 'packs', categoryId: 'widgets', userId }).then(
+              () => null,
+              (e: DomainError) => ({ code: e.code, message: e.message }),
+            );
+            tried++;
+            try {
+              expect(got).toEqual(want);
+            } catch {
+              wrong.push(`${everyone}, ip ${ipRegion}, address ${addressRegion}, ${who}: ${got ? got.message : 'allowed'}`);
+            }
+          }
+    }
+    expect(wrong).toEqual([]);
+    expect(tried).toBe(3 * 5 * 6 * 6);
+  });
+
+  it('a pause never hides a longer reason, and a category open in one state is not "paused" in the others', async () => {
+    await setup();
+    const user = await createUser(env, 0n);
+    const why = (ipRegion: string, addressRegion: string | null) =>
+      assertRegionAllows(env.ctx, { ipRegion, addressRegion }, { feature: 'packs', categoryId: 'widgets', userId: user }).then(
+        () => 'allowed',
+        (e: DomainError) => e.message,
+      );
+    // Rips paused for the whole US; the address is off by its own row, abroad, or blocked.
+    await env.ctx.db.insert(schema.featureFlags).values([
+      { flag: 'packs', region: '*', enabled: false },
+      { flag: 'packs', region: 'US', enabled: false },
+      { flag: 'packs', region: 'US-TX', enabled: false },
+    ]);
+    expect(await why('US-NC', null)).toBe('Paused for a few minutes. Your balance is safe.');
+    expect(await why('US-NC', 'US-TX')).toBe('Not available in your state yet.');
+    expect(await why('US-NC', 'GB')).toBe('Wildcard is only available in the US.');
+    expect(await why('US-NC', 'US-WA')).toBe('This service is not available in your region');
+    // The account's own switch outlasts the pause.
+    await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: user, enabled: false });
+    expect(await why('US-NC', null)).toMatch(/ is not available on your account$/);
+    await env.ctx.db.delete(schema.featureFlagUsers).where(eq(schema.featureFlagUsers.userId, user));
+    // Off in the US but on in one state: not everyone, so not a pause.
+    await env.ctx.db.delete(schema.featureFlags).where(eq(schema.featureFlags.flag, 'packs'));
+    await env.ctx.db.insert(schema.featureFlags).values([
+      { flag: 'category:widgets', region: 'US', enabled: false },
+      { flag: 'category:widgets', region: 'US-NC', enabled: true },
+    ]);
+    expect(await why('US-NC', null)).toBe('allowed');
+    expect(await why('US-TX', null)).toMatch(/ is not available in your region$/);
   });
 
   it('category restricted regions and per-region feature flags apply', async () => {

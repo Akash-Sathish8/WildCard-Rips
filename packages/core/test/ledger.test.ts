@@ -65,9 +65,8 @@ describe('ledger guards', () => {
   it('database blocks direct balance writes and edits to entries', async () => {
     await expect(rawRun(env.ctx.db, sql`UPDATE ledger_accounts SET balance = 5 WHERE code = 'system:inventory'`)).rejects.toThrow();
     const user = await createUser(env, 1000n);
-    const pgMessage = (e: unknown) => String((e as { cause?: { message?: string } }).cause?.message ?? (e as Error).message);
-    await expect(rawRun(env.ctx.db, sql`UPDATE ledger_entries SET amount = amount + 1`)).rejects.toSatisfy((e) => /append-only/.test(pgMessage(e)));
-    await expect(rawRun(env.ctx.db, sql`DELETE FROM ledger_entries`)).rejects.toSatisfy((e) => /append-only/.test(pgMessage(e)));
+    await expect(rawRun(env.ctx.db, sql`UPDATE ledger_entries SET amount = amount + 1`)).rejects.toMatchObject({ constraint_name: 'append_only' });
+    await expect(rawRun(env.ctx.db, sql`DELETE FROM ledger_entries`)).rejects.toMatchObject({ constraint_name: 'append_only' });
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(1000n);
   });
 

@@ -15,7 +15,9 @@ import { buildApp } from '../src/app';
 import { createJobStepRunner } from '../src/jobs';
 import { manualPayouts, type PayoutsProvider } from '../src/payouts';
 import { emailAlerts, fakePayments, headerGeoProvider } from '../src/providers';
+import { opsRunner } from '../src/ops/run';
 import { buildRegistry } from '../src/registry';
+import type { Env } from '../src/env';
 import { testIdentity } from './identity-keys';
 
 const handle = createTestDb();
@@ -78,6 +80,9 @@ const payouts: PayoutsProvider = {
 };
 
 let app: FastifyInstance;
+const OPS_SECRET = randomUUID();
+/** What the made-up ops command `fail` does. */
+let failNow: () => Promise<unknown> = async () => {};
 let token = '';
 let packId = '';
 const spies: { mockRestore(): void }[] = [];
@@ -126,6 +131,7 @@ beforeAll(async () => {
     identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
+    ops: { secret: OPS_SECRET, actor: 'admin@ops.test', run: opsRunner({ NODE_ENV: 'test' } as Env, ctx, undefined, { actor: 'admin@ops.test', makeCommands: () => ({ fail: async () => void (await failNow()) }) }) },
     logger: true,
     logLevel: 'info',
   });
@@ -199,40 +205,45 @@ describe('alerts, logs and support text about one player', () => {
     expectNothingPersonal(everything());
   });
 
-  it("the log's own writing of a database error has no values, however the query was made", async () => {
-    await signIn();
-    const taken = sql`INSERT INTO users (email) VALUES (${PERSON.email})`;
-    const wrongType = sql`SELECT ${PERSON.email}::text::int`;
-    await rawRun(handle.db, sql`CREATE TABLE late_unique (email text CONSTRAINT late_email UNIQUE DEFERRABLE INITIALLY DEFERRED)`);
-    const failing: (() => Promise<unknown>)[] = [
-      () => handle.db.insert(schema.users).values({ email: PERSON.email }),
-      () => handle.db.execute(wrongType),
-      () => rawAll(handle.db, taken),
-      () => rawRun(handle.db, wrongType),
-      () => inTransaction(handle.db, () => rawRun(handle.db, sql`INSERT INTO late_unique VALUES (${PERSON.email}), (${PERSON.email})`)),
-    ];
-    try {
-      for (const fail of failing) {
-        const err: unknown = await fail().then(() => null, (e: unknown) => e);
+  /** Ways a statement fails with this person's values in it, and what must still be said about each. */
+  const email = PERSON.email;
+  const failing: Record<string, { run: () => Promise<unknown>; says: string }> = {
+    'a unique value, through Drizzle': { run: () => handle.db.insert(schema.users).values({ email }), says: 'duplicate value (23505), constraint users_email' },
+    'a unique value, in raw SQL': { run: () => rawAll(handle.db, sql`INSERT INTO users (email) VALUES (${email})`), says: 'INSERT INTO users (email) VALUES ($1)' },
+    'a unique value, at COMMIT': { run: () => inTransaction(handle.db, () => rawRun(handle.db, sql`INSERT INTO late_unique VALUES (${email}), (${email})`)), says: 'constraint late_email, table late_unique' },
+    'a value of the wrong type': { run: () => handle.db.execute(sql`SELECT ${email}::text::int`), says: 'value of the wrong type (22P02)' },
+    'a name that does not exist': { run: () => rawAll(handle.db, sql`SELECT current_setting(${email})`), says: 'database error 42704' },
+    "a function's own error": { run: () => rawRun(handle.db, sql.raw(`DO $$ BEGIN RAISE EXCEPTION 'not ${email}' USING ERRCODE = 'check_violation'; END $$`)), says: 'check violation (23514)' },
+    'a value written into the statement': { run: () => handle.db.execute(sql`SELECT ${email}::text::int`.inlineParams()), says: 'SELECT ?::text::int' },
+    'a date that is not one': { run: () => handle.db.execute(sql`SELECT ${email}, ${new Date(Number.NaN)}`), says: 'database error RangeError: SELECT $1, $2' },
+    'a bigint inside JSON': { run: () => rawAll(handle.db, sql`SELECT ${{ email, cents: 5n }}`), says: 'database error TypeError: SELECT $1' },
+  };
+  for (const [name, { run, says }] of Object.entries(failing)) {
+    it(`a statement that fails keeps its values out of the log, the job alert and the ops answer: ${name}`, async () => {
+      await handle.db.insert(schema.users).values({ email }).onConflictDoNothing(); // A row to fail on.
+      await rawRun(handle.db, sql`CREATE TABLE late_unique (email text CONSTRAINT late_email UNIQUE DEFERRABLE INITIALLY DEFERRED)`);
+      lines.length = 0;
+      try {
+        const err: unknown = await run().then(() => null, (e: unknown) => e);
         expect(err).toBeInstanceOf(Error);
         app.log.error(err);
         app.log.error({ err }, 'failed');
-        console.error('failed', inspect(err, { depth: 20, showHidden: true }));
-      }
-    } finally {
-      await rawRun(handle.db, sql`DROP TABLE late_unique`);
-    }
-    expect(everything()).toContain('late_email');
-    expect(everything()).toContain('invalid input syntax for type integer');
-    expectNothingPersonal(everything());
-  });
+        expect(lines.join('\n')).toContain(says);
+        for (const text of [inspect(err, { depth: 20, showHidden: true }), JSON.stringify(err)]) expectNothingPersonal(text);
 
-  it('a job that keeps failing on a query alerts without the values either', async () => {
-    await signIn(); // A row to fail on.
-    const step = createJobStepRunner(ctx.alerts, app.log);
-    for (let i = 0; i < 3; i++) await step('test job', () => handle.db.select({ x: sql`1/0` }).from(schema.users).where(eq(schema.users.email, PERSON.email)));
-    expect(subjects.join('\n')).toContain('JOBS_FAILING');
-    expect(mail.join('\n')).toContain('Failed query');
-    expectNothingPersonal(everything());
-  });
+        const step = createJobStepRunner(ctx.alerts, app.log);
+        for (let i = 0; i < 3; i++) await step('test job', run);
+        expect(subjects.join('\n')).toContain('JOBS_FAILING');
+        expect(mail.join('\n')).toContain(says);
+
+        failNow = run;
+        const ops = await app.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': OPS_SECRET }, payload: { command: 'fail', args: [] } });
+        expect(ops.json()).toMatchObject({ ok: false, error: expect.stringContaining(says) });
+        expectNothingPersonal(ops.body);
+      } finally {
+        await rawRun(handle.db, sql`DROP TABLE late_unique`);
+      }
+      expectNothingPersonal(everything());
+    });
+  }
 });

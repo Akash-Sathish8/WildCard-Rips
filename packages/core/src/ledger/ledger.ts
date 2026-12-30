@@ -260,18 +260,9 @@ const AUDIT_ACCOUNT_CHUNK = 100_000;
 export async function checkLedgerInvariants(db: DbOrTx, opts: LedgerAuditOptions = {}): Promise<LedgerInvariantReport> {
   const rt = runtimeOf(db);
   if (rt.inTransaction()) return auditLedger(db, opts);
-  return rt.begin('ISOLATION LEVEL REPEATABLE READ READ ONLY', async (tx) => {
-    // Behind the pooler the timeouts are per transaction (as Runtime sets them for its own).
-    const { lockTimeoutMs, statementTimeoutMs } = rt.opts;
-    if (lockTimeoutMs || statementTimeoutMs) {
-      await tx.unsafe(`SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)`, [`${lockTimeoutMs ?? 0}ms`, `${statementTimeoutMs ?? 0}ms`]);
-    }
-    const state = { sql: tx, open: true };
-    try {
-      return await rt.als.run(state, () => auditLedger(db, opts));
-    } finally {
-      state.open = false;
-    }
+  return rt.begin('ISOLATION LEVEL REPEATABLE READ READ ONLY', async () => {
+    await rt.setTimeouts();
+    return auditLedger(db, opts);
   });
 }
 

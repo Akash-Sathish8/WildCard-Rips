@@ -100,8 +100,7 @@ export function dbErrorCode(err: unknown): string | undefined {
 /** A UNIQUE or PRIMARY KEY violation; with `constraint`, only of that constraint or index. */
 export function isUniqueViolation(err: unknown, constraint?: string): boolean {
   if (dbErrorCode(err) !== '23505') return false;
-  if (!constraint) return true;
-  return errorChain(err).some((e) => (e as { constraint_name?: unknown }).constraint_name === constraint || String((e as Error).message ?? '').includes(constraint));
+  return !constraint || errorChain(err).some((e) => (e as { constraint_name?: unknown }).constraint_name === constraint);
 }
 
 /**

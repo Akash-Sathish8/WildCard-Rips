@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BANDS, buildPack, sellingPrice, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, PACKS, published, readConsoles, readRows, staleKeys, TABLETOP_MAX, TOP_MAX, asItem, type Console, type ShipModel } from '../../../../tools/catalog/gaming-packs';
+import { BANDS, buildPack, sellingPrice, dropMostDrawn, evenSpread, margins, MODELED_DELIVERY, solve, spread, consoleItem, heldReason, LEVELS, leftOut, PACKS, published, readConsoles, readRows, staleKeys, TABLETOP_MAX, TOP_MAX, asItem, type Console, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
@@ -185,3 +185,45 @@ describe('prices in the real catalog list', () => {
     expect(asItem(r).value).toBe(1300);
   });
 });
+
+describe('modeled delivery and the tabletop trim score', () => {
+  const at = (shipping: string) => {
+    const cells = line('g-ship', 9.99).split(',');
+    cells[12] = shipping;
+    return asItem(readRows([HEAD, cells.join(',')].join('\n'))[0]!);
+  };
+
+  it("models delivery where the store's rate is blank, never as free, and keeps a stated rate, free included", () => {
+    expect(at('').shipping).toBe(MODELED_DELIVERY.item);
+    expect(MODELED_DELIVERY.item).toBeGreaterThan(0);
+    expect(at('0').shipping).toBe(0);
+    expect(at('4.50').shipping).toBe(450);
+    expect(consoleItem(made('g-c-ship', 499.99, 'new')).shipping).toBe(MODELED_DELIVERY.console);
+    const shipped = (x: ReturnType<typeof at>) => margins(1500, [x], [1], ship).shippedSingle;
+    expect(shipped(at(''))).toBeLessThan(shipped(at('0')));
+    expect(margins(1500, [at('')], [1], ship).soldBack).toBeCloseTo(margins(1500, [at('0')], [1], ship).soldBack, 12);
+  });
+
+  it('once the top item is under 3%, keeps more products rather than the rarest top item', () => {
+    // A made-up $25 pack without consoles where the rarest top item (30 tabletop products) and the
+    // most products with the top item under 3% (31) differ.
+    const pack: Pack = { slug: 't', name: 'T', tier: 'core', price: 25, pool: 'g25', ev: 84, classicShape: 'standard', chaseOneIn: {} };
+    const made = (k: string, v: number, video: boolean) =>
+      [k, 'powera', `Made-up ${k}`, 'B', 'Accessory', '', k, `https://example.com/${k}`, 'New', v.toFixed(2), v.toFixed(2), 'In stock', '5.99', 'PowerA', '2026-12-30T05:00:00Z', video ? 'yes' : 'no'].join(',');
+    const items = readRows([HEAD, ...Array.from({ length: 50 }, (_, i) => made(`g-v-${i}`, 16 + ((i * 7) % 12) + 0.99, true)), ...Array.from({ length: 60 }, (_, i) => made(`g-t-${i}`, 14 + ((i * 11) % 16) + 0.99, false))].join('\n')).map(asItem);
+    const video = items.filter((x) => x.video);
+    const table = items.filter((x) => !x.video).sort((a, b) => a.value - b.value || a.key.localeCompare(b.key));
+    const capped = Array.from({ length: table.length }, (_, n) => ({ n, s: solve(pack, [...video, ...spread(table, n)], 'classic', ship) })).filter(({ s }) => s.ok && s.tabletop <= TABLETOP_MAX);
+    const top = (c: (typeof capped)[number]) => (c.s.ok ? c.s.top.s : Infinity);
+    const under = capped.filter((c) => top(c) <= TOP_MAX);
+    const rarest = [...capped].sort((a, b) => top(a) - top(b))[0]!;
+    const most = under.at(-1)!;
+    expect(under.length).toBeGreaterThan(1);
+    expect(rarest.n).toBeLessThan(most.n);
+    const chosen = evenSpread(pack, items, [], ship);
+    expect(chosen.filter((x) => !x.video)).toHaveLength(most.n);
+    const s = solve(pack, chosen, 'classic', ship);
+    expect(s.ok && s.top.s <= TOP_MAX && s.tabletop <= TABLETOP_MAX).toBe(true);
+  });
+});
+

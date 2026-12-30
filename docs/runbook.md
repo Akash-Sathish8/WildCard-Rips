@@ -248,6 +248,8 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - Per-IP limits are already in the Worker: sign-in emails, catalog 1,500 a minute, everything else 5,000.
   The API has its own for sign-in (`apps/api/src/signin-limits.ts`).
 - One API container only while those counts are in its memory: a second would count apart.
+  A restart or deploy clears them, when each alert was last sent, and any mail still waiting its turn (those
+  players ask again). What each email has left (codes, tries a code) is in the database and stays.
 - Whop's webhooks are never limited.
 - To block one IP, a range or a country: Cloudflare → ripwildcard.com → Security → WAF → custom rule on
   `api.ripwildcard.com` **with `/webhooks/` excluded**.

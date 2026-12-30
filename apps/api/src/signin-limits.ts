@@ -10,6 +10,8 @@ export const QUARTER_HOUR_MS = 15 * MINUTE_MS;
 
 /** Starts, code checks, and Apple or Google sign-ins, each, per 15 minutes. */
 export const SIGNINS_PER_NETWORK = 600;
+/** Starts for one email from one network, per 15 minutes. */
+export const STARTS_PER_EMAIL = 10;
 /** Password resets, and reports, per 15 minutes. */
 export const OTHERS_PER_NETWORK = 100;
 /** Asks that can send an email: starts and resets together. The Worker's EMAIL_LIMIT sits above it. */
@@ -63,11 +65,12 @@ function inWords(ms: number): string {
   return minutes < 120 ? `in ${minutes} minutes` : `in ${Math.ceil(minutes / 60)} hours`;
 }
 
-/** A refused sign-in: when to try again and what else to try. `forCode`: a code was being entered, and it may be dead by then. */
+/** A refused sign-in: when to try again and what else to try. `forCode`: a code was being entered, and it may be over by then. */
 export function signInRefused(why: string, retryInMs: number, instead: OtherWay, forCode = false): DomainError {
-  const newCode = forCode && retryInMs > CODE_TTL_MS;
+  const newCode = !forCode ? null : retryInMs >= CODE_TTL_MS ? 'needed' : 'maybe';
+  const code = newCode === 'needed' ? ' with a new code' : newCode === 'maybe' ? ' (you may need a new code)' : '';
   const other = instead === 'social' ? 'try Apple or Google' : 'try your email';
-  return new DomainError('RATE_LIMITED', `${why} Try again ${inWords(retryInMs)}${newCode ? ' with a new code' : ''}, or ${other}.`, {
+  return new DomainError('RATE_LIMITED', `${why} Try again ${inWords(retryInMs)}${code}, or ${other}.`, {
     retryAfterSeconds: Math.max(1, Math.ceil(retryInMs / 1000)),
     instead,
     ...(newCode ? { newCode } : {}),

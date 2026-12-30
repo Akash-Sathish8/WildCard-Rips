@@ -267,11 +267,14 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
+          minSize: 8000,
           groups: [
             // React alone: the first box's code (app/earlyBox.ts) needs it and nothing below.
             { name: 'react', test: /[\\/]node_modules[\\/]react[\\/]/, priority: 2 },
             // Two thirds of the app's script, and it only changes when we update it: kept by a browser across deploys.
             { name: 'vendor', test: /[\\/]node_modules[\\/](react-dom|scheduler|react-router|@tanstack)[\\/]/, priority: 1 },
+            // Shared pack-box drawing code used by both earlyBox and PackDetailView: one chunk instead of 6 tiny ones.
+            { name: 'pack-art', test: /[\\/]src[\\/](art[\\/](color|paths|images|items3d|modelIndex|wildMark|packTheme|faceCache|Guilloche|drawPack)|app[\\/]intro|lib[\\/](money|shelves))\.ts$/, priority: 1 },
           ],
         },
       },

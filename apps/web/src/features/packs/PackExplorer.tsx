@@ -1,6 +1,7 @@
-import { startTransition, useEffect, useMemo, useState } from 'react';
+import { startTransition, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import type { OddsRow, PackDetail } from '../../api/types';
+import { lazyRetry } from '../../app/recovery';
 import { loadImage } from '../../art/images';
 import { Hairline, SecondaryButton, SectionHeader } from '../../design/components';
 import { itemLabel, keepUnits } from '../../lib/itemLabel';
@@ -9,10 +10,11 @@ import { holdBackPrefetch } from '../../lib/network';
 import { rarityColor } from '../../lib/rarity';
 import { groupOdds, productKey } from './pool';
 import { BottleThumb } from './shared';
-import { ItemStage } from '../../art/ItemStage';
 import { stillOf } from '../../art/items3d';
 import { BookmarkIcon } from '../../design/icons';
 import { useWants } from './wants';
+
+const ItemStage = lazyRetry(() => import('../../art/ItemStage').then((m) => ({ default: m.ItemStage })));
 
 const FILTERS = ['All', 'Near price', 'Want list'] as const;
 type Filter = (typeof FILTERS)[number];
@@ -57,12 +59,17 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
   const price = cents(detail.priceCents);
   const low = price * 4n / 5n;
   const high = price * 6n / 5n;
-  const matching = groups.filter(({ row }) => {
-    const value = cents(row.item.fmvCents);
-    if (filter === 'Near price' && (value < low || value > high)) return false;
-    if (filter === 'Want list' && !wants.has(productKey(row))) return false;
-    return [row.item.title, row.item.subtitle, ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(search.trim().toLowerCase());
-  });
+  const query = search.trim().toLowerCase();
+  const matching = filter === 'All' && !query
+    ? groups
+    : groups.filter(({ row }) => {
+        if (filter === 'Near price') {
+          const value = cents(row.item.fmvCents);
+          if (value < low || value > high) return false;
+        }
+        if (filter === 'Want list' && !wants.has(productKey(row))) return false;
+        return !query || [row.item.title, row.item.subtitle, ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(query);
+      });
   const wanted = new Set(groups.map(({ row }) => productKey(row)).filter(wants.has)).size;
   const rows = showAll ? matching : matching.slice(0, POOL_PREVIEW);
   const total = Number(detail.totalWeight);
@@ -96,7 +103,9 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
                 </button>
                 {expanded && (
                   <div className="pk-product">
-                    <ItemStage item={row.item} className="pk-product-stage" />
+                    <Suspense fallback={<div className="pk-product-stage" />}>
+                      <ItemStage item={row.item} className="pk-product-stage" />
+                    </Suspense>
                     <dl>{row.item.facts.map(({ label, value }) => (
                       <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
                     ))}</dl>

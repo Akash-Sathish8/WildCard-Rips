@@ -11,17 +11,13 @@
 import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import type { PackSummary, User } from '../../api/types';
-import { PackBox } from '../../art/PackBox';
-import { cents, formatMoney } from '../../lib/money';
 import { useApp } from '../../app/model';
 import { lazyRetry, preloadWhenIdle } from '../../app/recovery';
-import { BalancePill, GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
-import { XMark } from '../rip/icons';
-import { hasOutcome } from './google';
+import { BalancePill, PrimaryButton } from '../../design/components';
+import { hasOutcome } from './googleOutcome';
 import { readCodeStep } from './codeStep';
 import { clearGate, readReturn, saveGate, type GateReturn } from './gateReturn';
-import './auth.css';
-import '../onboarding/onboarding.css';
+import './signInPill.css';
 
 /** Why the sheet opened: its first line. */
 export type GateReason = 'rip' | 'funds' | 'verify' | 'account';
@@ -82,9 +78,9 @@ const session = (): Storage | null => {
 };
 
 // Only for someone signing in: every first page waited for them too.
+const AccountGateSheet = lazyRetry(() => import('./AccountGateSheet').then((m) => ({ default: m.AccountGateSheet })));
 const AccountStep = lazyRetry(() => import('./AccountStep').then((m) => ({ default: m.AccountStep })));
 const EligibilityStep = lazyRetry(() => import('../onboarding/EligibilityStep').then((m) => ({ default: m.EligibilityStep })));
-const wait = (className = '') => <div className={`gate-finishing ${className}`} aria-busy="true"><span className="spinner tertiary" role="status" aria-label="Loading" /></div>;
 
 export function AccountGate({ children }: { children: ReactNode }) {
   const app = useApp();
@@ -98,7 +94,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   const [reason, setReason] = useState<GateReason>(back?.reason ?? 'account');
   const [pack, setPack] = useState<GatePack | null>(null);
   const intent = useRef<(() => void) | null>(null);
-  useEffect(() => preloadWhenIdle([AccountStep, EligibilityStep]), []);
+  useEffect(() => preloadWhenIdle([AccountGateSheet, AccountStep, EligibilityStep]), []);
   /** Finished (not cancelled): the intent runs once the sheet has gone. */
   const done = useRef(false);
   const finishing = useRef(false);
@@ -180,79 +176,27 @@ export function AccountGate({ children }: { children: ReactNode }) {
   };
 
   const step: 'account' | 'eligibility' | 'finishing' = !app.user ? 'account' : !isEligible(app.user) ? 'eligibility' : 'finishing';
+  const [sheetMounted, setSheetMounted] = useState(open);
+  if (open && !sheetMounted) setSheetMounted(true);
 
   return (
     <Ctx.Provider value={require}>
       <Returning.Provider value={returning}>{children}</Returning.Provider>
-      <Sheet open={open} onClose={close} onExited={exited} label={step === 'eligibility' ? 'Before you rip' : 'Sign in'} className="gate-sheet">
-        <SheetBar
-          className="gate-bar"
-          trailing={
-            <GlassButton icon className="gate-close" aria-label="Close" onClick={close}>
-              <XMark size={15} />
-            </GlassButton>
-          }
-        />
-        {pack && <GatePackBar pack={pack} step={step === 'account' ? 0 : step === 'eligibility' ? 1 : 2} />}
-        <div className="gate-body">
-          {step === 'account' ? (
-            <div className="sheet-step" key="account">
-              {/* As tall as the step: the sheet doesn't jump under a finger when it arrives. */}
-              <Suspense fallback={wait('for-account')}>
-                <AccountStep variant="sheet" reason={reason} />
-              </Suspense>
-            </div>
-          ) : step === 'eligibility' ? (
-            <div className="gate-eligibility step-fade" key="eligibility">
-              <Suspense fallback={wait()}>
-                <EligibilityStep onSaved={(user) => app.updateUser(user)} />
-              </Suspense>
-            </div>
-          ) : (
-            <div className="gate-finishing step-fade" key="finishing" aria-busy={error ? undefined : true}>
-              {error ? (
-                <>
-                  <h2 className="t-headline">Couldn’t finish</h2>
-                  <p className="acct-error" role="alert">
-                    <span>{error}</span>
-                  </p>
-                  {/* Clearing the error runs the finish again. */}
-                  <PrimaryButton onClick={() => setError(null)}>Try again</PrimaryButton>
-                </>
-              ) : (
-                <span className="spinner tertiary" role="status" aria-label="Signing in" />
-              )}
-            </div>
-          )}
-        </div>
-      </Sheet>
+      {sheetMounted && (
+        <Suspense fallback={null}>
+          <AccountGateSheet
+            open={open}
+            onClose={close}
+            onExited={exited}
+            step={step}
+            reason={reason}
+            pack={pack}
+            error={error}
+            onRetry={() => setError(null)}
+          />
+        </Suspense>
+      )}
     </Ctx.Provider>
-  );
-}
-
-const STEPS = ['Account', 'State', 'Pay'] as const;
-
-/** What the sign-up is for, and how much of it is left. */
-function GatePackBar({ pack, step }: { pack: GatePack; step: 0 | 1 | 2 }) {
-  return (
-    <div className="gate-pack">
-      <div className="gate-pack-row">
-        <span className="gate-pack-box" aria-hidden="true">
-          <PackBox pack={pack} front={pack.topItems[0] ?? null} style={{ width: '100%' }} />
-        </span>
-        <span className="gate-pack-text">
-          <span className="gate-pack-name">{pack.name}</span>
-          <span className="gate-pack-price">{formatMoney(cents(pack.priceCents))}</span>
-        </span>
-      </div>
-      <ol className="gate-steps" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
-        {STEPS.map((name, i) => (
-          <li key={name} className={i < step ? 'done' : undefined} aria-current={i === step ? 'step' : undefined}>
-            {name}
-          </li>
-        ))}
-      </ol>
-    </div>
   );
 }
 

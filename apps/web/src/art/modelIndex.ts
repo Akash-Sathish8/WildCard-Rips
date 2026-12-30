@@ -34,12 +34,35 @@ export function packModels(entries: readonly ModelEntry[]): string {
   return `${seed}.${rows(false)}.${rows(true)}`;
 }
 
+const STRIDE = KEY + HASH;
+
+function findRow(rows: string, key: string): string | null {
+  let lo = 0;
+  let hi = (rows.length / STRIDE) - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const at = mid * STRIDE;
+    const k = rows.slice(at, at + KEY);
+    if (k === key) {
+      let end = at + STRIDE;
+      while (end > at + KEY && rows.charCodeAt(end - 1) === 45) end--;
+      return rows.slice(at + KEY, end);
+    }
+    if (k < key) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return null;
+}
+
 /** Reads what packModels wrote: a model's still, by its name; null when there is no such model. */
 export function readModels(packed: string): (id: string) => { hash: string; box: boolean } | null {
-  const [seed = '0', plain = '', boxed = ''] = packed.split('.');
-  const found = new Map<string, { hash: string; box: boolean }>();
-  for (const [rows, box] of [[plain, false], [boxed, true]] as const) {
-    for (let i = 0; i < rows.length; i += KEY + HASH) found.set(rows.slice(i, i + KEY), { hash: rows.slice(i + KEY, i + KEY + HASH).replace(/-+$/, ''), box });
-  }
-  return (id) => found.get(modelKey(id, Number(seed))) ?? null;
+  const [rawSeed = '0', plain = '', boxed = ''] = packed.split('.');
+  const seed = Number(rawSeed);
+  return (id) => {
+    const key = modelKey(id, seed);
+    const p = findRow(plain, key);
+    if (p !== null) return { hash: p, box: false };
+    const b = findRow(boxed, key);
+    return b !== null ? { hash: b, box: true } : null;
+  };
 }

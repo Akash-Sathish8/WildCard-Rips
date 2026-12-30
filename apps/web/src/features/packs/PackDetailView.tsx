@@ -20,21 +20,17 @@ import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts'
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
-import { OpenInBrowser } from '../auth/OpenInBrowser';
+import { IN_APP } from '../auth/inApp';
 import { AccountPill, useAccountReady, useGateReturn, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
-import { PackExplorer } from './PackExplorer';
-import { BeforeYouPay } from '../trust/BeforeYouPay';
 import { packKind } from './choices';
 import { InsideLoading, InsidePack, PackSteps } from './FirstLook';
-import { OddsPanel } from './VolatilityBoard';
-import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import type { PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
 import { BackChevron, ErrorState, loadMessage, NoPacks, NotFound, rememberPackFocus } from './shared';
-import { ChevronRight, ClockIcon } from '../../design/icons';
+import { ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import { navTransition } from '../../lib/navTransition';
@@ -47,6 +43,9 @@ type SheetName = 'fairness' | 'pay';
 
 // Not needed to draw the page: on a slow phone they were a third of the script it waited for.
 const DepositSheet = lazyRetry(() => import('../wallet/DepositSheet').then((m) => ({ default: m.DepositSheet })));
+const FairnessInfoSheet = lazyRetry(() => import('../fairness/FairnessInfoSheet').then((m) => ({ default: m.FairnessInfoSheet })));
+const OpenInBrowser = lazyRetry(() => import('../auth/OpenInBrowser').then((m) => ({ default: m.OpenInBrowser })));
+const PackBelowFold = lazyRetry(() => import('./PackBelowFold').then((m) => ({ default: m.PackBelowFold })));
 const RipStage = lazyRetry(() => import('../rip/RipStage').then((m) => ({ default: m.RipStage })));
 
 export default function PackDetailView() {
@@ -84,10 +83,12 @@ export default function PackDetailView() {
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
   const [ripping, setRipping] = useState(false);
-  // The opening's code comes as soon as the page is up, well before a tap.
+  // The opening's code comes right after the first screen is tappable, well before a human tap.
   const loaded = detail != null;
   useEffect(() => {
-    if (loaded) void RipStage.preload();
+    if (!loaded) return;
+    const t = window.setTimeout(() => void RipStage.preload(), 150);
+    return () => clearTimeout(t);
   }, [loaded]);
   /** The stage stays for its fade out after it's closed. */
   const ripStage = usePresence(ripping);
@@ -132,6 +133,7 @@ export default function PackDetailView() {
   const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip', detail ?? undefined));
   // The same, when signing in took this page away and brought it back.
   useGateReturn('rip', detail ? () => requireAccount(() => setAfterGate(true), 'rip', detail) : undefined);
+  useGateReturn('verify', () => requireAccount(() => void navigate('/profile/fairness'), 'verify'));
 
   // Back from Whop's checkout: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
@@ -204,6 +206,11 @@ export default function PackDetailView() {
 
   // The app's copy first: opening the fairness sheet reloads it, while `detail` is cached for 15s.
   const fairness: FairnessState | null = app.fairness ?? detail?.fairness ?? null;
+  const payOpen = paying && ready && rippable;
+  const [fairnessMounted, setFairnessMounted] = useState(showFairness);
+  if (showFairness && !fairnessMounted) setFairnessMounted(true);
+  const [depositMounted, setDepositMounted] = useState(depositing || payOpen);
+  if ((depositing || payOpen) && !depositMounted) setDepositMounted(true);
 
   return (
     <main className="pk-detail-page">
@@ -234,7 +241,7 @@ export default function PackDetailView() {
           onHeadOnScreen={setHeadOnScreen}
           buyBar={
             <>
-            {app.phase !== 'signedOut' && !ripping && <WaitingPull />}
+            {app.phase === 'signedIn' && !ripping && <WaitingPull />}
             <BuyBar
               pack={(detail ?? summary)!}
               // A purchase says which odds and price were on screen: not before they are.
@@ -257,32 +264,38 @@ export default function PackDetailView() {
         <EarlyPage kind="pack" />
       )}
 
-      <FairnessInfoSheet
-        open={showFairness}
-        onClose={() => {
-          setShowFairness(false);
-          if (params.get('sheet') === 'fairness') clearParam('sheet');
-        }}
-        fairness={fairness}
-      />
-
-      <Suspense fallback={null}>
-      {/* After a hosted checkout, back to this pack rather than the wallet. */}
-      <DepositSheet open={depositing} onClose={() => setDepositing(false)} forPack={detail ?? undefined} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
-      {detail && (
-        <DepositSheet
-          // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).
-          open={paying && ready && rippable}
-          onClose={closePay}
-          fixedAmount={payAmount}
-          breakdown={payBreakdown}
-          onPaid={onPaid}
-          onExited={payExited}
-          resumeTo={`/packs/${detail.slug}?resume=open`}
-          title={detail.name}
-        />
+      {fairnessMounted && (
+        <Suspense fallback={null}>
+          <FairnessInfoSheet
+            open={showFairness}
+            onClose={() => {
+              setShowFairness(false);
+              if (params.get('sheet') === 'fairness') clearParam('sheet');
+            }}
+            fairness={fairness}
+          />
+        </Suspense>
       )}
-      </Suspense>
+
+      {depositMounted && (
+        <Suspense fallback={null}>
+          {/* After a hosted checkout, back to this pack rather than the wallet. */}
+          <DepositSheet open={depositing} onClose={() => setDepositing(false)} forPack={detail ?? undefined} resumeTo={detail ? `/packs/${detail.slug}` : undefined} />
+          {detail && (
+            <DepositSheet
+              // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).
+              open={payOpen}
+              onClose={closePay}
+              fixedAmount={payAmount}
+              breakdown={payBreakdown}
+              onPaid={onPaid}
+              onExited={payExited}
+              resumeTo={`/packs/${detail.slug}?resume=open`}
+              title={detail.name}
+            />
+          )}
+        </Suspense>
+      )}
 
       {ripStage.present && detail && (
         <Suspense fallback={<div className="pk-stage-wait" role="status" aria-label="Loading" />}>
@@ -344,6 +357,17 @@ function PackContent({
     io.observe(el);
     return () => io.disconnect();
   }, [onHeadOnScreen]);
+  const [belowFold, setBelowFold] = useState(false);
+  useEffect(() => {
+    if (!detail || belowFold) return;
+    const show = () => setBelowFold(true);
+    const t = window.setTimeout(show, 120);
+    window.addEventListener('scroll', show, { passive: true, once: true });
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('scroll', show);
+    };
+  }, [detail, belowFold]);
   const kind = packKind(pack, useCategories().data);
   return (
     <div className="pk-detail">
@@ -352,7 +376,11 @@ function PackContent({
         <div className="pk-detail-head">
           <p className="eyebrow pk-kind">{kind}</p>
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
-          <OpenInBrowser />
+          {IN_APP && (
+            <Suspense fallback={null}>
+              <OpenInBrowser />
+            </Suspense>
+          )}
         </div>
         {buyBar}
       </div>
@@ -360,19 +388,10 @@ function PackContent({
       <div className="pk-col pk-col-pool">
         {detail ? <InsidePack detail={detail} /> : <InsideLoading />}
         {newcomer && <PackSteps detail={pack} />}
-        {newcomer && <BeforeYouPay />}
-        {detail && (
-          <>
-            <OddsPanel detail={detail} />
-
-            <PackExplorer key={detail.id} detail={detail} />
-
-            {/* How the odds on the board are locked and checked. */}
-            <button type="button" className="pk-odds-link" onClick={onFairness} aria-description="How pulls are verified">
-              <span>Provable Odds</span>
-              <ChevronRight size={14} />
-            </button>
-          </>
+        {belowFold && (
+          <Suspense fallback={null}>
+            <PackBelowFold detail={detail} newcomer={newcomer} onFairness={onFairness} />
+          </Suspense>
         )}
       </div>
     </div>
@@ -416,27 +435,34 @@ function PackHero({ detail, paused }: { detail: PackSummary; paused: boolean }) 
   );
 }
 
+const wavePaths = new Map<string, string>();
+function wavePath(lines: number, waves: number): string {
+  const key = `${lines}:${waves}`;
+  let out = wavePaths.get(key);
+  if (out !== undefined) return out;
+  // Drawn in a 1000×1000 box and stretched to the panel, as the Shape is drawn in its rect.
+  const W = 1000;
+  const H = 1000;
+  const steps = 48;
+  out = '';
+  for (let l = 0; l < lines; l++) {
+    const y0 = (H * (l + 0.5)) / lines;
+    const amp = (H / lines) * 1.6;
+    const phase = l * 0.55;
+    for (let i = 0; i <= steps; i++) {
+      const x = (W * i) / steps;
+      const t = (i / steps) * Math.PI * 2 * waves;
+      const y = y0 + amp * Math.sin(t + phase) * Math.sin(t * 0.5 + phase * 0.3);
+      out += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    }
+  }
+  wavePaths.set(key, out);
+  return out;
+}
+
 /** GuillocheWaves(lines: 22, waves: 2): fine engraved wave bands across the panel. */
 function GuillocheWaves({ lines = 22, waves = 2 }: { lines?: number; waves?: number }) {
-  const d = useMemo(() => {
-    // Drawn in a 1000×1000 box and stretched to the panel, as the Shape is drawn in its rect.
-    const W = 1000;
-    const H = 1000;
-    const steps = 160;
-    let out = '';
-    for (let l = 0; l < lines; l++) {
-      const y0 = (H * (l + 0.5)) / lines;
-      const amp = (H / lines) * 1.6;
-      const phase = l * 0.55;
-      for (let i = 0; i <= steps; i++) {
-        const x = (W * i) / steps;
-        const t = (i / steps) * Math.PI * 2 * waves;
-        const y = y0 + amp * Math.sin(t + phase) * Math.sin(t * 0.5 + phase * 0.3);
-        out += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
-      }
-    }
-    return out;
-  }, [lines, waves]);
+  const d = useMemo(() => wavePath(lines, waves), [lines, waves]);
   return (
     <svg className="pk-waves" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <path d={d} fill="none" stroke="var(--waves)" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />

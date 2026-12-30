@@ -6,12 +6,17 @@ import { RARITIES } from '../../lib/rarity';
 // Want lists are kept by it, and the API builds the same string (core views.ts productKeyOf): change one, change both.
 export const productKey = ({ item }: { item: Pick<ItemCard, 'categoryId' | 'title' | 'subtitle' | 'badges'> }) => JSON.stringify([item.categoryId, item.title, item.subtitle, item.badges]);
 
+type GroupedOdds = { row: OddsRow; count: number; weight: number }[];
+const groupedCache = new WeakMap<OddsRow[], GroupedOdds>();
+
 /** The odds with the same product at the same value as one row. */
-export function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number; weight: number }[] {
-  const out: { row: OddsRow; count: number; weight: number }[] = [];
+export function groupOdds(odds: OddsRow[]): GroupedOdds {
+  const cached = groupedCache.get(odds);
+  if (cached) return cached;
+  const out: GroupedOdds = [];
   const at = new Map<string, number>();
   for (const row of odds) {
-    const key = JSON.stringify([productKey(row), row.item.fmvCents]);
+    const key = `${productKey(row)}\0${row.item.fmvCents}`;
     const i = at.get(key);
     if (i === undefined) {
       at.set(key, out.length);
@@ -21,6 +26,7 @@ export function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number; weigh
       out[i]!.weight += row.weight;
     }
   }
+  groupedCache.set(odds, out);
   return out;
 }
 
@@ -36,16 +42,35 @@ export interface Inside {
 export function crossSection(detail: Pool, seen: (item: ItemCard) => boolean, count = 8): Inside[] {
   const total = Number(detail.totalWeight);
   if (!(total > 0)) return [];
+  const grouped = groupOdds(detail.odds);
+  // Group by rarity and sort by weight first, then test `seen` lazily only for the candidates we need.
+  const byTier = new Map<string, GroupedOdds>();
+  for (const g of grouped) {
+    if (!(g.weight > 0)) continue;
+    let list = byTier.get(g.row.rarity);
+    if (!list) byTier.set(g.row.rarity, (list = []));
+    list.push(g);
+  }
   const tiers = [...RARITIES]
     .reverse()
-    .map((r) => groupOdds(detail.odds).filter((g) => g.row.rarity === r && g.weight > 0 && seen(g.row.item)).sort((a, b) => b.weight - a.weight))
-    .filter((t) => t.length > 0);
+    .map((r) => byTier.get(r)?.sort((a, b) => b.weight - a.weight))
+    .filter((t): t is GroupedOdds => !!t && t.length > 0);
+  const cursors = tiers.map(() => 0);
   const out: Inside[] = [];
-  for (let i = 0; out.length < count && tiers.some((t) => t.length > i); i++)
-    for (const t of tiers) {
-      const g = t[i];
-      if (g && out.length < count) out.push({ row: g.row, chance: percentFromPpm(Math.max(1, Math.floor((g.weight * 1e6) / total))) });
+  let progressed = true;
+  while (out.length < count && progressed) {
+    progressed = false;
+    for (let ti = 0; ti < tiers.length && out.length < count; ti++) {
+      const t = tiers[ti]!;
+      let ci = cursors[ti]!;
+      while (ci < t.length && !seen(t[ci]!.row.item)) ci++;
+      cursors[ti] = ci + 1;
+      const g = t[ci];
+      if (!g) continue;
+      progressed = true;
+      out.push({ row: g.row, chance: percentFromPpm(Math.max(1, Math.floor((g.weight * 1e6) / total))) });
     }
+  }
   return out;
 }
 

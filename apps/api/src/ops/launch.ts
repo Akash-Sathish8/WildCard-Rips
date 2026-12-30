@@ -3,12 +3,12 @@
  * API errors & p95, alerts today, active sold-out / stale-stock wins, and what each creator's link
  * brought (sign-ups, first deposits, rips) in one command.
  */
-import { and, eq, gte, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, like, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { DEMO_ACCOUNT_FLAG, type CoreContext } from '@rip/core';
 import { schema } from '@rip/db';
 import { DEMO_EMAIL_DOMAIN } from '../demo';
-import { findSoldOutWins, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
+import { findSoldOutWins, LANE_PREFIX, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
 import type { AlertHistory, AlertSummary, LaunchRequestMetrics, RequestMetrics } from '../metrics';
 
 export interface LaunchMetrics {
@@ -49,6 +49,7 @@ export interface LaunchMetrics {
   };
   /** Players by the creator's link they signed up from (`users.signup_creator`), most sign-ups first. */
   creators: CreatorMetrics[];
+  jobLanes: Record<string, string | null>;
   api: LaunchRequestMetrics | null;
   alerts: AlertSummary | null;
 }
@@ -139,7 +140,7 @@ export async function collectLaunchMetrics(
     .as('rips_per_user');
 
   const pending = and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId));
-  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows] = await Promise.all([
+  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
@@ -204,7 +205,15 @@ export async function collectLaunchMetrics(
       .where(and(isNotNull(schema.users.signupCreator), realAccount))
       .groupBy(schema.users.signupCreator)
       .orderBy(sql`count(*) desc`, schema.users.signupCreator),
+    db
+      .select({ job: schema.jobRuns.job, finishedAt: sql<Date | string>`max(${schema.jobRuns.finishedAt})` })
+      .from(schema.jobRuns)
+      .where(and(like(schema.jobRuns.job, LANE_PREFIX + '%'), isNotNull(schema.jobRuns.finishedAt)))
+      .groupBy(schema.jobRuns.job),
   ]);
+
+  const jobLanes: LaunchMetrics['jobLanes'] = { tick: null, payouts: null };
+  for (const lane of lanes) jobLanes[lane.job.slice(LANE_PREFIX.length)] = new Date(lane.finishedAt).toISOString();
 
   const byReason: Record<SoldOutWinReason, number> = { sold_out: 0, stale_stock: 0, unverified_stock: 0 };
   let wonToday = 0;
@@ -252,6 +261,7 @@ export async function collectLaunchMetrics(
       items: soldOutList,
     },
     creators: creatorRows.map((r) => ({ ...r, creator: r.creator! })),
+    jobLanes,
     api: opts.metrics ? opts.metrics.summary() : null,
     alerts: opts.alertHistory ? opts.alertHistory.summary() : null,
   };
@@ -317,6 +327,10 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
     }
     if (m.creators.length > CREATOR_LINES) lines.push(`    … and ${m.creators.length - CREATOR_LINES} more (--json lists all)`);
   }
+
+  lines.push('');
+  lines.push('Jobs last completed (UTC)');
+  for (const [lane, at] of Object.entries(m.jobLanes)) lines.push(`  ${lane.padEnd(23)} ${at ? fmtTs(at) : 'no completion recorded'}`);
 
   lines.push('');
   lines.push('API traffic (today UTC)');

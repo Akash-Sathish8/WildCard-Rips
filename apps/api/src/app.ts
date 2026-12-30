@@ -10,6 +10,7 @@ import type { AppleTokenClient, IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, rateLimitIp, type EmailSender, type GeoProvider } from './providers';
+import { recordLaneCompletion } from './jobs';
 import { registerRoutes } from './routes';
 import { WhopError } from './whop';
 
@@ -278,11 +279,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         }
         lane.running = true;
         lane.startedAt = Date.now();
+        const startedAt = deps.ctx.now();
         started.push(lane.name);
         void Promise.resolve()
           .then(() => lane.run())
-          .catch((err: unknown) => req.log.error({ err, lane: lane.name }, 'job tick failed'))
-          .finally(() => (lane.running = false));
+          .finally(() => (lane.running = false))
+          .then(
+            () => recordLaneCompletion(deps.ctx, lane.name, startedAt),
+            (err: unknown) => req.log.error({ err, lane: lane.name }, 'job tick failed'),
+          )
+          .catch((err: unknown) => req.log.error({ err, lane: lane.name }, 'could not record job completion'));
       }
       if (stuck.length > 0) return reply.status(503).send(errorBody('BUSY', stuck.join('; ')));
       if (started.length === 0) return reply.status(202).send({ started: false, reason: 'a tick is already running' });

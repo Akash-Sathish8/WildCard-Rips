@@ -25,6 +25,7 @@ import {
   type PriceFeed,
 } from '@rip/core';
 import { buildApp } from '../src/app';
+import { collectLaunchMetrics, formatLaunchReport } from '../src/ops/launch';
 import { createJobStepRunner, feedFromConfig, runDbVerifyTick, runTick, summarize, watchSoldOutWins } from '../src/jobs';
 import { ALERT_EMAILS_PER_HOUR, emailAlerts, type DeliverableAlertSink } from '../src/providers';
 import { fakePayments, headerGeoProvider } from '../src/providers';
@@ -80,6 +81,42 @@ describe('POST /internal/jobs/tick', () => {
     expect(ok.statusCode).toBe(202);
     await new Promise((r) => setTimeout(r, 10));
     expect(ticks).toBe(1);
+  });
+
+  it('reports each lane only once it finishes, across ticks and restarts', async () => {
+    const verify = vi.fn(async () => ({ ok: true, problems: [], ms: 1 }));
+    const tick = () => runDbVerifyTick(ctx, verify);
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    const payouts = vi.fn().mockReturnValueOnce(promise).mockRejectedValueOnce(new Error('failed'));
+    const app = await appWith({ secret: SECRET, tick, lanes: { payouts } });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    const completions = async () => (await collectLaunchMetrics(handle.db, clock.now)).jobLanes;
+
+    expect((await cron()).statusCode).toBe(202);
+    const first = clock.now.toISOString();
+    await vi.waitFor(async () => expect(await completions()).toEqual({ tick: first, payouts: null }));
+    clock.now = new Date('2026-11-20T14:02:00Z');
+    resolve();
+    const payoutsAt = clock.now.toISOString();
+    await vi.waitFor(async () => expect(await completions()).toEqual({ tick: first, payouts: payoutsAt }));
+
+    clock.now = new Date('2026-11-20T14:05:00Z');
+    expect((await cron()).json().lanes).toEqual(['tick', 'payouts']);
+    await vi.waitFor(async () => expect(await completions()).toEqual({ tick: clock.now.toISOString(), payouts: payoutsAt }));
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(await handle.db.select().from(schema.jobRuns)).toHaveLength(3); // two lanes and the daily check
+    await app.close();
+
+    const reader = createTestDb();
+    try {
+      const metrics = await collectLaunchMetrics(reader.db, new Date('2026-11-21T00:01:00Z'));
+      const report = formatLaunchReport(metrics).join('\n');
+      expect(report).toMatch(/tick +2026-11-20 14:05Z/);
+      expect(report).toMatch(/payouts +2026-11-20 14:02Z/);
+    } finally {
+      await reader.close();
+    }
   });
 
   // Fix plan #5: payout retries against a stuck provider used to hold the one tick, so every cron

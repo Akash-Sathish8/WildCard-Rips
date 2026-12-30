@@ -61,9 +61,8 @@ import Testing
 }
 
 @Suite struct RulesTests {
-    @Test func shippingIsFreeOnlyOverOneHundred() {
-        #expect(Rules.shippingLabel(value: Cents(10_001)) == "Free shipping")
-        #expect(Rules.shippingLabel(value: Cents(10_000)) == "$9.99 shipping")
+    @Test func shippingIsFlatRate() {
+        #expect(Rules.shippingLabel == "$9.99 shipping")
     }
 
     @Test func offerCaptionWithoutAWindow() {

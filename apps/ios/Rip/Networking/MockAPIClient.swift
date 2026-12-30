@@ -363,7 +363,6 @@ final class MockAPIClient: APIClient {
 
     // MARK: Shipping
 
-    private static let freeShippingOver = Rules.freeShippingOver
     private static let shippingFee = Rules.shippingFee
     private static let airOnly: Set<String> = ["AK", "HI", "PR", "VI", "GU", "AS", "MP", "UM"]
 
@@ -374,7 +373,7 @@ final class MockAPIClient: APIClient {
         let blocked: ShipQuote.Blocked? = (addr?.recipientName == nil) ? .addressRequired : (Self.airOnly.contains(addr!.region) ? .regionBlocked : nil)
         return ShipQuote(
             pullId: pullId, valueCents: pull.item.fmvCents,
-            feeCents: pull.item.fmvCents > Self.freeShippingOver ? .zero : Self.shippingFee,
+            feeCents: Self.shippingFee,
             address: addr.map { ShipAddress(recipientName: $0.recipientName, line1: $0.line1, line2: $0.line2, city: $0.city, region: $0.region, postalCode: $0.postalCode) },
             blockedReason: blocked,
             blockedMessage: blocked == .regionBlocked ? "Fragrance ships by ground only" : nil,
@@ -395,7 +394,7 @@ final class MockAPIClient: APIClient {
         guard !Self.airOnly.contains(addr.region) else {
             throw APIError.server(status: 451, code: "SHIP_REGION_BLOCKED", message: "Fragrance ships by ground only, so we can't ship to this state.")
         }
-        let fee = pull.item.fmvCents > Self.freeShippingOver ? Cents.zero : Self.shippingFee
+        let fee = Self.shippingFee
         if let expectedFee, expectedFee != fee {
             throw APIError.server(status: 409, code: "PRICE_CHANGED", message: "The shipping fee changed.")
         }

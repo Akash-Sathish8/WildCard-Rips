@@ -132,7 +132,7 @@ import UIKit
         }
     }
 
-    @Test func shippingAsksForANameThenChargesUnderOneHundred() async throws {
+    @Test func shippingAsksForANameThenChargesTheFlatFee() async throws {
         let api = MockAPIClient(signedIn: true)
         api.latency = .zero
         let pack = try #require(try await api.packs().first { $0.priceCents == Cents(1_500) })
@@ -147,7 +147,7 @@ import UIKit
         let quote = try await api.shipQuote(pullId: bought.pull.id)
         #expect(quote.blockedReason == nil)
         #expect(quote.address?.recipientName == "Pat Doe")
-        #expect(quote.feeCents == (bought.pull.item.fmvCents > Shipping.freeOver ? .zero : Cents(999)))
+        #expect(quote.feeCents == Cents(999))
 
         let shipped = try await api.ship(pullId: bought.pull.id, expectedFee: quote.feeCents, idempotencyKey: "ship-12345678")
         #expect(shipped.pull.status == .shipRequested)

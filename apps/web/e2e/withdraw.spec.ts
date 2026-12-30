@@ -4,7 +4,7 @@
  * Only money that has been played can go: the sell-back is withdrawable, the unplayed deposit isn't.
  */
 import { expect, test } from '@playwright/test';
-import { apiCall, createUser, deposit, signIn } from './support/backend';
+import { apiCall, createUser, deposit, signIn, sql } from './support/backend';
 import { expectPacks, expectSignedOut, openTab } from './support/ui';
 
 test('withdraw a sell-back: ID check, then the amount, then it shows in activity', async ({ page, context }) => {
@@ -413,4 +413,67 @@ test('full-balance withdrawal shows a clean confirmation state instead of $0.00 
   await page.screenshot({ path: test.info().outputPath('withdraw-confirmation.png') });
   await done.click();
   await expect(sheet).toBeHidden();
+});
+
+/**
+ * The bank couldn't confirm the name on a typed-in account (Whop's `bank_warning_not_acknowledged`):
+ * nothing was sent, and the player fixes it or confirms it. Whop's side is played here.
+ */
+test.describe('the bank can’t confirm the name', () => {
+  async function refused(page: import('@playwright/test').Page, context: import('@playwright/test').BrowserContext) {
+    const user = createUser({ tag: 'bankname' });
+    sql(`update users set legal_first_name = 'Maximiliana', legal_last_name = 'Featherstonehaugh-Smith' where id = '${user.id}'`);
+    await signIn(context, user);
+    await whopWallet(page, user, { payoutAccount: { label: 'Chase ••6789' } });
+    await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: { label: 'Chase ••6789' }, signInFirst: false } }));
+    await page.route('**/wallet/withdrawals/quote?*', (route) => route.fulfill({ json: { quote: { amountCents: '2000', feeCents: '270', receiveCents: '1730' } } }));
+    const asked: { key: string; confirmed: unknown }[] = [];
+    await page.route('**/wallet/withdrawals', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const confirmed = route.request().postDataJSON().nameConfirmed;
+      asked.push({ key: route.request().headers()['idempotency-key']!, confirmed });
+      const now = new Date().toISOString();
+      const w = { id: 'w1', amountCents: '2000', createdAt: now, decidedAt: now, arrivedAt: null };
+      await route.fulfill({
+        json: confirmed
+          ? { withdrawal: { ...w, status: 'paid', state: 'sent', nameUnconfirmed: false }, balanceCents: '3000' }
+          : { withdrawal: { ...w, status: 'rejected', state: 'declined', nameUnconfirmed: true }, balanceCents: '5000' },
+      });
+    });
+    await openWallet(page);
+    await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+    await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    await expect(sheet.getByRole('alert')).toContainText('Your bank couldn’t confirm it, so nothing was sent.');
+    await expect(sheet.getByRole('alert')).toContainText('Is this account in the name Maximiliana Featherstonehaugh-Smith?');
+    return { sheet, asked };
+  }
+
+  test('fix it: the bank form, with who to ask when the name is wrong, and nothing confirmed', async ({ page, context }) => {
+    const { sheet, asked } = await refused(page, context);
+    const [fix, send] = [sheet.getByRole('button', { name: 'No, fix it' }), sheet.getByRole('button', { name: 'Yes, send $20.00' })];
+    for (const b of [fix, send]) await expect(b).toBeInViewport({ ratio: 1 });
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath('bank-name.png'), animations: 'disabled' });
+    await fix.click();
+    await expect(sheet.getByRole('textbox', { name: 'Routing number' })).toBeVisible();
+    await expect(sheet.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', /^mailto:/);
+    await expect(sheet.getByRole('button', { name: 'Save bank' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('bank-name-fix.png'), animations: 'disabled' });
+    expect(asked.map((a) => a.confirmed)).toEqual([undefined]);
+  });
+
+  test('confirm it: sent only on their tap, and two taps are one request', async ({ page, context }) => {
+    const { sheet, asked } = await refused(page, context);
+    await sheet.getByRole('button', { name: 'Yes, send $20.00' }).evaluate((b: HTMLButtonElement) => (b.click(), b.click()));
+    await expect(sheet.getByRole('status')).toContainText('On its way');
+    const [first, ...confirmed] = asked;
+    expect(first!.confirmed).toBeUndefined();
+    expect(confirmed.length).toBeGreaterThan(0);
+    expect(confirmed.every((a) => a.confirmed === true)).toBe(true);
+    // One key, and not the refused one: the server does it once.
+    expect(new Set(confirmed.map((a) => a.key)).size).toBe(1);
+    expect(confirmed[0]!.key).not.toBe(first!.key);
+  });
 });

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { inTransaction, schema } from '@rip/db';
@@ -27,7 +27,8 @@ import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
 import { forgetReminders } from '../src/reminders';
 import { watchShipments } from '../src/shipment-watch';
 import { dbWhopKycStore, whopKyc, type IdentityInfo, type KycProvider } from '../src/kyc';
-import { dbPayoutMethodStore, whopPayouts, type WhopConfig } from '../src/whop';
+import { dbPayoutMethodStore, whopErrorAlerts, whopPayouts, type WhopConfig } from '../src/whop';
+import { bankWarningRefusal } from './whop-contract';
 import { whopSignedHeaders } from './whop-sign';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
@@ -624,6 +625,9 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
    */
   type FakePayout = { id: string; status: string; created_at: string; metadata: Record<string, unknown> } & Record<string, unknown>;
   const whopPayoutsById = new Map<string, FakePayout>();
+  /** The name each bank is held in at the bank, when it isn't the one Whop is given: Whop can't confirm it. */
+  let nameAtBank: string | null = null;
+  const unconfirmed = new Set<string>();
   /** Runs as Whop accepts a payout, before it answers (a chargeback or an ops hold landing mid-send). */
   let onPayoutAccepted: (() => Promise<void>) | null = null;
   const payoutFor = (withdrawalId: string) => [...whopPayoutsById.values()].find((p) => p.metadata.withdrawal_id === withdrawalId)!;
@@ -667,7 +671,9 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
         instantMethods.add(id);
         return json({ id, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
       }
-      return json({ id: `potk_chain${nextBank++ || ''}`, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
+      const id = `potk_chain${nextBank++ || ''}`;
+      if (nameAtBank && nameAtBank !== `${body.recipient.first_name} ${body.recipient.last_name}`) unconfirmed.add(id);
+      return json({ id, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
     }
     // Whop's answer to a speed the method (or our business) can't do, as it gave it on 2026-12-13.
     const speedRefused = (b: { speed?: string; payout_method_id?: string }) =>
@@ -706,6 +712,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     if (method === 'POST' && p === '/payouts' && payoutsDown) return new Response(JSON.stringify({ error: { type: 'api_error', message: 'Something went wrong' } }), { status: 500 });
     if (method === 'POST' && p === '/payouts' && speedRefused(body)) return speedRefused(body)!;
     if (method === 'POST' && p === '/payouts' && body.quote_token !== QUOTE_TOKEN) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
+    if (method === 'POST' && p === '/payouts' && bankWarningRefusal(body, unconfirmed)) return bankWarningRefusal(body, unconfirmed)!;
     if (method === 'POST' && p === '/payouts') {
       const created: FakePayout = {
         id: `wdrl_${randomBytes(7).toString('hex')}`,
@@ -872,6 +879,84 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     // Sent is not "in the bank": on its way, no day yet (Whop gives one minutes later).
     expect(wallet.withdrawals[0]).toMatchObject({ status: 'paid', amountCents: '1000', expectedAt: null, arrivedAt: null });
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  describe('a typed-in bank that can\'t confirm the player\'s name', () => {
+    const told: { code: string; data?: Record<string, unknown> }[] = [];
+    const send = ctx.alerts.send;
+    beforeEach(() => {
+      nameAtBank = 'Tess User';
+      told.length = 0;
+      ctx.alerts.send = (a) => void told.push(a);
+      whop.onError = whopErrorAlerts(ctx.alerts);
+    });
+    afterEach(() => {
+      nameAtBank = null;
+      ctx.alerts.send = send;
+      whop.onError = undefined;
+    });
+    const withdraw = (token: string, over: object = {}, k = key()) =>
+      app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': k }), payload: { amountCents: '1000', ...over } });
+    const balance = async (token: string) => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents as string;
+    /** Asked for without confirming: refused, refunded, and ops told twice (Whop's refusal, and the withdrawal). */
+    async function refused(token: string) {
+      const before = await balance(token);
+      const res = await withdraw(token);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toMatchObject({ withdrawal: { status: 'rejected', state: 'declined', nameUnconfirmed: true }, balanceCents: before });
+      expect(payoutFor(res.json().withdrawal.id)).toBeUndefined();
+      expect(told.find((a) => a.code === 'WHOP_REFUSED')?.data).toMatchObject({ path: '/payouts', code: 'bank_warning_not_acknowledged' });
+      expect(told.filter((a) => a.code === 'WITHDRAWAL_PAYOUT_REFUSED').map((a) => a.data?.withdrawalId)).toContain(res.json().withdrawal.id);
+      return res.json().withdrawal.id as string;
+    }
+
+    it('refuses it and tells ops; under the right name it goes, with nothing confirmed', async () => {
+      const { token } = await verifiedWithBank();
+      await refused(token);
+      // Support corrects the verified name; the player saves the bank again.
+      await handle.db.update(schema.users).set({ legalFirstName: 'Tess' }).where(eq(schema.users.id, (await userRow(token)).id));
+      expect((await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK })).statusCode).toBe(200);
+      await destinationSettled(app, token);
+      const ok = await withdraw(token);
+      expect(ok.json().withdrawal).toMatchObject({ status: 'paid', nameUnconfirmed: false });
+      const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
+      expect(row!.payoutNameCheck).toBeNull();
+    });
+
+    it('confirmed by the player it goes once, however often they tap, and the next one asks again', async () => {
+      const { token } = await verifiedWithBank();
+      await refused(token);
+      const before = BigInt(await balance(token));
+      const k = key();
+      const taps = await Promise.all([withdraw(token, { nameConfirmed: true }, k), withdraw(token, { nameConfirmed: true }, k)]);
+      expect(taps.map((t) => t.statusCode)).toEqual([200, 200]);
+      const id = taps[0]!.json().withdrawal.id;
+      expect(taps[1]!.json().withdrawal.id).toBe(id);
+      expect([...whopPayoutsById.values()].filter((p) => p.metadata.withdrawal_id === id)).toHaveLength(1);
+      const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+      expect(row).toMatchObject({ status: 'paid', payoutNameCheck: 'confirmed' });
+      expect(BigInt(await balance(token))).toBe(before - 1000n);
+      // The same key without the confirmation is another request, never this one's answer.
+      expect((await withdraw(token, {}, k)).json().error.code).toBe('IDEMPOTENCY_CONFLICT');
+      if (before >= 2000n) await refused(token);
+      expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+    });
+
+    it('a confirmation outlives a wait for funds', async () => {
+      const { token } = await verifiedWithBank();
+      const had = available;
+      available = '0.00';
+      try {
+        const res = await withdraw(token, { nameConfirmed: true });
+        expect(res.json().withdrawal).toMatchObject({ status: 'requested', waitingFor: 'funds' });
+        available = '1000.00';
+        await retryWithdrawalPayouts({ ...ctx, now: () => new Date(Date.now() + 5 * 60_000) }, whopPayouts(whop, dbPayoutMethodStore(ctx)), app.log);
+        const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, res.json().withdrawal.id));
+        expect(row).toMatchObject({ status: 'paid', payoutNameCheck: 'confirmed' });
+      } finally {
+        available = had;
+      }
+    });
   });
 
   it('sees the result on return even before the webhook, and a rejection stands', async () => {

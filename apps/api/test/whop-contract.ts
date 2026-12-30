@@ -8,6 +8,7 @@
  *   stored 4xx replay (excluding 409/429), and `400 idempotency_key_mismatch` on parameter drift.
  * - Required request fields, quote-to-charge variant parity, $10 payout minimum, sub-account
  *   metadata refusal, and notes <= 255 characters.
+ * - `acknowledge_bank_warning` on a payout to a bank that couldn't confirm the holder's name.
  * - Optional post-accept response drop to prove no duplicate side effect on ambiguous replies.
  */
 import { WHOP_API_VERSION, WHOP_IDEMPOTENCY_KEY_MAX_BYTES } from '../src/whop';
@@ -16,6 +17,8 @@ export interface WhopContractOptions {
   apiKey: string;
   primaryAccountId: string;
   apiVersion?: string;
+  /** Payout methods whose bank couldn't confirm the holder's name. */
+  unconfirmedMethods?: ReadonlySet<string>;
 }
 
 interface StoredIdempotent {
@@ -38,6 +41,16 @@ function whopErrorResponse(status: number, type: string, message: string, code?:
     status,
     headers: { 'content-type': 'application/json' },
   });
+}
+
+/**
+ * POST /payouts to a bank that couldn't confirm its holder's name (Whop's OpenAPI, 2026-12-25):
+ * `acknowledge_bank_warning` false is refused with this code, true goes on, left out skips the check.
+ * The docs give the code but not its status or words: 400 is their "cannot be fulfilled".
+ */
+export function bankWarningRefusal(body: Record<string, unknown> | undefined, unconfirmed: ReadonlySet<string>): Response | null {
+  if (body?.acknowledge_bank_warning !== false || !unconfirmed.has(String(body.payout_method_id))) return null;
+  return whopErrorResponse(400, 'bad_request', 'Refused by the fake', 'bank_warning_not_acknowledged');
 }
 
 function readHeader(headers: RequestInit['headers'], name: string): string | undefined {
@@ -135,6 +148,9 @@ function validateEndpointPayload(
     if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== 'string' || body.notes.length > 255)) {
       return whopErrorResponse(400, 'bad_request', 'Notes must be at most 255 characters');
     }
+    if (body.acknowledge_bank_warning !== undefined && typeof body.acknowledge_bank_warning !== 'boolean') {
+      return whopErrorResponse(400, 'bad_request', 'acknowledge_bank_warning must be a boolean');
+    }
     if (Math.round(body.amount * 100) < 1000) {
       return whopErrorResponse(400, 'invalid_request', 'Amount is below the minimum of $10.00 for this payout method', 'amount_below_minimum');
     }
@@ -217,7 +233,9 @@ export function withWhopContract(
     }
 
     // 4. Endpoint payload contract checks.
-    const invalid = validateEndpointPayload(method, path, parsedBody, opts.primaryAccountId, quotedVariants);
+    const invalid =
+      validateEndpointPayload(method, path, parsedBody, opts.primaryAccountId, quotedVariants) ??
+      (method === 'POST' && path === '/payouts' ? bankWarningRefusal(parsedBody, opts.unconfirmedMethods ?? new Set()) : null);
     if (invalid) {
       if (cacheKey) {
         idempotency.set(cacheKey, { bodyKey, status: invalid.status, text: await invalid.clone().text() });

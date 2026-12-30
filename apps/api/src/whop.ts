@@ -718,6 +718,9 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
 /** Whop's error codes for a balance short of a payout or transfer, should it send one (it documents none). */
 const INSUFFICIENT_CODES = new Set(['insufficient_balance', 'insufficient_funds']);
 
+/** Whop's code when the bank couldn't confirm the holder's name and we sent `acknowledge_bank_warning: false`. */
+const NAME_UNCONFIRMED_CODE = 'bank_warning_not_acknowledged';
+
 /** Pages of a hundred payouts looked through for a withdrawal's earlier payout before giving up (fail closed). */
 const PAYOUT_LOOKUP_PAGES = 30;
 
@@ -1193,6 +1196,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           body: {
             ...payout,
             quote_token: q.quote_token,
+            // Always sent: left out, Whop skips the name check. True only when the player confirmed it.
+            acknowledge_bank_warning: p.nameConfirmed === true,
             metadata: { withdrawal_id: withdrawalId, user_id: userId },
             notes: payoutNote(withdrawalId),
           },
@@ -1208,6 +1213,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
           // than every withdrawal bouncing back to its player.
           if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
+          if (code === NAME_UNCONFIRMED_CODE) throw new PayoutRefused(err.message, false, true);
           // Whop answers 400 "insufficient balance" when settled money ran short in between (another
           // payout spent it): wait for funds, don't refuse. Told by Whop's code should it send one, else
           // by our balance read again (Whop documents no code for it), never by its words.

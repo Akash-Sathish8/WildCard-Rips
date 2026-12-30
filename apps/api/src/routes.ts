@@ -197,6 +197,8 @@ const withdrawalDto = (holds: Holds, now: Date) => (w: WithdrawalRow) => {
     // Whop's fee and what reaches the bank, once it's sent and Whop has said. Null until then.
     feeCents: receive === null ? null : (w.amountCents - receive).toString(),
     receiveCents: receive?.toString() ?? null,
+    // Not sent: the bank couldn't confirm the account is in the player's name. They fix or confirm it.
+    nameUnconfirmed: w.status === 'rejected' && w.payoutNameCheck === 'unconfirmed',
   };
 };
 
@@ -1039,7 +1041,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (speed === 'instant') throw new DomainError('VALIDATION', 'Instant payouts are off. Choose 1–5 days.');
   };
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional() }) } }, async (req) => {
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional(), nameConfirmed: z.boolean().optional() }) } }, async (req) => {
     const user = requireUser(req);
     // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
     // nothing about an earlier try with this key: that one may have gone.
@@ -1086,7 +1088,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         ? { method: 'bank' }
         : account.source
           ? { method: 'whop_own', payoutMethodId: account.token, source: account.source, label: account.label }
-          : { method: 'whop_bank', payoutMethodId: account.token, label: account.label },
+          : { method: 'whop_bank', payoutMethodId: account.token, label: account.label, nameConfirmed: req.body.nameConfirmed },
     });
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
     if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);

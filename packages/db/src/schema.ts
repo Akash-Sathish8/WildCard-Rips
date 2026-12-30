@@ -1059,6 +1059,12 @@ export const withdrawals = pgTable(
      * Whop balance is short of it (or of an older withdrawal ahead of it). Null: nothing to wait for.
      */
     payoutWaitingFor: text('payout_waiting_for'),
+    /**
+     * whop_bank only. `confirmed`: the player said the name on the bank is right, so Whop is told to
+     * send it though the bank couldn't confirm the name. `unconfirmed`: Whop refused it for that and
+     * the money went back; the app offers to fix or confirm. Null: neither.
+     */
+    payoutNameCheck: text('payout_name_check').$type<'confirmed' | 'unconfirmed'>(),
     decidedAt: ts('decided_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
   },

@@ -123,7 +123,7 @@ export interface RequestWithdrawalInput {
    * is the player's bank saved at Whop (its payout method id); `bank` is paid by hand. Default: bank.
    */
   payout?:
-    | { method: 'whop_bank'; payoutMethodId: string; label?: string }
+    | { method: 'whop_bank'; payoutMethodId: string; label?: string; nameConfirmed?: boolean }
     /** A method on the player's own Whop sub-account (`source`): the money moves there, then out (apps/api/src/payouts.ts). */
     | { method: 'whop_own'; payoutMethodId: string; source: string; label: string }
     | { method: 'bank' };
@@ -136,6 +136,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
   await assertNotDemoAccount(ctx.db, input.userId);
   await assertRegionAllows(ctx, input.geo, { feature: 'withdrawals' });
 
+  const nameConfirmed = input.payout?.method === 'whop_bank' && input.payout.nameConfirmed === true;
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>
     withIdempotency(
       tx,
@@ -143,7 +144,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         principal: `user:${input.userId}`,
         scope: 'wallet.withdraw',
         key: input.idempotencyKey,
-        request: { amountCents: input.amountCents },
+        request: { amountCents: input.amountCents, ...(nameConfirmed ? { nameConfirmed } : {}) },
       },
       async () => {
         const cash = await lockUserCash(tx, input.userId);
@@ -205,6 +206,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             payoutLabel: input.payout?.method === 'whop_bank' || input.payout?.method === 'whop_own' ? (input.payout.label ?? null) : null,
             payoutSource: input.payout?.method === 'whop_own' ? input.payout.source : null,
             payoutSpeed: 'standard',
+            payoutNameCheck: nameConfirmed ? 'confirmed' : null,
             createdAt: ctx.now(),
           })
           .returning();
@@ -219,7 +221,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
           action: 'withdrawal.requested',
           entityType: 'withdrawal',
           entityId: row!.id,
-          after: { amountCents: input.amountCents },
+          after: { amountCents: input.amountCents, ...(nameConfirmed ? { nameConfirmed } : {}) },
         });
         // Stored as JSON for replays: keep it to the id and re-read the row below.
         return { id: updated!.id };

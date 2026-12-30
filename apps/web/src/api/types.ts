@@ -290,6 +290,8 @@ export interface Withdrawal {
   /** The transfer fee and what reaches the bank. Null until it's sent. */
   feeCents?: CentsString | null;
   receiveCents?: CentsString | null;
+  /** Not sent: the bank couldn't confirm the account is in their name. They fix or confirm it. */
+  nameUnconfirmed?: boolean;
 }
 
 export type WithdrawalState = 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';

@@ -16,6 +16,7 @@ import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
 import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
+import { LINKS } from '../auth/links';
 import { linkWithPlaid } from './plaid';
 import { openHosted } from './ui';
 import type { BankDetails, PayoutAccount, PayoutOption, Withdrawal, WithdrawalQuote } from '../../api/types';
@@ -85,8 +86,8 @@ function finalFigures(w: Withdrawal, quote: WithdrawalQuote | null): WithdrawalQ
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
 type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
 
-/** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. */
-type Step = 'amount' | 'choose' | 'bank';
+/** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. name: the bank couldn't confirm it. */
+type Step = 'amount' | 'choose' | 'bank' | 'name';
 
 function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false, onAccountChanged }: WithdrawSheetProps) {
   const app = useApp();
@@ -157,7 +158,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
     }
   };
 
-  const submit = async () => {
+  const submit = async (nameConfirmed = false) => {
     const what = withdrawalAttempt(app.user?.id ?? '');
     setWorking(true);
     setError(null);
@@ -165,15 +166,25 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
       const before = readAttempt<string>(what, app.user?.id);
-      const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
-      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
-      const res = await api.withdraw(amount.toString(), use, app.user?.id);
+      // One they confirmed the name on is asked for again as confirmed: the same request.
+      const asConfirmed = `${amount}:name-confirmed`;
+      const recent = before && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before : null;
+      const confirmed = nameConfirmed || recent?.request === asConfirmed;
+      const request = confirmed ? asConfirmed : amount.toString();
+      const use = recent?.request === request ? recent.key : key;
+      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request, since: Date.now() });
+      const res = await api.withdraw(amount.toString(), use, app.user?.id, confirmed);
       settleAttempt(what);
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
-        setError(withdrawalNext(res.withdrawal).text);
+        if (res.withdrawal.nameUnconfirmed) setStep('name');
+        else {
+          setStep('amount');
+          setError(withdrawalNext(res.withdrawal).text);
+        }
       } else {
+        setStep('amount');
         setOutcome({
           text: outcomeText(res.withdrawal),
           amount: cents(res.withdrawal.amountCents),
@@ -211,6 +222,42 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
     setAccount(a);
     setStep('amount');
   };
+
+  if (step === 'name') {
+    const name = app.user?.legalName ? `${app.user.legalName.first} ${app.user.legalName.last}` : null;
+    return (
+      <div className="sheet-step" key="name">
+        <SheetBar className="wallet-bar" title="Check the name" leading={<GlassButton disabled={working} onClick={() => (setError(null), setStep('amount'))}>Back</GlassButton>} />
+        <div className="ios-sheet-body">
+          <div role="alert">
+            <p className="t-headline" style={{ margin: 0 }}>
+              {name ? `Is this account in the name ${name}?` : 'Is this account in your name?'}
+            </p>
+            <p className="ios-sheet-note">Your bank couldn’t confirm it, so nothing was sent. The money is in your balance.</p>
+          </div>
+          <div className="wd-destination wd-destination--static">
+            <BankIcon size={18} />
+            <span className="t-body" style={{ flex: 1, minWidth: 0 }}>
+              {account?.label}
+            </span>
+          </div>
+          {error ? (
+            <p className="ios-sheet-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="sheet-cta">
+            <PrimaryButton type="button" disabled={working} onClick={() => (setError(null), setStep(addStep))}>
+              No, fix it
+            </PrimaryButton>
+            <SecondaryButton type="button" loading={working} onClick={() => void submit(true)}>
+              Yes, send {formatMoney(amount)}
+            </SecondaryButton>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (editing && needsSignIn) {
     return (
@@ -616,7 +663,16 @@ function BankForm({
         ) : mismatch ? (
           <p className="ios-sheet-note">The account numbers don’t match.</p>
         ) : (
-          <p className="ios-sheet-note">{name ? `A US account in your name, ${name}.` : 'A US account in your name.'}</p>
+          <p className="ios-sheet-note">
+            {name ? `A US account in your name, ${name}.` : 'A US account in your name.'}
+            {/* A verified name is only changed by support (PUT /me/profile refuses it). */}
+            {replacing ? (
+              <>
+                {' '}
+                Name wrong? <a className="wd-retry" href={`mailto:${LINKS.email}?subject=${encodeURIComponent('Fix my name')}`}>Contact support</a>
+              </>
+            ) : null}
+          </p>
         )}
         <div className="sheet-cta">
           <PrimaryButton type="submit" loading={working} disabled={!valid}>

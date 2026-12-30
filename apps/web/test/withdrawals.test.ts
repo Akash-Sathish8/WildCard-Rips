@@ -158,3 +158,11 @@ describe('a destination that replaced another', () => {
     expect(destinationWait(null, now)).toBeNull();
   });
 });
+
+describe('a withdrawal refused because the bank couldn’t confirm the name', () => {
+  it('says so, and offers another go', () => {
+    const w = { id: 'w', amountCents: '2000', status: 'rejected' as const, state: 'declined' as const, createdAt: '2026-12-30T00:00:00.000Z', decidedAt: null };
+    expect(withdrawalNext({ ...w, nameUnconfirmed: true })).toMatchObject({ text: expect.stringContaining('couldn’t confirm your name'), again: true });
+    expect(withdrawalNext(w).text).not.toContain('name');
+  });
+});

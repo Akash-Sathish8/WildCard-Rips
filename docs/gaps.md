@@ -9,6 +9,13 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 - [ ] The full 24 hours at 90% is not proven live. Check the displayed offer and balance credit for a sale between 24 hours and 24 hours 2 minutes after the pull.
 
+## The name on a typed-in bank, 2026-12-30
+
+- [ ] Not proven live. Every payout to a typed-in bank sends `acknowledge_bank_warning`: false, or true once the player
+  confirmed the name. Check one real payout's Whop id and status, and the first real `bank_warning_not_acknowledged`:
+  Whop's docs give the code, not its HTTP status or words.
+- [ ] The iPhone app has no fix-or-confirm step: it shows the refused withdrawal as returned to the balance.
+
 ## $5 Joker packs, 2026-12-29
 
 - [ ] Paid fulfillment is not proven live. Check the first real purchases against the payment provider and confirm shipment tracking for each category.

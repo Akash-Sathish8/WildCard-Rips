@@ -119,11 +119,13 @@ export interface PayoutState {
 /**
  * The provider refused this payout for good (bad bank details, denied): the withdrawal is rejected and
  * refunded. `earlier`: refused on an earlier try, whose words onRefusing recorded (the message is ours).
+ * `nameUnconfirmed`: the bank couldn't confirm the account is in the player's name; they can fix or confirm it.
  */
 export class PayoutRefused extends Error {
   constructor(
     message: string,
     readonly earlier = false,
+    readonly nameUnconfirmed = false,
   ) {
     super(message);
   }
@@ -197,6 +199,8 @@ export interface PayoutsProvider {
     amount: Cents;
     account: PayoutAccount;
     createdAt?: Date;
+    /** The player confirmed the name on a typed-in bank the bank couldn't confirm. Never set for them. */
+    nameConfirmed?: boolean;
     transferId?: string | null;
     onTransfer?: (transferId: string) => Promise<void>;
     onReturned?: (transferId: string) => Promise<void>;
@@ -439,6 +443,7 @@ async function sendClaimed(
         amount: w.amountCents,
         account,
         createdAt: w.createdAt,
+        nameConfirmed: w.payoutNameCheck === 'confirmed',
         // The provider's id only: a TRANSFER_STARTED marker means "look it up".
         transferId: w.payoutTransferId === TRANSFER_STARTED ? null : w.payoutTransferId,
         // Recorded the moment the money moves, before the payout is asked for: from then on the
@@ -485,7 +490,12 @@ async function sendClaimed(
           await alertPayoutError(ctx, payouts, w, stuck, log);
           return 'unknown';
         }
-        await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${why}`.slice(0, 500), { duringSend: true });
+        await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${why}`.slice(0, 500), {
+          duringSend: true,
+          withMoney: async (tx) => {
+            if (err.nameUnconfirmed) await tx.update(schema.withdrawals).set({ payoutNameCheck: 'unconfirmed' }).where(eq(schema.withdrawals.id, w.id));
+          },
+        });
         await payoutOver(ctx, w.id, log);
         await sendAlertSafely(
           ctx.alerts,

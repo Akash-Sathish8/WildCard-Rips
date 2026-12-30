@@ -23,15 +23,16 @@ function wanted(items, stills) {
   });
 }
 
-/** Copies them; an item with a still missing is left out of the index, so the app never asks for it. */
+/** Copies them. An item with a still missing is left out of the index: its tile stays blank, its 3D model still opens. */
 export async function borrow(site, items, web = WEB, get = fetch) {
   const ask = async (path) => {
     for (let attempt = 1; ; attempt++) {
       try {
         const res = await get(site + path, { signal: AbortSignal.timeout(20_000) });
-        // The site answers an unknown address with its page: that isn't the file.
-        if (res.status === 404 || res.headers.get('content-type')?.startsWith('text/html')) return null;
+        if (res.status === 404) return null;
         if (!res.ok) throw new Error(`${path}: ${res.status}`);
+        // The site may answer an unknown address with its page: that isn't the file.
+        if (res.headers.get('content-type')?.startsWith('text/html')) return null;
         return Buffer.from(await res.arrayBuffer());
       } catch (err) {
         if (attempt === 3) throw err;

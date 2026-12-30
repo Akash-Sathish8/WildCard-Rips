@@ -42,5 +42,11 @@ it('does nothing while the live site has no list', async () => {
 });
 
 it('fails when the live site keeps failing, instead of calling the pictures missing', async () => {
-  await expect(borrow('https://live', items, folder(), async () => new Response('', { status: 503 }))).rejects.toThrow('503');
+  await expect(borrow('https://live', items, folder(), async () => new Response('<h1>Down</h1>', { status: 503, headers: { 'content-type': 'text/html' } }))).rejects.toThrow('503');
+});
+
+it("doesn't take the site's own page for a picture", async () => {
+  const web = folder();
+  const page = async (url: string) => (url.endsWith('.webp') ? new Response('<html>', { headers: { 'content-type': 'text/html' } }) : site(live)(url));
+  expect(await borrow('https://live', items, web, page)).toEqual({ got: 0, without: 4 });
 });

@@ -80,14 +80,15 @@ export function withdrawalNext(w: Withdrawal): NextStep {
 /** What support finds it by: the start of our own id, nothing about the bank. */
 export const withdrawalRef = (w: Withdrawal): string => w.id.slice(0, 8).toUpperCase();
 
-/** The days the bank should have it: "Dec 15 – 19"; before there are any, how long it takes. Null when it isn't coming. */
+/** The days the bank should have it: "Dec 15 – 19"; before there are any, how long it takes. Null when it isn't coming, or is late with no days. */
 export function withdrawalDates(w: Withdrawal, locale = 'en-US'): string | null {
   const state = withdrawalState(w);
   if (state === 'processing' || state === 'waiting') return '1–5 business days after sending';
   if (!onItsWay(w)) return null;
   const { first, last } = arrivalWindow(w);
   const [from, by] = [first ?? last, last ?? first];
-  if (!from || !by) return '1–5 business days';
+  // Late with no days given: the usual wait has passed, so it isn't what to expect.
+  if (!from || !by) return w.late ? null : '1–5 business days';
   return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).formatRange(new Date(from), new Date(by));
 }
 

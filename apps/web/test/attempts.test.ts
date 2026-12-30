@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { ApiError } from '../src/api/client';
-import { neverHappened, readAttempt, saveAttempt, settleAttempt } from '../src/lib/attempts';
+import { adoptAttempt, neverHappened, readAttempt, saveAttempt, settleAttempt } from '../src/lib/attempts';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -29,6 +29,26 @@ describe('a request whose answer never came', () => {
     expect(readAttempt('a', 'u1', 2_000)).toBeNull();
     store.set('attempt.a', '{nope');
     expect(readAttempt('a', 'u1', 2_000)).toBeNull();
+  });
+});
+
+describe('one saved under an older name', () => {
+  const old = { key: 'k-old', userId: 'u1', request: '2000', since: Date.now() };
+  it('moves to the new one, once, for its own player', () => {
+    saveAttempt('withdraw', old);
+    expect(adoptAttempt('withdraw', 'withdraw.u2', 'u2')).toBeNull();
+    expect(readAttempt('withdraw', 'u1')).toEqual(old);
+    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toEqual(old);
+    expect([...store.keys()]).toEqual(['attempt.withdraw.u1']);
+    settleAttempt('withdraw.u1');
+    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toBeNull();
+  });
+  it('never replaces one already there', () => {
+    const now = { ...old, key: 'k-new' };
+    saveAttempt('withdraw', old);
+    saveAttempt('withdraw.u1', now);
+    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toEqual(now);
+    expect([...store.keys()]).toEqual(['attempt.withdraw.u1']);
   });
 });
 

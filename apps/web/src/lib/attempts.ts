@@ -49,6 +49,19 @@ export function readAttempt<T>(what: string, userId: string | null | undefined, 
   }
 }
 
+/**
+ * The same, with one a page from before this name saved under its old one: moved here, so a reload onto
+ * a new version still sends the same request. The old name is emptied, or a later request would find it.
+ */
+export function adoptAttempt<T>(oldName: string, what: string, userId: string | null | undefined): Attempt<T> | null {
+  const kept = readAttempt<T>(what, userId);
+  const old = readAttempt<T>(oldName, userId);
+  if (!old) return kept;
+  if (!kept) saveAttempt(what, old);
+  if (readAttempt(what, userId)) settleAttempt(oldName);
+  return kept ?? old;
+}
+
 export function settleAttempt(what: string): void {
   try {
     sessionStorage.removeItem(at(what));

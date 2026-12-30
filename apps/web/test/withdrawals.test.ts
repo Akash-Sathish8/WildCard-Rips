@@ -78,6 +78,9 @@ describe('what a withdrawal says to do', () => {
     expect(withdrawalDates(sent)?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
     expect(withdrawalDates({ ...sent, expectedBy: null })).toBe('Dec 15');
     expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null })).toBe('1–5 business days');
+    // Late: the days Whop gave stay; with none, not the wait that has already passed.
+    expect(withdrawalDates({ ...sent, late: true })?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
+    expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null, late: true })).toBeNull();
     expect(withdrawalDates(w({ state: 'waiting', status: 'requested' }))).toBe('1–5 business days after sending');
     expect(withdrawalDates(w({ state: 'held', status: 'requested' }))).toBeNull();
     expect(withdrawalRef(sent)).toBe('1A2B3C4D');

@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
-import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../../lib/attempts';
+import { adoptAttempt, neverHappened, saveAttempt, settleAttempt, withdrawalAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
@@ -164,7 +164,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
     try {
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
-      const before = readAttempt<string>(what, app.user?.id);
+      const before = adoptAttempt<string>('withdraw', what, app.user?.id);
       const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
       if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
       const res = await api.withdraw(amount.toString(), use, app.user?.id);

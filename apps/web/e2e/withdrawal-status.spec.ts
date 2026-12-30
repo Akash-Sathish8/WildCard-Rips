@@ -253,6 +253,33 @@ test.describe('signed in as someone else in another tab', () => {
   }
 });
 
+for (const between of ['nothing', 'someone else withdraws the same'] as const) {
+  test(`unanswered before a new version of the page: goes once, and another one still goes (${between} in between)`, async ({ page, context }) => {
+    const [a, b] = [await player('wdolda'), await player('wdoldb')];
+    const id = await ask(a);
+    const withdraw = async () => {
+      const form = await openForm(page);
+      await form.getByRole('textbox', { name: 'Amount' }).fill('20');
+      await form.getByRole('button', { name: 'Withdraw $20.00' }).click();
+      await expect(form.getByRole('status')).toBeVisible();
+    };
+    await signIn(context, a);
+    await page.goto('/wallet');
+    // As the page before 2026-12-30 kept it: one name for everyone.
+    await page.evaluate((raw) => sessionStorage.setItem('attempt.withdraw', raw), JSON.stringify({ key: sql(`select idempotency_key from withdrawals where id = '${id}'`), userId: a.id, request: '2000', since: Date.now() }));
+    if (between !== 'nothing') {
+      await signIn(context, b);
+      await withdraw();
+      await signIn(context, a);
+    }
+    await withdraw();
+    expect([made(a), made(b)]).toEqual(['2000', between === 'nothing' ? '' : '2000']);
+    // Answered: the next one is meant.
+    await withdraw();
+    expect(made(a)).toBe('2000,2000');
+  });
+}
+
 test('slow to open: a click beside the button meanwhile, and Escape still goes back to it', async ({ page, context }) => {
   const user = await player('wdslow');
   await signIn(context, user);

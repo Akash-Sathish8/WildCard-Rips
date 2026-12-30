@@ -164,6 +164,11 @@
   color: var(--text-secondary);
   border-radius: var(--radius-small);
 }
+.acct-eye::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 -6px;
+}
 .acct-forgot {
   position: absolute;
   top: 0;

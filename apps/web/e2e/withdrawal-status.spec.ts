@@ -135,3 +135,124 @@ test('a tab left open catches up when they come back to it', async ({ page, cont
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(sheet.getByText(/Check your bank account/)).toBeVisible();
 });
+
+const back = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+const made = (user: TestUser) => sql(`select coalesce(string_agg(amount_cents::text, ',' order by created_at), '') from withdrawals where user_id = '${user.id}'`);
+
+async function openForm(page: Page) {
+  await page.goto('/wallet');
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Withdraw' });
+  await expect(form.getByRole('textbox', { name: 'Amount' })).toBeVisible();
+  return form;
+}
+
+test('an arrived withdrawal that comes back later says so', async ({ page, context }) => {
+  const user = await player('wdbounce');
+  const id = await ask(user);
+  sql(`update withdrawals set ${SENT}, payout_status = 'completed', payout_arrived_at = now() where id = '${id}'`);
+  await signIn(context, user);
+  const sheet = await openRow(page);
+  await expect(sheet.getByText('−$2.70')).toBeVisible();
+  ops('wd:return', id, 'test');
+  await back(page);
+  await expect(sheet.getByText('Returned', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('−$2.70')).toHaveCount(0);
+});
+
+test('the amount in an open form stays as it was, and that is what goes', async ({ page, context }) => {
+  const user = await player('wdform');
+  const earlier = await ask(user);
+  await signIn(context, user);
+  const form = await openForm(page);
+  await expect(form.getByRole('button', { name: 'Withdraw $30.00' })).toBeVisible();
+  ops('wd:reject', earlier, 'test');
+  await back(page);
+  // Nothing to wait for: long enough for a wallet read to have landed.
+  await page.waitForTimeout(1_500);
+  await form.getByRole('textbox', { name: 'Amount' }).press('Enter');
+  await expect(form.getByRole('status')).toBeVisible();
+  expect(made(user)).toBe('2000,3000');
+});
+
+test.describe('signed in as someone else in another tab', () => {
+  test('their wallet replaces this one, and the open receipt goes', async ({ page, context }) => {
+    const [a, b] = [await player('wdswitcha'), await player('wdswitchb')];
+    const ref = (await ask(a)).slice(0, 8).toUpperCase();
+    await signIn(context, a);
+    const sheet = await openRow(page);
+    await expect(sheet).toContainText(ref);
+    await signIn(context, b);
+    await back(page);
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Balance' })).toContainText('$50.00');
+    await expect(page.getByRole('button', { name: /Withdrawal requested/ })).toHaveCount(0);
+  });
+
+  test('an open form closes, and is never sent as them', async ({ page, context }) => {
+    const [a, b] = [await player('wdforma'), await player('wdformb')];
+    await signIn(context, a);
+    const form = await openForm(page);
+    await signIn(context, b);
+    // Straight to the button, before this tab has heard of the switch.
+    const refused = page.waitForResponse((r) => r.url().endsWith('/wallet/withdrawals') && r.request().method() === 'POST');
+    await form.getByRole('button', { name: 'Withdraw $50.00' }).click();
+    expect((await refused).status()).toBe(409);
+    await expect(form).toHaveCount(0);
+    expect([made(a), made(b)]).toEqual(['', '']);
+
+    // And just by coming back to the tab.
+    const again = await openForm(page);
+    await signIn(context, a);
+    await back(page);
+    await expect(again).toHaveCount(0);
+  });
+});
+
+test('slow to open: a click beside the button meanwhile, and Escape still goes back to it', async ({ page, context }) => {
+  const user = await player('wdslow');
+  await signIn(context, user);
+  await page.route('**/me/payout-account', async (route) => {
+    await new Promise((r) => setTimeout(r, 800));
+    await route.continue();
+  });
+  await page.goto('/wallet');
+  const button = page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true });
+  await button.click();
+  await page.getByRole('heading', { name: 'Wallet' }).click();
+  const form = page.getByRole('dialog', { name: 'Withdraw' });
+  await expect(form).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await expect(button).toBeFocused();
+});
+
+for (const [name, answer, shows] of [
+  ['the figures it was sent with, not the first quote', { status: 'paid', state: 'sent', feeCents: '250', receiveCents: '1750', arrivedAt: null }, '−$2.50'],
+  ['no "You receive" when it came back', { status: 'returned', state: 'returned', feeCents: null, receiveCents: null, arrivedAt: null }, null],
+] as const) {
+  test(`the confirmation shows ${name}`, async ({ page, context }) => {
+    const user = await player('wdfigures');
+    await signIn(context, user);
+    // Whop's side is played here.
+    const wallet = { ...(await apiCall<object>(user, 'GET', '/wallet')), payoutMode: 'whop' };
+    await page.route('**/wallet', (route) => (route.request().resourceType() === 'document' ? route.fallback() : route.fulfill({ json: wallet })));
+    await page.route('**/wallet/withdrawals/quote?*', (route) => route.fulfill({ json: { quote: { amountCents: '2000', feeCents: '270', receiveCents: '1730' } } }));
+    await page.route('**/wallet/withdrawals', (route) => {
+      const now = new Date().toISOString();
+      return route.fulfill({ json: { withdrawal: { id: 'w1', amountCents: '2000', createdAt: now, decidedAt: now, ...answer }, balanceCents: '3000' } });
+    });
+    const form = await openForm(page);
+    await form.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await expect(form.getByTestId('withdraw-quote')).toContainText('−$2.70');
+    await form.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    await expect(form.getByRole('status')).toBeVisible();
+    if (shows) {
+      await expect(form.getByTestId('withdraw-quote')).toContainText(shows);
+      await expect(form.getByTestId('withdraw-quote')).toContainText('$17.50');
+    } else {
+      await expect(form.getByRole('status')).toContainText('came back');
+      await expect(form).not.toContainText('You receive');
+    }
+  });
+}

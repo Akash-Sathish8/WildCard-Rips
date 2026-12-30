@@ -12,6 +12,7 @@ import {
   createPack,
   ensureSystemAccounts,
   holdUser,
+  releaseHold,
   intakeItem,
   markShipmentShipped,
   markWithdrawalPaid,
@@ -522,6 +523,12 @@ describe('Withdrawals', () => {
     expect(held).toMatchObject({ id: waiting.id, status: 'requested', state: 'held', feeCents: null, receiveCents: null });
     expect(JSON.stringify(held)).not.toContain('chargeback');
     expect(Date.parse(held.updatedAt)).toBeGreaterThanOrEqual(Date.parse(waiting.createdAt));
+    // Released: "last update" never goes back.
+    await releaseHold(ctx, { type: 'system', name: 'test' }, userId);
+    const released = (await open.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals[0];
+    expect(released.state).toBe('processing');
+    expect(Date.parse(released.updatedAt)).toBeGreaterThanOrEqual(Date.parse(held.updatedAt));
+    await holdUser(ctx, { type: 'system', name: 'test' }, userId, 'chargeback');
     const later = { ...ctx, now: () => new Date(Date.now() + 2 * 60_000) };
     const before = sent.length;
     expect(await retryWithdrawalPayouts(later, testPayouts, log)).toBe(0);
@@ -1179,6 +1186,39 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await walletWithdrawal(token, id)).toMatchObject({ status: 'returned', state: 'returned', expectedAt: null, arrivedAt: null, feeCents: null, receiveCents: null });
     expect(alerts.filter((a) => a.code === 'WITHDRAWAL_RETURNED').length).toBeLessThanOrEqual(1);
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('a new first day after the old last one replaces the window: never a range that runs backwards', async () => {
+    await settleEarlierPayouts();
+    const { token, id } = await waitingWithdrawal();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    await retryWithdrawalPayouts(at(1), payouts, quiet);
+    const day = (n: number) => new Date(Date.now() + n * DAY).toISOString();
+    const [first, last, moved, sooner] = [day(3), day(7), day(12), day(9)];
+    Object.assign(payoutFor(id), { status: 'processing', estimated_arrival: first, estimated_arrival_end: last });
+    await watchSentPayouts(at(6), payouts, quiet);
+    expect(await walletWithdrawal(token, id)).toMatchObject({ expectedAt: first, expectedBy: last });
+    Object.assign(payoutFor(id), { estimated_arrival: moved, estimated_arrival_end: null });
+    await watchSentPayouts(at(11), payouts, quiet);
+    expect(await walletWithdrawal(token, id)).toMatchObject({ expectedAt: moved, expectedBy: null });
+    Object.assign(payoutFor(id), { estimated_arrival: null, estimated_arrival_end: sooner });
+    await watchSentPayouts(at(16), payouts, quiet);
+    expect(await walletWithdrawal(token, id)).toMatchObject({ expectedAt: null, expectedBy: sooner });
+  });
+
+  it('a withdrawal asked for on another account\'s page is refused, and nothing moves', async () => {
+    const a = await playerWithWinnings();
+    const b = await playerWithWinnings();
+    const [aId, bId] = [(await userRow(a.token)).id, (await userRow(b.token)).id];
+    expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(b.token) })).json().userId).toBe(bId);
+    const before = await balanceOf(b.token);
+    const res = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(b.token, { 'idempotency-key': key() }), payload: { amountCents: '1000', userId: aId } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatchObject({ code: 'INVALID_STATE', details: { accountChanged: true } });
+    expect(await balanceOf(b.token)).toBe(before);
+    expect(await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, bId))).toEqual([]);
   });
 
   it('a payout that fails in transit gives the money back; one in a status nobody knows tells ops and changes nothing', async () => {

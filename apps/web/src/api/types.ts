@@ -325,6 +325,8 @@ export interface WalletActivityPage {
 }
 
 export interface Wallet extends WalletActivityPage {
+  /** Whose it is. Absent from an API older than 2026-12-30. */
+  userId?: string;
   balanceCents: CentsString;
   withdrawableCents: CentsString;
   unplayedCents: CentsString;

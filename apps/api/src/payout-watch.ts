@@ -111,6 +111,17 @@ const actorFor = (provider: string): Actor => ({ type: 'system', name: provider 
 export type PayoutOutcome = PayoutPhase | 'ignored' | 'unchanged';
 
 /**
+ * The arrival window to keep: what the provider says now, with the last word on whatever it leaves
+ * out, unless the two no longer fit together (a new first day after the old last one).
+ */
+function arrivalWindow(w: Pick<WithdrawalRow, 'payoutExpectedAt' | 'payoutExpectedBy'>, state: PayoutState): { payoutExpectedAt: Date | null; payoutExpectedBy: Date | null } {
+  const from = state.expectedAt ?? w.payoutExpectedAt;
+  const by = state.expectedBy ?? w.payoutExpectedBy;
+  if (!from || !by || by >= from) return { payoutExpectedAt: from, payoutExpectedBy: by };
+  return state.expectedAt ? { payoutExpectedAt: from, payoutExpectedBy: null } : { payoutExpectedAt: null, payoutExpectedBy: by };
+}
+
+/**
  * Bring a withdrawal in step with the provider's record of its payout. Safe to repeat, from the
  * webhook and the tick at once: the money moves back at most once (reversePaidWithdrawal and
  * rejectWithdrawal each act on one state), and "arrived" is recorded and announced once.
@@ -156,8 +167,7 @@ export async function applyPayoutState(
     payoutStatus: state.status,
     payoutCheckedAt: now,
     // The provider drops its estimate from some answers: keep the last one it gave.
-    ...(state.expectedAt ? { payoutExpectedAt: state.expectedAt } : {}),
-    ...(state.expectedBy ? { payoutExpectedBy: state.expectedBy } : {}),
+    ...arrivalWindow(w, state),
     ...(state.receiveCents !== null ? { payoutReceiveCents: state.receiveCents } : {}),
   };
   const record = () => ctx.db.update(schema.withdrawals).set(seen).where(eq(schema.withdrawals.id, w.id));
@@ -398,8 +408,7 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
       if (outcome === 'bounced') report.bounced++;
       if (outcome === 'arrived') report.arrived++;
       if (outcome === 'on_its_way' || outcome === 'unknown') {
-        const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
-        const expectedBy = state.expectedBy ?? w.payoutExpectedBy;
+        const { payoutExpectedAt: expectedAt, payoutExpectedBy: expectedBy } = arrivalWindow(w, state);
         const lateAt = expectedBy ? expectedBy.getTime() : expectedAt ? expectedAt.getTime() + LATE_AFTER_EXPECTED_MS : (w.decidedAt ?? w.createdAt).getTime() + LATE_UNDATED_MS;
         if (state.delayed || now.getTime() > lateAt) late.push({ w, state });
       }
@@ -464,8 +473,7 @@ async function tellOpsAboutLatePayouts(
   }
   if (!told.length) return;
   const line = ({ w, state }: (typeof late)[number]) => {
-    const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
-    const expectedBy = state.expectedBy ?? w.payoutExpectedBy;
+    const { payoutExpectedAt: expectedAt, payoutExpectedBy: expectedBy } = arrivalWindow(w, state);
     const when = expectedBy ? `expected ${expectedAt ? `${day(expectedAt)} to ` : 'by '}${day(expectedBy)}` : expectedAt ? `expected ${day(expectedAt)}` : `sent ${day(w.decidedAt ?? w.createdAt)} with no arrival date`;
     return `${w.id} (${formatUsd(w.amountCents)}, ${provider} payout ${state.reference}, "${state.status}"${state.delayed ? `, ${provider} says delayed` : ''}): ${when}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`;
   };

@@ -161,9 +161,9 @@ function withdrawalStateOf(w: WithdrawalRow, holds: Holds): WithdrawalState {
   return w.payoutArrivedAt ? 'arrived' : 'sent';
 }
 
-/** When something about it last changed, or Whop was last asked. */
-function withdrawalUpdatedAt(w: WithdrawalRow, holds: Holds): Date {
-  const at = [w.createdAt, w.decidedAt, w.payoutCheckedAt, w.payoutArrivedAt, ...(w.status === 'requested' ? [holds.blockedAt, holds.paymentsHoldAt] : [])];
+/** When the withdrawal itself last changed, or Whop was last asked. Not the account's hold: releasing it leaves no date, and this would go back. */
+function withdrawalUpdatedAt(w: WithdrawalRow): Date {
+  const at = [w.createdAt, w.decidedAt, w.payoutCheckedAt, w.payoutArrivedAt];
   return new Date(Math.max(...at.map((d) => d?.getTime() ?? 0)));
 }
 
@@ -189,7 +189,7 @@ const withdrawalDto = (holds: Holds) => (w: WithdrawalRow) => {
     expectedBy: w.status === 'paid' ? (w.payoutExpectedBy?.toISOString() ?? null) : null,
     arrivedAt: w.status === 'paid' ? ((followed(w) ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
     state: withdrawalStateOf(w, holds),
-    updatedAt: withdrawalUpdatedAt(w, holds).toISOString(),
+    updatedAt: withdrawalUpdatedAt(w).toISOString(),
     // Whop's fee and what reaches the bank, once it's sent and Whop has said. Null until then.
     feeCents: receive === null ? null : (w.amountCents - receive).toString(),
     receiveCents: receive?.toString() ?? null,
@@ -993,6 +993,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const latest = new Set(withdrawals.map((w) => w.id));
     const older = await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(wallet.transactions).filter((id) => !latest.has(id)));
     return {
+      // Whose this is: a tab opened for someone else must not show it as theirs.
+      userId: user.id,
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
       unplayedCents: limits.unplayedCents.toString(),
@@ -1031,8 +1033,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (speed === 'instant') throw new DomainError('VALIDATION', 'Instant payouts are off. Choose 1–5 days.');
   };
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed }) } }, async (req) => {
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional() }) } }, async (req) => {
     const user = requireUser(req);
+    // Asked for on a page opened as someone else, before they switched accounts in another tab.
+    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'You’re signed in to another account now. Nothing was withdrawn.', { accountChanged: true });
     await withdrawPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);

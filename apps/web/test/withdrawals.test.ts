@@ -88,6 +88,22 @@ describe('what a withdrawal says to do', () => {
   });
 });
 
+describe('estimates and arrivals that can’t be taken at their word', () => {
+  it('an API with no state: recorded and arrived at the same moment is only sent', () => {
+    const paid = '2026-12-12T04:35:09.000Z';
+    expect(withdrawalStatus(w({ decidedAt: paid, arrivedAt: paid }))).toBe('Sent');
+    expect(withdrawalStatus(w({ decidedAt: paid, arrivedAt: '2026-12-15T15:10:00.000Z' }))).toBe('Arrived');
+  });
+
+  it('a window that runs backwards shows its later day only', () => {
+    const sent = w({ state: 'sent', expectedAt: '2027-01-09T17:00:00.000Z', expectedBy: '2027-01-04T17:00:00.000Z', arrivedAt: null });
+    expect(withdrawalDates(sent)).toBe('Jan 9');
+    expect(withdrawalExpected(sent, Date.parse('2027-01-02T18:00:00.000Z'))).toBe('within 7 days');
+    expect(withdrawalNext(sent, Date.parse('2027-01-06T18:00:00.000Z')).support).toBeUndefined();
+    expect(withdrawalNext(sent, Date.parse('2027-01-10T18:00:00.000Z')).support).toBe(true);
+  });
+});
+
 describe('before a withdrawal', () => {
   it('checks a routing number the way the API does', () => {
     expect(validRoutingNumber('021000021')).toBe(true); // JPMorgan Chase

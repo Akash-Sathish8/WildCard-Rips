@@ -74,14 +74,22 @@ function outcomeText(w: Withdrawal): string {
   return expected ? `On its way. Expected ${expected}.` : 'On its way. Banks take 1 to 5 business days.';
 }
 
+/** What it cost, as sent. The quote only while the server has no figures yet; nothing once the money isn't going to arrive. */
+function finalFigures(w: Withdrawal, quote: WithdrawalQuote | null): WithdrawalQuote | null {
+  if (['returned', 'declined', 'unknown'].includes(withdrawalState(w))) return null;
+  return w.feeCents && w.receiveCents ? { amountCents: w.amountCents, feeCents: w.feeCents, receiveCents: w.receiveCents } : quote;
+}
+
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
 type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
 
 /** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. */
 type Step = 'amount' | 'choose' | 'bank';
 
-function WithdrawBody({ onClose, withdrawable, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false }: WithdrawSheetProps) {
+function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false }: WithdrawSheetProps) {
   const app = useApp();
+  // As it was when the form opened: the amount on screen never changes by itself.
+  const [withdrawable] = useState(available);
   const automatic = payoutMode === 'whop';
   // Plaid is offered: a choice first. Otherwise straight to the bank form.
   const choosing = options.includes('plaid');
@@ -156,7 +164,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
       const before = readAttempt<string>('withdraw', app.user?.id);
       const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
       if (app.user) saveAttempt('withdraw', { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
-      const res = await api.withdraw(amount.toString(), use);
+      const res = await api.withdraw(amount.toString(), use, app.user?.id);
       settleAttempt('withdraw');
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
@@ -167,10 +175,12 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
           text: outcomeText(res.withdrawal),
           amount: cents(res.withdrawal.amountCents),
           destination: account?.label ?? null,
-          quote,
+          quote: finalFigures(res.withdrawal, quote),
         });
       }
     } catch (e) {
+      // Signed in as someone else in another tab: nothing was sent. The page starts over as them.
+      if (e instanceof ApiError && e.details.accountChanged === true) void app.refresh();
       // The bank was removed elsewhere: ask for it again (iOS does the same).
       if (e instanceof ApiError && e.code === 'PAYOUT_ACCOUNT_REQUIRED' && automatic) {
         setAccount(null);

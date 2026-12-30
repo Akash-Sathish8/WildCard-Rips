@@ -25,7 +25,8 @@ export function withdrawalState(w: Withdrawal): WithdrawalState {
   if (w.status === 'returned') return 'returned';
   if (w.status === 'rejected') return 'declined';
   if (w.status === 'requested') return w.waitingFor === 'funds' ? 'waiting' : 'processing';
-  return w.arrivedAt ? 'arrived' : 'sent';
+  // Paid by hand, an older API gives the moment it was recorded as its arrival: nobody said it arrived.
+  return w.arrivedAt && w.arrivedAt !== w.decidedAt ? 'arrived' : 'sent';
 }
 
 /** Sent, and the processor will say when it arrives. (Not one paid by hand: nobody tells us.) */
@@ -36,10 +37,22 @@ export function withdrawalStatus(w: Withdrawal): string {
   return state === 'sent' && !onItsWay(w) ? 'Sent' : LABEL[state];
 }
 
+/**
+ * The first and last day the bank should have it, as given. A last day before the first is one of
+ * them left over from an older estimate: only the later counts, as the last.
+ */
+function arrivalWindow(w: Withdrawal): { first: string | null; last: string | null } {
+  const time = (d: string | null | undefined) => (d && !Number.isNaN(Date.parse(d)) ? Date.parse(d) : null);
+  const [from, by] = [time(w.expectedAt), time(w.expectedBy)];
+  if (from !== null && by !== null && by < from) return { first: null, last: w.expectedAt! };
+  return { first: from === null ? null : w.expectedAt!, last: by === null ? null : w.expectedBy! };
+}
+
 /** Past the last day the bank should have it; never given a day, a week after sending. */
 function isLate(w: Withdrawal, now: number): boolean {
   if (!onItsWay(w)) return false;
-  const left = daysUntil(w.expectedBy ?? w.expectedAt, now);
+  const { first, last } = arrivalWindow(w);
+  const left = daysUntil(last ?? first, now);
   return left === null ? (daysUntil(w.decidedAt, now) ?? 0) < -7 : left < 0;
 }
 
@@ -80,9 +93,10 @@ export function withdrawalDates(w: Withdrawal, locale = 'en-US'): string | null 
   const state = withdrawalState(w);
   if (state === 'processing' || state === 'waiting') return '1–5 business days after sending';
   if (!onItsWay(w)) return null;
-  const days = [w.expectedAt, w.expectedBy].map((d) => new Date(d ?? Number.NaN)).filter((d) => !Number.isNaN(d.getTime()));
-  if (!days.length) return '1–5 business days';
-  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).formatRange(days[0]!, days.at(-1)!);
+  const { first, last } = arrivalWindow(w);
+  const [from, by] = [first ?? last, last ?? first];
+  if (!from || !by) return '1–5 business days';
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).formatRange(new Date(from), new Date(by));
 }
 
 /** Whole calendar days from `now` to a date, on the player's clock; null without a good date. */
@@ -100,8 +114,9 @@ function daysUntil(date: string | null | undefined, now: number): number | null 
  */
 export function withdrawalExpected(w: Withdrawal, now = Date.now()): string | null {
   if (!onItsWay(w)) return null;
-  const first = daysUntil(w.expectedAt, now);
-  const last = daysUntil(w.expectedBy, now) ?? first;
+  const window = arrivalWindow(w);
+  const first = daysUntil(window.first, now);
+  const last = daysUntil(window.last, now) ?? first;
   if (last === null || last < 0) return null;
   if (last === 0) return 'today';
   const days = `${last} ${last === 1 ? 'day' : 'days'}`;

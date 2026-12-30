@@ -82,11 +82,15 @@ export const whopApiBase = (env: WhopEnv) => (env === 'production' ? 'https://ap
 const REFUSAL_TYPES = new Set(['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']);
 /** The statuses those types come with. Another one (a 425, say) with such a type isn't an answer we know. */
 const REFUSAL_STATUSES = new Set([400, 404, 422]);
+/** A 4xx that means "try again", whatever code comes with it: timed out, in conflict with something under way, too early, too many. */
+const TRY_AGAIN_STATUSES = new Set([408, 409, 425, 429]);
+/** A 4xx other than those: asking again won't help. */
+const isFinal = (status: number): boolean => status >= 400 && status < 500 && !TRY_AGAIN_STATUSES.has(status);
 
 /**
  * Whop's own codes in an error answer: `error.code`, or each when it is a list. `clear` is true only
  * for one that says no as Whop documents it: a code in text, or without one a type on REFUSAL_TYPES
- * with a status on REFUSAL_STATUSES. Anything else says neither yes nor no: never read it as a refusal.
+ * with a status on REFUSAL_STATUSES; and never with a 5xx or a status that means "try again". Anything else says neither yes nor no: never read it as a refusal.
  */
 export function readRefusal(status: number, body: unknown): { codes: string[]; clear: boolean } {
   const e = (body as { error?: unknown } | null)?.error;
@@ -95,7 +99,7 @@ export function readRefusal(status: number, body: unknown): { codes: string[]; c
   if (code === undefined || code === null || (typeof code === 'string' && !code.trim())) {
     return { codes: [], clear: REFUSAL_STATUSES.has(status) && typeof type === 'string' && REFUSAL_TYPES.has(type) };
   }
-  if (typeof code === 'string') return { codes: [code], clear: true };
+  if (typeof code === 'string') return { codes: [code], clear: isFinal(status) };
   return { codes: Array.isArray(code) ? code.filter((c) => typeof c === 'string') : [], clear: false };
 }
 
@@ -126,9 +130,9 @@ export class WhopError extends Error {
   get decision(): { codes: string[]; clear: boolean } {
     return readRefusal(this.status, this.#body);
   }
-  /** A 4xx other than rate limiting and conflicts: asking again won't help. */
+  /** A 4xx that asking again won't help (isFinal). */
   get permanent(): boolean {
-    return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 409 && this.status !== 429;
+    return isFinal(this.status);
   }
 }
 

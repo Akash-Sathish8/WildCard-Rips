@@ -4,7 +4,7 @@ import type { Payer } from '@rip/core';
 import { AlertHistory, trackAlerts } from '../src/metrics';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
 import { emailAlerts } from '../src/providers';
-import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopClient, WHOP_ALERT_KINDS_AT_MOST, WHOP_ALERTS_AT_MOST, WHOP_ALERTS_LIMIT, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
+import { bankFields, centsFromDecimal, idempotencyHeader, readRefusal, verifyWhopWebhook, whopClient, WHOP_ALERT_KINDS_AT_MOST, WHOP_ALERTS_AT_MOST, WHOP_ALERTS_LIMIT, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WhopError, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -382,7 +382,12 @@ describe("Whop payouts to a player's bank", () => {
     // A type alone counts only with the statuses it comes with; a code says no with any.
     const as = (status: number, error: object) => send(whopWith(['50.00'], Response.json({ error }, { status })));
     for (const status of [400, 404, 422]) expect(await as(status, { type: 'not_found' }), String(status)).toBeInstanceOf(PayoutRefused);
-    for (const status of [402, 405, 410, 418, 425, 451]) {
+    for (const status of [408, 409, 425, 429, 500, 503]) for (const error of [{ type: 'not_found' }, { type: 'bad_request', code: 'payout_method_invalid' }]) {
+      const e = await as(status, error);
+      expect(e, `${status} ${JSON.stringify(error)}`).toBeInstanceOf(WhopError);
+      expect(readRefusal(status, { error }).clear).toBe(false);
+    }
+    for (const status of [402, 405, 410, 418, 451]) {
       const e = await as(status, { type: 'not_found' });
       expect(e, String(status)).not.toBeInstanceOf(PayoutRefused);
       expect((e as Error).message).toMatch(/^Whop's answer isn't one we can read as a refusal/);

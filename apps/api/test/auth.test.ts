@@ -4,7 +4,8 @@
  * 8 digits, moving the shipping address needs a recent sign-in, and rate limits count IPv6 by /64.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exportJWK, generateKeyPair, jwtVerify, SignJWT } from 'jose';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -14,6 +15,7 @@ import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2'
 import { buildApp } from '../src/app';
 import { devCodes } from '../src/env';
 import { headerGeoProvider, fakePayments, rateLimitIp, type AccountNotice } from '../src/providers';
+import { publishedKeys } from '../src/identity';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';
 import { testIdentity } from './identity-keys';
@@ -829,6 +831,42 @@ describe("Apple's or Google's signing keys can't be read", () => {
       expect(ids.timesAsked() - before).toBe(1);
     });
   }
+
+  it('a set with one broken key never replaces the good keys we have; a key for something else is passed over', async () => {
+    const pair = async (kid: string) => {
+      const { publicKey, privateKey } = await generateKeyPair('RS256');
+      const token = await new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid }).sign(privateKey);
+      return { token, jwk: { ...(await exportJWK(publicKey)), kid, use: 'sig', alg: 'RS256' } };
+    };
+    const [a, b, stranger] = await Promise.all([pair('a'), pair('b'), pair('c')]);
+    let answer: object[] = [a.jwk, b.jwk];
+    let asked = 0;
+    const keys = publishedKeys('Apple', 'https://keys.test/', () => {
+      asked++;
+      return Promise.resolve(Response.json({ keys: answer }));
+    });
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    try {
+      await jwtVerify(a.token, keys);
+      // Past the wait between two reads, a key id we don't know asks again.
+      for (const [i, broken] of [{ ...a.jwk, n: '' }, { ...a.jwk, kid: undefined }, { ...a.jwk, kty: undefined }, null].entries()) {
+        vi.setSystemTime(start + (i + 1) * 31_000);
+        answer = [broken!, b.jwk];
+        await expect(jwtVerify(stranger.token, keys)).rejects.toMatchObject({ code: 'SIGNIN_UNAVAILABLE', message: 'a broken signing key' });
+        await jwtVerify(a.token, keys);
+        await jwtVerify(b.token, keys);
+      }
+      expect(asked).toBe(5);
+
+      vi.setSystemTime(start + 5 * 31_000);
+      answer = [{ kty: 'EC', kid: 'e' }, { ...a.jwk, kid: 'enc', use: 'enc' }, a.jwk, stranger.jwk];
+      await jwtVerify(stranger.token, keys);
+      await jwtVerify(a.token, keys);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('a token signed with a key they never had is still just refused, and tells nobody', async () => {
     alerts.length = 0;

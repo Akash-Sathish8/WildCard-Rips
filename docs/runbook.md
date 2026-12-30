@@ -448,9 +448,10 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   always Resend's limit (10 a second) or an outage: dashboard → Emails, and status.resend.com. Meanwhile, Apple and Google
   sign-in still work: tell players to use them. The alert itself goes through Resend, so in an outage
   you may not get it: see 5.7.
-- `SIGNIN_UNAVAILABLE`: we couldn't read Apple's or Google's signing keys, so nobody can sign in with that one
-  (players see "Apple sign-in isn't answering"). Emailed every 15 minutes while players try. Email codes and the
-  other button still work. Look at Apple's or Google's status page; it clears by itself.
+- `SIGNIN_UNAVAILABLE`: we couldn't read Apple's or Google's signing keys. Keys read in the last 10 minutes still
+  work; after that nobody can sign in with that one (players see "Apple sign-in isn't answering"). Emailed every
+  15 minutes while players try. Email codes and the other button still work. Look at Apple's or Google's status
+  page; it clears by itself.
 - `APPLE_CODE_NOT_EXCHANGED`: Apple didn't take a sign-in's code (each reason at most every 6 hours). The player is
   signed in, but deleting that account can't revoke it at Apple. One `invalid_grant` alone is nothing.
   `invalid_client` or `bad_key`: check that key `APPLE_KEY_ID` is still active in Apple Developer → Keys.

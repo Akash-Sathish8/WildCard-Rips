@@ -124,6 +124,17 @@ function checkNonce(p: JWTPayload, rawNonce: string): void {
 /** Addresses Apple runs: Sign in with Apple's say over these is current. */
 const APPLE_DOMAINS = new Set(['privaterelay.appleid.com', 'icloud.com', 'me.com', 'mac.com']);
 
+/** A key that says it is for something other than checking RS256 signatures. */
+function forSomethingElse(key: JWK | null): boolean {
+  const { kty, use, alg, key_ops } = key ?? {};
+  return (
+    (typeof kty === 'string' && kty !== 'RSA') ||
+    (typeof use === 'string' && use !== 'sig') ||
+    (typeof alg === 'string' && alg !== 'RS256') ||
+    (Array.isArray(key_ops) && !key_ops.includes('verify'))
+  );
+}
+
 /** The key as Apple and Google publish one to check RS256 signatures with, or null when it is anything less. */
 function signingKey(key: JWK | null): JWK | null {
   const { kty, kid, n, e, use = 'sig', alg = 'RS256', key_ops = ['verify'] } = key ?? {};
@@ -136,7 +147,8 @@ function signingKey(key: JWK | null): JWK | null {
   }
 }
 
-/** A provider's published signing keys, checked before they are kept: an answer without good ones is an outage. */
+/** A provider's published signing keys, checked before they are kept: an answer without good ones, or
+ *  with a broken one, is an outage, and the keys we already have stay in use. */
 export function publishedKeys(provider: 'Apple' | 'Google', url: string, doFetch: typeof fetch = fetch): JWTVerifyGetKey {
   const down = (why: string) => new SigninUnavailable(provider, why);
   return createRemoteJWKSet(new URL(url), {
@@ -148,8 +160,10 @@ export function publishedKeys(provider: 'Apple' | 'Google', url: string, doFetch
       const set = (await res.json().catch(() => {
         throw down('an answer that could not be read');
       })) as { keys?: unknown } | null;
-      const keys = (Array.isArray(set?.keys) ? (set.keys as (JWK | null)[]) : []).map(signingKey).filter((k) => k !== null);
-      if (keys.length === 0) throw down('no usable signing key');
+      const theirs = (Array.isArray(set?.keys) ? (set.keys as (JWK | null)[]) : []).filter((k) => !forSomethingElse(k));
+      if (theirs.length === 0) throw down('no usable signing key');
+      const keys = theirs.map(signingKey).filter((k) => k !== null);
+      if (keys.length < theirs.length) throw down('a broken signing key');
       if (new Set(keys.map((k) => k.kid)).size < keys.length) throw down('two signing keys with one id');
       return Response.json({ keys });
     },

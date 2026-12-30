@@ -58,6 +58,9 @@ function apiPath(url: string): string {
   return url.replace(/^https:\/\/(sandbox-)?api\.whop\.com\/api\/v1/, '').split('?')[0] ?? url;
 }
 
+/** Whop's metadata: string values only, and at most 40 of them (its docs, 2026-12-30). */
+const badMetadata = (m: unknown) => m !== undefined && (m === null || typeof m !== 'object' || Array.isArray(m) || Object.keys(m).length > 40 || Object.values(m).some((v) => typeof v !== 'string'));
+
 function validateEndpointPayload(
   method: string,
   path: string,
@@ -99,6 +102,9 @@ function validateEndpointPayload(
     ) {
       return whopErrorResponse(400, 'bad_request', 'Invalid payment quote payload', 'invalid_request');
     }
+  }
+  if ((path === '/payments' || path === '/checkout_configurations') && badMetadata(body?.metadata)) {
+    return whopErrorResponse(400, 'bad_request', 'metadata must be string values', 'invalid_request');
   }
   if (path === '/payments') {
     const v = body?.variant as Record<string, unknown> | undefined;

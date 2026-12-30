@@ -29,7 +29,12 @@ import {
   sellBack,
   setClientSeed,
   startDeposit,
+  beginCharge,
+  isDomainError,
+  latestCharge,
   recordPaymentDecline,
+  settleCharge,
+  type ChargeDecline,
   vaultPull,
   shipQuote,
   requestShipment,
@@ -97,7 +102,7 @@ import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_P
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { payoutLate } from './payout-watch';
-import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
+import { WhopError, isDeclinedPaymentStatus, isPaidPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeAccount } from './accounts';
@@ -1343,6 +1348,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     return {
       deposit: depositDto(dep),
+      // Its latest Apple Pay / Google Pay charge, so a page that reloaded mid-charge knows how it went.
+      charge: await latestCharge(ctx, dep.id),
       balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString(),
     };
   });
@@ -1415,26 +1422,41 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   app.post(
     '/wallet/deposits/:id/apple-pay',
-    { schema: { params: IdParams, body: z.object({ quoteId: z.string().min(1).max(400), confirmationToken: z.string().regex(/^ctok_[A-Za-z0-9_]+$/) }) } },
+    { schema: { params: IdParams, body: z.object({ quoteId: z.string().min(1).max(400), confirmationToken: z.string().regex(/^ctok_[A-Za-z0-9_]+$/), chargeId: Uuid.optional() }) } },
     async (req) => {
       const { user, dep, provider, payer } = await walletDeposit(req);
       // Only a quote made for this deposit's amount, for this player.
       const quoteId = quoteFor(req.body.quoteId, dep.amountCents, user.id);
+      // Written down first: from here on, it may have charged.
+      const chargeId = await beginCharge(ctx, { depositId: dep.id, chargeId: req.body.chargeId });
+      // Never changes what the player is told: a charge whose end couldn't be written stays in flight, then unknown.
+      const ended = (end: { status: 'declined'; reason: ChargeDecline } | { status: 'unknown' | 'paid' }) =>
+        settleCharge(ctx, { depositId: dep.id, chargeId, ...end }).catch((err: unknown) => req.log.error({ err, depositId: dep.id, chargeId, ...end }, 'could not write how a wallet charge ended'));
       sharedWalletQuotes.spent(quoteId);
       let paid;
       try {
-        paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
+        paid = await provider.payWallet!({ depositId: dep.id, chargeId, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
         // Whop's own refusal (a card declined, a token refused): nothing was charged.
         if (err instanceof WhopError && err.permanent) {
+          await ended({ status: 'declined', reason: 'declined' });
           // Recorded like a card declined at checkout, so many players declined at once is heard
           // (decline-watch.ts): Whop refusing every wallet payment looks like this from here.
           await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: `wallet:${req.body.confirmationToken}`, reason: err.message });
           throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
         }
         // Rate limited: Whop turned the request away before charging anything. "Busy, try again."
-        if (err instanceof WhopError && err.status === 429) throw err;
+        if (err instanceof WhopError && err.status === 429) {
+          await ended({ status: 'declined', reason: 'busy' });
+          throw err;
+        }
+        // Ours, before Whop was asked (the address is gone).
+        if (isDomainError(err)) {
+          await ended({ status: 'declined', reason: 'not_sent' });
+          throw err;
+        }
+        await ended({ status: 'unknown' });
         // Anything else (no answer in time, Whop failing on its side, an answer we can't read) may
         // have charged the player. Calling it a decline invited a second payment on the same deposit.
         // Whop's own failures are told by whopClient; the rest are told here.
@@ -1452,8 +1474,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       }
       // A decline can also come back as an answer (HTTP 200) with a declined status: recorded the same way.
       if (isDeclinedPaymentStatus(paid.status)) {
+        await ended({ status: 'declined', reason: 'declined' });
         await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: paid.paymentId, reason: paid.declineReason ?? null });
       }
+      // Anything else is Whop still deciding: in flight, until its webhook says.
+      if (isPaidPaymentStatus(paid.status)) await ended({ status: 'paid' });
       return { status: paid.status, clientSecret: paid.clientSecret };
     },
   );

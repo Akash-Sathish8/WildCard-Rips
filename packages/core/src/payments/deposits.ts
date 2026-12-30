@@ -10,6 +10,7 @@ import { withIdempotency } from '../idempotency';
 import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
 import { postDepositSettled } from '../ledger/operations';
 import type { Cents } from '../money';
+import { hasLiveCharge } from './charges';
 
 export type DepositRow = typeof schema.deposits.$inferSelect;
 
@@ -81,7 +82,7 @@ export interface PaymentsProvider {
    * Charge the sheet's confirmation token at that quote. Like the checkout, the processor's webhook
    * then credits the deposit: this only starts the charge.
    */
-  payWallet?(p: { depositId: string; userId: string; amount: Cents; payer: Payer; quoteId: string; confirmationToken: string }): Promise<{
+  payWallet?(p: { depositId: string; /** Ours for this charge (charges.ts): the processor names it whenever it reports the payment. */ chargeId: string; userId: string; amount: Cents; payer: Payer; quoteId: string; confirmationToken: string }): Promise<{
     paymentId: string;
     /** The processor's word: paid, or still going (pending, processing), or needing a step from the player. */
     status: string;
@@ -128,6 +129,8 @@ export interface PaidPayment {
   paymentId: string;
   /** The deposit it was for (our id, carried in the payment's metadata), when it names one. */
   depositId: string | null;
+  /** The wallet charge that made it (our id, likewise), when it was one. */
+  chargeId?: string | null;
   /** What the deposit is credited: the price before any sales tax on top. */
   amountCents: Cents | null;
   currency: string;
@@ -225,8 +228,9 @@ export async function startDeposit(
   let checkoutUrl: string | null = null;
   let checkoutId: string | null = null;
   // providerRef is set once the processor has taken the money (or authorized it); until then the
-  // deposit is unpaid and each retry gets a fresh checkout link for it.
-  if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
+  // deposit is unpaid and each retry gets a fresh checkout link for it. Not while a wallet charge may
+  // have paid it: no checkout, which the apps read as "wait for the credit".
+  if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name && !(await hasLiveCharge(ctx.db, deposit.id))) {
     // The last look before real money is asked for: a retry of a deposit begun before the account
     // became a demo account is refused here.
     await assertNotDemoAccount(ctx.db, input.userId);

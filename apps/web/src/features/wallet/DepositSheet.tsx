@@ -14,7 +14,7 @@ import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { amountsFor } from './depositAmounts';
 import { useApp } from '../../app/model';
 import { payingNow } from '../../app/problems';
-import { waitForCredit as waitForDepositCredit } from '../../lib/creditWait';
+import { depositStands, waitForCredit as waitForDepositCredit } from '../../lib/creditWait';
 import { announce } from '../../lib/announce';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, payLabel, type Cents } from '../../lib/money';
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
@@ -178,6 +178,8 @@ function DepositBody({
   const walletPay = flags.data?.depositMethods?.includes('wallet') === true;
   // One key per amount: a retry of the same amount reuses it, so the server never takes it twice.
   const key = useRef(newIdempotencyKey('deposit'));
+  /** The wallet charge sent from here. */
+  const charge = useRef<{ depositId: string; chargeId: string } | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -251,7 +253,7 @@ function DepositBody({
       here: () => alive.current,
       status: async () => {
         const res = await api.depositStatus(id).catch(() => null);
-        return res ? { status: res.deposit.status, balanceCents: res.balanceCents } : null;
+        return res ? depositStands(res, charge.current?.depositId === id ? charge.current.chargeId : undefined) : null;
       },
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     });
@@ -348,6 +350,24 @@ function DepositBody({
     askDetails({ missing: missingDetails(null, app.user), resume: () => setPriceRound((r) => r + 1), lead: `${title}, ${formatMoney(amount)}.` });
   }, [detailsFirst, app.depositInFlight, app.user, askDetails, title, amount]);
   const locked = working || paidAwaitingCredit;
+
+  /** The wallet didn't take it. The payment in flight, if the charge went out, is over. */
+  const walletFailed = (msg: string | null, newDeposit = false) => {
+    // Closed meanwhile: the next sheet says so.
+    if (charge.current) app.depositSettled(charge.current.depositId, userId, !alive.current);
+    charge.current = null;
+    if (newDeposit) key.current = newIdempotencyKey('deposit');
+    if (msg) fail(msg);
+    else setWorking(false);
+  };
+
+  // Declined while nobody was asking (the page reloaded mid-charge, or this sheet had stopped waiting).
+  useEffect(() => {
+    if (!app.depositDeclined || working) return;
+    setAwaiting(null);
+    setError(FAILED);
+    app.declineSaid();
+  }, [app, working]);
 
   // A payment from before (this sheet closed, or the page reloaded) is still going through: say so,
   // rather than offering a second payment while Whop may still take the first.
@@ -548,8 +568,12 @@ function DepositBody({
                       setError(null);
                     }}
                     createDeposit={createWalletDeposit}
+                    onCharge={(depositId, chargeId) => {
+                      charge.current = { depositId, chargeId };
+                      app.watchDeposit(depositId, userId, chargeId);
+                    }}
                     onPaid={(id, how) => void waitForCredit(id, how)}
-                    onFail={(msg) => (msg ? fail(msg) : setWorking(false))}
+                    onFail={walletFailed}
                   />
                 </Suspense>
               )}

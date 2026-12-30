@@ -10,8 +10,9 @@ import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
+import { depositStands } from '../../lib/creditWait';
 import { cents } from '../../lib/money';
-import { checkoutOutcome, clearPendingDeposit, markResumeCredited, readPendingDeposit, retryPath } from './pendingDeposit';
+import { checkoutOutcome, clearPendingDeposit, markResumeCredited, readDepositInFlight, readPendingDeposit, retryPath } from './pendingDeposit';
 import './wallet.css';
 
 type Phase = { kind: 'checking' } | { kind: 'declined' } | { kind: 'waiting' };
@@ -54,6 +55,8 @@ export default function WalletReturn() {
     // Paid, or still on its way (`processing`): kept on this device and watched from now, so a
     // reload or a closed tab never forgets it, and Add funds says it's processing until it lands.
     appRef.current.watchDeposit(pending.depositId, payer);
+    // Back from the bank's step of a wallet charge: that charge.
+    const chargeId = payer ? readDepositInFlight(payer)?.chargeId : undefined;
     let cancelled = false;
     void (async () => {
       for (let attempt = 0; attempt < 20; attempt++) {
@@ -61,7 +64,8 @@ export default function WalletReturn() {
         if (attempt > 0) await new Promise((r) => setTimeout(r, 1000));
         const res = await api.depositStatus(pending.depositId).catch(() => null);
         if (!res || cancelled) continue;
-        if (res.deposit.status === 'succeeded') {
+        const { status } = depositStands(res, chargeId);
+        if (status === 'succeeded') {
           appRef.current.depositSettled(pending.depositId, payer);
           clearPendingDeposit();
           // Only a credited "Pay and rip" may open the box without another tap.
@@ -70,7 +74,7 @@ export default function WalletReturn() {
           navigate(pending.resumeTo, { replace: true });
           return;
         }
-        if (res.deposit.status === 'failed') {
+        if (status === 'failed' || status === 'declined') {
           appRef.current.depositSettled(pending.depositId, payer);
           clearPendingDeposit();
           setPhase({ kind: 'declined' });

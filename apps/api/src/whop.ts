@@ -89,6 +89,9 @@ export class WhopError extends Error {
 const DECLINED_PAYMENT_STATUSES = ['failed', 'canceled', 'cancelled', 'void', 'uncollectible', 'declined', 'requires_payment_method'];
 export const isDeclinedPaymentStatus = (status: string | null | undefined): boolean => DECLINED_PAYMENT_STATUSES.includes((status ?? '').toLowerCase());
 
+/** Taken, by Whop's word (apps/web/src/lib/walletPayStatus.ts reads the same). */
+export const isPaidPaymentStatus = (status: string | null | undefined): boolean => ['paid', 'succeeded'].includes((status ?? '').toLowerCase());
+
 type Method = 'GET' | 'POST';
 
 /** Whop takes an Idempotency-Key of 1 to 255 bytes and answers 400 to anything longer. */
@@ -281,9 +284,11 @@ function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
   // webhook refuses these too, and alerts): a player could pay themselves and be credited.
   if (r.account_id && r.account_id !== accountId) return null;
   const depositId = r.metadata?.deposit_id;
+  const chargeId = r.metadata?.charge_id;
   return {
     paymentId: r.id,
     depositId: typeof depositId === 'string' ? depositId : null,
+    chargeId: typeof chargeId === 'string' ? chargeId : null,
     // The same reading as the webhook's (whop-webhook.ts): the subtotal is what's credited.
     amountCents: centsFromDecimal(r.subtotal?.amount),
     currency: r.subtotal?.currency ?? r.currency ?? '',
@@ -324,7 +329,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       if (!quote.id || total === null || (quote.total?.currency ?? 'usd').toLowerCase() !== 'usd') throw new Error('Whop returned no usable quote');
       return { quoteId: quote.id, totalCents: total, sheet: { accountId: cfg.accountId, environment: cfg.env === 'production' ? 'production' : 'sandbox' } };
     },
-    async payWallet({ depositId, userId, amount, payer, quoteId, confirmationToken }) {
+    async payWallet({ depositId, chargeId, userId, amount, payer, quoteId, confirmationToken }) {
       const payment = await call<{ id?: string; status?: string; client_secret?: string | null; failure_message?: string | null; decline_code?: string | null }>('POST', '/payments', {
         // One charge per token: a retried request can't charge the same sheet twice.
         idempotencyKey: `wallet:${depositId}:${confirmationToken}`,
@@ -335,8 +340,8 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
           variant: depositVariant(amount),
           shipping_address: taxAddress(payer),
           email: payer.email,
-          // Copied onto every webhook about the payment: the webhook credits the deposit.
-          metadata: { deposit_id: depositId, user_id: userId },
+          // Copied onto every webhook about the payment: the webhook credits the deposit and settles the charge.
+          metadata: { deposit_id: depositId, user_id: userId, charge_id: chargeId },
           return_url: cfg.returnUrls.web,
         },
       });

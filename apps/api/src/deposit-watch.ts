@@ -83,7 +83,7 @@ async function settleRefundedAway(ctx: CoreContext, payments: PaymentsProvider, 
     const askedAt = ctx.now();
     if (!(await reminderDue(ctx.db, refundedKey(p.paymentId), askedAt, AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the refunded-payment reminder; acting on it anyway')))) continue;
     try {
-      if (dep.status === 'pending') await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
+      if (dep.status === 'pending') await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
       else await refundRestOfClosed(ctx, payments, log, dep, p.paymentId, p.refundedCents);
       await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
     } catch (err) {
@@ -166,7 +166,7 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       let threw = false;
       let why = 'it could not be credited (see the alert before this one, if any)';
       try {
-        credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
+        credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
       } catch (err) {
         threw = true;
         why = `crediting it failed (${err instanceof Error ? err.message : String(err)})`;
@@ -228,7 +228,7 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       };
       const alerts: DeliverableAlertSink = { sendDelivered, send: async (alert) => void (await sendDelivered(alert)) };
       const trackedCtx: CoreContext = { ...ctx, alerts };
-      await creditDepositPayment(trackedCtx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
+      await creditDepositPayment(trackedCtx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not refund a second payment for a credited deposit');
         await sendReminderAlert(
           ctx.db,
@@ -314,7 +314,7 @@ export async function creditPaymentByHand(
     if (ours) throw new Error(`We already refunded ${paymentId} (deposit ${dep.id} was closed${dep.failureReason ? `: ${dep.failureReason}` : ''}): not credited`);
     await reopenDeposit(ctx, actor, dep.id, paymentId, `ops deposit:credit ${paymentId}`);
   }
-  const settled = await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
+  const settled = await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
   if (settled?.status !== 'succeeded' || settled.providerRef !== paymentId) {
     throw new Error(`Not credited: deposit ${dep.id} is ${settled?.status ?? 'missing'}${settled?.failureReason ? ` (${settled.failureReason})` : ''}. See the alert emails.`);
   }

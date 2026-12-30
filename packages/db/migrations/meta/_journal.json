@@ -141,6 +141,13 @@
       "when": 1798664553154,
       "tag": "0019_guard_names",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798670312919,
+      "tag": "0021_deposit_charges",
+      "breakpoints": true
     }
   ]
 }

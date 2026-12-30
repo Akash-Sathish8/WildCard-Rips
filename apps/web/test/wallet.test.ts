@@ -172,6 +172,11 @@ describe('a deposit in flight across a reload', () => {
     expect(store.size).toBe(0);
   });
 
+  it('keeps the wallet charge it waits on', () => {
+    saveDepositInFlight({ depositId: 'dep-1', userId: 'u1', since: now, chargeId: 'charge-1' });
+    expect(readDepositInFlight('u1', now)).toEqual({ depositId: 'dep-1', userId: 'u1', since: now, chargeId: 'charge-1' });
+  });
+
   it('one kept by a page from before is found', () => {
     store.set('wallet.depositInFlight', JSON.stringify({ depositId: 'dep-1', userId: 'u1', since: now }));
     expect(readDepositInFlight('u1', now)?.depositId).toBe('dep-1');

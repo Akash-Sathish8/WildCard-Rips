@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { recordPaymentDecline, reverseDeposit, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { recordPaymentDecline, reverseDeposit, settleCharge, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment, depositShares, isOwnRefund, shareRoundingSlackCents } from './deposit-credit';
 import { centsFromDecimal, payoutWithdrawalId, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
 import { applyPayoutState } from './payout-watch';
@@ -94,6 +94,7 @@ export async function handleWhopEvent(
     // was never balance). Checkouts from the inclusive days (12/10) have the price as subtotal too.
     const dep = await creditDepositPayment(ctx, payments, log, {
       depositId,
+      chargeId: uuidOrNull(d.metadata?.charge_id),
       paymentId: d.id,
       amountCents: centsOf(d.subtotal),
       currency: (typeof d.subtotal === 'object' && d.subtotal?.currency) || d.currency || '',
@@ -116,6 +117,7 @@ export async function handleWhopEvent(
     // The checkout stays open: the player can try another card on the same deposit.
     const dep = await depositById(ctx, uuidOrNull(d.metadata?.deposit_id));
     if (dep) {
+      await settleCharge(ctx, { depositId: dep.id, chargeId: uuidOrNull(d.metadata?.charge_id), status: 'declined', reason: 'declined' });
       // Once per payment, however often Whop sends it (and when the wallet charge's own answer already recorded it).
       await recordPaymentDecline(ctx, { depositId: dep.id, provider: payments.name, attempt: d.id ?? event.id ?? 'unknown', reason: d.failure_message ?? d.decline_code ?? null });
     }

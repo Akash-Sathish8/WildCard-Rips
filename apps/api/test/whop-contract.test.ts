@@ -192,6 +192,7 @@ describe('Whop provider wire contract', () => {
     await expect(
       payments.payWallet!({
         depositId: 'dep-ambig',
+        chargeId: 'charge-1',
         userId: 'u-1',
         amount: 2500n,
         payer,
@@ -204,6 +205,7 @@ describe('Whop provider wire contract', () => {
     // Retry with the exact same parameters and realistic 605-char token (hashed <= 255 bytes) replays the original payment without creating a second one.
     const replayed = await payments.payWallet!({
       depositId: 'dep-ambig',
+      chargeId: 'charge-1',
       userId: 'u-1',
       amount: 2500n,
       payer,
@@ -221,6 +223,7 @@ describe('Whop provider wire contract', () => {
     await expect(
       payments.payWallet!({
         depositId: 'dep-ambig',
+        chargeId: 'charge-1',
         userId: 'u-1',
         amount: 5000n,
         payer,
@@ -240,6 +243,7 @@ describe('Whop provider wire contract', () => {
     await expect(
       payments.payWallet!({
         depositId: 'dep-drift',
+        chargeId: 'charge-1',
         userId: 'u-1',
         amount: 5000n,
         payer,

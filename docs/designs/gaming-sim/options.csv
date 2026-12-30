@@ -1,4 +1,3 @@
 pack,status,current_target_pct,option_target_pct,ev_pct,margin_worst_mix,margin_sold_back,margin_shipped,everyday_ev_pct,everyday_ev_pct_now,at_price_pct,at_price_pct_now,under_half_pct,under_half_pct_now,top_item,top_item_pct
-gaming-10,ok,87,84,84.0016,4.223,7.2694,9.1903,74.0016,76.9949,18.0822,22.6642,0,0,g-funko-88918,6.6466
-gaming-25,ok,86.7,86.7,86.7041,4.6856,6.7869,6.4231,82.7041,82.7041,31.415,31.415,2.9832,2.9832,g-nintendo-00661127120998,1.037
-gaming-75,ok,90.2,89.2,89.1973,4.0915,5.2804,7.8465,87.8639,88.8619,18.2443,19.7124,2.1532,1.7658,g-gamestop-196388813834,1.7402
+gaming-15,ok,88,88,88.0027,4.0391,4.5016,12.4868,77.6819,77.6819,31.9983,31.9983,19.4884,19.4884,g-stoneagegamer-sagsnesstand-3d-d1,19.4884
+gaming-25,ok,86.7,86.7,86.6989,6.4429,6.7921,9.1931,78.7139,78.7139,23.3248,23.3248,15.5576,15.5576,g-steelseries-5707119001779,5.1859

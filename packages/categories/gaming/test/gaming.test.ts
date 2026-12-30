@@ -111,10 +111,24 @@ describe('gaming', () => {
     expect(same('The Legend of Zelda\u2122: Breath of the Wild \u2013 Nintendo Switch\u2122 2 Edition')).toBe(same('The Legend of Zelda: Breath of the Wild Nintendo Switch 2 Edition - Nintendo Switch 2'));
   });
 
+  // Charging, display and vertical stands are whole products; a bare stand is a console part.
+  const notAPrize = (title: string) =>
+    /replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|wrist strap/i.test(
+      title.replace(/\b(charging|display|vertical) stand\b/gi, ''),
+    );
+
   it('carries no spare parts, cables, adapters, covers, baby items or clothes', () => {
-    for (const p of Object.values(catalog.pools).flat()) {
-      expect(p.title, p.key).not.toMatch(/replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|wrist strap/i);
-    }
+    for (const p of Object.values(catalog.pools).flat()) expect(notAPrize(p.title), `${p.key}: ${p.title}`).toBe(false);
+  });
+
+  it('lets charging and display stands in, but not a bare replacement stand or a bracket', () => {
+    expect(notAPrize('Solo Charging Stand for XBOX Series X|S')).toBe(false);
+    expect(notAPrize('Display Stand for Super NES Cartridges (Trogg Tech)')).toBe(false);
+    expect(notAPrize('3DO Xport ODE Vertical Stand')).toBe(false);
+    expect(notAPrize('Nintendo Virtual Boy Stand w/ Trogg Tech Medallion + Brace')).toBe(true);
+    expect(notAPrize('Replacement Stand for Virtual Boy')).toBe(true);
+    expect(notAPrize('Replacement Charging Stand')).toBe(true);
+    expect(notAPrize('Wall Mount Bracket for PS5')).toBe(true);
   });
 
   it('labels Switch 2 hardware as Switch 2', () => {

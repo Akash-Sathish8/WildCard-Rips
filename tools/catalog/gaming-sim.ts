@@ -87,8 +87,10 @@ const fail = (key: string): never => { throw new Error(`${key} has no row in gam
 function rowsFor(pool: string): Row[] {
   return catalog.pools[pool]!.filter((c) => !(process.env.NO_SEASONAL && SEASONAL.has(c.key)) && !(process.env.NO_FIGURES && FIGURES.has(c.key))).flatMap((c) => {
     const type = (c.unitAttributes(0) as { type: string }).type;
-    const value = process.env.VALUE === 'exact' ? EXACT.get(c.key) ?? fail(c.key) : Number(c.valueCents);
-    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase === true }));
+    // A console named on the builder's command line has no CSV row: its price is the named one, shipping included.
+    const named = c.chase === true && !DELIVERY.has(c.key);
+    const value = process.env.VALUE === 'exact' ? (named ? Number(c.costCents) : EXACT.get(c.key) ?? fail(c.key)) : Number(c.valueCents);
+    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: named ? 0 : DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase === true }));
   });
 }
 

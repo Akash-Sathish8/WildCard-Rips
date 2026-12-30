@@ -42,6 +42,8 @@ def same_product(name: str) -> str:
 def broken(r: dict) -> list[str]:
     """Every reason a catalog row may not be sold. The CSV is the evidence, so each rule reads it."""
     out = []
+    if r.get("on_sale") == "yes":
+        out.append("on sale: the owner has not agreed to sale items")
     if r["condition"] != "New":
         out.append(f"condition {r['condition']!r}, not New")
     if not r["regular_price_usd"]:
@@ -87,7 +89,7 @@ def main() -> None:
             "platform": r["platform"] or None,
             "retailer": r["retailer_id"],
             "retailerSku": r["identifier"],
-            "valueCents": dollars_up(r["regular_price_usd"]),
+            "valueCents": dollars_up(r["current_price_usd"] if r.get("on_sale") == "yes" else r["regular_price_usd"]),
             "costCents": cents(r["modeled_cost_usd"]),
             "units": 1,
             "chase": r["chase"] == "yes",

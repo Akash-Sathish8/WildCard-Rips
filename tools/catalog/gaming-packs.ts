@@ -44,6 +44,8 @@ export interface Row {
   key: string; store: string; name: string; brand: string; type: string; platform: string; id: string; url: string;
   condition: string; regular: number | null; current: number | null; stock: string; shipping: number | null; soldBy: string;
   video: boolean; character: boolean; held: string | null; secondSource: boolean;
+  /** Marked down below the store's own regular price or MSRP: valued at the selling price, and out until the owner agrees to sale items. */
+  onSale?: boolean;
 }
 export interface Item { key: string; name: string; type: string; video: boolean; value: number; cost: number; shipping: number; chase: boolean; row?: Row }
 export interface Console { name: string; store: string; priceCents: number; shippingCents: number; sku?: string; platform?: string }
@@ -95,6 +97,7 @@ export function readRows(text: string): Row[] {
       shipping: cents(ours ? r.shipping_to_winner_usd : r.shipping_usd), soldBy: r.sold_by ?? '',
       video: r.video ? r.video === 'yes' : r.type !== 'Tabletop',
       character: r.character === 'yes',
+      onSale: r.on_sale === 'yes',
       held: ours && r.in_catalog !== 'yes' ? heldReason(r.exclusion ?? '') : null,
       secondSource: Boolean(r.second_source_url && /^(InStock|In stock)/.test(r.second_source_stock ?? '')),
     };
@@ -115,6 +118,7 @@ const NOT_IN_STOCK = /out of stock|sold out|unavailable|pre-?order|backorder/i;
 /** Why a row is not in the default packs, or null when it is. */
 export function leftOut(r: Row, opts: { ownStock?: boolean; manual?: readonly string[] } = {}): string | null {
   if (r.character) return 'character item';
+  if (r.onSale) return 'on sale (the owner has not agreed to sale items)';
   if (r.store === 'nintendo') return 'Nintendo Store item';
   if (NEVER.includes(r.store)) return 'store barred in every mode';
   if (!opts.ownStock && (opts.manual ?? MANUAL_ONLY).includes(r.store)) return 'store checked by hand only';
@@ -129,7 +133,7 @@ export function leftOut(r: Row, opts: { ownStock?: boolean; manual?: readonly st
   return null;
 }
 
-export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(r.regular!), cost: r.current ?? r.regular!, shipping: r.shipping ?? 0, chase: false, row: r });
+export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(r.onSale && r.current ? r.current : r.regular!), cost: r.current ?? r.regular!, shipping: r.shipping ?? 0, chase: false, row: r });
 export const consoleItem = (c: Console): Item => ({ key: `g-console-${c.store}`, name: c.name, type: 'Console', video: true, value: dollarsUp(c.priceCents), cost: c.priceCents, shipping: c.shippingCents, chase: true });
 
 /** Whop: $0.37 + 4.7% of 107% of the deposit, as in tools/catalog/gaming-sim.ts. */
@@ -174,18 +178,59 @@ export function solve(pack: Pack, items: Item[], level: Volatility, ship: ShipMo
 }
 
 /** One pack's pool: the band's items plus the console, with non-video items taken out (most drawn first) until Classic is under the cap. */
-export function buildPack(pack: Pack, eligible: Item[], console_: Item, ship: ShipModel) {
-  const [lo, hi] = BANDS[pack.pool]!;
-  let items = [...eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100), console_];
-  const dropped: string[] = [];
+/** n items spaced evenly through a list sorted by value, so the cheap end keeps some items. */
+export function spread(sorted: Item[], n: number): Item[] {
+  return sorted.filter((_, i) => Math.floor(((i + 1) * n) / sorted.length) > Math.floor((i * n) / sorted.length));
+}
+
+type Solved = ReturnType<typeof solve>;
+const classicTop = (pack: Pack, items: Item[], ship: ShipModel) => {
+  const c = solve(pack, items, 'classic', ship);
+  return c.ok && c.tabletop <= TABLETOP_MAX ? c.top.s : Infinity;
+};
+
+/** Old method: take out the most-drawn non-video item until Classic is under the tabletop cap. */
+export function dropMostDrawn(pack: Pack, band: Item[], console_: Item, ship: ShipModel): Item[] {
+  let items = [...band, console_];
   for (let classic = solve(pack, items, 'classic', ship); classic.ok && classic.tabletop > TABLETOP_MAX; classic = solve(pack, items, 'classic', ship)) {
     const heaviest = items.map((x, i) => ({ x, w: classic.weights[i]! })).filter((e) => !e.x.chase && !e.x.video).sort((a, b) => b.w - a.w)[0]!;
     const next = items.filter((x) => x !== heaviest.x);
     if (!solve(pack, next, 'classic', ship).ok) break;
-    dropped.push(heaviest.x.key);
     items = next;
   }
-  return { items, dropped, levels: Object.fromEntries(LEVELS.map((l) => [l, solve(pack, items, l, ship)])) as Record<Volatility, ReturnType<typeof solve>> };
+  return items;
+}
+
+/** Evenly priced method: keep every video item and an evenly spaced set of n tabletop items, with the n that gives the least common top item. */
+export function evenSpread(pack: Pack, band: Item[], console_: Item, ship: ShipModel): Item[] {
+  const all = [...band, console_];
+  const classic = solve(pack, all, 'classic', ship);
+  if (!classic.ok || classic.tabletop <= TABLETOP_MAX) return all;
+  const video = band.filter((x) => x.video);
+  const table = band.filter((x) => !x.video).sort((a, b) => a.value - b.value || a.key.localeCompare(b.key));
+  let best: Item[] | null = null, bestTop = Infinity;
+  for (let n = 0; n < table.length; n++) {
+    const items = [...video, ...spread(table, n), console_];
+    const top = classicTop(pack, items, ship);
+    if (top < bestTop) { best = items; bestTop = top; }
+  }
+  return best ?? all;
+}
+
+/** Both methods, keeping whichever gives the less common top item in Classic while under the tabletop cap. */
+export function buildPack(pack: Pack, eligible: Item[], console_: Item, ship: ShipModel) {
+  const [lo, hi] = BANDS[pack.pool]!;
+  const band = eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100);
+  const old = dropMostDrawn(pack, band, console_, ship), even = evenSpread(pack, band, console_, ship);
+  const useEven = classicTop(pack, even, ship) < classicTop(pack, old, ship);
+  const items = useEven ? even : old;
+  const kept = new Set(items.map((x) => x.key));
+  return {
+    items,
+    method: useEven ? ('even spread' as const) : ('drop most drawn' as const),
+    dropped: band.filter((x) => !kept.has(x.key)).map((x) => x.key),
+    levels: Object.fromEntries(LEVELS.map((l) => [l, solve(pack, items, l, ship)])) as Record<Volatility, Solved>,
+  };
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -224,7 +269,7 @@ function main() {
     const built = buildPack(pack, eligible, chase, ship);
     pools[pack.pool] = built.items.map((x) => x.key);
     const [lo, hi] = BANDS[pack.pool]!;
-    console.log(`## $${pack.price} (${pack.pool}): ${built.items.length - 1} everyday items, $${lo}-$${hi}${built.dropped.length ? `; ${built.dropped.length} non-video items left out for the 40% cap` : ''}`);
+    console.log(`## $${pack.price} (${pack.pool}): ${built.items.length - 1} everyday items, $${lo}-$${hi}${built.dropped.length ? `; ${built.dropped.length} non-video items left out for the 40% cap (${built.method})` : ''}`);
     console.log('| Level | Result | Payout | Pulls worth the price or more | Console | Top everyday item | Non-video | Largest type | Margin, all sold back | Margin, all shipped singly | Margin, all shipped from stock | Worst mix, singly | Worst mix, from stock |');
     console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const level of LEVELS) {

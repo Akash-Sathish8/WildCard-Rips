@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildPack, consoleItem, heldReason, LEVELS, leftOut, readRows, TABLETOP_MAX, asItem, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
+import { BANDS, buildPack, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, readRows, TABLETOP_MAX, asItem, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
@@ -73,6 +73,14 @@ describe('gaming pack builder', () => {
     expect(heldReason(`on sale: regular price not verified on the page; ${manual}`)).toBe('left out in the CSV (see its exclusion column)');
   });
 
+  it('keeps sale items out in both modes and values them at the selling price, never the regular one', () => {
+    const sale = readRows('key,in_catalog,retailer_id,name,type,condition,regular_price_usd,current_price_usd,stock,on_sale\ng-test-sale,no,stoneagegamer,Made-up pad,Accessory,New,69.99,48.99,InStock,yes')[0]!;
+    expect(sale.onSale).toBe(true);
+    expect(leftOut(sale)).toBe('on sale (the owner has not agreed to sale items)');
+    expect(leftOut(sale, { ownStock: true })).toBe('on sale (the owner has not agreed to sale items)');
+    expect(asItem(sale).value).toBe(4900);
+  });
+
   it('takes store names as product lists write them, counts "Usually ships" as in stock, and refuses an unknown store', () => {
     const named = (store: string, stock = 'In stock') => readRows([HEAD, line('g-x', 9.99, { store, stock })].join('\n'))[0]!;
     expect(named('HORI USA').store).toBe('hori');
@@ -94,6 +102,20 @@ describe('gaming pack builder', () => {
         expect(Math.round(s.consoleOneIn)).toBe(pack.chaseOneIn[level]);
         if (level === 'classic') expect(s.tabletop).toBeLessThanOrEqual(TABLETOP_MAX);
       }
+    }
+  });
+
+  it('keeps the tabletop method whose Classic top item is least common, never above the old method and always under the cap', () => {
+    for (const pack of packs) {
+      const built = buildPack(pack, eligible, console_, ship);
+      const c = built.levels.classic;
+      expect(c.ok, pack.slug).toBe(true);
+      if (!c.ok) continue;
+      expect(c.tabletop).toBeLessThanOrEqual(TABLETOP_MAX);
+      const [lo, hi] = BANDS[pack.pool]!;
+      const band = eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100);
+      const old = solve(pack, dropMostDrawn(pack, band, console_, ship), 'classic', ship);
+      if (old.ok && old.tabletop <= TABLETOP_MAX) expect(c.top.s).toBeLessThanOrEqual(old.top.s);
     }
   });
 

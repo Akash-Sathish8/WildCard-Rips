@@ -78,7 +78,7 @@ const lateKey = (withdrawalId: string) => `withdrawal_late:${withdrawalId}`;
 /**
  * Everything else ops were told is kept in Postgres too (before 2026-12-20 it was in memory, so a
  * restart or a second container repeated it, or forgot it was waiting):
- *  - a payout naming the wrong withdrawal, and a status nobody knows: once each;
+ *  - a payout naming the wrong withdrawal, and each status nobody knows (by its hash: the row keeps `unlisted`): once each;
  *  - a bounced payout whose money isn't back from the sub-account: when it was first seen on its
  *    way back (quiet RETURN_WAIT_QUIET_MS), then every RETURN_STUCK_EVERY_MS;
  *  - payouts that can't be read: since when (ops hear after WATCH_FAILING_AFTER_MS), then hourly.
@@ -295,7 +295,7 @@ export async function applyPayoutState(
   await record();
   if (state.phase === 'unknown') {
     const unknownAt = ctx.now();
-    const unknownReminder = unknownStatusKey(w.id, state.status);
+    const unknownReminder = unknownStatusKey(w.id, state.statusHash ?? state.status);
     if (await reminderDue(ctx.db, unknownReminder, unknownAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway'))) {
       await sendReminderAlert(
         ctx.db,

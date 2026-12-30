@@ -100,8 +100,10 @@ export interface PayoutState {
   /** The provider's id for the payout (Whop: `wdrl_…`). */
   reference: string;
   phase: PayoutPhase;
-  /** The provider's own status, e.g. "processing (in_transit)". */
+  /** The provider's own status, e.g. "processing (in_transit)"; one we don't list is `unlisted`. */
   status: string;
+  /** For a status nobody knows: a hash of it as it came, so another one is told apart (never shown). */
+  statusHash?: string;
   /** When the provider expects the money in the bank, and the end of its window. Null: it hasn't said yet. */
   expectedAt: Date | null;
   expectedBy: Date | null;

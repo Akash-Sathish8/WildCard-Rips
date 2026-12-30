@@ -852,10 +852,13 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
   if (!p || typeof p.id !== 'string' || !p.id || typeof p.status !== 'string' || !p.status) return null;
   const detail = p.status_detail && p.status_detail !== p.status ? ` (${statusSaid(p.status_detail)})` : '';
   const withdrawalId = payoutWithdrawalId(p);
+  const phase = WHOP_PAYOUT_PHASE[p.status] ?? 'unknown';
   return {
     reference: p.id,
-    phase: WHOP_PAYOUT_PHASE[p.status] ?? 'unknown',
+    phase,
     status: `${statusSaid(p.status)}${detail}`,
+    // Without a key: the reminder it names (payout-watch.ts) has to be the same after a restart.
+    ...(phase === 'unknown' ? { statusHash: sha256(JSON.stringify([p.status, p.status_detail ?? null])) } : {}),
     expectedAt: dateOrNull(p.estimated_arrival),
     expectedBy: dateOrNull(p.estimated_arrival_end),
     delayed: p.delayed === true,

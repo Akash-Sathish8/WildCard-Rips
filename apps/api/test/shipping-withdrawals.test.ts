@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, like, sql } from 'drizzle-orm';
@@ -1527,6 +1527,20 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(alerts.map((x) => x.code)).toEqual(['WITHDRAWAL_PAYOUT_STATUS_UNKNOWN']);
     expect(await rowOf(b.id)).toMatchObject({ status: 'paid', payoutStatus: 'unlisted', payoutArrivedAt: null });
     expect(await walletWithdrawal(b.token, b.id)).toMatchObject({ status: 'paid', state: 'unknown', arrivedAt: null });
+
+    // Another one nobody knows, or another detail under it, is told too, once each, though the row
+    // reads the same; a hash of it is kept (the same one after a restart), never its words.
+    Object.assign(payoutFor(b.id), { status: 'held_for_ada', status_detail: null });
+    await watchSentPayouts(at(16), payouts, quiet);
+    await watchSentPayouts(at(21), whopPayouts(whop, dbPayoutMethodStore(ctx)), quiet);
+    expect(alerts).toHaveLength(2);
+    Object.assign(payoutFor(b.id), { status_detail: 'ada_to_call' });
+    await payoutWebhook('payout.updated', payoutFor(b.id));
+    await watchSentPayouts(at(26), payouts, quiet);
+    expect(alerts.every((x) => x.code === 'WITHDRAWAL_PAYOUT_STATUS_UNKNOWN')).toBe(true);
+    const kept = await handle.db.select({ key: schema.alertReminders.key }).from(schema.alertReminders).where(like(schema.alertReminders.key, `withdrawal_payout_status_unknown:${b.id}:%`));
+    expect(kept.map((r) => r.key).sort()).toEqual([['held_for_compliance', null], ['held_for_ada', null], ['held_for_ada', 'ada_to_call']].map((s) => `withdrawal_payout_status_unknown:${b.id}:${createHash('sha256').update(JSON.stringify(s)).digest('hex')}`).sort());
+    expect(JSON.stringify([alerts, kept, await rowOf(b.id)], (_k, v) => (typeof v === 'bigint' ? String(v) : v))).not.toMatch(/held_for|ada_/);
 
     // A payout of another withdrawal sent with this one's id is not taken for it.
     const c = await waitingWithdrawal();

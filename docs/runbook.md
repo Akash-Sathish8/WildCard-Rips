@@ -242,7 +242,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Neon down entirely** (`/health/ready` 503, Postgres connection errors): nothing to switch; the switches
   live in the database too. The catalog is served from the edge for up to an hour, then "Busy right now".
   Whop's webhooks fail and Whop retries them for days. Watch status.neon.tech. Once it's back:
-  `ops db:verify`, `ops deposit:check` (credits anything missed), `ops wd:list`.
+  `ops db:verify`, `ops deposit:check` (credits eligible missed payments), `ops wd:list`.
 
 ### 3.5 Traffic spike, bots, abuse
 - Per-IP limits are already in the Worker: sign-in emails, catalog 1,500 a minute, everything else 5,000.
@@ -258,7 +258,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 
 ### 3.6 Cloudflare itself is down
 Nothing to switch: the site, the API, the Worker and the switches all run on Cloudflare. Watch
-cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check` credits anything missed).
+cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check` credits eligible missed payments).
 
 ### 3.7 The container won't start after a deploy
 - **See:** `/health/ready` keeps failing after `api.sh`; the Workers Logs show the container exiting.
@@ -270,6 +270,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 ---
 
 ## 4. Money
+
+Money paths unchecked in [gaps.md](gaps.md) are **not proven live**.
 
 **Whop settings.** For an immediate pause use the switches in section 1.1. For a provider change,
 edit `apps/api/deploy/wrangler.jsonc`. Set `PAYMENTS_PROVIDER=none` to close deposits,
@@ -300,7 +302,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   whop_may "$W" checkout_configuration:create,checkout_configuration:basic:read,plan:create,access_pass:create,access_pass:update,payment:basic:read,payment:charge,payment:manage
   whop_may "$W" payout:withdraw_funds,payout:destination:read,payout:transfer_funds,payout:transfer:read
   whop_may "$W" company:create_child,identity:read,identity:write,webhook_receive:identity_profiles
-  whop_may "$PLAYER" payout:transfer_funds,payout:transfer:read   # a player with a Plaid bank: "sub-account" in ops user:identity <email>
+  whop_may "${PLAYER:?Set PLAYER to the sub-account ID from ops user:identity for a player with a Plaid bank}" payout:transfer_funds,payout:transfer:read
   ```
 
   Without `&actions=…` Whop lists every action. Then two reads through the API: `ops deposit:check --dry-run`
@@ -319,8 +321,9 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 ### 4.1 A player paid and wasn't credited
 - **See:** a player writes in; `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (the 10-minute watch credited it);
   `DEPOSIT_PAID_NOT_CREDITED` (it couldn't).
-- **Fix:** `ops deposit:check`. It credits every payment from the last 48 hours that has no credit (one under 10 minutes
-  old is left to the webhook), and crediting can never happen twice. Or: Whop → Developer → Webhooks → the delivery → Resend.
+- **Fix:** `ops deposit:check` checks the last 48 hours. It allows 10 minutes for the webhook, then credits eligible
+  payments once. Investigate "Need a look" and "not in this database" in Whop. You can also resend the delivery in
+  Whop → Developer → Webhooks.
   Older than 48 hours, or a deposit closed uncredited: `ops deposit:credit <pay_…>` (the Whop payment id).
   It checks with Whop that the payment stands and matches the deposit's amount, reopens a closed deposit, and
   credits it once (running it again says "already credited"). After a partial refund the player keeps only what is
@@ -671,14 +674,14 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
   `ALERT_SMS_EMAIL` is set; send a short email to that address from the alert inbox and see it arrive.
 - [ ] Confirm a backup operator can wake the stock Mac and see alerts. The 18:05 store check
   runs during deploy freezes. Verify each store's date in `ops launch`.
-- [ ] The outside uptime monitor on `https://api.ripwildcard.com/health/ready` is running.
-- [ ] Practise once: `flag:set` and undo, `payouts '*' off` and `on`, `pack:pause` and undo,
+- [ ] Confirm UptimeRobot checks `/health/ready` every five minutes and alerts by email and app.
+- [ ] Decide who watches the inbox and who may run the switches in section 1.
+- [ ] With the owner present, practise once: `flag:set` and undo, `payouts '*' off` and `on`, `pack:pause` and undo,
   a `category:<id> '*' off` and `clear`, `readonly` and `open` (and a `flag:list` while it's `readonly`).
 - [ ] `ops db:verify` checks out; `ops flag:list` shows `deposits US on`, `packs US on`.
-- [ ] Decide who watches the inbox and who may run the switches in section 1.
 
-**No deploys from 2 hours before to 4 hours after**, unless it's the fix for an outage. On the deploy Mac:
-`tools/deploy/freeze.sh 6` (`status` says until when, `off` lifts it). `api.sh` and
+**No deploys from two hours before to four hours after, or between 07:30 and 11:00 ET, except to fix an outage.**
+Two hours before the event, run `tools/deploy/freeze.sh 6` on the deploy Mac (`status` says until when, `off` lifts it). `api.sh` and
 `web.sh` refuse while it lasts; only the fix for an outage runs with `FREEZE_OVERRIDE=1` (say why after).
 The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main` in that window either.
 
@@ -691,8 +694,8 @@ The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main
 6. Resend: Emails (sign-in codes delivered), Usage.
 7. `node apps/web/paycheck/live-signin.mjs` passes.
 
-**Then every 15 minutes for the first 6 hours:** the alert inbox, `ops wd:list`, `ops deposit:check --dry-run`,
+**Starting at the event, check every 15 minutes for six hours, including the first hour:** the alert inbox, `ops wd:list`, `ops deposit:check --dry-run`,
 `/health/ready`, Whop's payments and balance, Resend usage.
 
-**Three days later:** `ops stats 3` for first-time and repeat depositors, parcels and withdrawals. The last two count
+**Three days later,** run `ops stats 3` and record first-time depositors, repeat depositors, parcels and withdrawals. The last two count
 parcels and withdrawals, not people.

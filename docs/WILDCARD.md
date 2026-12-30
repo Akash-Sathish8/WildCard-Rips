@@ -196,7 +196,7 @@ Returned payouts, withdrawals after clearing and the others unchecked in [gaps.m
 
 ### ID checks (KYC)
 
-`KYC_PROVIDER=whop`, live since 2026-12-10. Tapping Withdraw makes a Whop sub-account for the player
+`KYC_PROVIDER=whop` has been enabled since 2026-12-10. The hosted ID check end to end is **not proven live**. Tapping Withdraw makes a Whop sub-account for the player
 (`external_id wildcard:<userId>`; they never sign in to Whop) and opens Whop's hosted check: ID,
 selfie, and SSN typed only on Whop's page. Whop's `identity_profile.updated` webhook, or the player
 coming back, records the result. A rejection stands. `KYC_ACTION_REQUIRED` tells ops when Whop needs

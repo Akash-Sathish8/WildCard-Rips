@@ -135,6 +135,8 @@ Ask what they were doing, on what device and with what assistive tool. Do the ta
 
 ## Commands for three cases
 
+Money paths unchecked in [gaps.md](gaps.md) are **not proven live**.
+
 Run each with `--dry-run` first: it checks everything, says what it would do, does nothing, and prints the line to run next.
 That line has a code for exactly what you were shown. If it's refused, something changed or it's another account or parcel:
 read a new dry run from the start. Don't paste what these commands print outside the team. An account on hold or blocked can only be moved to a new email, not closed or credited.

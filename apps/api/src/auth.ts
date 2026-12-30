@@ -421,11 +421,13 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
     if (failures >= CODE_FAILURES_ALERT && failures - spentNow < CODE_FAILURES_ALERT) {
       // A warning, not critical: anyone can cause it (wrong guesses for addresses they made up), and
       // critical alerts are texted, so a flood of these would use up the hour's texts that money needs.
+      const [owner] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
       await ctx.alerts.send({
         severity: 'warning',
         code: 'AUTH_CODE_GUESSING',
         message: `${CODE_FAILURES_ALERT} wrong codes for one email in a day: someone may be guessing. Its codes still work.`,
-        data: { email, purpose },
+        // No account has it: the email, which the alert cuts short.
+        data: { ...(owner ? { userId: owner.id } : { email }), purpose },
       });
     }
     throw invalid;

@@ -1,5 +1,6 @@
 /** Steps several journeys share, in the words the screens use. */
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
+import { API_PORT } from '../env';
 
 /**
  * Signed out: the app is still there to browse, with Sign in where the balance
@@ -85,4 +86,19 @@ export async function expectPacks(page: Page): Promise<void> {
 export async function skipOpening(stage: Locator): Promise<void> {
   await stage.getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
+}
+
+/** The page hears who is signed in now, as it does on coming back to the tab. */
+export async function hear(page: Page): Promise<void> {
+  const me = page.waitForResponse((r) => new URL(r.url()).port === String(API_PORT) && new URL(r.url()).pathname === '/me');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await me;
+}
+
+/** Someone else has the page now, and it says so. */
+export async function taken(page: Page, says = 'Another account is signed in now. Sign back in to carry on.'): Promise<void> {
+  const said = page.getByRole('alertdialog', { name: 'Account changed' });
+  await expect(said).toContainText(says);
+  await said.getByRole('button', { name: 'OK' }).click();
+  await expect(said).toHaveCount(0);
 }

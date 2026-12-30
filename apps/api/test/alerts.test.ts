@@ -344,14 +344,14 @@ describe('Alert emails', () => {
       await sink.send({ severity: 'critical', code: 'LEDGER_DRIFT', message: 'x' });
       expect(calls).toBe(2);
       expect(errors).toEqual([]);
-      // Refused for good: not retried, and logged with Resend's words.
+      // Refused for good: not retried, and logged with what to check.
       await sink.send({ severity: 'critical', code: 'LEDGER_DRIFT', message: 'y' });
       expect(calls).toBe(3);
-      expect(errors).toEqual([expect.stringMatching(/ALERT EMAIL NOT SENT \(LEDGER_DRIFT\): Resend 403: .*not verified/)]);
+      expect(errors).toEqual([expect.stringMatching(/ALERT EMAIL NOT SENT \(LEDGER_DRIFT\): Resend error 403 \(42 characters not shown\): check the API key and the sending domain/)]);
       // Resend not answering at all: tried twice, logged.
       const down = emailAlerts('key', 'from@x', 'to@x', (async () => { throw new Error('fetch failed'); }) as unknown as typeof fetch);
       await down.send({ severity: 'warning', code: 'WITHDRAWALS_NOT_PAID', message: 'z' });
-      expect(errors.at(-1)).toMatch(/WITHDRAWALS_NOT_PAID.*fetch failed/);
+      expect(errors.at(-1)).toMatch(/WITHDRAWALS_NOT_PAID.*Resend didn't answer \(Error\)/);
     } finally {
       console.error = err;
       console.log = log;

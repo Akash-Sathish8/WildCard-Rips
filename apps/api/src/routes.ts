@@ -29,7 +29,12 @@ import {
   sellBack,
   setClientSeed,
   startDeposit,
+  beginCharge,
+  isDomainError,
+  latestCharge,
   recordPaymentDecline,
+  settleCharge,
+  type ChargeDecline,
   vaultPull,
   shipQuote,
   requestShipment,
@@ -99,7 +104,8 @@ import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_P
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { payoutLate } from './payout-watch';
-import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
+import { inWords } from './provider-said';
+import { WhopError, isDeclinedPaymentStatus, isPaidPaymentStatus, isRateLimit, readRefusal, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeAccount } from './accounts';
@@ -204,6 +210,25 @@ const withdrawalDto = (holds: Holds, now: Date) => (w: WithdrawalRow) => {
   };
 };
 
+/** What to do about it, where an earlier try may have gone; anything else: "to carry on". */
+const SIGN_BACK_IN: Record<string, string> = {
+  'POST /packs/:id/purchase': 'and check your collection',
+  'POST /wallet/withdrawals': 'and check your withdrawals',
+  'POST /wallet/deposit': 'to add funds',
+};
+
+/**
+ * A write made on a page opened as someone else, before they switched accounts in another tab. The
+ * page says whose it is (`userId` in the body of every signed-in write). Says nothing about an earlier
+ * try with the same key: that one may have gone. Absent from older pages and the iOS app: not checked.
+ */
+function requireSameAccount(req: FastifyRequest): void {
+  const claimed = (req.body as { userId?: unknown } | null | undefined)?.userId;
+  if (!req.user || typeof claimed !== 'string' || claimed === req.user.id) return;
+  const next = SIGN_BACK_IN[`${req.method} ${req.routeOptions.url}`] ?? 'to carry on';
+  throw new DomainError('INVALID_STATE', `Another account is signed in now. Sign back in ${next}.`, { accountChanged: true });
+}
+
 function requireUser(req: FastifyRequest): UserRow {
   if (!req.user) throw new DomainError('UNAUTHENTICATED', 'Sign in to continue');
   return req.user;
@@ -256,6 +281,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     'GET /wallet/withdrawals/quote',
     'POST /wallet/deposit',
   ]);
+  // Whose page it came from, before anything else: every route, present and future.
+  app.addHook('preValidation', async (req) => requireSameAccount(req));
   // preValidation: refused before the body is even checked.
   app.addHook('preValidation', async (req) => {
     if (!req.user || !DEMO_LOCKED_ROUTES.has(`${req.method} ${req.routeOptions.url}`)) return;
@@ -882,7 +909,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), include: IncludePool }) } },
     async (req) => {
       const user = requireUser(req);
-      return { pulls: await listPulls(ctx, user.id, req.query.limit, { includePool: req.query.include === 'pool' }) };
+      // Whose: a page opened as someone else must not take these for its own.
+      return { userId: user.id, pulls: await listPulls(ctx, user.id, req.query.limit, { includePool: req.query.include === 'pool' }) };
     },
   );
 
@@ -1103,11 +1131,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     });
   };
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional(), asksName: z.boolean().optional(), confirmsName: Uuid.optional() }) } }, async (req) => {
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, asksName: z.boolean().optional(), confirmsName: Uuid.optional() }) } }, async (req) => {
     const user = requireUser(req);
-    // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
-    // nothing about an earlier try with this key: that one may have gone.
-    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'Another account is signed in now. Sign back in and check your withdrawals.', { accountChanged: true });
     standardOnly(req.body.speed);
     const asked = { userId: user.id, amountCents: BigInt(req.body.amountCents), idempotencyKey: idempotencyKey(req) };
     const answer = async (w: WithdrawalRow) => ({ withdrawal: withdrawalDto(user, ctx.now())(w), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() });
@@ -1350,6 +1375,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     return {
       deposit: depositDto(dep),
+      // Its latest Apple Pay / Google Pay charge, so a page that reloaded mid-charge knows how it went.
+      charge: await latestCharge(ctx, dep.id),
       balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString(),
     };
   });
@@ -1422,30 +1449,45 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   app.post(
     '/wallet/deposits/:id/apple-pay',
-    { schema: { params: IdParams, body: z.object({ quoteId: z.string().min(1).max(400), confirmationToken: z.string().regex(/^ctok_[A-Za-z0-9_]+$/) }) } },
+    { schema: { params: IdParams, body: z.object({ quoteId: z.string().min(1).max(400), confirmationToken: z.string().regex(/^ctok_[A-Za-z0-9_]+$/), chargeId: Uuid.optional() }) } },
     async (req) => {
       const { user, dep, provider, payer } = await walletDeposit(req);
       // Only a quote made for this deposit's amount, for this player.
       const quoteId = quoteFor(req.body.quoteId, dep.amountCents, user.id);
+      // Written down first: from here on, it may have charged.
+      const chargeId = await beginCharge(ctx, { depositId: dep.id, chargeId: req.body.chargeId });
+      // Never changes what the player is told: a charge whose end couldn't be written stays in flight, then unknown.
+      const ended = (end: { status: 'declined'; reason: ChargeDecline } | { status: 'unknown' | 'paid' }) =>
+        settleCharge(ctx, { depositId: dep.id, chargeId, ...end }).catch((err: unknown) => req.log.error({ err, depositId: dep.id, chargeId, ...end }, 'could not write how a wallet charge ended'));
       sharedWalletQuotes.spent(quoteId);
       let paid;
       try {
-        paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
+        paid = await provider.payWallet!({ depositId: dep.id, chargeId, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
-        // Whop's own refusal (a card declined, a token refused): nothing was charged.
-        if (err instanceof WhopError && err.permanent) {
+        // Whop's own refusal, in so many words (a card declined, a token refused): nothing was charged.
+        if (err instanceof WhopError && readRefusal(err.status, err.body).clear) {
+          await ended({ status: 'declined', reason: 'declined' });
           // Recorded like a card declined at checkout, so many players declined at once is heard
           // (decline-watch.ts): Whop refusing every wallet payment looks like this from here.
-          await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: `wallet:${req.body.confirmationToken}`, reason: err.message });
+          await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: `wallet:${req.body.confirmationToken}`, reason: inWords(`Whop error ${err.status}`, err.said, false) });
           throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
         }
         // Rate limited: Whop turned the request away before charging anything. "Busy, try again."
-        if (err instanceof WhopError && err.status === 429) throw err;
-        // Anything else (no answer in time, Whop failing on its side, an answer we can't read) may
+        if (err instanceof WhopError && isRateLimit(err.status, err.body)) {
+          await ended({ status: 'declined', reason: 'busy' });
+          throw err;
+        }
+        // Ours, before Whop was asked (the address is gone).
+        if (isDomainError(err)) {
+          await ended({ status: 'declined', reason: 'not_sent' });
+          throw err;
+        }
+        await ended({ status: 'unknown' });
+        // Anything else (no answer in time, Whop failing on its side, a 4xx or an answer we can't read) may
         // have charged the player. Calling it a decline invited a second payment on the same deposit.
-        // Whop's own failures are told by whopClient; the rest are told here.
-        if (!(err instanceof WhopError)) {
+        // Whop's own failures are told by whopClient; the rest are told here, with a 4xx that doesn't say no.
+        if (!(err instanceof WhopError) || err.status < 500) {
           await Promise.resolve(
             ctx.alerts.send({
               severity: 'warning',
@@ -1459,8 +1501,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       }
       // A decline can also come back as an answer (HTTP 200) with a declined status: recorded the same way.
       if (isDeclinedPaymentStatus(paid.status)) {
+        await ended({ status: 'declined', reason: 'declined' });
         await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: paid.paymentId, reason: paid.declineReason ?? null });
       }
+      // Anything else is Whop still deciding: in flight, until its webhook says.
+      if (isPaidPaymentStatus(paid.status)) await ended({ status: 'paid' });
       return { status: paid.status, clientSecret: paid.clientSecret };
     },
   );

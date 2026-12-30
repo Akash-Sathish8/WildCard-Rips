@@ -517,9 +517,20 @@ test('a keep that fails says the prize after all, once; Reduce Motion going off 
     await held;
     await route.fulfill({ status: 409, json: { error: { code: 'BUSY', message: 'Busy right now. Try again.' } } });
   });
+  // Pressed by the page itself the moment it can be: on a slow machine a click from here can land after
+  // the count-up, when the prize has rightly been said already.
+  const kept = stage.evaluate((el) => new Promise<void>((done) => {
+    const press = () => {
+      const keep = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Rip another, keep this' && !b.disabled);
+      if (!keep) return void requestAnimationFrame(press);
+      keep.click();
+      done();
+    };
+    press();
+  }));
   if (isPhone) await skip.tap();
   else await page.keyboard.press('Enter');
-  await stage.getByRole('button', { name: 'Rip another, keep this' }).click();
+  await kept;
   await expect(counter).toHaveText(retail);
   await page.waitForTimeout(300);
   await expect(live).toHaveText('');

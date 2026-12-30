@@ -137,6 +137,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
         postalCode,
         // Left out when not asked: the server keeps a saved name.
         recipientName: askRecipient ? name.trim() : undefined,
+        userId: app.pageUser,
       });
       onSaved(updated);
     } catch (e) {

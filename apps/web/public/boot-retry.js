@@ -20,25 +20,29 @@
       if (src.indexOf(location.origin + '/') !== 0) return;
       var root = document.getElementById('root');
       if (root && root.hasChildNodes()) return;
-      var now = Date.now();
-      var first;
+      var last;
       var again;
       try {
-        first = sessionStorage.getItem(KEY);
-        again = first !== null && now - Number(first) < 600000;
-        if (again && (now - Number(first) > 30000 || sessionStorage.getItem(FINAL) === first)) return;
+        last = sessionStorage.getItem(KEY);
+        again = last !== null && Date.now() - Number(last) < 600000;
+        if (again && sessionStorage.getItem(FINAL) === last) return;
       } catch {
         return;
       }
       pending = true;
-      setTimeout(function () {
+      setTimeout(function retry() {
         var root = document.getElementById('root');
-        if (leaving || !root || root.hasChildNodes() || !navigator.onLine) return;
-        if (Date.now() - (again ? Number(first) : now) > 30000) return;
+        if (leaving || !root || root.hasChildNodes()) return;
+        if (!navigator.onLine) {
+          addEventListener('online', retry, { once: true });
+          return;
+        }
         try {
-          if (sessionStorage.getItem(KEY) !== first) return;
-          if (again) sessionStorage.setItem(FINAL, first);
-          else sessionStorage.setItem(KEY, String(now));
+          if (sessionStorage.getItem(KEY) !== last) return;
+          // The phone may have slept for hours. Count from the actual reload.
+          var at = String(Date.now());
+          if (again) sessionStorage.setItem(FINAL, at);
+          sessionStorage.setItem(KEY, at);
         } catch {
           return;
         }

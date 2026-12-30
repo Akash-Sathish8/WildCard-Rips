@@ -134,7 +134,7 @@ describe('Whop ID check', () => {
   it('surfaces any other Whop error (the app shows it and the player can try again)', async () => {
     const { doFetch } = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'missing scope identity:write' } }), { status: 403 }));
     const kyc = whopKyc(cfg(doFetch), memoryStore(), { alerts: { send() {} } });
-    await expect(kyc.start(ADA)).rejects.toThrow(/Whop error 403: missing scope identity:write/);
+    await expect(kyc.start(ADA)).rejects.toThrow(/^Whop error 403 \(about identity:write, 28 characters not shown\)$/);
   });
 
   it('maps every Whop state; the player gets Whop’s page whenever there is something to do on it', async () => {

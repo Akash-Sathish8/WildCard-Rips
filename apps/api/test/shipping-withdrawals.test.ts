@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, like, sql } from 'drizzle-orm';
@@ -387,6 +387,8 @@ describe('Shipping', () => {
   });
 
   it('a shipment nobody sent tells ops after a day, then daily, until it ships; the player is emailed the tracking', async () => {
+    // The watch sees every parcel: other tests' go first.
+    for (const s of await handle.db.select({ id: schema.shipments.id }).from(schema.shipments).where(eq(schema.shipments.status, 'requested'))) await cancelShipment(ctx, admin, s.id, 'test');
     const email = `${randomUUID()}@test.local`;
     const token = await signIn(closed, email);
     await completeProfile(closed, token);
@@ -549,16 +551,17 @@ describe('Withdrawals', () => {
     expect((await withdraw((soldFor + 1n).toString())).json().error.code).toBe('INSUFFICIENT_FUNDS');
 
     const idem = key();
+    const before = sent.length;
     const ok = await withdraw('1000', idem);
     expect(ok.statusCode).toBe(200);
     // Paid straight away, to the bank saved when it was asked for.
     expect(ok.json().withdrawal).toMatchObject({ status: 'paid', amountCents: '1000', payoutMethod: 'bank' });
-    expect(sent).toEqual([ok.json().withdrawal.id]);
+    expect(sent.slice(before)).toEqual([ok.json().withdrawal.id]);
     const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
     expect(row).toMatchObject({ payoutMethod: 'whop_bank', payoutAddress: `potk_${userId.slice(0, 8)}`, reference: `wdrl_${ok.json().withdrawal.id.slice(0, 8)}` });
     const replay = await withdraw('1000', idem);
     expect(replay.json().withdrawal.id).toBe(ok.json().withdrawal.id);
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(before + 1);
     expect(BigInt(ok.json().balanceCents)).toBe(2500n + soldFor - 1000n);
 
     const report = await checkLedgerInvariants(handle.db);
@@ -708,7 +711,15 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   let payoutsDown = false;
   let whop: WhopConfig;
   /** A real payout quote token is this long (634 characters, 2026-12-11): longer than Whop lets an Idempotency-Key be. */
-  const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
+  const quoteToken = () => `qt_${randomBytes(8).toString('hex')}${'k'.repeat(615)}`;
+  const quotes = new Set<string>();
+  /** What Whop refused, by key: the same key gets the same 4xx again for 24 hours, whatever has changed. */
+  const refusedKeys = new Map<string, string>();
+  const payoutKeys: string[] = [];
+  /** Whop won't show our balance (a 500). */
+  let balanceUnreadable = false;
+  /** Whop's 400 to the next payouts, whatever is asked. */
+  let badAnswer: unknown = null;
   /**
    * Whop's record of every payout it took, as Whop shapes one (wdrl_ ids; status
    * processing, status_detail in_transit, estimated_arrival a few business days on, net after the
@@ -787,7 +798,9 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       if (spentBeforePayout) available = '0.00';
       // Instant: 4% + $2.50 (Whop's listed fee); standard: $2.50 here.
       const fee = body.speed === 'instant' ? Math.round((body.amount * 0.04 + 2.5) * 100) / 100 : 2.5;
-      return json({ quote_token: QUOTE_TOKEN, fee: { amount: fee.toFixed(2), currency: 'usd' }, net_amount: { amount: (body.amount - fee).toFixed(2), currency: 'usd' } });
+      const quote_token = quoteToken();
+      quotes.add(quote_token);
+      return json({ quote_token, fee: { amount: fee.toFixed(2), currency: 'usd' }, net_amount: { amount: (body.amount - fee).toFixed(2), currency: 'usd' } });
     }
     if (method === 'GET' && p.startsWith('/payouts?')) {
       const after = new URL(`https://x${p}`).searchParams.get('created_after');
@@ -796,20 +809,28 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const po = /^\/payouts\/(wdrl_[A-Za-z0-9]+)$/.exec(p);
     if (method === 'GET' && po) return whopPayoutsById.has(po[1]!) ? json(whopPayoutsById.get(po[1]!)) : new Response(JSON.stringify({ error: { type: 'not_found', message: 'Payout not found' } }), { status: 404 });
     if (method === 'GET' && p === '/accounts/biz_ours') {
+      if (balanceUnreadable) return new Response(JSON.stringify({ error: { type: 'internal_server_error', message: 'Something went wrong' } }), { status: 500 });
       return json({
         id: 'biz_ours',
         balances: [{ symbol: 'USD', balance: '31.85', breakdown: { available, pending: '31.85' } }],
         capabilities: { standard_payout: 'active', instant_payout: instantCapability },
       });
     }
-    // Whop pays from settled money only. Its answer when that is short is a 400 with no code (its
-    // docs: "for example insufficient balance"; none seen live): only the words say why.
-    if (method === 'POST' && p === '/payouts' && Math.round(body.amount * 100) > Math.round(Number(available) * 100)) {
-      return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
+    if (method === 'POST' && p === '/payouts') {
+      payoutKeys.push(idem!);
+      if (refusedKeys.has(idem!)) return new Response(refusedKeys.get(idem!), { status: 400, headers: { 'idempotent-replayed': 'true' } });
     }
+    // Whop pays from settled money only. Short of it: a 400 with this code, and a message that says
+    // how much is available (docs.whop.com, common payout errors, 2026-12-30; its type and exact words aren't given).
+    if (method === 'POST' && p === '/payouts' && Math.round(body.amount * 100) > Math.round(Number(available) * 100)) {
+      const refusal = JSON.stringify({ error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: `The amount is over your available balance of $${available}` } });
+      refusedKeys.set(idem!, refusal);
+      return new Response(refusal, { status: 400 });
+    }
+    if (method === 'POST' && p === '/payouts' && badAnswer) return Response.json(badAnswer, { status: 400 });
     if (method === 'POST' && p === '/payouts' && payoutsDown) return new Response(JSON.stringify({ error: { type: 'api_error', message: 'Something went wrong' } }), { status: 500 });
     if (method === 'POST' && p === '/payouts' && speedRefused(body)) return speedRefused(body)!;
-    if (method === 'POST' && p === '/payouts' && body.quote_token !== QUOTE_TOKEN) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
+    if (method === 'POST' && p === '/payouts' && !quotes.has(body.quote_token)) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
     if (method === 'POST' && p === '/payouts' && bankWarningRefusal(body, unconfirmed)) return bankWarningRefusal(body, unconfirmed)!;
     if (method === 'POST' && p === '/payouts') {
       const created: FakePayout = {
@@ -1440,8 +1461,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(first).toMatchObject({ status: 'requested', waitingFor: 'funds', state: 'waiting', feeCents: null, receiveCents: null });
     expect(whopCalls).not.toContain('POST /payouts');
 
-    // Settled enough by our reading, but another payout spends it before ours: Whop's 400 (no code)
-    // is a wait, told by our balance read again, never by Whop's words. Still in progress, not refused.
+    // Settled enough by our reading, but another payout spends it before ours: Whop's 400
+    // is a wait, told by its code, never by its words. Still in progress, not refused.
     available = '1000.00';
     spentBeforePayout = true;
     expect(await retryWithdrawalPayouts(later(2), payouts, quiet)).toBe(0);
@@ -1469,6 +1490,83 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await retryWithdrawalPayouts(later(25 * 60 + 10), payouts, quiet)).toBe(1);
     expect(await statusOf(first.id)).toBe('paid');
     expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === first.id)).toMatchObject({ status: 'paid', waitingFor: null });
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it("Whop's own code for a balance that doesn't cover the payout is a wait, even when Whop won't show the balance: not refunded, ops told, paid once funds arrive", async () => {
+    const { token } = await playerWithWinnings();
+    await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
+    const ref = (await userRow(token)).kycReference!;
+    checks.set(ref, 'approved');
+    await identityWebhook(ref);
+    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    await destinationSettled(app, token);
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const alerts: { code: string; severity: string; message: string }[] = [];
+    const later = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string; message: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const cash = async () => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents;
+    // Earlier tests' withdrawals out of the way first.
+    available = '100000.00';
+    await retryWithdrawalPayouts(later(1), payouts, quiet);
+    await forgetReminders(handle.db, ['payouts_short_of_funds']);
+    alerts.length = 0;
+    payoutKeys.length = 0;
+    try {
+      balanceUnreadable = true;
+      available = '9.99';
+      const before = BigInt(await cash());
+      const id = (await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '1000' } })).json().withdrawal.id;
+      // The app told ops already (its alerts go nowhere in this test): told again to this test's.
+      await forgetReminders(handle.db, ['payouts_short_of_funds']);
+      for (const m of [2, 7]) {
+        expect(await retryWithdrawalPayouts(later(m), payouts, quiet)).toBe(0);
+        expect((await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]).toMatchObject({ status: 'requested', payoutWaitingFor: 'funds', reference: null });
+      }
+      expect(BigInt(await cash())).toBe(before - 1000n);
+      expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical PAYOUTS_SHORT_OF_FUNDS']);
+      expect(alerts[0]!.message).toContain(id);
+
+      // Topped up, and Whop still won't show the balance.
+      available = '1000.00';
+      expect(await retryWithdrawalPayouts(later(12), payouts, quiet)).toBe(1);
+      expect((await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]).toMatchObject({ status: 'paid', payoutWaitingFor: null });
+      expect([...whopPayoutsById.values()].filter((p) => p.metadata.withdrawal_id === id)).toHaveLength(1);
+      expect(BigInt(await cash())).toBe(before - 1000n);
+      // A new quote and so a new key each try: with the refused key Whop would only repeat its refusal.
+      expect(payoutKeys).toHaveLength(4);
+      expect(new Set(payoutKeys).size).toBe(4);
+      expect(payoutKeys.every((k) => k.startsWith(`withdrawal:${id}:`))).toBe(true);
+    } finally {
+      balanceUnreadable = false;
+      available = '1000.00';
+    }
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it("a 400 that doesn't say what is wrong is not a refusal: the withdrawal stays open, ops hear, and it is paid once Whop answers", async () => {
+    await settleEarlierPayouts();
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    try {
+      for (const body of [{ error: {} }, { error: { type: 42 } }, { error: { code: null } }, { error: { code: '' } }]) {
+        const alerts: string[] = [];
+        const at = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string }) => void alerts.push(a.code) }, now: () => new Date(Date.now() + minutes * 60_000) });
+        const w = await waitingWithdrawal();
+        const before = await balanceOf(w.token);
+        badAnswer = body;
+        await retryWithdrawalPayouts(at(1), payouts, quiet);
+        expect(await rowOf(w.id), JSON.stringify(body)).toMatchObject({ status: 'requested', reference: null });
+        expect(await balanceOf(w.token)).toBe(before);
+        expect(alerts).toContain('WITHDRAWAL_PAYOUT_ERROR');
+        badAnswer = null;
+        await retryWithdrawalPayouts(at(15), payouts, quiet);
+        expect(await rowOf(w.id)).toMatchObject({ status: 'paid' });
+        expect(await balanceOf(w.token)).toBe(before);
+      }
+    } finally {
+      badAnswer = null;
+    }
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
@@ -1850,8 +1948,22 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     await watchSentPayouts(at(6), payouts, quiet);
     await watchSentPayouts(at(11), payouts, quiet);
     expect(alerts.map((x) => x.code)).toEqual(['WITHDRAWAL_PAYOUT_STATUS_UNKNOWN']);
-    expect(await rowOf(b.id)).toMatchObject({ status: 'paid', payoutStatus: 'held_for_compliance', payoutArrivedAt: null });
+    expect(await rowOf(b.id)).toMatchObject({ status: 'paid', payoutStatus: 'unlisted', payoutArrivedAt: null });
     expect(await walletWithdrawal(b.token, b.id)).toMatchObject({ status: 'paid', state: 'unknown', arrivedAt: null });
+
+    // Another one nobody knows, or another detail under it, is told too, once each, though the row
+    // reads the same; a hash of it is kept (the same one after a restart), never its words.
+    Object.assign(payoutFor(b.id), { status: 'held_for_ada', status_detail: null });
+    await watchSentPayouts(at(16), payouts, quiet);
+    await watchSentPayouts(at(21), whopPayouts(whop, dbPayoutMethodStore(ctx)), quiet);
+    expect(alerts).toHaveLength(2);
+    Object.assign(payoutFor(b.id), { status_detail: 'ada_to_call' });
+    await payoutWebhook('payout.updated', payoutFor(b.id));
+    await watchSentPayouts(at(26), payouts, quiet);
+    expect(alerts.every((x) => x.code === 'WITHDRAWAL_PAYOUT_STATUS_UNKNOWN')).toBe(true);
+    const kept = await handle.db.select({ key: schema.alertReminders.key }).from(schema.alertReminders).where(like(schema.alertReminders.key, `withdrawal_payout_status_unknown:${b.id}:%`));
+    expect(kept.map((r) => r.key).sort()).toEqual([['held_for_compliance', null], ['held_for_ada', null], ['held_for_ada', 'ada_to_call']].map((s) => `withdrawal_payout_status_unknown:${b.id}:${createHash('sha256').update(JSON.stringify(s)).digest('hex')}`).sort());
+    expect(JSON.stringify([alerts, kept, await rowOf(b.id)], (_k, v) => (typeof v === 'bigint' ? String(v) : v))).not.toMatch(/held_for|ada_/);
 
     // A payout of another withdrawal sent with this one's id is not taken for it.
     const c = await waitingWithdrawal();
@@ -2288,6 +2400,14 @@ describe('History paging', () => {
     } while (cursor && sizes.length < 50);
     return { ids, sizes };
   }
+
+  // What the parcels below are said to hold, whichever tests ran before.
+  beforeAll(async () => {
+    const token = await signIn(closed);
+    await completeProfile(closed, token);
+    await deposit(closed, token, 2500);
+    await buy(closed, token, cheapPack);
+  });
 
   async function addShipments(userId: string, count: number, at: (i: number) => string) {
     const item = (await handle.db.select().from(schema.items).limit(1))[0]!;

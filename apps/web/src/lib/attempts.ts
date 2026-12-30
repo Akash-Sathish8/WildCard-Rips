@@ -22,8 +22,11 @@ export interface Attempt<T> {
 const KEEP_MS = 24 * 60 * 60_000;
 const at = (what: string) => `attempt.${what}`;
 
-/** A rip of this pack. One per pack: an unfinished rip of another pack is that pack's page to say. */
-export const purchaseAttempt = (packId: string) => `purchase.${packId}`;
+/**
+ * This player's rip of this pack. One per pack: an unfinished rip of another pack is that pack's page to
+ * say. Two names, for the same reason as a withdrawal's: every page before 2026-12-31 used the second.
+ */
+export const purchaseAttempt = (packId: string, userId: string): readonly string[] => [`purchase.${packId}.${userId}`, `purchase.${packId}`];
 
 /**
  * A withdrawal by this player: with an `amount`, that amount's own name first, so asking for another
@@ -40,7 +43,7 @@ const names = (what: What): readonly string[] => (typeof what === 'string' ? [wh
 function kept<T>(name: string, now = Date.now()): Attempt<T> | null {
   try {
     const a = JSON.parse(sessionStorage.getItem(at(name)) ?? 'null') as Partial<Attempt<T>> | null;
-    if (!a || typeof a.key !== 'string' || typeof a.userId !== 'string' || typeof a.since !== 'number' || a.request === undefined || now - a.since > KEEP_MS) return null;
+    if (!a || typeof a.key !== 'string' || typeof a.userId !== 'string' || typeof a.since !== 'number' || a.request == null || now - a.since > KEEP_MS) return null;
     return a as Attempt<T>;
   } catch {
     return null;

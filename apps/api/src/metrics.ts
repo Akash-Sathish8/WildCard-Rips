@@ -180,15 +180,19 @@ export class AlertHistory {
 export function trackAlerts(sink: AlertSink, history: AlertHistory): DeliverableAlertSink {
   const hasDelivered = 'sendDelivered' in sink && typeof (sink as DeliverableAlertSink).sendDelivered === 'function';
   return {
-    async sendDelivered(alert: Alert): Promise<boolean> {
-      history.record(alert);
-      if (hasDelivered) return (sink as DeliverableAlertSink).sendDelivered(alert);
+    async sendDelivered(alert: Alert, recorded = false): Promise<boolean> {
+      if (!recorded) history.record(alert);
+      if (hasDelivered) return (sink as DeliverableAlertSink).sendDelivered(alert, recorded);
       await sink.send(alert);
       return true;
     },
     async send(alert: Alert): Promise<void> {
       history.record(alert);
       await sink.send(alert);
+    },
+    record(alert: Alert): void {
+      history.record(alert);
+      (sink as Partial<DeliverableAlertSink>).record?.(alert);
     },
   };
 }

@@ -1,5 +1,6 @@
 import { inTransaction as dbInTransaction, type Db, type DbOrTx, type Tx } from '@rip/db';
 import type { CategoryRegistry } from './categories/registry';
+import { maskAlert } from './private-text';
 
 export interface Alert {
   severity: 'info' | 'warning' | 'critical';
@@ -27,11 +28,10 @@ export function alertInBackground(alerts: AlertSink, alert: Alert): void {
   }
 }
 
-export const consoleAlerts: AlertSink = {
-  send(alert) {
-    console.warn(`[alert:${alert.severity}] ${alert.code}: ${alert.message}`, alert.data ?? '');
-  },
-};
+/** An alert in the log, as given: `maskAlert` it first. */
+export const logAlert = (alert: Alert): void => console.warn(`[alert:${alert.severity}] ${alert.code}: ${alert.message}`, alert.data ?? '');
+
+export const consoleAlerts: AlertSink = { send: (alert) => logAlert(maskAlert(alert)) };
 
 export interface CoreContext {
   db: Db;

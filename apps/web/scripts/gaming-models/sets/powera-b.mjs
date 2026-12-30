@@ -299,7 +299,7 @@ const lead = (x, y, c, dark) => [
   tube([[x, y - 0.08, 0], [x + 0.03, 0.03, -0.1], [x - 0.04, 0.022, -0.46], [0.25, 0.022, -0.62], [-0.15, 0.022, -0.56], [-0.42, 0.022, -0.4]], [0.019, 0.019], c, { f: 'rubber' }), cyl([0.034, 0.03, 0.17, 0.01], c, [-0.49, 0.036, -0.355], { r: [90, 0, 57], f: 'satin' }), cyl([0.017, 0.02, 0.13, 0.005], dark, [-0.61, 0.036, -0.277], { r: [90, 0, 57], f: 'metal' }),
 ];
 /** LS10, first and second build: an oval cup that narrows in facets to a turned disc, hung from a tear-shaped fork. */
-function ls10({ c, hi, pad, inner, under, wire, tag = wire, disc: face, knurl = hi, tip, leaves, band = c, seam = hi, fork = hi, slots = '23252a' }) {
+function ls10({ c, hi, pad, inner, under, wire, tag = wire, disc: face, knurl = hi, tip, leaves, band = c, seam = hi, fork = hi, slots = '23252a', wired: led = true, more = [] }) {
   const y = 0.52, x = 0.5, H = { rx: 0.75, top: 1.72, y0: 1.12 }, U = { rx: 0.695, top: 1.665, y0: 1.12 };
   const at = [0.63, 0.22, 0.27];
   // Leaves laid on the inside of the band, and on the cloth over each speaker.
@@ -317,7 +317,7 @@ function ls10({ c, hi, pad, inner, under, wire, tag = wire, disc: face, knurl = 
       ...range(3, (i) => box([0.03, 0.014, 0.02, 0.004], slots, [x + 0.09, y + 0.448 - i * 0.012, 0.1 + i * 0.035], { r: [18, 0, 0], m: 1 })), ear(rounded([[0.0, 0, 0.02], [0.022, 0, 0.01], [0.03, 0.42, 0.01], [0.004, 0.42, 0.02]]), 0.05, hi, [x + 0.14, y - 0.21, 0.365], { e: 0.01 }),
       cyl([0.07, 0.07, 0.07, 0.015], c, at, { r: OUT }),
       ...joined([tube([at, [0.63, 0.16, 0.4], [0.56, 0.09, 0.62], [0.42, 0.06, 0.8], [0.3, 0.06, 0.87]], [0.038, 0.03], c, { f: 'satin' }), box([0.13, 0.066, 0.046, 0.016], c, [0.26, 0.06, 0.885], { r: [0, 24, 0] }), box([0.1, 0.044, 0.014, 0.006], tip, [0.252, 0.06, 0.864], { r: [0, 24, 0], f: 'cloth' })], 0),
-      ...lead(0.6, 0.09, wire === c ? c : hi, 'd2d5dc'),
+      ...(led ? lead(0.6, 0.09, wire === c ? c : hi, 'd2d5dc') : [box([0.05, 0.02, 0.1, 0.02], '08090b', [x + 0.1, y - 0.45, -0.05], { m: 1 })]), ...more,
     ],
     joints: [{ label: 'Swing the microphone', at, axis: [1, 0, 0], by: -112 }], view: [-0.55, 0.14],
   };
@@ -685,3 +685,4 @@ export default {
   [P('xbhs0465-01')]: ls10({ c: '1a78e0', hi: '1565c4', pad: '1668d0', inner: '0d4aa4', under: '1460c0', wire: '0f55b4', disc: '1f80ea', knurl: '1668cc', tip: '0d3f8a', seam: '0d4aa4', fork: '3f97f2', slots: '0a326e' }),
   [P('xbhs0466-01')]: ls10({ c: 'f0f1f3', hi: 'd8dbe0', pad: 'b9bbbe', inner: 'a2a7aa', under: 'b0b3b7', wire: '9b9ea4', disc: 'f8f9fa', knurl: 'e2e4e8', tip: '8b8f96', seam: 'c4c7cc', fork: 'e6e8ec', slots: '9b9ea4' }),
 };
+export { ls10, zipped, shells, stick, cross, disc, leans, shoulders, plus, oblong, even, front, side, pose, joined, hoop, frond, usbA, dice };

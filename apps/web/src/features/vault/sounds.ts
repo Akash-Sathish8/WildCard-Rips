@@ -4,6 +4,8 @@
  * browsers require. The Sound switch lives in localStorage `rip.sound` (on unless set off).
  */
 
+import { feedbackEnabled } from '../profile/settings';
+
 export type Sound =
   | 'mine1' | 'mine2' | 'mine3'
   | 'tick0' | 'tick1' | 'tick2' | 'tick3'
@@ -21,17 +23,6 @@ const ALL: Sound[] = [
   'light-hum', 'bolt-on', 'heartbeat', 'lamp', 'ignition',
 ];
 
-const OFF_VALUES = new Set(['0', 'off', 'false']);
-
-function readSwitch(key: string): boolean {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null || !OFF_VALUES.has(v);
-  } catch {
-    return true;
-  }
-}
-
 interface Voice {
   source: AudioBufferSourceNode;
   gain: GainNode;
@@ -44,7 +35,7 @@ class SoundBank {
   private voices = new Map<Sound, Voice>();
 
   get isOn(): boolean {
-    return readSwitch('rip.sound');
+    return feedbackEnabled('rip.sound');
   }
 
   private context(): AudioContext | null {

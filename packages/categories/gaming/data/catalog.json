@@ -2072,6 +2072,17 @@
    "costCents": 4499,
    "units": 1
   },
+  "g-retrofighters-bra64propur": {
+   "brand": "Retro Fighters",
+   "product": "Brawler64 Pro Wireless Controller for Nintendo 64, Switch and PC Atomic Purple - Retro Fighters",
+   "type": "Controller",
+   "platform": "Nintendo 64",
+   "retailer": "retrofighters",
+   "retailerSku": "our-collection/brawler64-pro-series-wireless-controller/?attribute_pa_color=atomic-purple",
+   "valueCents": 7000,
+   "costCents": 6999,
+   "units": 1
+  },
   "g-retrofighters-brawler64clregv2": {
    "brand": "Retro Fighters",
    "product": "Brawler64 Color Edition v2 - Extreme Green",
@@ -2116,6 +2127,17 @@
    "costCents": 4999,
    "units": 1
   },
+  "g-retrofighters-duelistswpcbl": {
+   "brand": "Retro Fighters",
+   "product": "Duelist Wireless Controller for Switch and PC Blue - Retro Fighters",
+   "type": "Controller",
+   "platform": "Nintendo Switch",
+   "retailer": "retrofighters",
+   "retailerSku": "our-collection/duelist-super-smash-bros-pc-switch-controller/?attribute_pa_color=blue",
+   "valueCents": 2000,
+   "costCents": 1999,
+   "units": 1
+  },
   "g-retrofighters-huntr360wlwt": {
    "brand": "Retro Fighters",
    "product": "Hunter 360 - White",
@@ -2125,6 +2147,28 @@
    "retailerSku": "our-collection/hunter-360-next-gen-xbox360-wireless-controller/?attribute_pa_color=white",
    "valueCents": 6000,
    "costCents": 5999,
+   "units": 1
+  },
+  "g-retrofighters-jab": {
+   "brand": "Retro Fighters",
+   "product": "JAB Wired Controller for NES, PC and Mac - Retro Fighters",
+   "type": "Controller",
+   "platform": "NES",
+   "retailer": "retrofighters",
+   "retailerSku": "our-collection/jab-nextgen-nes-pc-mac-controller/",
+   "valueCents": 2500,
+   "costCents": 2499,
+   "units": 1
+  },
+  "g-retrofighters-retro85": {
+   "brand": "Retro Fighters",
+   "product": "Retro85 Mini NES Cartridge Switch Game Cases 8 Pack - Retro Fighters",
+   "type": "Accessory",
+   "platform": "Nintendo Switch",
+   "retailer": "retrofighters",
+   "retailerSku": "our-collection/retro85-mini-nes-cartridge-switch-game-cases/",
+   "valueCents": 2000,
+   "costCents": 1999,
    "units": 1
   },
   "g-steelseries-5707119001779": {
@@ -4187,6 +4231,7 @@
    "g-powera-nscs0561-01",
    "g-powera-nshs0531-01",
    "g-powera-pscs0500-01",
+   "g-retrofighters-jab",
    "g-stoneagegamer-sag015008-ff-2c",
    "g-stoneagegamer-sagflcngcw-black",
    "g-stoneagegamer-sagflcngcw-zz-1e",
@@ -4220,6 +4265,8 @@
    "g-powera-cpac0235-01",
    "g-powera-mqac0322-01",
    "g-powera-nscs0528-01",
+   "g-retrofighters-duelistswpcbl",
+   "g-retrofighters-retro85",
    "g-steelseries-63462",
    "g-steelseries-63836",
    "g-stoneagegamer-sag0031470",
@@ -4363,6 +4410,7 @@
    "g-powera-pshs0511-01",
    "g-powera-xbhs0505-01",
    "g-powera-xbhs0506-01",
+   "g-retrofighters-bra64propur",
    "g-steelseries-5707119040495",
    "g-steelseries-5707119043212",
    "g-steelseries-62611",
@@ -4521,6 +4569,7 @@
    "g-powera-nscs0561-01",
    "g-powera-nshs0531-01",
    "g-powera-pscs0500-01",
+   "g-retrofighters-jab",
    "g-stoneagegamer-sag015008-ff-2c",
    "g-stoneagegamer-sagflcngcw-black",
    "g-stoneagegamer-sagflcngcw-zz-1e",
@@ -4559,6 +4608,8 @@
    "g-powera-cpac0235-01",
    "g-powera-mqac0322-01",
    "g-powera-nscs0528-01",
+   "g-retrofighters-duelistswpcbl",
+   "g-retrofighters-retro85",
    "g-steelseries-63462",
    "g-steelseries-63836",
    "g-stoneagegamer-sag0031470",

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BANDS, buildPack, sellingPrice, dropMostDrawn, evenSpread, margins, MODELED_DELIVERY, solve, spread, consoleItem, heldReason, LEVELS, leftOut, PACKS, published, readConsoles, readRows, staleKeys, TABLETOP_MAX, TOP_MAX, asItem, type Console, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
+import { BANDS, buildPack, cents, sellingPrice, dropMostDrawn, evenSpread, margins, MODELED_DELIVERY, solve, spread, consoleItem, heldReason, LEVELS, leftOut, PACKS, published, readConsoles, readRows, staleKeys, TABLETOP_MAX, TOP_MAX, asItem, type Console, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
@@ -224,6 +224,11 @@ describe('modeled delivery and the tabletop trim score', () => {
     expect(chosen.filter((x) => !x.video)).toHaveLength(most.n);
     const s = solve(pack, chosen, 'classic', ship);
     expect(s.ok && s.top.s <= TOP_MAX && s.tabletop <= TABLETOP_MAX).toBe(true);
+  });
+
+  it('reads a blank price as none and refuses one that is not a number', () => {
+    expect([cents(''), cents(undefined), cents('$1,299.99'), cents('0')]).toEqual([null, null, 129999, 0]);
+    expect(() => cents('see store')).toThrow('not a price');
   });
 });
 

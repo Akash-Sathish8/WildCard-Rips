@@ -105,7 +105,13 @@ export function storeId(name: string, key = ''): string {
 /** A row already left out in our CSV may name a store we no longer use (mattel); it stays out, so it needn't be known. */
 const heldStore = (name: string) => { try { return storeId(name); } catch { return name.toLowerCase(); } };
 
-const cents = (usd: string | undefined) => (usd ? Math.round(Number(usd.replace(/[$,]/g, '')) * 100) : null);
+/** Dollars as cents, null when blank. Anything else that isn't a number stops the build: it would slip through every price check as NaN. */
+export const cents = (usd: string | undefined) => {
+  if (!usd?.trim()) return null;
+  const n = Number(usd.replace(/[$,]/g, ''));
+  if (!Number.isFinite(n)) throw new Error(`"${usd}" is not a price`);
+  return Math.round(n * 100);
+};
 const dollarsUp = (c: number) => Math.ceil(c / 100) * 100;
 
 /** Rows from docs/designs/gaming-prices.csv or the helper format, in one shape. */

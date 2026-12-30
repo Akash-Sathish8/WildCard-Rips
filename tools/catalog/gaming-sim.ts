@@ -9,7 +9,7 @@ import catalogJson from '../../packages/categories/gaming/data/catalog.json' wit
 import { parseGamingCatalog } from '../../packages/categories/gaming/src/index';
 import { CHASE_GROUPS, levelChaseOdds, solveLevel, type ChaseGroup, type ChaseGroupOdds } from '../../packages/core/src/packs/chase';
 import { VOLATILITIES, type Volatility } from '../../packages/core/src/packs/volatility';
-import { MODELED_DELIVERY } from './gaming-packs';
+import { cents, MODELED_DELIVERY } from './gaming-packs';
 
 const arg = (name: string, fallback: number) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -63,8 +63,8 @@ const DELIVERY = (() => {
   const at = (name: string) => top!.indexOf(name);
   for (const c of rows) {
     const key = c[at('key')]!, ship = c[at('shipping_usd')]!;
-    delivery.set(key, ship === '' ? MODELED_DELIVERY.item : Math.round(Number(ship) * 100));
-    EXACT.set(key, Math.round(Number(c[at('current_price_usd')] || c[at('regular_price_usd')]) * 100));
+    delivery.set(key, cents(ship) ?? MODELED_DELIVERY.item);
+    EXACT.set(key, (cents(c[at('current_price_usd')]) ?? cents(c[at('regular_price_usd')]))!);
     if (isFigure(c[at('type')]!, c[at('name')]!, c[at('store')]!)) FIGURES.add(key);
   }
   return delivery;

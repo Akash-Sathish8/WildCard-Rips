@@ -38,8 +38,16 @@ describe('makeup', () => {
 
   it('lays out a card with shade, type and the photo aspect', () => {
     const d = createMakeupPlugin().presentItem!(lipstick).display!;
-    expect(d).toMatchObject({ brand: 'Charlotte Tilbury', name: 'Matte Revolution Lipstick', detail: 'Pillow Talk · Lipstick · 3.5 g', aspect: 0.31 });
+    expect(d).toMatchObject({ brand: 'Charlotte Tilbury', name: 'Matte Revolution Lipstick', detail: 'Pillow Talk · 3.5 g', aspect: 0.31 });
     expect(d.art).toEqual({ kind: 'lipstick', hints: { seed: '2214433', variant: 'classic', tint: '#b2715f', accent: 'gold' } });
+  });
+
+  it('says the type only when the name does not, and never drops a shade the name happens to contain', () => {
+    const card = (product: string, shade: string) => createMakeupPlugin().presentItem!({ ...lipstick, product, shade });
+    expect(card('Black Opium Lipstick', 'Black').display!.detail).toBe('Black · 3.5 g');
+    expect(card('Matte Revolution', 'Pillow Talk').display!.detail).toBe('Pillow Talk · Lipstick · 3.5 g');
+    // Want lists match on this: it stays as it was.
+    expect(card('Black Opium Lipstick', 'Black').subtitle).toBe('Black · Lipstick · 3.5 g');
   });
 
   it('badges gift sets and minis', () => {

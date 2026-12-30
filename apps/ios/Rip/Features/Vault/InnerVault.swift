@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// Switches for parts of the opening that need a product (and legal) decision before they're on
-/// for everyone (VaultFlags in apps/web/src/features/vault/flags.ts).
+/// Feature switches for the vault opening (VaultFlags in apps/web/src/features/vault/flags.ts).
 ///
 /// - secondVault: legendary pulls open a second, inner vault after the tier light has already
 ///   climbed to legendary. Celebration of an outcome the user can already see. On.
 /// - tell: epic and legendary light the door's seams during the held breath, before the blast,
-///   only when the pull really is that tier. A hint of the outcome before the reveal is what the
-///   gaming-law review is about: OFF until Akash decides, after counsel.
+///   only when the pull really is that tier. A hint of the outcome before the reveal: OFF.
 ///
 /// Debug builds can flip either with DEMO_VAULT_SECOND=0 / DEMO_VAULT_TELL=1.
 enum VaultFlags {

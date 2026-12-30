@@ -4,7 +4,7 @@
  * (`ops flag:set category:makeup '*' on`). See packages/categories/README.md.
  */
 import { z } from 'zod';
-import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
+import { DEFAULT_BUYBACK_POLICY, nameSays, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 
 export const MAKEUP_TYPES = [
   'lipstick',
@@ -152,8 +152,8 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
       const shape = SHAPE[a.type];
       const shade = a.shade === 'Single shade' ? null : a.shade ?? a.confirmed?.shade;
       const size = a.size ?? a.confirmed?.size;
-      const version = (colour: string | null | undefined, amount: string | null | undefined) =>
-        [colour, a.kind === 'set' ? null : TYPE_LABEL[a.type], amount && !a.product.toLowerCase().includes(amount.toLowerCase()) ? amount : null].filter(Boolean).join(' · ');
+      const version = (colour: string | null | undefined, amount: string | null | undefined, kindSaid = false) =>
+        [colour, a.kind === 'set' || kindSaid ? null : TYPE_LABEL[a.type], amount && !a.product.toLowerCase().includes(amount.toLowerCase()) ? amount : null].filter(Boolean).join(' · ');
       return {
         subtitle: version(a.shade, a.size) || TYPE_LABEL[a.type],
         badges: KIND_BADGE[a.kind] ? [KIND_BADGE[a.kind]!] : [],
@@ -168,7 +168,7 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
         display: {
           brand: a.brand,
           name: a.product,
-          detail: version(shade, size) || null,
+          detail: version(shade, size, nameSays(a.product, TYPE_LABEL[a.type])) || null,
           highlight: KIND_BADGE[a.kind],
           scale: a.kind === 'mini' ? shape.scale * 0.75 : shape.scale,
           heightCm: shape.heightCm,

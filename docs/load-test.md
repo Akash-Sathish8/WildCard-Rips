@@ -27,9 +27,9 @@ EMAIL_FROM=load@soak.test EMAIL_AUTH_PER_IP=1000000 LOG_LEVEL=warn OPS_SECRET=lo
   pnpm exec tsx --env-file-if-exists=../../.env --import ./src/scripts/load-fakes.ts src/server.ts
 
 # The crowd (from apps/api): minutes, rippers, visitors, rampSeconds, signUpShare
-SOAK_URL=http://127.0.0.1:4000 LOAD_FAKES_URL=http://127.0.0.1:4011 OPS_SECRET=load-ops-secret-0000000000000000 \
-  pnpm exec tsx src/scripts/load.ts 10 300 1500 300 0.1   # the surge: 3x the peak, arriving over 5 minutes
-  pnpm exec tsx src/scripts/load.ts 5 300 1500 0 0.1      # the spike: all 1,800 in the same seconds
+export SOAK_URL=http://127.0.0.1:4000 LOAD_FAKES_URL=http://127.0.0.1:4011 OPS_SECRET=load-ops-secret-0000000000000000
+pnpm exec tsx src/scripts/load.ts 10 300 1500 300 0.1   # the surge: 3x the peak, arriving over 5 minutes
+pnpm exec tsx src/scripts/load.ts 5 300 1500 0 0.1      # the spike: all 1,800 in the same seconds
 ```
 
 `EMAIL_AUTH_PER_IP` is raised because the whole crowd comes from one address here. `API_HOST`
@@ -38,7 +38,7 @@ is required: the secrets above are public, so the API must not listen beyond thi
 ## What it does not show
 
 - The edge. There is no Worker in front of the API here, so every catalog read reaches the API
-  (in production the edge answers them from its copy; signed-in players' too, R2).
+  (in production the edge answers them from its copy; signed-in players' too).
 - Production's speed. The API, Postgres and the 1,800 simulated people share one machine, so
-  latencies here are for comparing a change before and after, not for the launch plan's
-  "p95 under 1 s" (that is measured on the soak copy).
+  latencies here are for comparing a change before and after, not production's
+  (that is measured on the soak copy).

@@ -2,7 +2,7 @@
 // with public/_headers. Every unknown path gets index.html (client-side routes like
 // /wallet/return). Build and deploy with tools/deploy/web.sh (it passes the MapKit token from
 // ~/.config/wildcard/prod.env; the rest is in apps/web/.env.production). ripwildcard.com is the
-// only environment (ripswildcard Cloudflare account); app. and www. redirect here (deploy/redirect).
+// only environment (production Cloudflare account); app. and www. redirect here (deploy/redirect).
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
   "name": "wildcard-app",

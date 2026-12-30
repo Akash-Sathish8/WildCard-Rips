@@ -65,7 +65,7 @@ To correct a few prices by hand without a full read, put them in a feed file and
   `apps/api/test/stock-check.test.ts`).
 - If a store asks for a human check, the check leaves that store for the day. Never work around one.
 - Target says "slow down" (HTTP 435) when read too fast; the check waits and, if it keeps saying it,
-  leaves Target for the day. (On 2026-12-19, 30 reads a second apart got us refused for over an hour.)
+  leaves Target for the day.
 - Nordstrom sends a second read within the hour to its block page (`siteclosed.nordstrom.com`). Once
   a day is fine; don't rerun it by hand the same evening.
 - A sold-out Nordstrom page doesn't say which colour is ours. When its colours have different regular

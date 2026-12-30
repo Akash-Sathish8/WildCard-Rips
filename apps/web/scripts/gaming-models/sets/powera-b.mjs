@@ -687,4 +687,4 @@ export default {
   [P('xbhs0465-01')]: ls10({ c: '1a78e0', hi: '1565c4', pad: '1668d0', inner: '0d4aa4', under: '1460c0', wire: '0f55b4', disc: '1f80ea', knurl: '1668cc', tip: '0d3f8a', seam: '0d4aa4', fork: '3f97f2', slots: '0a326e' }),
   [P('xbhs0466-01')]: ls10({ c: 'f0f1f3', hi: 'd8dbe0', pad: 'b9bbbe', inner: 'a2a7aa', under: 'b0b3b7', wire: '9b9ea4', disc: 'f8f9fa', knurl: 'e2e4e8', tip: '8b8f96', seam: 'c4c7cc', fork: 'e6e8ec', slots: '9b9ea4' }),
 };
-export { ls10, zipped, shells, stick, cross, disc, leans, shoulders, plus, oblong, even, front, side, pose, joined, hoop, frond, usbA, dice, spectra, bent, oval, ear, strap, coil, rise, plan, round, cloth };
+export { ls10, wireless, zipped, shells, stick, cross, disc, leans, shoulders, plus, oblong, even, front, side, pose, joined, hoop, frond, usbA, dice, spectra, bent, oval, ear, strap, coil, rise, plan, round, cloth };

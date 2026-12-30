@@ -264,9 +264,9 @@ jobs:
           API=$(jq -er --arg url "$expected" '.preview | select(.name == env.PREVIEW_NAME) | .urls[] | select(. == $url)' "$RUNNER_TEMP/api.json")
           WEB="https://$PREVIEW_NAME-wildcard-app.$WORKERS_SUBDOMAIN.workers.dev"
           # Swapping an open preview's container took over 80 seconds on #115.
-          for attempt in {1..40}; do
-            if curl -fs --max-time 60 "$API/health/ready" | jq -es 'length == 1 and .[0].ok and .[0].previewBuild == env.IMAGE' >/dev/null; then break; fi
-            if [[ $attempt == 40 ]]; then echo "::error::Preview image did not become ready."; exit 1; fi
+          deadline=$((SECONDS + 180))
+          until curl -fs --max-time 20 "$API/health/ready" | jq -es 'length == 1 and .[0].ok and .[0].previewBuild == env.IMAGE' >/dev/null; do
+            if ((SECONDS >= deadline)); then echo "::error::Preview image did not become ready."; exit 1; fi
             sleep 5
           done
           node --input-type=module <<'JS'

@@ -228,6 +228,8 @@ function DepositBody({
   const finish = (balance: Cents) => {
     setWorking(false);
     app.applyBalance(balance);
+    // Closed meanwhile: the money is in, and nothing it was opened for goes on by itself.
+    if (!alive.current) return;
     // The sheet closes on success: a screen reader hears that the money landed.
     announce(`Funds added. Balance ${formatMoney(balance)}.`);
     onPaid?.(balance);
@@ -242,7 +244,7 @@ function DepositBody({
   const waitForCredit = async (id: string, how: InFlight = 'paid') => {
     // Whatever happens next, this deposit is spoken for: another try makes a new one.
     if (how !== 'paid') key.current = newIdempotencyKey('deposit');
-    app.watchDeposit(id);
+    app.watchDeposit(id, userId);
     setWorking(true);
     setWaiting(how);
     const out = await waitForDepositCredit({
@@ -256,11 +258,11 @@ function DepositBody({
     if (out.kind === 'left') return;
     setWaiting(null);
     if (out.kind === 'succeeded') {
-      app.depositSettled(id);
+      app.depositSettled(id, userId);
       return finish(cents(out.balanceCents));
     }
     if (out.kind === 'failed') {
-      app.depositSettled(id);
+      app.depositSettled(id, userId);
       key.current = newIdempotencyKey('deposit');
       return fail(FAILED);
     }
@@ -269,11 +271,18 @@ function DepositBody({
     setAwaiting(how);
   };
 
+  /** The deposit this pays, whichever way. Someone else is signed in now: refused, and the page becomes theirs. */
+  const makeDeposit = () =>
+    api.deposit(amount.toString(), key.current, userId).catch((e: unknown) => {
+      if (e instanceof ApiError && e.details.accountChanged === true) void app.refresh(e.message);
+      throw e;
+    });
+
   const submit = async () => {
     setWorking(true);
     setError(null);
     try {
-      const res = await api.deposit(amount.toString(), key.current, userId);
+      const res = await makeDeposit();
       switch (res.deposit.status) {
         case 'succeeded':
           return finish(cents(res.balanceCents));
@@ -317,7 +326,7 @@ function DepositBody({
 
   /** Apple Pay / Google Pay authorized: the pending deposit it pays (same key: one deposit per amount). */
   const createWalletDeposit = async (): Promise<string> => {
-    const res = await api.deposit(amount.toString(), key.current, userId);
+    const res = await makeDeposit();
     if (res.deposit.status !== 'pending') {
       key.current = newIdempotencyKey('deposit');
       throw new Error(FAILED);
@@ -385,7 +394,7 @@ function DepositBody({
               onPaid={() => {
                 setPaying(true);
                 // The redirect to /wallet/return normally follows; keep watching in case it doesn't.
-                app.watchDeposit(checkout.depositId);
+                app.watchDeposit(checkout.depositId, userId);
               }}
             />
           </Suspense>

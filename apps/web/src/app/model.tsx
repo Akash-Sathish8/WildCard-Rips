@@ -52,11 +52,12 @@ export interface AppModel {
   applyFairness(f: FairnessState): void;
   /**
    * A deposit paid (or maybe paid) and not credited yet: kept on this device and watched until it's
-   * credited or failed, across reloads. Add funds says it's processing meanwhile.
+   * credited or failed, across reloads. Add funds says it's processing meanwhile. `payer`: who paid, as
+   * it was at the tap. Someone else signed in since sees nothing of it; it waits for the payer.
    */
-  watchDeposit(id: string): void;
+  watchDeposit(id: string, payer: string | undefined): void;
   /** That deposit was seen credited or failed elsewhere (the sheet's own wait, /wallet/return). */
-  depositSettled(id: string): void;
+  depositSettled(id: string, payer: string | undefined): void;
   /** The deposit in flight, if any (cleared after IN_FLIGHT_MS even if nothing was heard). */
   depositInFlight: string | null;
 }
@@ -157,18 +158,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [qc],
   );
 
+  /**
+   * GET /me, in the order asked: an answer that comes after a later one's is old news (it may be about
+   * whoever was here before), and is dropped. One that fails says nothing, so an earlier answer still counts.
+   */
+  const asked = useRef(0);
+  const heard = useRef(0);
+  const askMe = useCallback(async () => {
+    const n = ++asked.current;
+    const news = () => {
+      if (n < heard.current) return false;
+      heard.current = n;
+      return true;
+    };
+    try {
+      const me = await api.me();
+      return { me: news() ? me : null };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return { me: null, signedOut: news() };
+      throw err;
+    }
+  }, []);
+  /** Signed in or out here: nothing asked before says who is here now. */
+  const forgetAsked = () => (heard.current = ++asked.current);
+
   const refresh = useCallback(async (why?: string) => {
     if (why) refused.current = why;
     try {
-      const me = await api.me();
-      if (me.user.id === userRef.current?.id) refused.current = null;
-      applyMe(me);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) clearSession();
-      else setPhase((p) => (p === 'launching' ? 'unreachable' : p));
+      const { me, signedOut } = await askMe();
+      if (me && me.user.id === userRef.current?.id) refused.current = null;
+      if (me) applyMe(me);
+      else if (signedOut) clearSession();
+    } catch {
+      setPhase((p) => (p === 'launching' ? 'unreachable' : p));
       if (why) refused.current = null;
     }
-  }, [clearSession, applyMe]);
+  }, [askMe, clearSession, applyMe]);
 
   useEffect(() => {
     // A signed-in request came back 401 partway through: the session expired or was revoked.
@@ -195,7 +220,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   /** Watch a deposit in flight until it's credited or failed (resumed: ask at once, it may have landed). */
-  const watch = useCallback((id: string, since: number, resumed: boolean) => {
+  const watch = useCallback((id: string, payer: string, since: number, resumed: boolean) => {
     depositWatch.current?.abort();
     const ctl = new AbortController();
     depositWatch.current = ctl;
@@ -210,12 +235,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       delays: resumed ? [0, ...WATCH_DELAYS_MS] : WATCH_DELAYS_MS,
       onCredited: (b) => {
+        if (userRef.current?.id !== payer) return;
         setBalanceState(cents(b));
         setHoldingsVersion((v) => v + 1);
       },
     }).then((out) => {
       if (out !== 'credited' && out !== 'failed') return;
-      clearDepositInFlight(id);
+      clearDepositInFlight(id, payer);
       setInFlight((f) => (f?.id === id ? null : f));
     });
   }, []);
@@ -225,7 +251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const userId = user?.id ?? null;
   useEffect(() => {
     const saved = userId ? readDepositInFlight(userId) : null;
-    if (saved) return watch(saved.depositId, saved.since, true);
+    if (saved) return watch(saved.depositId, saved.userId, saved.since, true);
     depositWatch.current?.abort();
     setInFlight(null);
   }, [userId, watch]);
@@ -268,17 +294,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Ask /me before closing the sheet: it proves the browser kept the session cookie. When
         // one doesn't (cookies blocked, an in-app browser, a Safari change like 2026-12-13), the
         // player is told on the sheet, not bounced back to Sign in a moment later, and ops hear.
+        forgetAsked();
+        let now: Awaited<ReturnType<typeof askMe>>;
         try {
-          applyMe(await api.me());
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 401) {
-            clearSession();
-            reportSignInNotKept();
-            throw new ApiError(401, 'SESSION_NOT_KEPT', SESSION_NOT_KEPT_MESSAGE);
-          }
+          now = await askMe();
+          if (now.me) applyMe(now.me);
+        } catch {
           // Couldn't check (offline, busy): in on the user the sign-in returned; the next refresh catches up.
           setUser(u);
           setPhase(phaseFor(u));
+          return;
+        }
+        if (now.signedOut) {
+          clearSession();
+          reportSignInNotKept();
+          throw new ApiError(401, 'SESSION_NOT_KEPT', SESSION_NOT_KEPT_MESSAGE);
         }
       },
       updateUser: setUser,
@@ -290,13 +320,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const ok = await confirmSignOut(() => api.logout(), (ms) => new Promise((r) => setTimeout(r, ms)));
         // Signed out on purpose: whoever is next starts from where the page is.
         if (ok && !opts?.anyway) owner.current = null;
-        if (ok || opts?.anyway) clearSession();
+        if (ok || opts?.anyway) {
+          forgetAsked();
+          clearSession();
+        }
         return ok;
       },
       async deleteAccount(expected) {
         await api.deleteAccount(expected);
         forgetCreator();
         owner.current = null;
+        forgetAsked();
         clearSession();
       },
       setBalance,
@@ -307,15 +341,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       holdingsChanged: () => setHoldingsVersion((v) => v + 1),
       applyFairness: setFairness,
       /** A payment went through (or may have) but wasn't credited yet: keep checking, past the server's own 10-minute check. */
-      watchDeposit(id) {
-        const current = inFlightRef.current;
-        const since = current?.id === id ? current.since : Date.now();
-        const u = userRef.current;
-        if (u) saveDepositInFlight({ depositId: id, userId: u.id, since });
-        watch(id, since, false);
+      watchDeposit(id, payer) {
+        if (!payer) return;
+        const before = readDepositInFlight(payer) ?? { depositId: inFlightRef.current?.id, since: inFlightRef.current?.since };
+        const since = (before.depositId === id && before.since) || Date.now();
+        saveDepositInFlight({ depositId: id, userId: payer, since });
+        if (userRef.current?.id === payer) watch(id, payer, since, false);
       },
-      depositSettled(id) {
-        clearDepositInFlight(id);
+      depositSettled(id, payer) {
+        if (payer) clearDepositInFlight(id, payer);
         if (inFlightRef.current?.id !== id) return;
         depositWatch.current?.abort();
         inFlightRef.current = null;
@@ -323,7 +357,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       depositInFlight: inFlight?.id ?? null,
     }),
-    [phase, user, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, clearSession, applyMe, inFlight?.id, watch],
+    [phase, user, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

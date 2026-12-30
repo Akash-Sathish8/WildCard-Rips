@@ -272,7 +272,7 @@ export const api = {
 
   // Me
   /** Once more on a busy API: a failed first /me is the "can't connect" screen (launch traffic, 2026-12-15). */
-  me: () => send<Me>('GET', '/me', { retryBusy: true, timeoutMs: READ_TIMEOUT_MS }),
+  me: () => send<Me>('GET', '/me', { retryBusy: true, timeoutMs: READ_TIMEOUT_MS, /* The session model reads its 401 itself, in the order asked. */ authed: false }),
   /** Sends back what the confirmation showed; the server answers BALANCE_CHANGED if it changed. */
   deleteAccount: (expected: { expectedBalanceCents: string; expectedItems: number }) =>
     send<{ ok: true; forfeitedCents: string; forfeitedItems: number }>('DELETE', '/me', { body: expected }),

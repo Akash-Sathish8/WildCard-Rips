@@ -3,12 +3,12 @@
  * API errors & p95, alerts today, active sold-out / stale-stock wins, and what each creator's link
  * brought (sign-ups, first deposits, rips) in one command.
  */
-import { and, eq, gte, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, like, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { DEMO_ACCOUNT_FLAG, type CoreContext } from '@rip/core';
 import { schema } from '@rip/db';
 import { DEMO_EMAIL_DOMAIN } from '../demo';
-import { findSoldOutWins, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
+import { findSoldOutWins, LANE_PREFIX, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
 import type { AlertHistory, AlertSummary, LaunchRequestMetrics, RequestMetrics } from '../metrics';
 
 export interface LaunchMetrics {
@@ -17,7 +17,12 @@ export interface LaunchMetrics {
   withDemo: boolean;
   deposits: {
     today: { count: number; totalCents: bigint };
-    pending: { count: number; totalCents: bigint };
+    pending: {
+      count: number;
+      totalCents: bigint;
+      oldestAt: string | null;
+      items?: { id: string; createdAt: Date; amountCents: bigint }[];
+    };
     failedToday: number;
     allTime: { count: number; totalCents: bigint };
   };
@@ -44,6 +49,7 @@ export interface LaunchMetrics {
   };
   /** Players by the creator's link they signed up from (`users.signup_creator`), most sign-ups first. */
   creators: CreatorMetrics[];
+  jobLanes: Record<string, string | null>;
   api: LaunchRequestMetrics | null;
   alerts: AlertSummary | null;
 }
@@ -63,6 +69,7 @@ export interface CreatorMetrics {
 
 export interface CollectLaunchOptions {
   withDemo?: boolean;
+  listPending?: boolean;
   metrics?: RequestMetrics;
   alertHistory?: AlertHistory;
 }
@@ -132,15 +139,27 @@ export async function collectLaunchMetrics(
     .groupBy(schema.pulls.userId)
     .as('rips_per_user');
 
-  const [[depToday], [depPending], [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows] = await Promise.all([
+  const pending = and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId));
+  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
       .where(and(eq(schema.deposits.status, 'succeeded'), gte(schema.deposits.updatedAt, startOfDay), realUser(schema.deposits.userId))),
     db
-      .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
+      .select({
+        count: sql<number>`count(*)::int`,
+        cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)`,
+        oldestAt: sql<Date | string | null>`min(${schema.deposits.createdAt})`,
+      })
       .from(schema.deposits)
-      .where(and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId))),
+      .where(pending),
+    opts.listPending
+      ? db
+          .select({ id: schema.deposits.id, createdAt: schema.deposits.createdAt, amountCents: schema.deposits.amountCents })
+          .from(schema.deposits)
+          .where(pending)
+          .orderBy(schema.deposits.createdAt, schema.deposits.id)
+      : undefined,
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.deposits)
@@ -186,7 +205,15 @@ export async function collectLaunchMetrics(
       .where(and(isNotNull(schema.users.signupCreator), realAccount))
       .groupBy(schema.users.signupCreator)
       .orderBy(sql`count(*) desc`, schema.users.signupCreator),
+    db
+      .select({ job: schema.jobRuns.job, finishedAt: sql<Date | string>`max(${schema.jobRuns.finishedAt})` })
+      .from(schema.jobRuns)
+      .where(and(like(schema.jobRuns.job, LANE_PREFIX + '%'), isNotNull(schema.jobRuns.finishedAt)))
+      .groupBy(schema.jobRuns.job),
   ]);
+
+  const jobLanes: LaunchMetrics['jobLanes'] = { tick: null, payouts: null };
+  for (const lane of lanes) jobLanes[lane.job.slice(LANE_PREFIX.length)] = new Date(lane.finishedAt).toISOString();
 
   const byReason: Record<SoldOutWinReason, number> = { sold_out: 0, stale_stock: 0, unverified_stock: 0 };
   let wonToday = 0;
@@ -203,7 +230,12 @@ export async function collectLaunchMetrics(
     withDemo,
     deposits: {
       today: { count: depToday?.count ?? 0, totalCents: toBigInt(depToday?.cents) },
-      pending: { count: depPending?.count ?? 0, totalCents: toBigInt(depPending?.cents) },
+      pending: {
+        count: depPending?.count ?? 0,
+        totalCents: toBigInt(depPending?.cents),
+        oldestAt: depPending?.oldestAt ? new Date(depPending.oldestAt).toISOString() : null,
+        items: pendingItems,
+      },
       failedToday: depFailedToday?.count ?? 0,
       allTime: { count: depAllTime?.count ?? 0, totalCents: toBigInt(depAllTime?.cents) },
     },
@@ -229,6 +261,7 @@ export async function collectLaunchMetrics(
       items: soldOutList,
     },
     creators: creatorRows.map((r) => ({ ...r, creator: r.creator! })),
+    jobLanes,
     api: opts.metrics ? opts.metrics.summary() : null,
     alerts: opts.alertHistory ? opts.alertHistory.summary() : null,
   };
@@ -241,7 +274,11 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
   lines.push('');
   lines.push('Deposits');
   lines.push(`  Today (succeeded)       ${usd(m.deposits.today.totalCents)}  (${m.deposits.today.count})`);
-  lines.push(`  Pending now             ${usd(m.deposits.pending.totalCents)}  (${m.deposits.pending.count}), failed today: ${m.deposits.failedToday}`);
+  const pending = m.deposits.pending;
+  const oldestPending = pending.oldestAt ? `, oldest ${fmtTs(pending.oldestAt)}` : '';
+  lines.push(`  Pending now             ${usd(pending.totalCents)}  (${pending.count}${oldestPending}), failed today: ${m.deposits.failedToday}`);
+  if (pending.count && !pending.items) lines.push('    List oldest first with ops launch --pending-deposits');
+  for (const item of pending.items ?? []) lines.push(`    ${item.id}  ${fmtTs(item.createdAt.toISOString())}  ${usd(item.amountCents)}`);
   lines.push(`  All time (succeeded)    ${usd(m.deposits.allTime.totalCents)}  (${m.deposits.allTime.count})`);
 
   lines.push('');
@@ -292,6 +329,10 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
   }
 
   lines.push('');
+  lines.push('Jobs last completed (UTC)');
+  for (const [lane, at] of Object.entries(m.jobLanes)) lines.push(`  ${lane.padEnd(23)} ${at ? fmtTs(at) : 'no completion recorded'}`);
+
+  lines.push('');
   lines.push('API traffic (today UTC)');
   if (!m.api) {
     lines.push('  Process metrics unavailable locally (run with OPS_URL against the live API).');
@@ -317,7 +358,7 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
       lines.push(`  By code                 ${codes.map(([k, v]) => `${k}=${v}`).join(', ')}`);
     }
     for (const r of m.alerts.recent.slice(0, 5)) {
-      lines.push(`    - [${r.severity}] ${fmtTs(r.at)} ${r.code}: ${r.message}`);
+      lines.push(`    - [${r.severity}] ${fmtTs(r.at)} ${r.code}`);
     }
   }
 

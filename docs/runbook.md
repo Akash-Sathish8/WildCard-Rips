@@ -145,6 +145,8 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   The Worker's own refusals never reach the API: an `[edge]` line per isolate per minute counts its 429s
   (by limit: email, catalog, general) and its `BUSY` 503s (reason `edge`). Add them up across isolates.
 - **Launch snapshot:** `ops launch` (`--json` for scripts; `--with-demo` to include demo accounts) — deposits today/pending/failed, first-time and repeat depositors, withdrawals waiting, open sold-out/stale wins, API errors/p95, and alerts today.
+  The oldest pending time is when checkout opened. `ops launch --pending-deposits` lists deposit IDs, times and amounts oldest first. Pending alone does not mean the provider took payment.
+  The five-minute cron gets 202 on acceptance. `ops launch` shows when `tick` and `payouts` last finished, even after a restart. Individual steps can still fail. Check the logs and `JOBS_FAILING` alerts.
 - **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
   `ops stats 1`, `ops ship:list`.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project

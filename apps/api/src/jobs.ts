@@ -10,7 +10,7 @@
  *     dollar) and re-solves every pack's odds. A job_runs row is the lease: one run per day, never
  *     two at once, and a failed run is retried by the next tick.
  */
-import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   compactAllPullSnapshots,
@@ -127,6 +127,22 @@ export function feedFromConfig(
       return (await Promise.all(sources.map((s) => s.feed.load()))).flat();
     },
   };
+}
+
+export const LANE_PREFIX = 'lane:';
+
+/** One row per lane per UTC day, separate from the daily jobs' leases. */
+export async function recordLaneCompletion(ctx: CoreContext, lane: string, startedAt: Date) {
+  const finishedAt = ctx.now();
+  const runDate = finishedAt.toISOString().slice(0, 10);
+  const runs = schema.jobRuns;
+  await ctx.db.insert(runs)
+    .values({ job: LANE_PREFIX + lane, runDate, status: 'succeeded', startedAt, finishedAt })
+    .onConflictDoUpdate({
+      target: [runs.job, runs.runDate],
+      set: { startedAt, finishedAt },
+      setWhere: lt(runs.finishedAt, finishedAt),
+    });
 }
 
 /** Take today's lease for `job`, or return null if it already ran today or is running. */

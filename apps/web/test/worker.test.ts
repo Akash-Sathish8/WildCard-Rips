@@ -3,6 +3,9 @@
  * a Link preload of /me, sent by Safari without the session cookie and then handed to the app after
  * sign-in, signed everyone out on Safari).
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import redirect from '../deploy/redirect/worker';
 import { describe, expect, it, vi } from 'vitest';
 import worker, { abroad, stateOf } from '../deploy/worker';
 import { likelyState } from '../src/lib/rules';
@@ -20,6 +23,50 @@ describe('the worker', () => {
       expect(link).not.toMatch(/api\.ripwildcard\.com/);
       expect(link).not.toMatch(/rel=preload[^,]*as=fetch/);
     });
+  }
+});
+
+describe('app and www aliases', () => {
+  for (const path of ['/packs/minis', '/wallet/return?x=1']) {
+    it(`preserves ${path} on the way to the app`, async () => {
+      const res = await redirect.fetch(new Request(`https://app.ripwildcard.com${path}`));
+      expect(res.status).toBe(301);
+      expect(res.headers.get('location')).toBe(`https://ripwildcard.com${path}`);
+      expect((await worker.fetch(new Request(res.headers.get('location')!), env)).status).toBe(200);
+    });
+  }
+
+  for (const [path, type] of [
+    ['/.well-known/apple-app-site-association', 'application/json'],
+    ['/.well-known/apple-developer-merchantid-domain-association', 'application/octet-stream'],
+  ] as const) {
+    const bytes = readFileSync(join(__dirname, '../public', path));
+    for (const present of [true, false]) {
+      it(`${path} ${present ? 'keeps its bytes and type' : 'is a no-store 404 when absent'} on all hosts`, async () => {
+        const apex = (url: string) => worker.fetch(new Request(url), {
+          ASSETS: { fetch: async () => {
+            const res = present ? new Response(bytes) : html();
+            res.headers.set('cache-control', 'public, max-age=3600');
+            return res;
+          } },
+        });
+        const url = `https://ripwildcard.com${path}`;
+        const fetchApex = vi.fn(apex);
+        vi.stubGlobal('fetch', fetchApex);
+        try {
+          for (const prefix of ['', 'app.', 'www.']) {
+            const res = prefix ? await redirect.fetch(new Request(`https://${prefix}ripwildcard.com${path}`)) : await apex(url);
+            expect(res.status).toBe(present ? 200 : 404);
+            expect(res.headers.get('content-type')).toBe(present ? type : 'text/plain');
+            if (present) expect(Buffer.from(await res.arrayBuffer())).toEqual(bytes);
+            else expect(res.headers.get('cache-control')).toBe('no-store');
+          }
+          expect(fetchApex.mock.calls.map(([asked]) => asked)).toEqual([url, url]);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+    }
   }
 });
 

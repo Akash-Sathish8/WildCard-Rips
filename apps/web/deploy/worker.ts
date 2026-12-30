@@ -189,11 +189,12 @@ async function smallest(request: IncomingRequest, url: URL, env: Env): Promise<R
 
 const isHtml = (res: Response): boolean => res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html');
 
-/** The same page as a 404, with nothing to ask "changed since?" about. */
+/** The same page as a 404, with nothing to ask "changed since?" about and not kept: the file may come back. */
 function missing(page: Response): Response {
   const headers = new Headers(page.headers);
   headers.delete('etag');
   headers.delete('last-modified');
+  headers.set('cache-control', 'no-store');
   return new Response(page.body, { status: 404, headers });
 }
 

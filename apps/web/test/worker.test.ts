@@ -95,10 +95,11 @@ describe('the state "Before you rip" starts on', () => {
 describe('an address the app doesn’t have', () => {
   const get = (path: string) => worker.fetch(new Request(`https://ripwildcard.com${path}`), env);
   it('is a 404 with the app’s page in it; every route of the app is not', async () => {
-    for (const path of ['/nope', '/packs/minis/extra', '/collection/x', '/wallet/nope', '/u/', '/sitemap.xml']) {
+    for (const path of ['/nope', '/packs/minis/extra', '/collection/x', '/wallet/nope', '/u/', '/sitemap.xml', '/og/gone.0000000000.jpg']) {
       const res = await get(path);
       expect([path, res.status]).toEqual([path, 404]);
       expect(await res.text()).toContain('<title>');
+      expect(res.headers.get('cache-control')).toBe('no-store');
     }
     const app = readFileSync(join(__dirname, '../src/app/App.tsx'), 'utf8');
     const written = [...app.matchAll(/\bpath\s*=\s*\{?\s*["'`]([^"'`]+)["'`]/g)].map(([, p]) => p!);

@@ -186,3 +186,7 @@ describe('Migrations', () => {
     expect([users, pulls, withdrawals].map((rows) => rows!.length)).toEqual([NEWEST, NEWEST, NEWEST]);
   });
 });
+
+it('test databases are only ever the one named in the path', async () => {
+  for (const bad of ['postgres://localhost:5432/rip_dev', 'postgres://localhost:5432/rip_test_x?database=rip_dev']) await expect(resetTestDatabase(bad)).rejects.toThrow('refusing');
+});

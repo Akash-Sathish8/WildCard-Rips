@@ -61,12 +61,6 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    # Playwright's own image has the browsers and their system packages, so no apt runs here (on the
-    # bare runner `playwright install --with-deps` sat on a slow Ubuntu mirror past 10 minutes).
-    # Keep its tag at apps/web's @playwright/test version; the install step below fills any gap.
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.0-noble
-      options: --ipc=host
     # The API runs on its own Postgres database (rip_test_e2e, dropped and recreated by
     # apps/web/e2e/start-api.ts), on the same kind of server as the check job.
     services:
@@ -75,12 +69,12 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready --host 127.0.0.1 --username postgres"
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       E2E_WORKERS: 2
-      E2E_DATABASE_URL: postgres://postgres:5432/rip_test_e2e
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
@@ -91,7 +85,14 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @rip/web exec playwright install chromium webkit
+      # Usually under a minute; on 2026-12-30 a slow Ubuntu mirror held one runner past 10, and a
+      # fresh try is what has gotten through such stalls.
+      - id: browsers
+        run: pnpm --filter @rip/web exec playwright install --with-deps chromium webkit
+        timeout-minutes: 5
+        continue-on-error: true
+      - if: steps.browsers.outcome == 'failure'
+        run: pnpm --filter @rip/web exec playwright install --with-deps chromium webkit
         timeout-minutes: 10
       - run: pnpm --filter @rip/web e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - if: failure()

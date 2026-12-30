@@ -45,7 +45,6 @@
 
 .collection {
   position: relative;
-  z-index: 1;
   max-width: 1120px;
   margin: 0 auto;
   padding: calc(var(--safe-top) + 56.67px) 0 calc(var(--safe-bottom) + 96px);

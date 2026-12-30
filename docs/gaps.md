@@ -12,9 +12,19 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 - [ ] Replace every product photo with our own 3D render before launch (Akash, 2026-12-24). Today's 1,783 are
   unlicensed placeholders.
 - [ ] Thin pools: the $15 fragrance packs (one item is about a third of pulls), makeup-ace, tech-ace,
-  golf-ace, lego-ace and tech-king need more products. Repricing enforces payout only, not this mix.
+  golf-ace and lego-ace need more products (tech-ace and tech-king: 2026-12-29, below). Repricing enforces payout only, not this mix.
 - [ ] The iPhone app doesn't build in Xcode 27 as is: Swift 6 isolation errors in its `Shape` types, and
   this Mac has no Metal toolchain or iOS 26 simulator. Unit tests run with `SWIFT_VERSION=5` and no shaders.
+
+## Wider packs and the want list, 2026-12-29
+
+[What changed and how to put it live](designs/wider-packs.md). Not live until restocked.
+- [ ] Upload the 18 new Apple photos, 3D skins and the redrawn stills, deploy, then restock one pack first.
+- [ ] Golf values: 80 golf products sell below our value today (we use the regular price). Decide whether a
+  long markdown should lower the value. The Elyte driver is $620 here and $299.98 at the store.
+- [ ] `tech-apple-iphone-17` is valued $899; Apple's unlocked 256GB price is $929.
+- [ ] $100 makeup, $15 fragrances, LEGO, wallets, Golf Jack and Ace: no change. They need Sephora, FragranceNet
+  and Nordstrom prices (they refuse automated reads), or 3D models of new products.
 
 ## Launch experience on the web, 2026-12-27
 

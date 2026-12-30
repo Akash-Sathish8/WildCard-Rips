@@ -38,6 +38,8 @@ export interface TechItem {
   ramps?: string[][];
   selection?: string;
   variant?: string;
+  /** A headphone's own colours, #rrggbb. Without them: the ones its variant is drawn in. */
+  tones?: { shell: string; pad: string; band: string };
   references?: string[];
   model?: 'mesh' | 'built' | 'imac' | 'portable' | 'charging' | 'handheld' | 'stick' | 'board' | 'tag' | 'lamp' | 'echo' | 'doorbell' | 'bank' | 'standCamera' | 'party' | 'slab' | 'notebook' | 'band' | 'frames' | 'phones' | 'trackpad' | 'shellMouse' | 'pill' | 'tower' | 'monitor' | 'mat' | 'computer' | 'buds' | 'pod' | 'orb' | 'keyboard' | 'deck' | 'remote' | 'transmitter' | 'pad' | 'pedal' | 'mouse';
   sections?: [number, number, number][];

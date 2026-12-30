@@ -9,8 +9,8 @@
  * Target and PGA TOUR Superstore are read over plain HTTPS. Ulta, Sephora, Nordstrom and LEGO only
  * give their data to a real browser, so this opens Chrome (a window you'll see) and reads them one
  * page at a time, slowly. It never gets past a human check: a store that asks is left for the day
- * and keeps its last reading (lib.mjs CARRY_DAYS). Apple isn't read: its prices only change with
- * new models. FragranceNet isn't here: it asks every visitor after the first page.
+ * and keeps its last reading (lib.mjs CARRY_DAYS). Apple's exact parts ("MD4A4LL/A") are read over
+ * HTTPS too; its products listed by page name ("imac") aren't. FragranceNet isn't here: it asks every visitor after the first page.
  *
  * Files (in ~/.config/wildcard/stock-check): state.json (the last good reading of each product),
  * feeds/<day>.csv, runs/<day>.json (what each store said), chrome/ (the browser's profile).
@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFeed, failed, feedCsv, notFound, readEkster, readLd, readNordstrom, readPga, readSephora, readTarget, readUlta } from './lib.mjs';
+import { buildFeed, failed, feedCsv, notFound, readApple, readEkster, readLd, readNordstrom, readPga, readSephora, readTarget, readUlta } from './lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOME = join(homedir(), '.config', 'wildcard', 'stock-check');
@@ -34,7 +34,8 @@ const CATALOGS = [
   'packages/categories/bags/data/wallets.json',
 ];
 const CATEGORIES = ['tech', 'golf', 'lego', 'makeup', 'wallets'];
-const FIXED = ['apple'];
+/** Apple products listed by a page ("imac"), not by a part we can look up: kept as they are. */
+const isFixed = (p) => p.retailer === 'apple' && !p.sku.endsWith('/A');
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const args = process.argv.slice(2);
@@ -53,11 +54,11 @@ const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
 // ---- The products ----------------------------------------------------------------------------
 const products = CATALOGS.flatMap((file) => {
   const json = JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
-  return Object.entries(json.products).map(([key, p]) => ({ key, retailer: p.retailer, sku: String(p.retailerSku ?? ''), valueCents: p.valueCents }));
+  return Object.entries(json.products).map(([key, p]) => ({ key, retailer: p.retailer, sku: String(p.retailerSku ?? ''), valueCents: p.valueCents })).map((p) => ({ ...p, fixed: isFixed(p) }));
 });
 const byStore = {};
 for (const p of products) (byStore[p.retailer] ??= []).push(p);
-const toRead = (store) => (only && !only.includes(store) ? [] : (byStore[store] ?? []).slice(0, limit));
+const toRead = (store) => (only && !only.includes(store) ? [] : (byStore[store] ?? []).filter((p) => !p.fixed).slice(0, limit));
 
 // ---- Stores read over HTTPS ------------------------------------------------------------------
 async function get(url, accept = 'application/json') {
@@ -108,6 +109,16 @@ async function readPgaStore(list, reads) {
     if (r.status === 404 || (r.status === 200 && !ldBlocks(r.text).length && /search|not.?found/i.test(r.url))) reads[p.key] = notFound(`no product page (${r.url})`);
     else if (r.status !== 200) reads[p.key] = failed(r.error ?? `HTTP ${r.status}`);
     else reads[p.key] = readPga(ldBlocks(r.text), r.text);
+    await sleep(1_500);
+  }
+}
+
+async function readAppleStore(list, reads) {
+  for (const p of list) {
+    const r = await get(`https://www.apple.com/shop/product/${p.sku}`, 'text/html');
+    if (r.status === 404) reads[p.key] = notFound('Apple has no such part');
+    else if (r.status !== 200) reads[p.key] = failed(r.error ?? `HTTP ${r.status}`);
+    else reads[p.key] = readApple(ldBlocks(r.text), p.sku);
     await sleep(1_500);
   }
 }
@@ -213,17 +224,18 @@ if (browserStores.length) {
   const { chromium } = require('@playwright/test');
   context = await chromium.launchPersistentContext(join(HOME, 'chrome'), { headless: false, channel: 'chrome', viewport: { width: 1280, height: 900 } });
 }
-log(`reading ${products.filter((p) => !FIXED.includes(p.retailer)).length} products from ${Object.keys(byStore).filter((s) => !FIXED.includes(s)).join(', ')}`);
+log(`reading ${products.filter((p) => !p.fixed).length} products from ${Object.keys(byStore).filter((s) => byStore[s].some((p) => !p.fixed)).join(', ')}`);
 await Promise.all([
   readTargetStore(toRead('target'), reads),
   readPgaStore(toRead('pgatss'), reads),
+  readAppleStore(toRead('apple'), reads),
   ...browserStores.map((s) => readInBrowser(context, s, toRead(s), reads)),
 ]);
 await context?.close();
 
 // A partial run (--only, --limit) still writes a full feed: products it didn't read carry forward.
 const day = new Date().toISOString().slice(0, 10);
-const { rows, state: next, stores, changes } = buildFeed({ products, reads, state, today: new Date(), fixed: FIXED });
+const { rows, state: next, stores, changes } = buildFeed({ products, reads, state, today: new Date() });
 const feedPath = join(HOME, 'feeds', `${day}.csv`);
 writeFileSync(feedPath, feedCsv(rows));
 writeFileSync(join(HOME, 'runs', `${day}.json`), JSON.stringify({ at: new Date().toISOString(), minutes: Math.round((Date.now() - started) / 60_000), stores, changes, reads }, null, 2));
@@ -231,12 +243,10 @@ writeFileSync(join(HOME, 'runs', `${day}.json`), JSON.stringify({ at: new Date()
 const money = (c) => `$${(c / 100).toFixed(2)}`;
 console.log(`\nRead in ${Math.round((Date.now() - started) / 60_000)} min.`);
 for (const [store, s] of Object.entries(stores)) {
-  if (FIXED.includes(store)) {
-    console.log(`  ${store.padEnd(10)} not read (kept as is), ${s.products} products`);
-    continue;
-  }
+  if (s.fixed) console.log(`  ${store.padEnd(10)} not read (kept as is), ${s.fixed} products`);
+  if (s.fixed === s.products) continue;
   const flags = [!s.trusted && 'TOO FEW READ: kept yesterday', s.trusted && !s.stockTrusted && 'TOO MANY SOLD OUT: stock not believed'].filter(Boolean);
-  console.log(`  ${store.padEnd(10)} read ${s.read}/${s.products}, sold out ${s.soldOut}, gone ${s.notFound}, failed ${s.failed}${flags.length ? '  <- ' + flags.join('; ') : ''}`);
+  console.log(`  ${store.padEnd(10)} read ${s.read}/${s.products - s.fixed}, sold out ${s.soldOut}, gone ${s.notFound}, failed ${s.failed}${flags.length ? '  <- ' + flags.join('; ') : ''}`);
   for (const f of s.failures) console.log(`             ${f}`);
 }
 console.log(`  sold out today: ${changes.soldOut.length ? changes.soldOut.join(', ') : 'none'}`);
@@ -246,7 +256,7 @@ if (changes.prices.length > 20) console.log(`  ...and ${changes.prices.length - 
 if (changes.dropped.length) console.log(`  not read for over 3 days, left out (they leave their packs): ${changes.dropped.join(', ')}`);
 console.log(`Feed: ${feedPath}`);
 
-const problems = Object.entries(stores).filter(([store, s]) => !FIXED.includes(store) && (!s.trusted || !s.stockTrusted)).map(([store]) => store);
+const problems = Object.entries(stores).filter(([, s]) => s.fixed < s.products && (!s.trusted || !s.stockTrusted)).map(([store]) => store);
 
 // ---- Upload -----------------------------------------------------------------------------------
 if (upload !== 'none') {

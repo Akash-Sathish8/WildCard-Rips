@@ -5,6 +5,7 @@ import { parseFeedCsv } from '@rip/core';
 import {
   buildFeed,
   feedCsv,
+  readApple,
   readEkster,
   readLd,
   readNordstrom,
@@ -58,6 +59,12 @@ describe('page readers', () => {
   it("won't take another shade's offer for ours", () => {
     const other = ld({ '@type': 'Offer', availability: 'https://schema.org/InStock', price: '22.00' }, '9999999');
     expect(readLd([other], '2551413')).toMatchObject({ status: 'error', why: expect.stringContaining('9999999') });
+  });
+
+  it("Apple: only our exact part's price; its page names no stock, so a part it sells is in stock", () => {
+    const page = [ld([{ '@type': 'Offer', sku: 'MDYN4LL/A', priceCurrency: 'USD', price: 2099 }])];
+    expect(readApple(page, 'MDYN4LL/A')).toEqual({ status: 'ok', regularCents: 209900, currentCents: 209900, inStock: true });
+    expect(readApple(page, 'MDYP4LL/A')).toMatchObject({ status: 'error', why: expect.stringContaining('MDYN4LL/A') });
   });
 
   it('says a page with no product data is unreadable, not sold out', () => {
@@ -203,6 +210,18 @@ describe('the feed', () => {
       ['c', 3000n, 3000n, true],
       ['mac', 99900n, 99900n, true],
     ]);
+  });
+
+  it('reads the Apple products it can and keeps the others, judging the store by those it asked for', () => {
+    const apple: Product[] = [{ key: 'imac', retailer: 'apple', valueCents: 149900, fixed: true }, { key: 'ipad', retailer: 'apple', valueCents: 44900 }];
+    const read = buildFeed({ products: apple, reads: { ipad: ok(49900, true) }, state: {}, today });
+    expect(read.rows.map((r) => [r.key, r.retailCents, r.inStock])).toEqual([['imac', 149900, true], ['ipad', 49900, true]]);
+    expect(read.stores.apple).toMatchObject({ products: 2, fixed: 1, read: 1, trusted: true });
+    expect(read.changes.prices).toEqual([{ key: 'ipad', from: 44900, to: 49900 }]);
+    // Apple unreadable: the store is said to be, and both keep their value.
+    const blocked = buildFeed({ products: apple, reads: { ipad: { status: 'error', why: 'HTTP 503' } }, state: {}, today });
+    expect(blocked.stores.apple).toMatchObject({ failed: 1, trusted: false });
+    expect(blocked.rows.map((r) => r.retailCents)).toEqual([149900, 44900]);
   });
 
   it('carries a product its store left out for 3 days, then leaves it out', () => {

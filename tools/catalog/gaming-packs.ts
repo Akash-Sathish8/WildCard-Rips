@@ -133,7 +133,9 @@ export function leftOut(r: Row, opts: { ownStock?: boolean; manual?: readonly st
   return null;
 }
 
-export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(r.onSale && r.current ? r.current : r.regular!), cost: r.current ?? r.regular!, shipping: r.shipping ?? 0, chase: false, row: r });
+/** What the store charges: never more than its selling price, whatever the regular price says. */
+export const sellingPrice = (r: Row): number => Math.min(...[r.regular, r.current].filter((c): c is number => c !== null));
+export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(sellingPrice(r)), cost: r.current ?? r.regular!, shipping: r.shipping ?? 0, chase: false, row: r });
 export const consoleItem = (c: Console): Item => ({ key: `g-console-${c.store}`, name: c.name, type: 'Console', video: true, value: dollarsUp(c.priceCents), cost: c.priceCents, shipping: c.shippingCents, chase: true });
 
 /** Whop: $0.37 + 4.7% of 107% of the deposit, as in tools/catalog/gaming-sim.ts. */

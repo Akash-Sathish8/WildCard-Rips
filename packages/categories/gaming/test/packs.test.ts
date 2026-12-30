@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BANDS, buildPack, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, readRows, TABLETOP_MAX, asItem, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
+import { BANDS, buildPack, sellingPrice, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, readRows, TABLETOP_MAX, asItem, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
@@ -129,5 +129,27 @@ describe('gaming pack builder', () => {
       expect(dearer.margin.shippedBulk).toBeLessThan(s.margin.shippedBulk);
       expect(dearer.margin.soldBack).toBeCloseTo(s.margin.soldBack, 10);
     }
+  });
+});
+
+describe('prices in the real catalog list', () => {
+  const rows = readRows(readFileSync(new URL('../../../../docs/designs/gaming-prices.csv', import.meta.url), 'utf8')).filter((r) => r.held === null);
+  const csvCurrent = new Map(rows.map((r) => [r.key, r.current]));
+
+  it('marks every catalog row selling below its regular price as on sale', () => {
+    expect(rows.filter((r) => r.current !== null && r.regular !== null && r.current < r.regular && !r.onSale).map((r) => r.key)).toEqual([]);
+  });
+
+  it('never values an item more than $1 above what its store charges', () => {
+    expect(rows.filter((r) => r.current === null || asItem(r).value > r.current + 100).map((r) => r.key)).toEqual([]);
+    const products = (JSON.parse(readFileSync(new URL('../data/catalog.json', import.meta.url), 'utf8')) as { products: Record<string, { valueCents: number }> }).products;
+    const over = Object.entries(products).filter(([key, p]) => csvCurrent.get(key) != null && p.valueCents > csvCurrent.get(key)! + 100).map(([key]) => key);
+    expect(over).toEqual([]);
+  });
+
+  it('values a marked-down row at its selling price, not the struck one', () => {
+    const r = { ...rows[0]!, regular: 11299, current: 1299, onSale: false };
+    expect(sellingPrice(r)).toBe(1299);
+    expect(asItem(r).value).toBe(1300);
   });
 });

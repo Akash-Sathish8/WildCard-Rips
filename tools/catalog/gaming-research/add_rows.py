@@ -79,10 +79,12 @@ def evaluate(j):
     if ty == 'Game' and brand and brand.lower() == platform.lower(): brand = ''; reasons.append('publisher not named on the page (the name gives only the platform, ' + platform + ')')
     if BANNED.search(name): reasons.append('banned type (part, cable, used, code or apparel)')
     character = 'yes' if CHARACTER.search(name) else ''
-    v = reg
+    v = cur
+    # Any struck price above the selling price means a markdown: on sale, valued at what the store charges.
+    on_sale = 'yes' if cur is not None and any(s > cur for s in strikes) else ''
     return dict(key=f'g-{rid}-' + re.sub(r'[^a-z0-9]+', '-', ident.lower()).strip('-'), brand=brand, name=name, type=ty, platform=platform, retailer=retailer, retailer_id=rid, id_type=idt, identifier=ident,
                 url=j['url'], condition='New', regular_price_usd=reg if reg is not None else '', current_price_usd=cur if cur is not None else '', stock=av or st[:40],
-                shipping_to_winner_usd=ship(v or 0), shipping_source=ship_src, checked_utc=j.get('checked', ''), modeled_cost_usd=max(v, cur) if v and cur else (v or ''),
+                shipping_to_winner_usd=ship(v or 0), shipping_source=ship_src, checked_utc=j.get('checked', ''), modeled_cost_usd=cur if cur is not None else '', on_sale=on_sale,
                 character=character, reasons=reasons, ptxt=f"ld offer: {ld}; struck prices: {'; '.join(j.get('strike') or []) or 'none'}; page: {seen[:260]}", stxt=f"ld availability: {av or 'none'}; seen: {', '.join(j.get('stockText') or [])}")
 
 def pools(v, ty):

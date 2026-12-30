@@ -52,6 +52,8 @@ def broken(r: dict) -> list[str]:
         out.append("no current price")
     elif r["regular_price_usd"] and cents(r["current_price_usd"]) > cents(r["regular_price_usd"]):
         out.append("current price above regular price")
+    elif r["regular_price_usd"] and cents(r["current_price_usd"]) < cents(r["regular_price_usd"]) and r.get("on_sale") != "yes":
+        out.append("selling below its regular price but not marked on_sale")
     if not re.match(r"^(InStock|In stock|LimitedAvailability)", r["stock"]):
         out.append(f"stock {r['stock']!r}")
     if not r["identifier"]:
@@ -89,7 +91,7 @@ def main() -> None:
             "platform": r["platform"] or None,
             "retailer": r["retailer_id"],
             "retailerSku": r["identifier"],
-            "valueCents": dollars_up(r["current_price_usd"] if r.get("on_sale") == "yes" else r["regular_price_usd"]),
+            "valueCents": dollars_up(min((r["regular_price_usd"], r["current_price_usd"]), key=cents)),
             "costCents": cents(r["modeled_cost_usd"]),
             "units": 1,
             "chase": r["chase"] == "yes",

@@ -1,15 +1,18 @@
 // pnpm exec tsx tools/catalog/pack-scorecard.ts > docs/designs/pack-scorecard.csv
 // Frozen public Classic weights, projected available stock and full seed. No DB or network.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { INSTALLED_CATEGORIES } from '../../apps/api/src/registry';
 import { loadCosts } from '../../apps/api/src/stock';
 import { solveVolatility, VOLATILITIES } from '../../packages/core/src/packs/volatility';
 
-type Snapshot = { additions: string[]; packs: Record<string, { price: number; version: string; items: Record<string, [number, number]> }> };
+type Snapshot = { packs: Record<string, { price: number; version: string; items: Record<string, [number, number]> }> };
 type Row = { key: string; value: number; ship: number };
 const snapshot: Snapshot = JSON.parse(readFileSync('docs/designs/pack-snapshot.json', 'utf8'));
-const available = new Map(Object.values(snapshot.packs).flatMap((p) => Object.entries(p.items)));
-const additions = new Set(snapshot.additions);
+/** What restocking adds to a pack: its list for catalog:restock --keys. */
+const additionsTo = (slug: string) => {
+  const file = `docs/designs/pool-additions/${slug}.txt`;
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+};
 const costs = loadCosts();
 const output: Record<string, string | number>[] = [];
 
@@ -49,6 +52,7 @@ async function run() {
   for (const category of INSTALLED_CATEGORIES) {
     if (!category.catalog || ['bags', 'gold'].includes(category.id)) continue;
     const catalog = await category.catalog();
+    const products = new Map(Object.values(catalog.pools).flat().map((p) => [p.key, p]));
     for (const pack of catalog.packs) {
       const { slug, priceCents } = pack;
       const live = snapshot.packs[slug]!;
@@ -57,14 +61,14 @@ async function run() {
       report(slug, live.price, 'live', 'classic', old.map(([key, [value]]) => ({ key, value, ship: 0 })), old.map(([, [, weight]]) => weight));
       for (const scenario of ['projected', 'seed']) {
         const rows: Row[] = [];
-        for (const product of catalog.pools[pack.pool]!) {
-          const { key } = product;
-          const current = scenario === 'projected' ? available.get(key) : undefined;
-          if (scenario === 'projected' && !current && !additions.has(key)) continue;
-          const value = current?.[0] ?? Number(product.valueCents);
-          const attrs = product.unitAttributes(0) as { retailer?: string };
+        // Projected: what the pack holds today (the catalog may have moved on) and its additions.
+        const keys = scenario === 'projected' ? [...Object.keys(live.items), ...additionsTo(slug)] : catalog.pools[pack.pool]!.map((p) => p.key);
+        for (const key of keys) {
+          const product = products.get(key);
+          const value = (scenario === 'projected' ? live.items[key]?.[0] : undefined) ?? Number(product!.valueCents);
+          const attrs = (product?.unitAttributes(0) ?? {}) as { retailer?: string };
           const cost = Number(costs.get(key) ?? value);
-          if (product.units !== 1 || rows.some((r) => r.key === key)) throw new Error('Group repeated units before computing repeat odds for ' + key);
+          if ((product && product.units !== 1) || rows.some((r) => r.key === key)) throw new Error('Group repeated units before computing repeat odds for ' + key);
           rows.push({ key, value, ship: cost * 1.075 + supplierDelivery(attrs.retailer ?? category.id, cost) - 999 });
         }
         const targetEvBps = pack.targetEvBps ?? 9000;

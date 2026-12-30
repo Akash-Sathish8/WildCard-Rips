@@ -21,11 +21,23 @@ function legacyTablet(k: Maker, c: Record<string, string>) {
   disc(.09, W / 2 - (W - sw) / 4 - .03, 0, D / 2 + .024, .004, look('#15161c', { rough: .2, print: 0 }));
   const back = new T.Group(); back.rotation.y = Math.PI; g.add(back);
   const cx = -W / 2 + 1.72, cy = H / 2 - 1.72, z = D / 2;
-  disc(.86, cx, cy, z, .1, metal, back, 56); disc(.76, cx, cy, z + .1, .012, glass, back, 56);
-  for (const [R, v, u] of [[.5, '#17181d', .114], [.4, '#07080b', .12], [.2, '#141726', .127]] as [number, string, number][]) disc(R, cx, cy, z + u, .004, look(v, { rough: .2, coat: .5, print: 0 }), back, 48);
-  disc(.07, cx, cy - 1.45, z + .003, .004, ink, back, 16);
+  const eye = (x: number, y: number, from: number, s = 1) => { for (const [R, v, u] of [[.5, '#17181d', .014], [.4, '#07080b', .02], [.2, '#141726', .027]] as [number, string, number][]) disc(R * s, x, y, from + u, .004, look(v, { rough: .2, coat: .5, print: 0 }), back, 48); };
+  if ('plate' in k.f) {
+    // iPad Pro: a raised square with the lens, the depth scanner, the flash, a sensor and a microphone.
+    const S = k.n('plate'), px = -W / 2 + .3 + S / 2, py = H / 2 - .3 - S / 2, top = z + .2;
+    k.add(slab((i) => rrect(S - 2 * i, S - 2 * i, .95 - i, n), .2, .05, 0, 4), rear, back, [px, py, z + .1], .5);
+    for (const [y, s] of [[.62, 1], [-.62, .82]] as const) { disc(.62 * s, px - .6, py + y, top, .03, metal, back, 48); disc(.56 * s, px - .6, py + y, top + .03, .008, glass, back, 48); }
+    eye(px - .6, py + .62, top + .03);
+    disc(.34, px + .72, py + .05, top, .006, look('#e9e4d4', { rough: .5, print: 0 }), back, 32);
+    disc(.2, px + .72, py + .85, top, .006, glass, back, 24); disc(.07, px + .72, py - .75, top, .004, ink, back, 16);
+  } else {
+    disc(.86, cx, cy, z, .1, metal, back, 56); disc(.76, cx, cy, z + .1, .012, glass, back, 56);
+    eye(cx, cy, z + .1);
+    disc(.07, cx, cy - 1.45, z + .003, .004, ink, back, 16);
+  }
   const logo = badge(); logo.scale(H, H, 1); k.add(logo, look(c.logo!, { rough: .2, metal: .6, print: 0 }), back, [0, 0, z + .018], 0);
-  for (const u of [-.8, 0, .8]) disc(.14, u, -H / 2 + 1.35, z + .002, .005, look('#b7b3b2', { rough: .4, metal: .5, print: 0 }), back, 24);
+  // The keyboard contacts: on the back, or on the edge of the plain iPad.
+  if (!('plain' in k.f)) for (const u of [-.8, 0, .8]) disc(.14, u, -H / 2 + 1.35, z + .002, .005, look('#b7b3b2', { rough: .4, metal: .5, print: 0 }), back, 24);
   const hole = (u: number, end: number, w: number) => { const e = new T.Group(); e.position.set(u, end * H / 2, 0); e.rotation.x = -end * Math.PI / 2; g.add(e); return k.add(slab((i) => rrect(w - 2 * i, .16 - 2 * i, .08, 4), .02, 0, 0, 1), ink, e, [0, 0, .002], .5); };
   for (const end of [1, -1]) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) hole(s * (3.1 + i * .3), end, .16);
   hole(0, -1, .9);

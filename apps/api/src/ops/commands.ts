@@ -63,7 +63,8 @@
  *                                            comes back, what's owed is cancelled first, the rest goes to the balance.
  *                                            Other refunds and disputes stay taken back. The hold stays: user:release
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
- *   catalog:restock --images <base> [--packs a,b] [--dry-run]  add catalog products packs on sale lack, sync descriptions, re-solve
+ *   catalog:restock --images <base> [--packs a,b] [--keys <file>] [--dry-run]
+ *                                             add catalog products packs on sale lack (or only those listed), sync descriptions, re-solve
  *   pool:remove --keys <file> [--packs a,b] <reason...>
  *                                             take products out of every pack (or only these) for good (never restored), re-solve
  *   catalog:prune --category <id>[,<id>] [--dry-run] <reason...>
@@ -173,7 +174,7 @@ export interface OpsOptions {
 
 export type OpsFileSlot =
   | { kind: 'positional'; index: number; label: string }
-  | { kind: 'flag'; flags: readonly string[]; label: string };
+  | { kind: 'flag'; flags: readonly string[]; label: string; optional?: boolean };
 
 export interface OpsFileArg {
   argIndex: number;
@@ -186,7 +187,11 @@ export const OPS_FILE_SLOTS: Readonly<Record<string, readonly OpsFileSlot[]>> = 
   'invite:import': [{ kind: 'positional', index: 0, label: '<file>' }],
   reprice: [{ kind: 'flag', flags: ['--feed', '--sku-feed'], label: '--feed or --sku-feed' }],
   'pool:remove': [{ kind: 'flag', flags: ['--keys'], label: '--keys' }],
+  'catalog:restock': [{ kind: 'flag', flags: ['--keys'], label: '--keys', optional: true }],
 };
+
+/** A --keys file: one product_key per line; anything after it, and lines starting with #, are notes. */
+const productKeys = (text: string) => text.split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
 
 /** Resolve the declared file-argument slots for one ops command, rejecting missing or ambiguous flags. */
 export function resolveOpsFileArgs(command: string, args: readonly string[]): OpsFileArg[] {
@@ -210,6 +215,7 @@ export function resolveOpsFileArgs(command: string, args: readonly string[]): Op
     for (let i = 0; i < args.length; i++) {
       if (slot.flags.includes(args[i]!)) matches.push(i);
     }
+    if (matches.length === 0 && slot.optional) continue;
     if (matches.length === 0) throw new Error(`missing file argument for ${command} (${slot.label})`);
     if (matches.length > 1) throw new Error(`duplicate or conflicting file flag for ${command} (${slot.label})`);
     const flagIndex = matches[0]!;
@@ -806,6 +812,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
       const si = args.indexOf('--packs');
       const slugs = si >= 0 ? args[si + 1]?.split(',').filter(Boolean) : undefined;
+      const ki = args.indexOf('--keys');
+      if (ki >= 0 && !args[ki + 1]) throw new Error('Usage: catalog:restock --keys <file: one product_key per line>');
+      const keys = ki >= 0 ? productKeys(await readTextFile(args[ki + 1]!)) : undefined;
+      if (keys?.length === 0) throw new Error('--keys: no product keys in that file');
       if (!imageBaseUrl && env.NODE_ENV === 'production' && !args.includes('--dry-run')) {
         throw new Error('Pass --images <base URL> (e.g. https://img.ripwildcard.com/bottles): new stock would have no photos');
       }
@@ -814,6 +824,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         hidePlaceholderCredit: env.NODE_ENV === 'production',
         dryRun: args.includes('--dry-run'),
         slugs,
+        keys,
         log: (line) => io.out(line),
       });
       io.out(`${report.packs.length} pack(s) restocked with ${report.packs.reduce((n, p) => n + p.added, 0)} units.`);
@@ -1135,7 +1146,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!file || !reason || (slugs && slugs.length === 0)) {
         throw new Error('Usage: pool:remove --keys <file: one product_key per line> [--packs a,b] <reason...>  (for good; then re-solves those packs)');
       }
-      const keys = (await readTextFile(file)).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
+      const keys = productKeys(await readTextFile(file));
       let packIds: string[] | undefined;
       if (slugs) {
         const found = await db.select({ id: schema.packs.id, slug: schema.packs.slug }).from(schema.packs).where(inArray(schema.packs.slug, slugs));

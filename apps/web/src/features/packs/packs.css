@@ -580,6 +580,35 @@
 .pk-top h2 {
   margin: 0;
 }
+.pk-top-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pk-top-wants {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-caption);
+  line-height: 1;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+/* On the want list: a bookmark on the text's own line. */
+.pk-want {
+  margin-right: 4px;
+  vertical-align: -1px;
+  color: var(--text-primary);
+}
+.pk-top-value small {
+  margin-left: 6px;
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+}
 .pk-top ul {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

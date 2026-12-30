@@ -53,7 +53,7 @@ export function ldOffers(blocks) {
 export function readLd(blocks, sku) {
   const offers = ldOffers(blocks);
   const mine = sku ? offers.filter((o) => !o.sku || String(o.sku) === String(sku)) : offers;
-  const [offer] = mine;
+  const offer = mine.find((o) => sku && String(o.sku) === String(sku)) ?? mine[0];
   if (!offer) return failed(offers.length ? `the page is for sku ${offers[0].sku}, not ${sku}` : 'no product data on the page');
   // A range (a driver's shafts): the lowest, the one a win would be.
   const cents = dollarsToCents(offer.price ?? offer.lowPrice ?? offer.lowprice);
@@ -62,6 +62,16 @@ export function readLd(blocks, sku) {
   const props = Array.isArray(offer.additionalProperty) ? offer.additionalProperty : [];
   const regular = dollarsToCents(props.find((p) => /regular price/i.test(String(p?.name)))?.value);
   return ok(regular && regular > cents ? regular : cents, cents, schemaInStock(offer.availability));
+}
+
+/** Apple: the exact part's own page (/shop/product/<part>). It names no stock, so a part Apple's page
+ * sells counts as in stock, as every Apple product did before 2026-12-29. */
+export function readApple(blocks, sku) {
+  // Only an offer that names our part: a page for a whole family has a "from" price, not ours.
+  const offers = ldOffers(blocks);
+  if (offers.length && !offers.some((o) => String(o.sku) === String(sku))) return failed(`the page is for ${offers[0].sku ? `sku ${offers[0].sku}` : 'no one part'}, not ${sku}`);
+  const r = readLd(blocks, sku);
+  return r.status === 'ok' ? { ...r, inStock: r.inStock ?? true } : r;
 }
 
 // Ekster publishes one ProductGroup for every colour. Never substitute another variant.
@@ -189,8 +199,10 @@ export const MAX_SOLD_OUT_SHARE = 0.4;
  * A day's reads -> feed rows, the next state, and what happened per store.
  *
  * products: [{ key, retailer, valueCents }]; reads: key -> read; state: key -> { regularCents,
- * currentCents, inStock, readAt (ISO) } from earlier days; fixed: retailers not read at all (Apple:
- * its prices only move with new models), which keep their value and count as in stock.
+ * currentCents, inStock, readAt (ISO) } from earlier days. A product with `fixed: true`, or of a
+ * retailer in `fixed`, isn't read at all: it keeps its value and counts as in stock. A `fixed: true`
+ * one has its own source, "store-check:<store>-fixed": dated today every day, it would hide from the
+ * API's alert that the rest of its store can't be read.
  *
  * A product we couldn't read today keeps its last reading for CARRY_DAYS, then leaves the feed (the
  * reprice takes it out of its packs as unpriced until it's read again), unless its whole store went
@@ -198,10 +210,15 @@ export const MAX_SOLD_OUT_SHARE = 0.4;
  */
 export function buildFeed({ products, reads, state, today, fixed = [] }) {
   const now = new Date(today);
+  const isFixed = (p) => p.fixed === true || fixed.includes(p.retailer);
   const stores = {};
   for (const p of products) {
-    const s = (stores[p.retailer] ??= { products: 0, read: 0, soldOut: 0, notFound: 0, failed: 0, failures: [], trusted: true, stockTrusted: true });
+    const s = (stores[p.retailer] ??= { products: 0, fixed: 0, read: 0, soldOut: 0, notFound: 0, failed: 0, failures: [], trusted: true, stockTrusted: true });
     s.products++;
+    if (isFixed(p)) {
+      s.fixed++;
+      continue;
+    }
     const r = reads[p.key];
     if (r?.status === 'ok') {
       s.read++;
@@ -212,9 +229,10 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
       if (s.failures.length < 3) s.failures.push(`${p.key}: ${r.why}`);
     }
   }
-  for (const [retailer, s] of Object.entries(stores)) {
-    if (fixed.includes(retailer)) continue;
-    s.trusted = s.products > 0 && s.read / s.products >= MIN_READ_SHARE;
+  for (const s of Object.values(stores)) {
+    const asked = s.products - s.fixed;
+    if (!asked) continue;
+    s.trusted = s.read / asked >= MIN_READ_SHARE;
     s.stockTrusted = s.trusted && s.soldOut / Math.max(1, s.read) <= MAX_SOLD_OUT_SHARE;
   }
 
@@ -226,7 +244,7 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
     const r = reads[p.key];
     const s = stores[p.retailer];
     let entry = null;
-    if (fixed.includes(p.retailer)) {
+    if (isFixed(p)) {
       entry = { regularCents: before?.regularCents ?? p.valueCents, currentCents: before?.currentCents ?? p.valueCents, inStock: true, readAt: now.toISOString() };
     } else if (r?.status === 'ok' && s.trusted) {
       entry = { regularCents: r.regularCents, currentCents: r.currentCents, inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null), readAt: now.toISOString() };
@@ -250,7 +268,7 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
     }
     next[p.key] = entry;
     // as_of is when it was read, so an old reading looks old.
-    rows.push({ key: p.key, retailCents: entry.regularCents, costCents: entry.currentCents, inStock: entry.inStock, source: `store-check:${p.retailer}`, asOf: entry.readAt.slice(0, 10) });
+    rows.push({ key: p.key, retailCents: entry.regularCents, costCents: entry.currentCents, inStock: entry.inStock, source: `store-check:${p.retailer}${p.fixed && !fixed.includes(p.retailer) ? '-fixed' : ''}`, asOf: entry.readAt.slice(0, 10) });
   }
   return { rows, state: next, stores, changes };
 }

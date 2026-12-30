@@ -12,4 +12,10 @@ describe('the privacy page', () => {
     expect(read('../src/api/client.ts')).toMatch(/creator: creator\(\)/);
     expect(collected).toMatch(/<strong>Creator links\.<\/strong>[^<]*creator's link[^<]*your browser[^<]*your account when you sign up/);
   });
+
+  it('says the want list is kept in the browser, or with the account, as the code does', () => {
+    expect(read('../src/features/packs/browserWants.ts')).toContain('localStorage.setItem(SAVED_KEY');
+    expect(read('../src/api/client.ts')).toContain("'/me/wants'");
+    expect(collected).toMatch(/<strong>Want list\.<\/strong>[^<]*your browser[^<]*your account once you sign in/);
+  });
 });

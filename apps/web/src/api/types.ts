@@ -180,6 +180,17 @@ export interface VolatilityOption {
   offerVersion?: string | null;
 }
 
+/** One of a pack's Top pulls: the N of "1 in N" at the pack's own odds. Absent from servers before 2026-12-29. */
+export interface TopItem extends ItemCard {
+  oneIn?: number | null;
+}
+
+/** GET and PUT /me/wants. `keys`: products (features/packs/pool.ts productKey), newest first. `packs`: how many of them each pack holds. */
+export interface WantList {
+  keys: string[];
+  packs: Record<string, number>;
+}
+
 export type PackStatus = 'active' | 'paused';
 
 export interface PackSummary {
@@ -202,7 +213,7 @@ export interface PackSummary {
   evRatioBps: number;
   poolSize: number;
   chanceAtLeastPricePpm: number;
-  topItems: ItemCard[];
+  topItems: TopItem[];
   /** Steady, Classic, Wild in that order. Absent from servers before volatility. */
   volatilities?: VolatilityOption[];
 }

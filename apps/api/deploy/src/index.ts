@@ -154,9 +154,9 @@ export class ApiContainer extends DurableObject<Env> {
         const value = this.env[key];
         if (value) env[key] = value;
       }
+      // Preview containers use the default scheduler. Their image and size are set at deploy time.
       container.start({
-        image: container.images.base,
-        instance: instanceType(this.env.INSTANCE_TYPE),
+        ...(this.env.WORKER_PREVIEW === 'true' ? {} : { image: container.images.base, instance: instanceType(this.env.INSTANCE_TYPE) }),
         // The API calls Postgres, Resend, Whop, Apple and Google.
         enableInternet: true,
         env,
@@ -289,7 +289,7 @@ export default {
     if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
     try {
       const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf, trustsRegionHeader(env));
-      if (edgeKey) return await cachedCatalog(request, env, edgeKey, ctx);
+      if (edgeKey && env.WORKER_PREVIEW !== 'true') return await cachedCatalog(request, env, edgeKey, ctx);
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);

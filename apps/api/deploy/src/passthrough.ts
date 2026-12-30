@@ -1,6 +1,7 @@
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 export const PASSTHROUGH = [
   'NODE_ENV',
+  'WORKER_PREVIEW',
   'DATABASE_URL',
   'DB_POOL_MAX',
   'OPS_SECRET',

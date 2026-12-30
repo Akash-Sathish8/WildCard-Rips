@@ -33,6 +33,13 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   },
   nordstrom: { name: 'Nordstrom', url: (sku) => `https://www.nordstrom.com/s/${q(sku)}` },
   jmbullion: { name: 'JM Bullion', url: (sku) => `https://www.jmbullion.com/${q(sku)}/` },
+  // Gaming: each store's search for the UPC, SKU or model on the item (not checked; product URLs are in docs/designs/gaming-prices.csv).
+  nintendo: { name: 'Nintendo Store', url: (sku) => `https://www.nintendo.com/us/search/#q=${q(sku)}` },
+  gamestop: { name: 'GameStop', url: (sku) => `https://www.gamestop.com/search/?q=${q(sku)}` },
+  playstation: { name: 'PlayStation Direct', url: (sku) => `https://direct.playstation.com/en-us/search?q=${q(sku)}` },
+  xbox: { name: 'Xbox', url: (sku) => `https://www.xbox.com/en-US/search/results?q=${q(sku)}` },
+  logitech: { name: 'Logitech G', url: (sku) => `https://www.logitechg.com/en-us/search.html?q=${q(sku)}` },
+  funko: { name: 'Funko', url: (sku) => `https://funko.com/search?q=${q(sku)}` },
 };
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);

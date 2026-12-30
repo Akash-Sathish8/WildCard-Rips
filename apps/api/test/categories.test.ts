@@ -118,8 +118,8 @@ describe('plug-and-play categories', () => {
     const res = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
     expect(res.statusCode).toBe(200);
     const all = res.json().categories as Array<{ id: string; rippable: boolean }>;
-    // Every installed category is live; all but designer bags and gold can be opened.
-    expect(all.map((c) => c.id)).toEqual(INSTALLED.map((c) => c.id));
+    // Every installed category is live except gaming, which is off by default; all but designer bags and gold can be opened.
+    expect(all.map((c) => c.id)).toEqual(INSTALLED.filter((c) => c.id !== 'gaming').map((c) => c.id));
     expect(all.filter((c) => c.rippable).map((c) => c.id)).toEqual(['fragrances', 'makeup', 'wallets', 'tech', 'golf', 'lego', 'watches']);
     expect(all.filter((c) => ['fragrances', 'watches'].includes(c.id))).toEqual([
       {
@@ -141,7 +141,7 @@ describe('plug-and-play categories', () => {
   it('lists the new category’s packs with its manifest, a shelf and display fields', async () => {
     const res = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
     const body = res.json();
-    expect(body.categories.map((c: { id: string }) => c.id)).toEqual(INSTALLED.map((c) => c.id));
+    expect(body.categories.map((c: { id: string }) => c.id)).toEqual(INSTALLED.filter((c) => c.id !== 'gaming').map((c) => c.id));
     const pack = body.packs.find((p: { slug: string }) => p.slug === 'watch-starter');
     expect(pack).toMatchObject({ categoryId: 'watches', shelf: '', audience: 'him' });
     expect(pack).toMatchObject({ shelfLabel: 'Watches', palette: 'standard' });
@@ -175,7 +175,7 @@ describe('plug-and-play categories', () => {
 
   it('loads and checks every installed catalog', async () => {
     const catalogs = await loadCatalogs(registry, INSTALLED);
-    expect(catalogs.map((c) => c.categoryId)).toEqual(['fragrances', 'makeup', 'bags', 'wallets', 'tech', 'golf', 'lego', 'gold', 'watches']);
+    expect(catalogs.map((c) => c.categoryId)).toEqual(['fragrances', 'makeup', 'bags', 'wallets', 'tech', 'golf', 'lego', 'gold', 'gaming', 'watches']);
     const byTitle = productKeysByTitle(catalogs);
     expect(byTitle.get('Test Watch 2 40 mm')).toBe('watch-2');
 
@@ -210,7 +210,7 @@ describe('where ops buy a won item', () => {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
         expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
-        expect(from!.url, p.key).toMatch(/^https:\/\/www\.(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion)\.com\//);
+        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko)\.com\//);
         seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
       }
     }

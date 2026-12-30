@@ -1667,18 +1667,23 @@ export function VaultOpening(props: VaultOpeningProps) {
   }, [item, rarity, announced]);
 
   const [announcement, setAnnouncement] = useState('');
-  const latestValues = useRef({ retailValue: props.retailValue, sellOffer: props.sellOffer });
-  latestValues.current = { retailValue: props.retailValue, sellOffer: props.sellOffer };
+  const latestReveal = useRef({ item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer });
+  latestReveal.current = { item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer };
   useEffect(() => {
-    if (!announced || !item || !rarity) {
+    if (!announced) {
       setAnnouncement('');
       return;
     }
-    const parts = [`Vault open. ${itemLabel(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}.`];
-    if (latestValues.current.retailValue) parts.push(`Retail value ${latestValues.current.retailValue}.`);
-    if (latestValues.current.sellOffer) parts.push(`Sell back ${latestValues.current.sellOffer}.`);
+    const { item: revealedItem, rarity: revealedRarity, retailValue, sellOffer } = latestReveal.current;
+    if (!revealedItem || !revealedRarity) {
+      setAnnouncement('');
+      return;
+    }
+    const parts = [`Vault open. ${itemLabel(revealedItem)}, ${revealedRarity[0]!.toUpperCase()}${revealedRarity.slice(1)}.`];
+    if (retailValue) parts.push(`Retail value ${retailValue}.`);
+    if (sellOffer) parts.push(`Sell back ${sellOffer}.`);
     setAnnouncement(parts.join(' '));
-  }, [announced, item, rarity]);
+  }, [announced]);
 
   const R = Math.max(size.w, size.h) * 0.85;
   const brand = item ? brandOf(item) : null;

@@ -216,7 +216,10 @@ export async function assertRegionAllows(
     if (opts.categoryId) {
       const plugin = ctx.registry.get(opts.categoryId);
       if (!categoryEnabled(plugin, snap.flags, region, viewer)) {
-        throw new DomainError('FEATURE_DISABLED', `${plugin.displayName} is not available in your region`, {
+        // Ops pausing the category for everyone is a pause too, like the features above.
+        const by = decideFlag(snap.flags, categoryFlag(plugin.id), region, true);
+        const paused = !by.enabled && countryOf(region) === 'US' && (by.by === 'US' || by.by === '*') && !isRegionListed(plugin.restrictedRegions ?? [], region);
+        throw new DomainError('FEATURE_DISABLED', paused ? PAUSED_MESSAGE : `${plugin.displayName} is not available in your region`, {
           region,
           categoryId: opts.categoryId,
         });

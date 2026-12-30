@@ -551,6 +551,17 @@ describe('compliance', () => {
     expect(await getUserCashBalance(env.ctx.db, user)).toBeLessThan(5000n);
   });
 
+  it('a category switched off for everyone says paused; one off in a state, or restricted there, says where', async () => {
+    const { user, packId } = await setup();
+    const rip = (ipRegion: string) => purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: { ipRegion, addressRegion: null } }).catch((e: unknown) => e);
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: 'US-TX', enabled: false });
+    expect(await rip('US-TX')).toMatchObject({ code: 'FEATURE_DISABLED', message: expect.stringContaining('not available in your region') });
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: '*', enabled: false });
+    expect(await rip('US-NC')).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Paused for a few minutes. Your balance is safe.' });
+    expect(await rip('CA-QC')).toMatchObject({ code: 'FEATURE_DISABLED', message: expect.stringContaining('not available in your region') });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
+  });
+
   it('category restricted regions and per-region feature flags apply', async () => {
     const { user, packId } = await setup();
     await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: { ipRegion: 'CA-QC', addressRegion: null } }), 'FEATURE_DISABLED');

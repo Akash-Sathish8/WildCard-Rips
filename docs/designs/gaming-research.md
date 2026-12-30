@@ -61,6 +61,33 @@ No logins, CAPTCHAs or blocks were bypassed.
 Shipping a prize straight from a store to a winner (a different name and address from the buyer)
 is not addressed by any terms read. Owner decision.
 
+## Automated reading: each store's terms and robots.txt (read 2026-12-30)
+
+Checked before reading any more product pages. A store whose terms or robots.txt bar automated
+tools or AI agents is not read again; its existing rows stay listed for the owner to check by hand.
+
+| Store | Terms on automated access | robots.txt | Read again |
+|---|---|---|---|
+| Nintendo Store | [Terms of Use](https://www.nintendo.com/us/terms-of-use/): users may not "Use any robot, iframe, spider, crawler, scraper or other automated means or interface not provided by us to access the Services". | [robots.txt](https://www.nintendo.com/robots.txt) names GPTBot, Claude-Web and Claudebot and allows them only `/jp/nintendo-direct/description/`. | no (150 rows) |
+| GameStop | [Conditions of Use](https://www.gamestop.com/disclaimer.html): users may not "Use or attempt to use any engine, software, tool, agent, data or other device or mechanism (including browsers, spiders, robots, avatars or intelligent agents) to navigate or search the Site other than the search engine and search agents provided by GameStop or generally publicly available browsers", or "Make any use of data extraction, scraping, mining or other data gathering tools". | No AI-specific group. | no (25 rows) |
+| Logitech G | [Terms of Use](https://www.logitech.com/tos/terms.html): users may not "Use any robot, spider, scraper, or other automated means to access this Website or services for any purpose without our express written permission". | Lists AI crawlers by name. | no (17 rows) |
+| Funko | [Terms & Conditions](https://funko.com/terms-and-conditions/terms-conditions.html) did not render any text to us (only the menu); `/terms-of-use/` returns 404. | No AI-specific group. | not until the terms are read (111 rows) |
+| Razer | [General Terms of Use](https://www.razer.com/legal/general-terms-of-use): no clause on robots, scraping or agents; "Without our prior written consent, you may not exploit the Razer Sites or any content appearing therein for commercial purposes." | Has AI-crawler groups; product pages are not disallowed to them. | yes |
+| PowerA | [Terms of Use](https://www.powera.com/terms-of-use/): no clause on automated access or resale. | No AI-specific group. | yes |
+| Corsair, SCUF | [Terms of Use](https://www.corsair.com/us/en/s/terms-of-use): users may not "modify, copy, distribute, download, scrape or transmit in any form or by any means any Content from the Service". SCUF is Corsair; its own terms page returns 404. | — | no |
+| Elgato | [Terms of Use](https://www.elgato.com/us/en/s/terms-of-use): same Corsair wording, "download, scrape or transmit ... any Content". | — | no |
+| KontrolFreek | [Terms of Service](https://www.kontrolfreek.com/policies/terms-of-service): users may not "Use any robot, spider, scraper, or other automated means to access this Website or services for any purpose without our express written permission". Its `/agents.md` allows read-only browsing, but the terms are stricter. | — | no |
+| Secretlab | [Website Terms of Use](https://assets.secretlab.co/docs/2024-03-11/website_terms_of_use/website-terms-of-use_US.pdf): access "only through web browsers"; no "page-scrape", "spider", "robot", "web crawl" or "any device or algorithm or method, automated or otherwise, to access, acquire, copy or monitor any part of this Site". | — | no |
+| Atari | [Terms of Service](https://atari.com/policies/terms-of-service): no use of the site "in connection with the development, training, data mining, automated content extraction, fine tuning, grounding (including through retrieval-augmented generation (RAG)), of any large language model ... or any software or tool that incorporates generative artificial intelligence". | — | no |
+| Backbone | [Terms of Service](https://playbackbone.com/policies/terms-of-service): users may not "access or search the Services or Content ... through the use of any engine, software, tool, agent, device, or mechanism (including spiders, robots, crawlers, data mining tools, or the like) other than the software and/or search agents provided by Backbone or other generally available third-party web browsers". | — | no |
+| GameSir | Not read. | [robots.txt](https://gamesir.com/robots.txt): `Disallow: /` for GPTBot, ClaudeBot, CCBot, Applebot-Extended, meta-externalagent, Bytespider, Amazonbot. | no |
+| SteelSeries | Only [warranty terms](https://steelseries.com/policies/terms) are linked; no site terms of use found. | No AI-specific group. | not yet |
+| 8BitDo | No terms page linked from the site. | `Content-Signal: search=yes,ai-train=no,use=reference`. | not yet |
+| Hyperkin | Footer links to [Terms of Use](https://wholesale.hyperkin.com/pages/terms-of-use), which shows no terms text. | No AI-specific group. | not yet |
+| Hori | No US terms page found. | — | not yet |
+| Newegg, B&H, Best Buy, Target, Costco, Barnes & Noble, Bookshop.org, Penguin Random House, Dark Horse Direct, Chessex | Bar automated tools or AI agents (owner's list). Rows read from them are discarded. | — | no |
+| Sam's Club | May exclude resellers. | — | no |
+
 ## Exclusions
 
 Banned by the brief and enforced by the build or its tests: used, refurbished, recertified and

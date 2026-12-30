@@ -189,6 +189,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const env: Env = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? (parsed.data.PAYOUTS_PROVIDER === 'fake' ? 'fake' : 'manual') };
   // The web app's dev server (apps/web) unless told otherwise; production must name its origins.
   if (env.NODE_ENV !== 'production') {
+    if (env.WHOP_ENV === 'production') throw new Error('Use WHOP_ENV=sandbox outside production');
+    // The local load test installs a fetch that handles Resend itself and blocks external calls.
+    if ((env.EMAIL_PROVIDER === 'resend' || env.ALERT_EMAIL) && !('localLoadFake' in fetch)) {
+      throw new Error('Resend mail and alerts require production');
+    }
     env.WEB_ORIGINS ??= 'http://localhost:5173';
     env.WHOP_RETURN_URL_WEB ??= 'http://localhost:5173/wallet/return';
   }

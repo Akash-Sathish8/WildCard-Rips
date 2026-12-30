@@ -97,6 +97,7 @@ async function regionAllowsPacks(ctx: CoreContext, geo: GeoContext, categoryId: 
 
 /** What deleting would give up, for the dialog. Send `balanceCents` and `items` back as the expectation. */
 export interface DeletionPreview {
+  paymentsHold: boolean;
   balanceCents: Cents;
   withdrawableCents: Cents;
   /** Bottles in the collection plus bottles waiting to ship. */
@@ -115,7 +116,7 @@ export interface DeletionPreview {
 const FORFEITABLE = ['revealed', 'vaulted', 'ship_requested'] as const;
 
 export async function deletionPreview(db: DbOrTx, userId: string, now: Date, cheapestRipCents: Cents | null = null): Promise<DeletionPreview> {
-  const [u] = await db.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
+  const [u] = await db.select({ unplayed: schema.users.unplayedDepositCents, hold: schema.users.paymentsHoldAt }).from(schema.users).where(eq(schema.users.id, userId));
   if (!u) throw new DomainError('NOT_FOUND', 'Account not found');
   const balance = await getUserCashBalance(db, userId);
   const pulls = await db
@@ -128,6 +129,7 @@ export async function deletionPreview(db: DbOrTx, userId: string, now: Date, che
     .where(onTheirWay(userId));
   const w = await withdrawableNowAndLater(db, userId, balance, u.unplayed, now);
   return {
+    paymentsHold: u.hold !== null || w.owed > 0n,
     balanceCents: balance,
     withdrawableCents: w.now,
     items: pulls.length,
@@ -172,7 +174,7 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   const [held] = await tx.select({ holdAt: schema.users.paymentsHoldAt }).from(schema.users).where(eq(schema.users.id, userId));
   const owed = await getUserReceivable(tx, userId);
   if (held?.holdAt || owed > 0n) {
-    throw new DomainError('PAYMENTS_HOLD', 'A payment on your account is under review. Write to support@ripwildcard.com to delete it.', {
+    throw new DomainError('PAYMENTS_HOLD', 'A payment on your account is under review. Email support@ripwildcard.com for help closing your account.', {
       owedCents: owed.toString(),
     });
   }
@@ -185,7 +187,7 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   const [u] = await tx.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
   const ripFirst = ripFirstCents(available, u?.unplayed ?? 0n, expect.cheapestRipCents);
   if (ripFirst > 0n) {
-    throw new DomainError('RIP_FIRST', `Your ${formatUsd(ripFirst)} in added funds is for rips. Use it, then delete your account.`, {
+    throw new DomainError('RIP_FIRST', `Your ${formatUsd(ripFirst)} in added funds is unused. Email support@ripwildcard.com to close without buying a pack.`, {
       ripFirstCents: ripFirst.toString(),
     });
   }

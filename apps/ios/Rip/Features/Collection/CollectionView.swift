@@ -211,7 +211,7 @@ struct CollectionItemSheet: View {
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
                     VStack(spacing: 10) {
-                        Text("Sell back: \(Rules.sellBackSchedule) Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth over \(Shipping.freeOver.formattedCompact), otherwise \(Rules.shippingFee.formatted).")
+                        Text("Sell back: \(Rules.sellBackSchedule) Shipping is \(Rules.shippingFee.formatted).")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -276,6 +276,17 @@ struct CollectionItemSheet: View {
             .sheetChrome("Your \(app.noun(for: pull.item.categoryId).one)", role: .info) { dismiss() }
             .sheet(isPresented: $showProof) { PullFairnessSheet(pull: pull) }
             .fullScreenCover(item: $bottleAR) { file in ARQuickLookView(url: file.url).ignoresSafeArea() }
+            .task(id: pull.buyback.nextChangeAt) {
+                guard let at = pull.buyback.nextChangeAt, Demo.freezeAt == nil else { return }
+                for delay in [max(0, at.timeIntervalSinceNow) + 1, 3, 3] {
+                    try? await Task.sleep(for: .seconds(delay))
+                    guard !Task.isCancelled, !selling else { return }
+                    if let fresh = try? await app.api.pull(id: pull.id), !Task.isCancelled, !selling, fresh.id == pull.id {
+                        pull = fresh
+                        if fresh.buyback.nextChangeAt != at { return }
+                    }
+                }
+            }
             .task { if Demo.sheet == "ship", Demo.once("ship-sheet") { try? await Task.sleep(for: .milliseconds(500)); shipping = true } }
             .sheet(isPresented: $shipping, onDismiss: { if pull.status == .shipRequested { dismiss() } }) {
                 ShipSheet(pull: pull) { res in

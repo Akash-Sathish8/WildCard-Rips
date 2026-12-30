@@ -94,7 +94,7 @@ export function runCategoryPluginContract(makePlugin: () => CategoryPlugin, fixt
       expect(validateBuybackPolicy(plugin.buybackPolicy)).toEqual([]);
       const t0 = new Date('2026-01-01T00:00:00Z');
       let prev = Number.POSITIVE_INFINITY;
-      for (const s of [0, 1, 60, 119, 120, 3600, 86_399, 86_400, 864_000, 31_536_000]) {
+      for (const s of [0, 1, 60, 119, 120, 3600, 86_399, 86_400, 86_519, 86_520, 864_000, 31_536_000]) {
         const { bps } = buybackOfferAt(plugin.buybackPolicy, 10_000n, t0, new Date(t0.getTime() + s * 1000));
         expect(bps).toBeLessThanOrEqual(prev);
         prev = bps;

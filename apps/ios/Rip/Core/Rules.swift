@@ -5,14 +5,13 @@ import Foundation
 enum Rules {
     /// The full-value window the Sell button's light band drains over (the server's 2 minutes).
     static let fullValueWindow: TimeInterval = 120
-    /// Shipping is free on items worth more than this.
-    static let freeShippingOver = Cents(10_000)
-    /// Otherwise, ground shipping from the balance.
+    static let fragranceShipping = "Fragrance ships by ground only within the contiguous US."
+    /// Every shipment is paid from the balance.
     static let shippingFee = Cents(999)
 
     /// The sell-back rate on the Sell button (the rip's panel and the collection): "Full value for
     /// 1:42 · then 90%", "90% of value for 23h 5m · then 80%", "80% of value". Of the value at pull
-    /// (the server's schedule: 100% for 2 minutes, 90% until 24 hours, then 80%).
+    /// (the server's schedule: 100% for 2 minutes, 90% for the next 24 hours, then 80%).
     static func sellOfferCaption(bps: Int, nextBps: Int?, remaining: TimeInterval?) -> String {
         let pct = Ratio.percent(bps: bps, decimals: 0)
         guard let remaining, let next = nextBps else { return "\(pct) of value" }
@@ -25,10 +24,7 @@ enum Rules {
     }
 
     /// The whole schedule in one line, for the explainers.
-    static let sellBackSchedule = "Full value for 2 minutes after the pull, 90% for 24 hours, then 80% of the value at pull."
+    static let sellBackSchedule = "Full pull value for 2 minutes, 90% for the next 24 hours, then 80%."
 
-    /// "Free shipping" or "$9.99 shipping" for an item of this value.
-    static func shippingLabel(value: Cents) -> String {
-        value > freeShippingOver ? "Free shipping" : "\(shippingFee.formatted) shipping"
-    }
+    static let shippingLabel = "\(shippingFee.formatted) shipping"
 }

@@ -14,7 +14,7 @@ describe('the ship email', () => {
     city: 'Chapel Hill', region: 'NC', postalCode: '27514',
   } as Parameters<typeof shipments.shipmentEmail>[0];
 
-  it('says what to buy, where it goes and how to add the tracking', () => {
+  it('says what to buy, where to get the address and how to add the tracking', () => {
     const url = 'https://www.lego.com/en-us/search?q=42210';
     expect(shipments.shipmentEmail(row, 'LEGO Nissan Skyline', 18_500n, { store: 'LEGO', itemNumber: '42210', url, spec: null }).split('\n')).toEqual([
       'Buy this item:',
@@ -23,11 +23,7 @@ describe('the ship email', () => {
       url,
       'Worth $185.00. The player paid $9.99 shipping.',
       '',
-      'Ship it to:',
-      'Pat Doe',
-      '100 E Franklin St',
-      'Apt 2',
-      'Chapel Hill, NC 27514',
+      'Check ops ship:list for shipment ship-1 and its address before buying.',
       '',
       'When it ships, add the tracking:',
       'ops ship:mark ship-1 <carrier> <tracking number>',

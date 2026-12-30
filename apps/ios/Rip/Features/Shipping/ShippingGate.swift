@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Shipping is open: free for bottles worth $100 or more, $9.99 from the balance otherwise,
-/// ground only. The team packs and posts each one and adds tracking (ops CLI).
+/// The team ships each item and adds tracking (ops CLI).
 enum Shipping {
     /// "Fragrance ships by ground only, so we can't ship to Hawaii. Try another address."
     static func blockedLine(_ reason: String?, region: String) -> String {
@@ -9,7 +8,6 @@ enum Shipping {
     }
 
     static let isOpen = true
-    static let freeOver = Rules.freeShippingOver
 }
 
 /// Ship one bottle: the address the first time (with who it goes to), then the fee and "Ship it".
@@ -112,9 +110,9 @@ struct ShipSheet: View {
                     .padding(16)
                     .surfaceCard()
 
-                    Text((quote.feeCents == .zero ? "" : "Paid from your balance. ")
-                         + "Free on \(app.noun.many) worth over \(Shipping.freeOver.formattedCompact)."
-                         + (quote.hazmat == true ? " Ground shipping." : ""))
+                    Text("Paid from your balance." + (quote.hazmat == true ? " Ground shipping only." : ""))
+                        .font(.ripFootnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
+                    Text("If no store can ship it, we’ll tell you and credit your balance with the shipping fee and full value at the pull.")
                         .font(.ripFootnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
 
                     if quote.blockedReason == .regionBlocked {

@@ -37,6 +37,15 @@ export function rememberCreator(search: string): void {
   }
 }
 
+export function forgetCreator(): void {
+  here = undefined;
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Storage off.
+  }
+}
+
 /** This address with the visitor's creator in it: another browser shares nothing else with this one. */
 export function withCreator(href: string): string {
   const name = creator();

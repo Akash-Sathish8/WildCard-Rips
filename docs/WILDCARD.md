@@ -108,7 +108,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
 
 ### Sell-back
 
-- Offer = value at the reveal × a rate that decays: **100% for 2 minutes, 90% until 24 hours, 80%
+- Offer = value at the reveal × a rate that decays: **100% for 2 minutes, 90% for the next 24 hours, 80%
   after** (`packages/core/src/buyback/policy.ts`, every category). Offers may only go down.
 - Proceeds go to the balance and count as played, so they can be withdrawn.
 

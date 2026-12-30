@@ -1,4 +1,5 @@
 /** Xbox-style and retro-style pads, two charging stations, a slim case. Outlines and places measured on the makers' photos; no picture is used, no lettering, no logos. */
+import { recolour } from './retro-fighters.mjs';
 import { CatmullRomCurve3, Euler, Quaternion, Vector3 } from 'three';
 import { blob, box, cut, cyl, FACE, ring, rounded, star, tube, turn } from '../kit.mjs';
 
@@ -387,6 +388,6 @@ const MODELS = {
   [A('1519265-03')]: standard(BLACK), [A('1519365-02r')]: standard(WHITE),
   [A('1522767-02')]: duo({ c: '383b40', hi: '4d5057', tray: '26282d', edge: '676b74', door: '43464d', wire: '43464d', lamp: 'ff9a2e' }), [A('1524375-01')]: duo({ c: 'eceef2', hi: 'dcdfe5', tray: 'cdd1d8', edge: 'f8f9fb', door: 'e8eaee', wire: 'dfe2e7', lamp: 'ffa030' }),
   [A('nscs0528-01')]: slim2(), [A('xbgp0166-01')]: standard(RED, { more: advantage(RED) }), [A('xbgp0440-01')]: symmetric(BLUE), [A('xbgp0522-01')]: standard(PURPLE, { more: (o) => [...comet(PURPLE)(o), ...advantage(PURPLE)()] }),
-  [G('sag0031637')]: saturn(), [G('sag013500')]: warden(), [G('sag035054')]: striker(), [G('sag0dutchess-bxshlf')]: duchess(), [G('sagxenon-zz-1b')]: xenon(),
+  [G('sag0031637')]: saturn(), [G('sag013500')]: warden(), [G('sag035054')]: striker(), [G('sag0dutchess-bxshlf')]: duchess(), [G('sagxenon-zz-1b')]: recolour(xenon(), { f0f1f4: '2f3137', dcdfe4: '26282d', e6e8ec: '26282d', f6f7f9: '3a3c43', c3c7ce: '5b5e67', c9ccd4: '43464e', d5d8df: '3a3c43', cfd3d9: '34363c', '7b7f86': '3a3c43', '6d7178': '26282d', '70747b': '34363c', '868a92': '4a4d55', a5a9b0: '5b5e67', '6d717b': '15161a' }),
 };
 export default Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, { ...m, parts: m.parts.map(lighter) }]));

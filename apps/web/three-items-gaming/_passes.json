@@ -288,6 +288,10 @@
   "title": "Kitsu"
  },
  {
+  "id": "g-miniaturemarket-lumsdo08",
+  "title": "Topic_"
+ },
+ {
   "id": "g-miniaturemarket-lvgaspseen01",
   "title": "Aspens: Standard Edition"
  },
@@ -620,12 +624,16 @@
   "title": "Brawler64 NSO Edition Wireless Controller for Switch Gray - Retro Fighters"
  },
  {
+  "id": "g-stoneagegamer-sag00-9c1dc091",
+  "title": "Tribute64 2.4GHz Wireless Controller for Nintendo 64 Orange - Retro-Bit"
+ },
+ {
   "id": "g-stoneagegamer-sag00312sg",
   "title": "6-Button Controller for Sega Genesis Black - Officially Licensed - Retro-Bit"
  },
  {
   "id": "g-stoneagegamer-sag0031470",
-  "title": "Sega Genesis Style 8-Button Arcade USB Pad Blue - Officially Licensed - Retro-Bit"
+  "title": "Sega Genesis Style 8-Button Arcade USB Pad Black - Officially Licensed - Retro-Bit"
  },
  {
   "id": "g-stoneagegamer-sag0031471",
@@ -640,16 +648,16 @@
   "title": "PGS Controller for TurboGrafx-16 and PC Engine - Old Skool"
  },
  {
-  "id": "g-stoneagegamer-sag0031637",
-  "title": "2.4ghz Wireless Control Pad for Sega Saturn - Officially Licensed"
- },
- {
   "id": "g-stoneagegamer-sag0031657-hb-i6",
   "title": "Retro Receiver for Sega Genesis - 8BitDo"
  },
  {
   "id": "g-stoneagegamer-sag0033116",
   "title": "Captain Controller for Nintendo 64 Gray - Hyperkin"
+ },
+ {
+  "id": "g-stoneagegamer-sag0033231-rf-d5",
+  "title": "HD Video Capture Card - Old Skool"
  },
  {
   "id": "g-stoneagegamer-sag0033244",
@@ -661,7 +669,7 @@
  },
  {
   "id": "g-stoneagegamer-sag0033775",
-  "title": "Legacy16 2.4GHz Wireless Controller Onyx Black - Retro-Bit"
+  "title": "Legacy16 2.4GHz Wireless Controller Classic Gray - Retro-Bit"
  },
  {
   "id": "g-stoneagegamer-sag00375usb",
@@ -674,6 +682,10 @@
  {
   "id": "g-stoneagegamer-sag00b64v2",
   "title": "Brawler64 Wired Controller v2.0 for Nintendo 64 Gray - Retro Fighters"
+ },
+ {
+  "id": "g-stoneagegamer-sag00b64wireless",
+  "title": "Brawler64 Wireless Edition for Nintendo 64 Gray - Retro Fighters"
  },
  {
   "id": "g-stoneagegamer-sag00scoutbt-ddd-1b",
@@ -712,6 +724,10 @@
   "title": "Xbox Series X Controller and Headset Hanger Neon Green - Retro Frog"
  },
  {
+  "id": "g-stoneagegamer-sag034281",
+  "title": "Defender 2.4GHz Wireless Controller for PlayStation, Switch and PC Blue - Retro Fighters"
+ },
+ {
   "id": "g-stoneagegamer-sag034466",
   "title": "Vertical Stand for PlayStation 2 Digital Blue - Retro Frog"
  },
@@ -732,16 +748,12 @@
   "title": "Virtual Boy Cartridge Stand Yellow - Humble Bazooka"
  },
  {
-  "id": "g-stoneagegamer-sag035054",
-  "title": "StrikerDC Wireless Controller for Sega Dreamcast - Retro Fighters"
- },
- {
   "id": "g-stoneagegamer-sag035959",
   "title": "Neo Geo CD Control Pad Stand Black - Retro Frog"
  },
  {
   "id": "g-stoneagegamer-sag0btlrgcpro",
-  "title": "BattlerGC Pro Wireless Controller for GameCube Indigo - Retro Fighters"
+  "title": "BattlerGC Pro Wireless Controller for GameCube Black - Retro Fighters"
  },
  {
   "id": "g-stoneagegamer-sag0colspacr",
@@ -777,7 +789,7 @@
  },
  {
   "id": "g-stoneagegamer-sag0wrmltgbc",
-  "title": "Worm Light Atomic Purple - Game Boy Color - Old Skool"
+  "title": "Worm Light Green - Game Boy Color - Old Skool"
  },
  {
   "id": "g-stoneagegamer-sag8bdkybfc-ii-2b",
@@ -864,12 +876,16 @@
   "title": "10-Game Storage Stand for Super NES (2 Pack) - Hyperkin"
  },
  {
+  "id": "g-stoneagegamer-sagssproctrl",
+  "title": "2.4GHz Wireless Pro Controller for Sega Saturn Black - Retro-Bit"
+ },
+ {
   "id": "g-stoneagegamer-sagwiimotenun-zz-1h",
-  "title": "Remote and Nunchuck for Wii White - Old Skool"
+  "title": "Remote and Nunchuck for Wii Black - Old Skool"
  },
  {
   "id": "g-stoneagegamer-sagxenon-zz-1b",
-  "title": "Xenon Wired Controller for Xbox Series X/S and Xbox One"
+  "title": "Xenon Wired Controller for Xbox Series X/S and Xbox One Black"
  },
  {
   "id": "g-stoneagegamer-sagxyabdscs-ee-2f",

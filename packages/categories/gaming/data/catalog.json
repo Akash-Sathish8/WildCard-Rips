@@ -961,6 +961,17 @@
    "costCents": 1599,
    "units": 1
   },
+  "g-miniaturemarket-lumsdo08": {
+   "brand": "Sit Down!",
+   "product": "Topic_",
+   "type": "Game",
+   "platform": "Tabletop",
+   "retailer": "miniaturemarket",
+   "retailerSku": "LUMSDO08",
+   "valueCents": 2000,
+   "costCents": 1999,
+   "units": 1
+  },
   "g-miniaturemarket-lvgaspseen01": {
    "brand": "Ludivore",
    "product": "Aspens: Standard Edition",
@@ -1874,6 +1885,17 @@
    "costCents": 4499,
    "units": 1
   },
+  "g-stoneagegamer-sag00-9c1dc091": {
+   "brand": "Retro-Bit",
+   "product": "Tribute64 2.4GHz Wireless Controller for Nintendo 64 Orange - Retro-Bit",
+   "type": "Controller",
+   "platform": "Nintendo 64",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG00-9C1DC091",
+   "valueCents": 4500,
+   "costCents": 4499,
+   "units": 1
+  },
   "g-stoneagegamer-sag00312sg": {
    "brand": "Retro-Bit",
    "product": "6-Button Controller for Sega Genesis Black - Officially Licensed - Retro-Bit",
@@ -1887,7 +1909,7 @@
   },
   "g-stoneagegamer-sag0031470": {
    "brand": "Retro-Bit",
-   "product": "Sega Genesis Style 8-Button Arcade USB Pad Blue - Officially Licensed - Retro-Bit",
+   "product": "Sega Genesis Style 8-Button Arcade USB Pad Black - Officially Licensed - Retro-Bit",
    "type": "Accessory",
    "platform": "PC, Mac",
    "retailer": "stoneagegamer",
@@ -1929,17 +1951,6 @@
    "costCents": 2999,
    "units": 1
   },
-  "g-stoneagegamer-sag0031637": {
-   "brand": "Retro-Bit",
-   "product": "2.4ghz Wireless Control Pad for Sega Saturn - Officially Licensed",
-   "type": "Controller",
-   "platform": "Sega Saturn",
-   "retailer": "stoneagegamer",
-   "retailerSku": "SAG0031637",
-   "valueCents": 3500,
-   "costCents": 3499,
-   "units": 1
-  },
   "g-stoneagegamer-sag0031657-hb-i6": {
    "brand": "8BitDo",
    "product": "Retro Receiver for Sega Genesis - 8BitDo",
@@ -1960,6 +1971,17 @@
    "retailerSku": "SAG0033116",
    "valueCents": 2300,
    "costCents": 2299,
+   "units": 1
+  },
+  "g-stoneagegamer-sag0033231-rf-d5": {
+   "brand": "Old Skool",
+   "product": "HD Video Capture Card - Old Skool",
+   "type": "Accessory",
+   "platform": "PC",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG0033231[RF-D5]",
+   "valueCents": 1800,
+   "costCents": 1799,
    "units": 1
   },
   "g-stoneagegamer-sag0033244": {
@@ -1986,7 +2008,7 @@
   },
   "g-stoneagegamer-sag0033775": {
    "brand": "Retro-Bit",
-   "product": "Legacy16 2.4GHz Wireless Controller Onyx Black - Retro-Bit",
+   "product": "Legacy16 2.4GHz Wireless Controller Classic Gray - Retro-Bit",
    "type": "Accessory",
    "platform": "SNES, Switch",
    "retailer": "stoneagegamer",
@@ -2026,6 +2048,17 @@
    "retailerSku": "SAG00B64V2",
    "valueCents": 3500,
    "costCents": 3499,
+   "units": 1
+  },
+  "g-stoneagegamer-sag00b64wireless": {
+   "brand": "Retro Fighters",
+   "product": "Brawler64 Wireless Edition for Nintendo 64 Gray - Retro Fighters",
+   "type": "Controller",
+   "platform": "Nintendo 64",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG00B64WIRELESS",
+   "valueCents": 5000,
+   "costCents": 4999,
    "units": 1
   },
   "g-stoneagegamer-sag00scoutbt-ddd-1b": {
@@ -2127,6 +2160,17 @@
    "costCents": 799,
    "units": 1
   },
+  "g-stoneagegamer-sag034281": {
+   "brand": "Retro Fighters",
+   "product": "Defender 2.4GHz Wireless Controller for PlayStation, Switch and PC Blue - Retro Fighters",
+   "type": "Controller",
+   "platform": "PlayStation 2",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG034281",
+   "valueCents": 5000,
+   "costCents": 4999,
+   "units": 1
+  },
   "g-stoneagegamer-sag034466": {
    "brand": "Retro Frog",
    "product": "Vertical Stand for PlayStation 2 Digital Blue - Retro Frog",
@@ -2182,17 +2226,6 @@
    "costCents": 699,
    "units": 1
   },
-  "g-stoneagegamer-sag035054": {
-   "brand": "Retro Fighters",
-   "product": "StrikerDC Wireless Controller for Sega Dreamcast - Retro Fighters",
-   "type": "Controller",
-   "platform": "Dreamcast",
-   "retailer": "stoneagegamer",
-   "retailerSku": "SAG035054",
-   "valueCents": 5000,
-   "costCents": 4999,
-   "units": 1
-  },
   "g-stoneagegamer-sag035959": {
    "brand": "Retro Frog",
    "product": "Neo Geo CD Control Pad Stand Black - Retro Frog",
@@ -2206,7 +2239,7 @@
   },
   "g-stoneagegamer-sag0btlrgcpro": {
    "brand": "Retro Fighters",
-   "product": "BattlerGC Pro Wireless Controller for GameCube Indigo - Retro Fighters",
+   "product": "BattlerGC Pro Wireless Controller for GameCube Black - Retro Fighters",
    "type": "Controller",
    "platform": "GameCube",
    "retailer": "stoneagegamer",
@@ -2305,7 +2338,7 @@
   },
   "g-stoneagegamer-sag0wrmltgbc": {
    "brand": "Old Skool",
-   "product": "Worm Light Atomic Purple - Game Boy Color - Old Skool",
+   "product": "Worm Light Green - Game Boy Color - Old Skool",
    "type": "Accessory",
    "platform": "Game Boy Color",
    "retailer": "stoneagegamer",
@@ -2545,9 +2578,20 @@
    "costCents": 2599,
    "units": 1
   },
+  "g-stoneagegamer-sagssproctrl": {
+   "brand": "Retro-Bit",
+   "product": "2.4GHz Wireless Pro Controller for Sega Saturn Black - Retro-Bit",
+   "type": "Controller",
+   "platform": "Sega Saturn",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGSSPROCTRL",
+   "valueCents": 5000,
+   "costCents": 4999,
+   "units": 1
+  },
   "g-stoneagegamer-sagwiimotenun-zz-1h": {
    "brand": "Old Skool",
-   "product": "Remote and Nunchuck for Wii White - Old Skool",
+   "product": "Remote and Nunchuck for Wii Black - Old Skool",
    "type": "Accessory",
    "platform": "Wii",
    "retailer": "stoneagegamer",
@@ -2558,7 +2602,7 @@
   },
   "g-stoneagegamer-sagxenon-zz-1b": {
    "brand": "Hyperkin",
-   "product": "Xenon Wired Controller for Xbox Series X/S and Xbox One",
+   "product": "Xenon Wired Controller for Xbox Series X/S and Xbox One Black",
    "type": "Controller",
    "platform": "Xbox Series X|S",
    "retailer": "stoneagegamer",
@@ -2807,15 +2851,18 @@
    "g-retrofighters-d6dreawrlsbk",
    "g-retrofighters-d6dreawrlswt",
    "g-steelseries-63433",
-   "g-stoneagegamer-sag035054",
+   "g-stoneagegamer-sag00b64wireless",
+   "g-stoneagegamer-sag034281",
    "g-stoneagegamer-sag0dutchess-bxshlf",
    "g-stoneagegamer-sagdefendbt",
+   "g-stoneagegamer-sagssproctrl",
    "g-stoneagegamer-sagxenon-zz-1b",
    "g-miniaturemarket-peg57821",
    "g-powera-nsgp0608-01",
    "g-powera-xbgp0522-01",
    "g-retrofighters-bladegcor",
    "g-stoneagegamer-rfb64btnso",
+   "g-stoneagegamer-sag00-9c1dc091",
    "g-stoneagegamer-sag8bdkypadfc-ii-2b",
    "g-miniaturemarket-wyr11501",
    "g-miniaturemarket-zoch601105129",
@@ -2835,7 +2882,6 @@
    "g-steelseries-5707119036719",
    "g-steelseries-5707119065559",
    "g-steelseries-5707119065573",
-   "g-stoneagegamer-sag0031637",
    "g-stoneagegamer-sag00b64v2",
    "g-miniaturemarket-asmpic01en",
    "g-powera-1524375-01",
@@ -2899,6 +2945,7 @@
    "g-miniaturemarket-ggs60061ml",
    "g-stoneagegamer-sag013500",
    "g-miniaturemarket-fggee",
+   "g-stoneagegamer-sag0033231-rf-d5",
    "g-stoneagegamer-sag034466",
    "g-stoneagegamer-sagrfrmorpvs-mm-4g",
    "g-ultrapro-074427157333",
@@ -3004,9 +3051,11 @@
    "g-retrofighters-d6dreawrlsbk",
    "g-retrofighters-d6dreawrlswt",
    "g-steelseries-63433",
-   "g-stoneagegamer-sag035054",
+   "g-stoneagegamer-sag00b64wireless",
+   "g-stoneagegamer-sag034281",
    "g-stoneagegamer-sag0dutchess-bxshlf",
    "g-stoneagegamer-sagdefendbt",
+   "g-stoneagegamer-sagssproctrl",
    "g-stoneagegamer-sagxenon-zz-1b",
    "g-miniaturemarket-pangulocore",
    "g-miniaturemarket-lkyfgcsm100-dlx",
@@ -3015,6 +3064,7 @@
    "g-powera-xbgp0522-01",
    "g-retrofighters-bladegcor",
    "g-stoneagegamer-rfb64btnso",
+   "g-stoneagegamer-sag00-9c1dc091",
    "g-stoneagegamer-sag8bdkypadfc-ii-2b",
    "g-miniaturemarket-wyr11501",
    "g-ultrapro-074427159306",
@@ -3042,7 +3092,6 @@
    "g-steelseries-5707119036719",
    "g-steelseries-5707119065559",
    "g-steelseries-5707119065573",
-   "g-stoneagegamer-sag0031637",
    "g-stoneagegamer-sag00b64v2",
    "g-miniaturemarket-asmpic01en",
    "g-powera-1524375-01",
@@ -3091,6 +3140,7 @@
    "g-stoneagegamer-sag0033602",
    "g-miniaturemarket-aeg7133",
    "g-miniaturemarket-cmntad001",
+   "g-miniaturemarket-lumsdo08",
    "g-miniaturemarket-rpsto0101",
    "g-powera-1515667-01",
    "g-powera-mqac0322-01",
@@ -3109,6 +3159,7 @@
    "g-stoneagegamer-sag013500",
    "g-miniaturemarket-fggee",
    "g-miniaturemarket-repcha01",
+   "g-stoneagegamer-sag0033231-rf-d5",
    "g-stoneagegamer-sag034466",
    "g-stoneagegamer-sagrfrmorpvs-mm-4g",
    "g-ultrapro-074427157333",

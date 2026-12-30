@@ -63,8 +63,9 @@ A `409 another ops command is running`: someone else's command hasn't finished. 
 
 ### 1.1 Switches, from the smallest to the biggest
 
-- One player: `ops user:hold <email> <reason>`, which stops their withdrawals, payouts, shipments and charges. Undo: `ops user:release <email>`.
-  Worse: `ops user:block <email> <reason>`, which also ends their sessions. Undo: `ops user:unblock <email>`.
+- One player: `ops user:hold <email> <reason>`, which stops their withdrawals, payouts, shipments and charges. Undo: `ops user:release <email> <code>`
+  (`ops user:identity <email>` shows the code; it lifts every reason at once: `docs/support.md`, "Lifting a hold"). It doesn't sign them out.
+  Worse: `ops user:block <email> <reason>`, which also ends their sessions. Undo: `ops user:unblock <email>`, which leaves the hold on: `user:release` lifts that.
 - One pack: `ops pack:pause <slug> <reason>`. Undo: `ops pack:activate <slug>` (re-solves its odds on today's prices first; refused, and left paused, if they can't reach the target).
 - One category: `ops flag:set category:<id> '*' off`. Undo: `ops flag:set category:<id> '*' clear`. If
   `flag:list` shows a `category:<id> US` row, `'*'` does nothing for US players: use `US off` / `US on`.
@@ -137,6 +138,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   texted yet this hour always goes. Info alerts are logged only, except `SHIPMENT_REQUESTED`,
   `WITHDRAWAL_SENT` and `WITHDRAWAL_ARRIVED`, which are emailed.
   Support mail (support@ripwildcard.com) lands in the same inbox: filter `[Wildcard` into its own label.
+  How each kind of case is handled: `docs/support.md`.
 - **Health:** `curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' https://api.ripwildcard.com/health/ready`
   (200 in about 0.2 s on 2026-12-19), and `curl -sI https://ripwildcard.com/ | head -1`.
 - **Live API logs:** Cloudflare → Workers → wildcard-api → Logs first (it has the container's output);
@@ -144,9 +146,27 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   Each minute logs a `[metrics]` line. `LOG_LEVEL` is `warn`, so failures show and routine lines don't.
   The Worker's own refusals never reach the API: an `[edge]` line per isolate per minute counts its 429s
   (by limit: email, catalog, general) and its `BUSY` 503s (reason `edge`). Add them up across isolates.
-- **Launch snapshot:** `ops launch` (`--json` for scripts; `--with-demo` to include demo accounts) — deposits today/pending/failed, first-time and repeat depositors, withdrawals waiting, open sold-out/stale wins, API errors/p95, and alerts today.
+- **Launch snapshot:** `ops launch` (`--json` for scripts; `--with-demo` to include demo and staff accounts) — deposits today/pending/failed, first-time and repeat depositors, withdrawals waiting, open sold-out/stale wins, API errors/p95, and alerts today.
   The oldest pending time is when checkout opened. `ops launch --pending-deposits` lists deposit IDs, times and amounts oldest first. Pending alone does not mean the provider took payment.
   The five-minute cron gets 202 on acceptance. `ops launch` shows when `tick` and `payouts` last finished, even after a restart. Individual steps can still fail. Check the logs and `JOBS_FAILING` alerts.
+  What each number means (days are UTC):
+  - Players only: demo accounts and staff (`ops user:role <email> admin`) are left out. A teammate who plays on an
+    ordinary account counts as a player. Pending deposits, waiting withdrawals and sold-out wins keep staff: someone has to act on them.
+  - Deposits count on the day they were credited, not the day checkout opened, before refunds and disputes.
+    Failed means declined or closed without credit.
+  - First-time today: their first credited deposit ever was today. Returning today: the first was earlier. Repeat: two or more ever.
+  - Sold-out wins leave out accounts with the `demo_account` flag, whatever their email, as the `SOLD_OUT_WIN` alert does.
+    "Won today" counts only the ones still open. Creators: all time, today in brackets; no link, no row.
+  - API and alert counts start at midnight or at the last restart.
+- **A period:** `ops stats <days>`: packs opened, sell-backs, deposits, withdrawals sent, payouts arrived, refunds and disputes,
+  sign-ups, first-time and repeat depositors, parcels, each on the day it happened, for the same players.
+  - A player whose first two deposits fall in the period is in both first-time and repeat.
+  - Withdrawals sent and payouts arrived keep one the bank sent back later: it was sent, and it arrived.
+    Payouts arrived is Whop's word; one paid by hand never shows. Delivered needs `ops ship:delivered <id>`.
+  - Refunds and disputes are one line, as taken back; a dispute won later isn't subtracted. Whop's dashboard has each kind.
+  - "House kept" is exact for all time only: a short period mixes sell-backs of older pulls.
+  - Not counted anywhere: visits before sign-up, and distinct players who shipped or withdrew.
+    Compare with Whop's totals before quoting a figure. Add a new count only for a decision these can't answer.
 - **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
   `ops stats 1`, `ops ship:list`.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
@@ -351,7 +371,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - **Whop balance too low** (the most likely one; `PAYOUTS_SHORT_OF_FUNDS`, once per shortfall, then daily):
   add money to Whop's balance. Payouts retry every tick by themselves, oldest first; players see
   "Payout in progress" meanwhile. Card money takes about 2 days to settle at Whop.
-- **Account on hold:** `ops user:release <email>`, or `ops wd:reject <id> <reason>` (the money goes back to
+- **Account on hold:** `ops user:identity <email>` lists why; once each is settled, `ops user:release <email> <code>`, or `ops wd:reject <id> <reason>` (the money goes back to
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.
 - **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in
@@ -470,7 +490,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   and answer the player; their balance stays theirs.
 - `KYC_ACTION_REQUIRED`: Whop needs more from the player. Find the verification (its id is in the alert) in
   Whop's dashboard, tell the player what's missing, then `ops user:kyc-sync <email>` once they've sent it.
-- `ops user:kyc <email> verified` overrides Whop. Only after you've seen the ID yourself (`ops user:identity <email>`).
+- `ops user:kyc <email> verified` overrides Whop. Only after you've seen the ID yourself (`ops user:identity <email>`), never by email.
 
 ### 5.5 Reported players, crashes
 - `USER_REPORTED`: `ops reports`, then `ops user:rename`, `ops user:clear-username` or `ops user:block`.
@@ -582,8 +602,8 @@ The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main
 **Who is paged:** the alert inbox and the texts go to Akash's phone; UptimeRobot emails and pushes to its
 app. Decide before T0 who else watches the inbox, and who may run the switches in section 1.
 
-**T+3 days:** count the strangers who deposited, deposited twice, shipped and withdrew. `ops stats 3` gives
-totals only (not distinct or repeat depositors): count those in Neon's SQL editor. Write the numbers down.
+**T+3 days:** count the strangers who deposited, deposited twice, shipped and withdrew. `ops stats 3` gives first-time
+and repeat depositors, and how many parcels and withdrawals (not how many people). Write the numbers down.
 
 ---
 

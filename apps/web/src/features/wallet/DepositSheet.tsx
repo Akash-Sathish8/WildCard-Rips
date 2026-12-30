@@ -39,6 +39,8 @@ export interface DepositSheetProps {
   onPaid?: (balance: Cents) => void;
   /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and rip". */
   resumeTo?: string;
+  /** "Pay and rip": the offer it was tapped at (offerOf). Only that opens by itself once it's paid. */
+  offer?: string;
   /** The pack in view: the suggested amounts are what it takes to open it (depositAmounts.ts). */
   forPack?: { name: string; priceCents: string };
   /** What the balance is short of, for something other than a pack (shipping): the smallest amount that covers it is picked. */
@@ -142,6 +144,7 @@ function DepositBody({
   breakdown,
   onPaid,
   resumeTo,
+  offer,
   forPack,
   short,
   title = 'Add funds',
@@ -277,11 +280,13 @@ function DepositBody({
         case 'pending': {
           // Nothing to pay any more (an earlier try paid it): wait for the credit.
           if (!res.checkoutId && !res.checkoutUrl) return await waitForCredit(res.deposit.id);
+          // Closed meanwhile (or someone else's page now): nobody is here to pay it.
+          if (!alive.current) return;
           // Paying ends on /wallet/return (a full page load), which resumes from here.
-          savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
+          savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet', userId });
           // "Pay and rip" (a fixed amount) only: the pack page may open the box once /wallet/return
           // sees this deposit credited. Plain Add funds just goes back to the page.
-          if (resumeTo && fixedAmount !== undefined) saveResumeToken(res.deposit.id, resumeTo);
+          if (resumeTo && offer && userId) saveResumeToken(res.deposit.id, resumeTo, userId, offer);
           if (!res.checkoutId) {
             window.location.assign(res.checkoutUrl!);
             return;
@@ -318,8 +323,8 @@ function DepositBody({
       throw new Error(FAILED);
     }
     // A bank step may leave for a page that ends on /wallet/return, which resumes from here.
-    savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
-    if (resumeTo && fixedAmount !== undefined) saveResumeToken(res.deposit.id, resumeTo);
+    savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet', userId });
+    if (resumeTo && offer && userId) saveResumeToken(res.deposit.id, resumeTo, userId, offer);
     return res.deposit.id;
   };
 

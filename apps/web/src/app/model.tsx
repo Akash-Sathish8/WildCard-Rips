@@ -3,7 +3,7 @@
  * apps/ios/Rip/App/AppModel.swift. The session itself is an httpOnly cookie, so "signed in"
  * is whatever GET /me says.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
@@ -28,7 +28,13 @@ export interface AppModel {
   fairness: FairnessState | null;
   /** Bumped after anything that changes holdings, so lists refetch. */
   holdingsVersion: number;
-  refresh(): Promise<void>;
+  /** Ask who is signed in and what they have. `refused`: what to say if it's someone else now. */
+  refresh(refused?: string): Promise<void>;
+  /** Goes up when another account takes this page over (signed in in another tab): every screen starts again. */
+  takeovers: number;
+  /** Said once, after that. */
+  takeoverNotice: string | null;
+  dismissTakeover(): void;
   retryLaunch(): Promise<void>;
   didSignIn(user: User): Promise<void>;
   updateUser(user: User): void;
@@ -66,6 +72,8 @@ export function useApp(): AppModel {
 /** The catalog's queries: the same for every viewer, so they're asked again on a change, never dropped. */
 const CATALOG_QUERIES = ['packs', 'pack', 'categories'];
 
+const TAKEN_OVER = 'Another account is signed in now. Sign back in to carry on.';
+
 const phaseFor = (user: User | null): Phase => (!user ? 'signedOut' : user.onboardedAt ? 'signedIn' : 'onboarding');
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -88,10 +96,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // whoever is here now. Not at launch, and not on the repeated 401s of a visitor's refresh.
   const viewer = user?.id ?? null;
   const lastViewer = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
+  // Whose screens these are: kept through a session that ends, until they sign out themselves.
+  const owner = useRef<string | null>(null);
+  const refused = useRef<string | null>(null);
+  const [takeovers, setTakeovers] = useState(0);
+  const [takeoverNotice, setTakeoverNotice] = useState<string | null>(null);
+  // Before paint, so a tap never lands on one account's screen as another.
+  useLayoutEffect(() => {
     if (phase === 'launching') return;
     const before = lastViewer.current;
     lastViewer.current = viewer;
+    if (viewer !== null) {
+      // Nothing one player opened, typed or paid for carries on as someone else.
+      if (owner.current !== null && owner.current !== viewer) {
+        setTakeovers((n) => n + 1);
+        if (before || refused.current) setTakeoverNotice(refused.current ?? TAKEN_OVER);
+        refused.current = null;
+      }
+      owner.current = viewer;
+    }
     if (before === undefined || before === viewer) return;
     // Anything personal (collection, wallet, pulls) belonged to whoever was here before.
     // Not the want list just asked for by whoever is here now: its key says whose it is.
@@ -134,12 +157,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [qc],
   );
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (why?: string) => {
+    if (why) refused.current = why;
     try {
-      applyMe(await api.me());
+      const me = await api.me();
+      if (me.user.id === userRef.current?.id) refused.current = null;
+      applyMe(me);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) clearSession();
       else setPhase((p) => (p === 'launching' ? 'unreachable' : p));
+      if (why) refused.current = null;
     }
   }, [clearSession, applyMe]);
 
@@ -194,16 +221,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Signed in (again, or after a reload): carry on watching a deposit this device paid and hasn't
-  // seen credited. Signed out: stop, and say nothing about another account's deposit.
+  // seen credited. Signed out, or someone else: stop, and say nothing about another account's deposit.
   const userId = user?.id ?? null;
   useEffect(() => {
-    if (!userId) {
-      depositWatch.current?.abort();
-      setInFlight(null);
-      return;
-    }
-    const saved = readDepositInFlight(userId);
-    if (saved) watch(saved.depositId, saved.since, true);
+    const saved = userId ? readDepositInFlight(userId) : null;
+    if (saved) return watch(saved.depositId, saved.since, true);
+    depositWatch.current?.abort();
+    setInFlight(null);
   }, [userId, watch]);
 
   // Nothing heard for IN_FLIGHT_MS: Add funds offers paying again (the server's own check has
@@ -220,6 +244,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [inFlight, userId]);
 
+  // An answer that comes after someone else signed in is about the last one's money, not theirs.
+  const setBalance = useCallback((b: Cents) => {
+    if ((userRef.current?.id ?? null) === userId) setBalanceState(b);
+  }, [userId]);
+
   const model = useMemo<AppModel>(
     () => ({
       phase,
@@ -228,6 +257,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       fairness,
       holdingsVersion,
       refresh,
+      takeovers,
+      takeoverNotice,
+      dismissTakeover: () => setTakeoverNotice(null),
       async retryLaunch() {
         setPhase('launching');
         await refresh();
@@ -256,17 +288,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       async signOut(opts) {
         const ok = await confirmSignOut(() => api.logout(), (ms) => new Promise((r) => setTimeout(r, ms)));
+        // Signed out on purpose: whoever is next starts from where the page is.
+        if (ok && !opts?.anyway) owner.current = null;
         if (ok || opts?.anyway) clearSession();
         return ok;
       },
       async deleteAccount(expected) {
         await api.deleteAccount(expected);
         forgetCreator();
+        owner.current = null;
         clearSession();
       },
-      setBalance: setBalanceState,
+      setBalance,
       applyBalance(b) {
-        setBalanceState(b);
+        setBalance(b);
         setHoldingsVersion((v) => v + 1);
       },
       holdingsChanged: () => setHoldingsVersion((v) => v + 1),
@@ -288,7 +323,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       depositInFlight: inFlight?.id ?? null,
     }),
-    [phase, user, balance, fairness, holdingsVersion, refresh, clearSession, applyMe, inFlight?.id, watch],
+    [phase, user, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, clearSession, applyMe, inFlight?.id, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

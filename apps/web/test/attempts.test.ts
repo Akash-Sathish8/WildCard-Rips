@@ -27,8 +27,10 @@ describe('a request whose answer never came', () => {
     expect(readAttempt('a', 'u1', 1_000 + 25 * 3_600_000)).toBeNull();
     settleAttempt('a');
     expect(readAttempt('a', 'u1', 2_000)).toBeNull();
-    store.set('attempt.a', '{nope');
-    expect(readAttempt('a', 'u1', 2_000)).toBeNull();
+    for (const broken of ['{nope', JSON.stringify({ ...attempt, request: null })]) {
+      store.set('attempt.a', broken);
+      expect(readAttempt('a', 'u1', 2_000), broken).toBeNull();
+    }
   });
 });
 

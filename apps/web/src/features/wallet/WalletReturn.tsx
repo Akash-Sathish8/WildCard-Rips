@@ -19,7 +19,7 @@ type Phase = { kind: 'checking' } | { kind: 'declined' } | { kind: 'waiting' };
 export default function WalletReturn() {
   const app = useApp();
   const navigate = useNavigate();
-  const [pending] = useState(readPendingDeposit);
+  const [pending] = useState(() => readPendingDeposit(app.user?.id));
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
   const started = useRef(false);
   const appRef = useRef(app);

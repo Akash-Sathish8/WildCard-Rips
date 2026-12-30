@@ -199,7 +199,7 @@ test.describe('signed in as someone else in another tab', () => {
     await form.getByRole('button', { name: 'Withdraw $50.00' }).click();
     expect((await refused).status()).toBe(409);
     await expect(form).toHaveCount(0);
-    const said = page.getByRole('alertdialog', { name: 'Withdraw' });
+    const said = page.getByRole('alertdialog', { name: 'Account changed' });
     await expect(said).toContainText('Another account is signed in now. Sign back in and check your withdrawals.');
     await said.getByRole('button', { name: 'OK' }).click();
     expect([made(a), made(b)]).toEqual(['', '']);
@@ -232,7 +232,7 @@ test.describe('signed in as someone else in another tab', () => {
 
       await signIn(context, b);
       await form.getByRole('button', { name: 'Withdraw $20.00' }).click();
-      const said = page.getByRole('alertdialog', { name: 'Withdraw' });
+      const said = page.getByRole('alertdialog', { name: 'Account changed' });
       await expect(said).toContainText('Another account is signed in now.');
       await expect(form).toHaveCount(0);
       await said.getByRole('button', { name: 'OK' }).click();

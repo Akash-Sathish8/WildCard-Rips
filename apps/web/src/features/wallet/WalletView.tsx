@@ -54,20 +54,7 @@ const ICONS: Record<string, Icon> = {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
-/** One page per account: signed in as someone else (another tab), nothing of the last one's stays, open sheets included. */
 export default function WalletView() {
-  const { user } = useApp();
-  // Said over the new page: the one that asked is gone.
-  const [changed, setChanged] = useState<string | null>(null);
-  return (
-    <>
-      <WalletPage key={user?.id ?? ''} onAccountChanged={setChanged} />
-      <Alert title="Withdraw" message={changed} onDismiss={() => setChanged(null)} />
-    </>
-  );
-}
-
-function WalletPage({ onAccountChanged }: { onAccountChanged: (message: string) => void }) {
   const app = useApp();
   // Adding funds goes through the gate, like the header pill: an account that still owes its
   // state + 18+ step does that first, not "Finish sign-up first." with no way to.
@@ -392,7 +379,6 @@ function WalletPage({ onAccountChanged }: { onAccountChanged: (message: string) 
             options={payoutOptions}
             payoutMode={wallet.payoutMode}
             signInFirst={signInFirst}
-            onAccountChanged={onAccountChanged}
           />
         </>
       )}

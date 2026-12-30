@@ -11,6 +11,8 @@ import {
   resumeAllowed,
   retryPath,
   saveDepositInFlight,
+  readPendingDeposit,
+  savePendingDeposit,
   saveResumeToken,
 } from '../src/features/wallet/pendingDeposit';
 
@@ -62,20 +64,35 @@ describe('Pay and rip across the hosted checkout', () => {
     delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
   });
 
+  const mine = { userId: 'u1', offer: '2500 odds offer' };
+
   it('a bare ?resume=open link never opens a box', () => {
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
   });
 
-  it('opens only after this tab paid and the deposit was credited, for that pack', () => {
-    saveResumeToken('dep-1', '/packs/ace-reserve?resume=open');
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+  it('opens only after this tab paid and the deposit was credited, for that pack and that player', () => {
+    saveResumeToken('dep-1', '/packs/ace-reserve?resume=open', mine.userId, mine.offer);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
     markResumeCredited('dep-other');
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
     markResumeCredited('dep-1');
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(true);
-    expect(resumeAllowed('/packs/other-pack')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toEqual(mine);
+    expect(resumeAllowed('/packs/other-pack', 'u1')).toBeNull();
+    expect(resumeAllowed('/packs/ace-reserve', 'u2')).toBeNull();
+    expect(resumeAllowed('/packs/ace-reserve', undefined)).toBeNull();
     clearResumeToken();
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
+  });
+
+  it('one kept before it said whose it is opens nothing', () => {
+    store.set('wallet.resumeOpen', JSON.stringify({ depositId: 'dep-1', path: '/packs/ace-reserve', credited: true }));
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
+  });
+
+  it('back from the checkout as someone else: no payment to come back from', () => {
+    savePendingDeposit({ depositId: 'dep-1', resumeTo: '/wallet', userId: 'u1' });
+    expect(readPendingDeposit('u2')).toBeNull();
+    expect(readPendingDeposit('u1')).toEqual({ depositId: 'dep-1', resumeTo: '/wallet' });
   });
 });
 

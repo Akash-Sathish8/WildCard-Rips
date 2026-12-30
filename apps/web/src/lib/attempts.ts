@@ -42,7 +42,7 @@ const names = (what: What): readonly string[] => (typeof what === 'string' ? [wh
 function kept<T>(name: string, now = Date.now()): Attempt<T> | null {
   try {
     const a = JSON.parse(sessionStorage.getItem(at(name)) ?? 'null') as Partial<Attempt<T>> | null;
-    if (!a || typeof a.key !== 'string' || typeof a.userId !== 'string' || typeof a.since !== 'number' || a.request === undefined || now - a.since > KEEP_MS) return null;
+    if (!a || typeof a.key !== 'string' || typeof a.userId !== 'string' || typeof a.since !== 'number' || a.request == null || now - a.since > KEEP_MS) return null;
     return a as Attempt<T>;
   } catch {
     return null;

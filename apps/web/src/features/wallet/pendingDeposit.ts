@@ -6,6 +6,8 @@ export interface PendingDeposit {
   depositId: string;
   /** Where to land once it's credited, e.g. the pack page to resume "Pay and rip". */
   resumeTo: string;
+  /** Whose: someone else signed in here since has no payment to come back from. */
+  userId?: string;
 }
 
 const KEY = 'wallet.pendingDeposit';
@@ -18,12 +20,13 @@ export function savePendingDeposit(p: PendingDeposit): void {
   }
 }
 
-export function readPendingDeposit(): PendingDeposit | null {
+export function readPendingDeposit(userId?: string): PendingDeposit | null {
   try {
     const raw = sessionStorage.getItem(KEY);
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<PendingDeposit>;
     if (typeof p.depositId !== 'string' || !p.depositId) return null;
+    if (p.userId && userId && p.userId !== userId) return null;
     // Only same-app paths: never an absolute URL someone could plant.
     const resumeTo = typeof p.resumeTo === 'string' && p.resumeTo.startsWith('/') && !p.resumeTo.startsWith('//') ? p.resumeTo : '/wallet';
     return { depositId: p.depositId, resumeTo };
@@ -59,6 +62,9 @@ interface ResumeToken {
   /** The pack page's path, e.g. /packs/ace-reserve. */
   path: string;
   credited: boolean;
+  /** Who tapped Pay and rip, and the offer they saw (offerOf): it opens for nobody else, and at nothing else. */
+  userId: string;
+  offer: string;
 }
 
 const RESUME_KEY = 'wallet.resumeOpen';
@@ -70,8 +76,9 @@ function readResumeToken(): ResumeToken | null {
     const raw = sessionStorage.getItem(RESUME_KEY);
     if (!raw) return null;
     const t = JSON.parse(raw) as Partial<ResumeToken>;
-    if (typeof t.depositId !== 'string' || typeof t.path !== 'string') return null;
-    return { depositId: t.depositId, path: t.path, credited: t.credited === true };
+    // From before it said whose and what: Rip pack is a tap.
+    if (typeof t.depositId !== 'string' || typeof t.path !== 'string' || typeof t.userId !== 'string' || typeof t.offer !== 'string') return null;
+    return { depositId: t.depositId, path: t.path, credited: t.credited === true, userId: t.userId, offer: t.offer };
   } catch {
     return null;
   }
@@ -86,8 +93,8 @@ function writeResumeToken(t: ResumeToken): void {
 }
 
 /** DepositSheet, just before it hands the tab to the hosted checkout for "Pay and rip". */
-export function saveResumeToken(depositId: string, resumeTo: string): void {
-  writeResumeToken({ depositId, path: pathOf(resumeTo), credited: false });
+export function saveResumeToken(depositId: string, resumeTo: string, userId: string, offer: string): void {
+  writeResumeToken({ depositId, path: pathOf(resumeTo), credited: false, userId, offer });
 }
 
 /** /wallet/return, once that deposit has succeeded. */
@@ -96,10 +103,10 @@ export function markResumeCredited(depositId: string): void {
   if (t?.depositId === depositId) writeResumeToken({ ...t, credited: true });
 }
 
-/** The pack page: may `?resume=open` open the box at this path without a tap? Doesn't consume it. */
-export function resumeAllowed(path: string): boolean {
+/** The pack page: the Pay and rip that `?resume=open` may carry on at this path without a tap, if it's this player's. Doesn't consume it. */
+export function resumeAllowed(path: string, userId: string | undefined): { userId: string; offer: string } | null {
   const t = readResumeToken();
-  return t !== null && t.credited && t.path === pathOf(path);
+  return t && t.credited && t.path === pathOf(path) && t.userId === userId ? { userId: t.userId, offer: t.offer } : null;
 }
 
 export function clearResumeToken(): void {

@@ -433,9 +433,9 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
   `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
 - The evening store check (`docs/stock-check.md`) is what knows an item is sold out; it no longer
-  takes it out of its packs. `store_check_stale` means it hasn't run, or couldn't read a store it names, for two evenings;
-  `store_check_stale_products` names individual products unread for 3+ days. Run the check on the Mac
-  or inspect its run log (`docs/stock-check.md`).
+  takes it out of its packs. `store_check_stale` names stores missing last evening's check.
+  `store_check_stale_products` names individual products unread for 3+ days. See `ops launch`
+  for the last stock date per store and `docs/stock-check.md` for recovery.
 
 ### 5.3 Sign-in
 - **Codes not arriving** (`EMAIL_UNAVAILABLE`, players see "We couldn't send the email just now"): almost
@@ -523,8 +523,8 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 - [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).
 - [ ] An alert text reaches the phone: `pnpm exec wrangler secret list` in `apps/api/deploy` shows
   `ALERT_SMS_EMAIL` is set; send a short email to that address from the alert inbox and see it arrive.
-- [ ] The evening store check (`ops reprice` at 18:05) skips itself while deploys are frozen (below); its log
-  says `skipped:`.
+- [ ] Confirm a backup operator can wake the stock Mac and see alerts. The 18:05 store check
+  runs during deploy freezes. Verify each store's date in `ops launch`.
 - [x] An outside uptime check (H4, 2026-12-20): UptimeRobot (free, ripswildcard@gmail.com) on
   `https://api.ripwildcard.com/health/ready` every 5 minutes, alerting by email and the UptimeRobot app
   (SMS off: the free plan has 25 credits). Drilled with a monitor on a 404 path: the alert email arrived.

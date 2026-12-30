@@ -333,7 +333,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   errors are reported to the API** (D13). *Done when* a player's screenshot of an error can be traced
   to the log line.
 - [x] **O5 (P0) Deploy freeze from 2h before the post to 4h after** (D13). *(`tools/deploy/freeze.sh <hours>|off|status`;
-  `api.sh`/`web.sh` refuse while it lasts unless `FREEZE_OVERRIDE=1`; the evening store check skips. Runbook section 7.)*
+  `api.sh`/`web.sh` refuse while it lasts unless `FREEZE_OVERRIDE=1`. The store check runs as usual. Runbook section 7.)*
 - [x] **O6 (P1) A launch dashboard** *(2026-12-27: `ops launch [--with-demo] [--json]` in `apps/api/src/ops/launch.ts` and `apps/api/src/ops/commands.ts`, wired to live `RequestMetrics` UTC-day rollup + `AlertHistory` in `apps/api/src/server.ts` and `apps/api/src/ops/run.ts`: reports deposits today/pending/failed/all-time, first-time and returning depositors today plus all-time unique and repeat (2+) depositors, withdrawals waiting with funds/hold breakdown and oldest age, open sold-out/stale/unverified wins via shared `findSoldOutWins`, API 5xx/429/4xx and p50/p95/p99, and alerts today; tested in `apps/api/test/launch-ops.test.ts`.)*: deposits, first-time depositors, withdrawals waiting, 5xx, p95,
   alerts today. Also the memo's two kill numbers (strangers who deposited; strangers who deposited
   twice), counted daily.

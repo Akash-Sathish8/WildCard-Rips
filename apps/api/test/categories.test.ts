@@ -210,7 +210,7 @@ describe('where ops buy a won item', () => {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
         expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
-        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|ultrapro|miniaturemarket|microcenter|antonline|asmodee)\.com\//);
+        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.|shop\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|powera|stoneagegamer|gloriousgaming|8bitdo|keychron|steelseries|ultrapro|miniaturemarket|microcenter|antonline|asmodee)\.com\//);
         seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
       }
     }
@@ -223,6 +223,12 @@ describe('where ops buy a won item', () => {
     expect(STORES.ekster!.url('ekster-wallet:41568912441407')).toBe('https://www.ekster.com/products/ekster-wallet?variant=41568912441407');
     expect(STORES.antonline!.url('Sony/Accessories/Gaming_Accessories/Gaming_Controllers/1534258')).toBe('https://www.antonline.com/Sony/Accessories/Gaming_Accessories/Gaming_Controllers/1534258');
     expect(STORES.antonline!.url('PlayStation 5')).toBe('https://www.antonline.com/PlayStation_5');
+    expect(STORES.razer!.url('RZ01-04000100-R3U1')).toBe('https://www.razer.com/search/RZ01-04000100-R3U1');
+    expect(STORES.stoneagegamer!.url('SAG00GBA4STAND[3D-C4]')).toBe('https://stoneagegamer.com/search.php?search_query=SAG00GBA4STAND%5B3D-C4%5D');
+    expect(STORES['8bitdo']!.url('80GL02')).toBe('https://shop.8bitdo.com/search?q=80GL02');
+    expect(STORES.powera!.url('p/nintendo/nintendo-accessories/nintendo-switch-joy-con-comfort-grip-red-1501856-01/')).toBe('https://www.powera.com/p/nintendo/nintendo-accessories/nintendo-switch-joy-con-comfort-grip-red-1501856-01/');
+    expect(STORES.glorious!.url('/products/model-o-eternal')).toBe('https://www.gloriousgaming.com/products/model-o-eternal');
+    expect(STORES.steelseries!.url('gaming-mice/rival-3')).toBe('https://steelseries.com/gaming-mice/rival-3');
   });
 
   it('a club says which one to order; a LEGO set does not repeat its number; an unknown store still gives the number', () => {

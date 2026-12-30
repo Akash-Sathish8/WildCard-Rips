@@ -8,6 +8,7 @@ import type { BuyFrom, ShippableItem } from '@rip/core';
 import { fragranceNetLink } from './catalog';
 
 const q = encodeURIComponent;
+const pathOf = (path: string) => path.replace(/^\/+/, '').split('/').map(q).join('/');
 
 /** Apple's "item number" is its product page; these moved. */
 const APPLE_PAGES: Record<string, string> = { 'vision-pro': 'apple-vision-pro', 'watch-ultra': 'watch' };
@@ -41,6 +42,14 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   logitech: { name: 'Logitech G', url: (sku) => `https://www.logitechg.com/en-us/search.html?q=${q(sku)}` },
   funko: { name: 'Funko', url: (sku) => `https://funko.com/search?q=${q(sku)}` },
   razer: { name: 'Razer', url: (sku) => `https://www.razer.com/search/${q(sku)}` },
+  // Maker stores whose own search finds the exact item by its SKU.
+  stoneagegamer: { name: 'Stone Age Gamer', url: (sku) => `https://stoneagegamer.com/search.php?search_query=${q(sku)}` },
+  '8bitdo': { name: '8BitDo', url: (sku) => `https://shop.8bitdo.com/search?q=${q(sku)}` },
+  // Maker stores whose search does not find an item by SKU: the item number is the product page's path.
+  powera: { name: 'PowerA', url: (path) => `https://www.powera.com/${pathOf(path)}` },
+  glorious: { name: 'Glorious', url: (path) => `https://www.gloriousgaming.com/${pathOf(path)}` },
+  keychron: { name: 'Keychron', url: (path) => `https://www.keychron.com/${pathOf(path)}` },
+  steelseries: { name: 'SteelSeries', url: (path) => `https://steelseries.com/${pathOf(path)}` },
   ultrapro: { name: 'Ultra PRO', url: (sku) => `https://ultrapro.com/search?q=${q(sku)}` },
   // Miniature Market's own search form (its search answered only a maintenance page on 2026-12-30).
   miniaturemarket: { name: 'Miniature Market', url: (sku) => `https://www.miniaturemarket.com/search?search=${q(sku)}` },

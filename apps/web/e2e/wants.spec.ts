@@ -108,10 +108,14 @@ test('a save the server refused is undone and says so; quick taps land in order'
     }
     await r.continue();
   });
+  let saved = 0;
+  page.on('response', (r) => void (mine(new URL(r.url())) && r.request().method() === 'PUT' && saved++));
   await pool(page).getByRole('button', { name: 'Add to want list' }).click();
   await pool(page).getByRole('button', { name: 'Remove from want list' }).click();
   await pool(page).getByRole('button', { name: 'Add to want list' }).click();
-  await expect.poll(async () => (await onAccount(user)).map(titleOf)).toHaveLength(1);
+  // All three: the account already holds one after the first, and a reload would drop the last.
+  await expect.poll(() => saved).toBe(3);
+  expect((await onAccount(user)).map(titleOf)).toHaveLength(1);
   await page.reload();
   await expect(pool(page).getByRole('button', { name: 'Want list (1)' })).toBeVisible();
 });

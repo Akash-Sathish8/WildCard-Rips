@@ -194,7 +194,7 @@ const answerWhop = (async (url: string, init: RequestInit) => {
       if (sm && sm.delivery_type !== 'bank_deposit') return err(400, 'bad_request', 'Recipient payout methods must use a supported bank deposit method.');
       const id = `potk_r${randomBytes(4).toString('hex')}`;
       whop.methods.set(id, { account: OURS, supported: body.supported_payout_method_id, recipient: true });
-      return json({ id, institution_name: 'Wells Fargo', account_reference: '****4321' });
+      return json({ id, institution_name: 'Example Bank', account_reference: '****4321' });
     }
     if (!whop.balances.has(body.account_id) || body.account_id === OURS) return err(403, 'forbidden', 'Not your account');
     if (!sm || body.destination_currency !== 'usd' || typeof body.is_default !== 'boolean') return err(400, 'bad_request', 'Invalid payout method');
@@ -203,7 +203,7 @@ const answerWhop = (async (url: string, init: RequestInit) => {
       if (!/^public-production-/.test(body.plaid_public_token) || body.plaid_public_token === 'public-production-expired') return err(400, 'bad_request', 'Invalid Plaid token');
       const id = `potk_p${randomBytes(4).toString('hex')}`;
       whop.methods.set(id, { account: body.account_id, supported: sm.id, recipient: false });
-      return json({ id, institution_name: 'Chase', account_reference: '****1234' });
+      return json({ id, institution_name: 'Second Bank', account_reference: '****1234' });
     }
     // Field values, checked against the field's own pattern as Whop does.
     for (const f of sm.id === 'podst_venmo' ? VENMO_FIELDS : []) {
@@ -481,12 +481,12 @@ describe('Withdrawals to a bank linked with Plaid', () => {
 
   it('links a bank with Plaid and pays it from the sub-account: our balance → the sub-account → the bank, the fee on the player', async () => {
     const { token, sub } = await verifiedPlayer();
-    expect(await linkPlaid(token, sub)).toEqual({ account: { label: 'Chase ••1234', kind: 'bank' } });
+    expect(await linkPlaid(token, sub)).toEqual({ account: { label: 'Second Bank ••1234', kind: 'bank' } });
     // Saved on the sub-account under Whop's standard bank transfer: never the wire, never instant.
     const user = await rowOfUser(token);
-    expect(user).toMatchObject({ payoutOwnKind: 'bank', payoutOwnLabel: 'Chase ••1234', payoutOwnSupportedId: 'podst_std', payoutProviderAccountId: null });
+    expect(user).toMatchObject({ payoutOwnKind: 'bank', payoutOwnLabel: 'Second Bank ••1234', payoutOwnSupportedId: 'podst_std', payoutProviderAccountId: null });
     expect(whop.methods.get(user.payoutOwnMethodId!)).toEqual({ account: sub, supported: 'podst_std', recipient: false });
-    expect((await wallet(token)).payoutAccount).toEqual({ label: 'Chase ••1234', kind: 'bank' });
+    expect((await wallet(token)).payoutAccount).toEqual({ label: 'Second Bank ••1234', kind: 'bank' });
 
     const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=2000', headers: auth(token) });
     expect(quote.json().quote).toEqual({ amountCents: '2000', feeCents: '250', receiveCents: '1750' });
@@ -496,7 +496,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     const res = await withdraw(token, '2000');
     expect(res.statusCode, res.body).toBe(200);
     const w = res.json().withdrawal;
-    expect(w).toMatchObject({ status: 'paid', destination: 'Chase ••1234' });
+    expect(w).toMatchObject({ status: 'paid', destination: 'Second Bank ••1234' });
     expect(await balanceOf(token)).toBe(before - 2000n);
     // One transfer in, one payout out, nothing left behind in the sub-account.
     const [t] = transfersOf(w.id);
@@ -505,7 +505,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(payoutsOf(w.id)).toEqual([expect.objectContaining({ account: sub, amount: 20, net_amount: 17.5 })]);
     expect(bal(OURS)).toBe(ours - 2000);
     expect(bal(sub)).toBe(0);
-    expect(await rowOf(w.id)).toMatchObject({ payoutMethod: 'whop_own', payoutSource: sub, payoutTransferId: t!.id, payoutReturnTransferId: null, payoutLabel: 'Chase ••1234', reference: payoutsOf(w.id)[0]!.id });
+    expect(await rowOf(w.id)).toMatchObject({ payoutMethod: 'whop_own', payoutSource: sub, payoutTransferId: t!.id, payoutReturnTransferId: null, payoutLabel: 'Second Bank ••1234', reference: payoutsOf(w.id)[0]!.id });
     await ledgerOk();
   });
 
@@ -529,27 +529,27 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(transfersOfSub(sub)).toEqual([]);
     // Linking a bank replaces it.
     await linkPlaid(token, sub);
-    expect(await rowOfUser(token)).toMatchObject({ payoutOwnKind: 'bank', payoutOwnLabel: 'Chase ••1234' });
+    expect(await rowOfUser(token)).toMatchObject({ payoutOwnKind: 'bank', payoutOwnLabel: 'Second Bank ••1234' });
   });
 
   it('one destination at a time: each replaces the other, and a change emails the player', async () => {
     const { token, email, sub } = await verifiedPlayer();
     const typed = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
     // The first destination is usable at once: no readyAt.
-    expect(typed.json()).toEqual({ account: { label: 'Wells Fargo ••4321', kind: 'bank' } });
+    expect(typed.json()).toEqual({ account: { label: 'Example Bank ••4321', kind: 'bank' } });
     const changed = () => notices.filter((n) => n.to === email && n.kind === 'payout_destination_changed');
     // The first one is emailed too: someone in the account adding a bank is news.
-    expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321']);
+    expect(changed().map((n) => n.destination)).toEqual(['Example Bank ••4321']);
     await linkPlaid(token, sub);
     expect(await rowOfUser(token)).toMatchObject({ payoutProviderAccountId: null, payoutOwnKind: 'bank' });
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
     expect(await rowOfUser(token)).toMatchObject({ payoutOwnMethodId: null, payoutOwnKind: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
-    expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321', 'Chase ••1234', 'Wells Fargo ••4321']);
+    expect(changed().map((n) => n.destination)).toEqual(['Example Bank ••4321', 'Second Bank ••1234', 'Example Bank ••4321']);
     // The email says when a replaced one can be used (48 hours on); the first one, at once.
     const readies = changed().map((n) => n.readyAt);
     expect(readies[0]).toBeUndefined();
     for (const r of readies.slice(1)) expect(r!.getTime() - Date.now()).toBeGreaterThan(47 * 60 * 60_000);
-    expect(noticeEmail({ kind: 'payout_destination_changed', destination: 'Chase ••1234', readyAt: readies[1] }).text).toMatch(/will go to:\n\nChase ••1234\n\nfrom \w{3}, \w{3} \d{1,2}, \d{1,2}:\d{2} [AP]M ET\. If this wasn't you, write to support@ripwildcard\.com before then\./);
+    expect(noticeEmail({ kind: 'payout_destination_changed', destination: 'Second Bank ••1234', readyAt: readies[1] }).text).toMatch(/will go to:\n\nSecond Bank ••1234\n\nfrom \w{3}, \w{3} \d{1,2}, \d{1,2}:\d{2} [AP]M ET\. If this wasn't you, write to support@ripwildcard\.com before then\./);
     // A destination that replaced another waits 48 hours, and says until when (an account taken over
     // can't swap in a bank and cash out before the player reads the email).
     const { account } = (await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json();
@@ -631,7 +631,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     const [bad, good] = await Promise.all([savePlaid(token, 'public-production-expired'), saveBank(token)]);
     whop.beforeMethodSaved = null;
     expect(bad.statusCode).toBe(400);
-    expect(good.json()).toEqual({ account: { label: 'Wells Fargo ••4321', kind: 'bank' } });
+    expect(good.json()).toEqual({ account: { label: 'Example Bank ••4321', kind: 'bank' } });
     expect(await rowOfUser(token)).toMatchObject({ payoutChangedAt: null, payoutOwnMethodId: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
     const res = await withdraw(token, '1000');
     expect(res.statusCode, res.body).toBe(200);

@@ -49,10 +49,13 @@ function kept<T>(name: string, now = Date.now()): Attempt<T> | null {
   }
 }
 
-/** Under every name, except one that holds someone else's: theirs is still unanswered. */
+/**
+ * Under every name, except one that holds someone else's: theirs is still unanswered. With only one
+ * name, the latest has it: an attempt kept nowhere could be sent twice.
+ */
 export function saveAttempt<T>(what: What, attempt: Attempt<T>): void {
   for (const name of names(what)) {
-    if ((kept(name)?.userId ?? attempt.userId) !== attempt.userId) continue;
+    if (typeof what !== 'string' && (kept(name)?.userId ?? attempt.userId) !== attempt.userId) continue;
     try {
       sessionStorage.setItem(at(name), JSON.stringify(attempt));
     } catch {

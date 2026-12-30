@@ -83,7 +83,7 @@ const EnvSchema = z.object({
   /** Spot prices for Gold & Silver: gold-api.com (no key), or off (harvest values; tests, offline). */
   SPOT_PRICES: z.enum(['gold-api', 'off']).default('gold-api'),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
-  /** Email sign-ins (start, verify) per IP per 15 minutes. Default 100; the soak deployment raises it (one load-test machine). */
+  /** Replaces every per-network sign-in limit (signin-limits.ts). Unset in production; the soak deployment raises it (one load-test machine). */
   EMAIL_AUTH_PER_IP: z.coerce.number().int().positive().optional(),
   /** pino log level. Production: warn (failures and slow requests only; metrics print once a minute). */
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -117,7 +117,7 @@ const EnvSchema = z.object({
   /** Invite-only launch: only emails in the `invites` table can create an account. */
   INVITE_ONLY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   /**
-   * Cash withdrawals. Off until counsel and the payment processor sign off; the app shows
+   * Cash withdrawals. Off by default; the app shows
    * the Withdraw section as closed while this is false.
    */
   WITHDRAWALS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
@@ -161,7 +161,7 @@ const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
  * Whether the `postgres` driver connects to this machine. Reads the URL the way the driver does
  * (its parseUrl and hosts): `?host=` wins, else what follows the last @ before the path.
  */
-function connectsLocally(databaseUrl: string): boolean {
+export function connectsLocally(databaseUrl: string): boolean {
   const rest = databaseUrl.slice(databaseUrl.indexOf('://') + 3);
   const end = rest.search(/[/?]/);
   const authority = end === -1 ? rest : rest.slice(0, end);

@@ -1,7 +1,7 @@
 /**
  * Open the API's database (Postgres, DATABASE_URL) and bring its schema up to date. Migrations
  * run under an advisory lock, so two containers starting at once (a rolling deploy) can't both
- * run one; each is a transaction of its own.
+ * run one; all of them commit, or none.
  */
 import { checkLedgerInvariants } from '@rip/core';
 import { openMigrated, type DbHandle } from '@rip/db';

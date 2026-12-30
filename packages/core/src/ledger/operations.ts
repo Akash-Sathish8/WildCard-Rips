@@ -69,6 +69,12 @@ export function postPackSale(
   });
 }
 
+/**
+ * The ledger key of the one time a pull's value is paid to its player: sold back, bought out, or
+ * credited for a parcel that went wrong. Shared, so the database itself refuses a second one.
+ */
+export const pullPaidKey = (pullId: string): string => `buyback:${pullId}`;
+
 /** Platform buys an item back: it re-enters inventory at the price paid. */
 export function postBuyback(
   tx: Tx,
@@ -76,7 +82,7 @@ export function postBuyback(
 ): Promise<PostedTransaction> {
   return postTransaction(tx, {
     kind: 'buyback',
-    idempotencyKey: `buyback:${p.pullId}`,
+    idempotencyKey: pullPaidKey(p.pullId),
     description: 'Sell-back',
     metadata: { pullId: p.pullId, itemId: p.itemId, ...demoTag(p.demo) },
     lines: [debit(sys('inventory'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
@@ -150,6 +156,23 @@ export function postWithdrawalReversed(
   });
 }
 
+/**
+ * A parcel lost, damaged or wrong after it left, which a person decided to credit: the item's value
+ * goes to the player's cash. The item doesn't come back to inventory, so it is a cost of the pull.
+ */
+export function postParcelCredit(
+  tx: Tx,
+  p: { shipmentId: string; pullId: string; itemId: string; userId: string; amount: Cents },
+): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'parcel_credit',
+    idempotencyKey: pullPaidKey(p.pullId),
+    description: 'Parcel credit',
+    metadata: { shipmentId: p.shipmentId, pullId: p.pullId, itemId: p.itemId },
+    lines: [debit(sys('cost_of_pulls'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
+  });
+}
+
 /** Shipping fee for a bottle under the free-shipping threshold: the user's cash becomes revenue. */
 export function postShippingFee(
   tx: Tx,
@@ -164,14 +187,16 @@ export function postShippingFee(
   });
 }
 
-/** A shipment canceled before it left: the fee goes back to the user. */
+export const shippingFeeRefundKey = (shipmentId: string): string => `shipment:${shipmentId}:refund`;
+
+/** A shipment canceled before it left, or credited after (postParcelCredit): the fee goes back to the user, once. */
 export function postShippingFeeRefunded(
   tx: Tx,
   p: { shipmentId: string; userId: string; amount: Cents },
 ): Promise<PostedTransaction> {
   return postTransaction(tx, {
     kind: 'shipping_fee_refunded',
-    idempotencyKey: `shipment:${p.shipmentId}:refund`,
+    idempotencyKey: shippingFeeRefundKey(p.shipmentId),
     description: 'Shipping refunded',
     metadata: { shipmentId: p.shipmentId },
     lines: [debit(sys('platform_revenue'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],

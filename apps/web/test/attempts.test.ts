@@ -87,6 +87,14 @@ describe('a rip, kept the same way', () => {
   });
 });
 
+it('with one name, a second player’s is kept too: it is the one that could be sent again', () => {
+  const first = { key: 'k1', userId: 'u1', request: 'jack', since: Date.now() - 1_000 };
+  const second = { ...first, key: 'k2', userId: 'u2', since: Date.now() };
+  saveAttempt('purchase.p', first);
+  saveAttempt('purchase.p', second);
+  expect(readAttempt('purchase.p', 'u2')).toEqual(second);
+});
+
 describe('what a refusal proves', () => {
   const never = (status: number, code: string) => neverHappened(new ApiError(status, code, ''));
   it('the server looked at this request and said no: it never happened', () => {

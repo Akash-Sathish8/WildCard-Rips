@@ -246,7 +246,7 @@ struct SignedOutTab: View {
     }
 
     /// Signed out, How it works opens on Profile. Other links wait for sign-in (public collections
-    /// need an account too: GET /users/:username/collection), then their screen opens them.
+    /// too, though the API serves them signed out), then their screen opens them.
     private func consumeRoute() {
         switch (kind, app.route) {
         case (.profile, .profile(.howItWorks?)):

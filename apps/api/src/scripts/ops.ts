@@ -25,6 +25,7 @@ if (url) {
   const run = async (args: string[], files: Record<string, string>) => {
     const res = await fetch(`${url.replace(/\/$/, '')}/ops/run`, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-ops-secret': secret },
       body: JSON.stringify({ command: cmd ?? '', args, files }),
     });

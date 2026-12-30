@@ -9,7 +9,6 @@ import {
   DomainError,
   assertIdempotencyKey,
   assertRegionAllows,
-  decryptSecret,
   listCategories,
   viewerFeatures,
   VOLATILITIES,
@@ -62,14 +61,12 @@ import {
   PASSWORD_MAX,
   addressFor,
   bearerToken,
-  deleteAccount,
   endAppleAccess,
   finishPasswordReset,
   loadUserDto,
   normalizeEmail,
   revokeSession,
   saveAppleRefreshToken,
-  decodeAppleRefreshToken,
   signInWithIdentity,
   startEmailLogin,
   startPasswordReset,
@@ -94,14 +91,16 @@ import {
   updateAddress,
   updateProfile,
 } from './profile';
-import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
+import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable } from './providers';
+import { rateLimitIp } from '../deploy/src/network';
+import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_PER_NETWORK, QUARTER_HOUR_MS, RollingLimit, SIGNINS_PER_NETWORK, STARTS_PER_EMAIL, longestWait, refusedCrowdAlert, signInRefused, type OtherWay } from './signin-limits';
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { payoutLate } from './payout-watch';
 import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
-import { closeOpenDeposits } from './deposit-credit';
+import { closeAccount } from './accounts';
 import { AppleTokenError } from './identity';
 import { fakeKyc, recordKycResult } from './kyc';
 
@@ -310,21 +309,40 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       return true;
     },
   };
-  // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
+  /** Requests per key per 15 minutes. `cache` is spread in: the plugin reads it, but its types leave it out. */
+  const requestLimit = (max: number, keyGenerator: (req: FastifyRequest) => string) =>
+    app.createRateLimit({ ...{ cache: LIMIT_KEYS }, max, timeWindow: '15 minutes', keyGenerator });
+  // One network cycling through many emails: bounds emails sent, argon2 work and code guesses.
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
-  // 100, not 30: a launch event or a dorm signs many players up from one campus or carrier IP;
-  // the per-email caps still bound what any one address gets.
-  const emailAuthPerIp = deps.emailAuthPerIp ?? 100;
-  const ipLimit = (name: string) => {
-    const limiter = app.createRateLimit({ max: emailAuthPerIp, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${limitIp(req)}` });
-    return async (req: FastifyRequest) => {
-      const result = await limiter(req);
-      if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
-    };
+  const refusedOn = refusedCrowdAlert(ctx.alerts);
+  const perNetwork = (max: number, windowMs = QUARTER_HOUR_MS) => new RollingLimit(deps.emailAuthPerIp ?? max, windowMs);
+  /**
+   * Every limit is looked at first: a refused try uses up none of them, and hears the longest wait.
+   * `perEmail` counts one email from one network.
+   */
+  const signInLimit = (limits: RollingLimit[], instead: OtherWay, { forCode = false, perEmail }: { forCode?: boolean; perEmail?: RollingLimit } = {}) => (req: FastifyRequest) => {
+    const now = Date.now();
+    const network = limitIp(req);
+    const typed = (req.body as { email?: string }).email;
+    const email = typed ? normalizeEmail(typed) : null;
+    const networkWait = longestWait(limits, network, now);
+    const emailWait = perEmail?.waitMs(`${network}|${email}`, now) ?? 0;
+    if (networkWait > 0) refusedOn(network, email);
+    if (networkWait > 0 || emailWait > 0) {
+      throw signInRefused(emailWait > 0 ? 'Too many tries.' : 'Too many sign-ins from this network.', Math.max(networkWait, emailWait), instead, forCode);
+    }
+    for (const limit of limits) limit.count(network, now);
+    perEmail?.count(`${network}|${email}`, now);
   };
-  const startPerIp = ipLimit('email-start');
-  const verifyPerIp = ipLimit('email-verify');
-  const resetStartPerIp = ipLimit('reset-start');
+  const emailLimits = [perNetwork(EMAILS_PER_NETWORK_MINUTE, 60_000), perNetwork(EMAILS_PER_NETWORK_DAY, 24 * 60 * 60_000)];
+  // Password checks (argon2) for one email, from one network. Nothing is keyed on the email alone:
+  // anyone can type an email, so such a cap would let a stranger lock its owner out. A stranger's
+  // guesses are bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
+  const startPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK), ...emailLimits], 'social', { perEmail: new RollingLimit(STARTS_PER_EMAIL, QUARTER_HOUR_MS) });
+  const verifyPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK)], 'social', { forCode: true });
+  const resetStartPerIp = signInLimit([perNetwork(OTHERS_PER_NETWORK), ...emailLimits], 'social');
+  const resetFinishPerIp = signInLimit([perNetwork(OTHERS_PER_NETWORK)], 'social', { forCode: true });
+  const socialPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK)], 'email');
 
   /** Whether this request gets its code back in the response (AppDeps.exposeDevCodes). */
   const showsDevCodes = (req: FastifyRequest): boolean => {
@@ -334,10 +352,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const got = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
     return want.length === got.length && timingSafeEqual(want, got);
   };
-  const resetFinishPerIp = ipLimit('reset-finish');
-  const socialPerIp = ipLimit('social');
   // Payout quotes and bank saves call Whop: a cap per signed-in user.
-  const payoutLimiter = app.createRateLimit({ max: 30, timeWindow: '15 minutes', keyGenerator: (req) => `payout|${req.user?.id ?? limitIp(req)}` });
+  const payoutLimiter = requestLimit(30, (req) => `payout|${req.user?.id ?? limitIp(req)}`);
   const payoutPerUser = async (req: FastifyRequest) => {
     const result = await payoutLimiter(req);
     if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
@@ -345,7 +361,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // Deposits, wallet quotes and wallet charges each call Whop (600 calls/min per operation for the whole
   // business): one account looping on them must not use that up for every player. Request rates only.
   const userLimit = (name: string, max: number) => {
-    const limiter = app.createRateLimit({ max, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${req.user?.id ?? limitIp(req)}` });
+    const limiter = requestLimit(max, (req) => `${name}|${req.user?.id ?? limitIp(req)}`);
     return async (req: FastifyRequest) => {
       const result = await limiter(req);
       if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
@@ -357,7 +373,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // before the balance is checked. One account looping on either must not use up Whop for everyone.
   const identityPerUser = userLimit('identity', 20);
   const withdrawPerUser = userLimit('withdraw', 30);
-  const reportPerIp = ipLimit('report');
+  const reports = requestLimit(deps.emailAuthPerIp ?? OTHERS_PER_NETWORK, (req) => `report|${limitIp(req)}`);
+  const reportPerIp = async (req: FastifyRequest) => {
+    const result = await reports(req);
+    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+  };
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
   const signup = deps.signup ?? { inviteOnly: false };
   const web = deps.web ?? { secure: true, origins: [] };
@@ -397,7 +417,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     ).catch(() => undefined);
   };
   const tellClientProblem = clientProblemAlerts({ send: (alert) => ctx.alerts.send(alert) }, () => ctx.now().getTime());
-  const clientProblemsPerIp = app.createRateLimit({ max: 20, timeWindow: '15 minutes', keyGenerator: (req) => `client-problem|${limitIp(req)}` });
+  const clientProblemsPerIp = requestLimit(20, (req) => `client-problem|${limitIp(req)}`);
   app.post('/client/problems', { schema: { body: ClientProblem } }, async (req) => {
     const limit = await clientProblemsPerIp(req);
     if (limit.isAllowed || !limit.isExceeded) await tellClientProblem(req.body, { userId: req.user?.id ?? null, userAgent: req.headers['user-agent'] ?? null });
@@ -424,21 +444,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     {
       // `email` is an email address, or a demo account's login name (src/demo.ts).
       schema: { body: z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
-      // Password checks (argon2): 10 per address per IP per 15 minutes (@fastify/rate-limit), and
-      // `startPerIp` across addresses. Nothing here is keyed on the email alone: anyone can type
-      // an email, so such a cap would let a stranger lock its owner out. A stranger's guesses are
-      // bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
-      config: {
-        rateLimit: {
-          max: 10,
-          timeWindow: '15 minutes',
-          hook: 'preHandler',
-          keyGenerator: (req: FastifyRequest) => `${limitIp(req)}|${normalizeEmail((req.body as { email: string }).email)}`,
-        },
-      },
     },
     async (req, reply) => {
-      await startPerIp(req);
+      startPerIp(req);
       if (!req.body.email.includes('@')) {
         // A demo login signs in here and now: no code, no onboarding.
         const demo = await signInDemo(ctx, req.body.email, req.body.password, sessionMeta(req));
@@ -505,7 +513,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       },
     },
     async (req, reply) => {
-      await verifyPerIp(req);
+      verifyPerIp(req);
       const { token, user } = await verifyEmailLogin(
         ctx,
         deps.sessionSecret,
@@ -518,7 +526,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   // Forgot password. Step 1 answers the same whether or not the account exists.
   app.post('/auth/password/reset/start', { schema: { body: z.object({ email: z.string().email().max(254) }) } }, async (req) => {
-    await resetStartPerIp(req);
+    resetStartPerIp(req);
     const reset = await startPasswordReset(ctx.db, deps.sessionSecret, req.body.email, ctx.now());
     // The answer never waits on the email: an address with an account would otherwise answer
     // later (the send queue, Resend) or with "couldn't send", and that says it has an account.
@@ -545,7 +553,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       },
     },
     async (req, reply) => {
-      await resetFinishPerIp(req);
+      resetFinishPerIp(req);
       const { token, user } = await finishPasswordReset(ctx, deps.sessionSecret, { ...req.body, ...sessionMeta(req) });
       // Whoever has the inbox can reset the password: the player hears it happened.
       await deps.email
@@ -575,7 +583,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       },
     },
     async (req, reply) => {
-      await socialPerIp(req);
+      socialPerIp(req);
       const identity = await deps.identity.verifyApple(req.body.identityToken, req.body.rawNonce);
       const displayName = [req.body.firstName, req.body.lastName].filter(Boolean).join(' ') || null;
       const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName, creator: req.body.creator }, signup);
@@ -619,7 +627,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const RawNonce = z.string().min(16).max(128);
 
   app.post('/auth/google', { schema: { body: z.object({ idToken: z.string().min(1).max(8192), rawNonce: RawNonce, creator: Creator }) } }, async (req, reply) => {
-    await socialPerIp(req);
+    socialPerIp(req);
     const identity = await deps.identity.verifyGoogle(req.body.idToken, req.body.rawNonce);
     const displayName = [identity.givenName, identity.familyName].filter(Boolean).join(' ') || null;
     const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName, creator: req.body.creator }, signup);
@@ -669,26 +677,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const user = requireUser(req);
     assertRecentSignIn(req, ctx.now(), 'For your security, sign in again, then delete your account.');
     // Forfeit exactly what the user confirmed. An app too old to say only deletes an empty account.
-    const deleted = await deleteAccount(ctx, user.id, {
-      expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
-      expectedItems: req.body?.expectedItems ?? 0,
-      withdrawalsEnabled: deps.withdrawalsEnabled === true,
-      cheapestRipCents: await cheapestRip(ctx, await geoOf(req), user.id),
-    });
+    const deleted = await closeAccount(
+      ctx,
+      user.id,
+      {
+        expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
+        expectedItems: req.body?.expectedItems ?? 0,
+        withdrawalsEnabled: deps.withdrawalsEnabled === true,
+        cheapestRipCents: await cheapestRip(ctx, await geoOf(req), user.id),
+      },
+      { appleTokens: deps.appleTokens, log: req.log },
+    );
     if (isWebClient(req)) clearSessionCookie(reply, web);
-    // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
-    await closeOpenDeposits(ctx, user.id);
-    // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
-    for (const enc of deleted.appleRefreshTokens) {
-      try {
-        if (!deps.appleTokens) throw new Error('Sign in with Apple key is not configured');
-        const refresh = decodeAppleRefreshToken(decryptSecret(enc, ctx.seedKey));
-        await deps.appleTokens.revoke(refresh.token, refresh.clientId);
-      } catch (err) {
-        req.log.error({ err }, 'Apple token revocation failed');
-        await ctx.alerts.send({ severity: 'warning', code: 'APPLE_REVOKE_FAILED', message: 'Could not revoke an Apple token for a deleted account', data: { userId: user.id } });
-      }
-    }
     return { ok: true, forfeitedCents: deleted.forfeitedCents.toString(), forfeitedItems: deleted.forfeitedItems };
   });
 

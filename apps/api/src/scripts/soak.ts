@@ -7,9 +7,9 @@
  *     pnpm --filter @rip/api exec tsx src/scripts/soak.ts [minutes=10] [players=8]
  */
 import { randomUUID } from 'node:crypto';
+import { fetchDirect, testTarget } from './test-target';
 
-const base = process.env.SOAK_URL;
-if (!base || /api\.ripwildcard\.com/.test(base)) throw new Error('SOAK_URL must be a test deployment');
+const base = testTarget('SOAK_URL', process.env.SOAK_URL);
 const minutes = Number(process.argv[2] ?? 10);
 const players = Number(process.argv[3] ?? 8);
 const REGION = { 'x-dev-region': 'US-NC' };
@@ -25,7 +25,7 @@ async function call(token: string | null, method: string, path: string, body?: u
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (idem) headers['idempotency-key'] = idem;
-  const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch((e: Error) => ({ status: 0, json: async () => ({ error: e.message }) }) as unknown as Response);
+  const res = await fetchDirect(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch((e: Error) => ({ status: 0, json: async () => ({ error: e.message }) }) as unknown as Response);
   const json = await res.json().catch(() => null);
   bump(`${method} ${path.replace(/[0-9a-f-]{36}/g, ':id')} ${res.status}`);
   return { status: res.status, json };
@@ -92,6 +92,6 @@ const server = sorted.filter(([k]) => / 5\d\d$| 0$/.test(k)).reduce((s, [, n]) =
 console.log(`requests: ${sorted.reduce((s, [, n]) => s + n, 0)}, server errors: ${server}`);
 
 if (process.env.OPS_SECRET) {
-  const res = await fetch(`${base}/ops/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ops-secret': process.env.OPS_SECRET }, body: JSON.stringify({ command: 'db:verify', args: [] }) });
+  const res = await fetchDirect(`${base}/ops/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ops-secret': process.env.OPS_SECRET }, body: JSON.stringify({ command: 'db:verify', args: [] }) });
   console.log('db:verify:', res.status, JSON.stringify(await res.json()));
 }

@@ -40,7 +40,7 @@ describe('retail categories', () => {
   });
 
   it("puts a club's stock spec on the card", () => {
-    expect(createRetailPlugin(GOLF).presentItem!(driver).display).toMatchObject({ brand: 'Titleist', name: 'GT2 Driver', detail: 'Driver · Right-handed · Stiff · 10.5°', aspect: 0.62 });
+    expect(createRetailPlugin(GOLF).presentItem!(driver).display).toMatchObject({ brand: 'Titleist', name: 'GT2 Driver', detail: 'Right-handed · Stiff · 10.5°', aspect: 0.62 });
   });
 
   it('has four packs per category and clean catalogs', () => {

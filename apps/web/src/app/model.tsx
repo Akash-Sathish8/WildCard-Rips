@@ -360,8 +360,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       depositSettled(id, payer, declined = false) {
         if (payer) clearDepositInFlight(id, payer);
-        if (userRef.current?.id === payer) setDepositDeclined(declined);
+        // Its watch heard first (and said so), or another payment has begun since: nothing more to say.
+        if (!declined) setDepositDeclined(false);
         if (inFlightRef.current?.id !== id) return;
+        setDepositDeclined(declined);
         depositWatch.current?.abort();
         inFlightRef.current = null;
         setInFlight(null);

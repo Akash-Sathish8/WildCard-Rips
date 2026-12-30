@@ -8,6 +8,8 @@ import { API_PORT, WEB_URL } from './env';
 import { createUser, signIn } from './support/backend';
 
 const api = (path: string) => (url: URL) => url.port === String(API_PORT) && url.pathname === path;
+const status = (url: URL) => url.port === String(API_PORT) && /^\/wallet\/deposits\/dep-\d+$/.test(url.pathname);
+const REFUSED = { error: { code: 'PAYMENT_DECLINED', message: 'That payment didn’t go through. Try again or pay by card.' } };
 const answer = (r: Route, json: unknown, status = 200) =>
   r.request().method() === 'OPTIONS'
     ? r.fallback()
@@ -20,13 +22,16 @@ interface Server {
   charge: Charge | null | undefined;
   /** The charges asked for, by the id the page gave each. */
   sent: (string | undefined)[];
-  /** The answer to a charge; null: none ever comes. */
+  /** The answer to a charge; null: none, unless `held` is given one later. */
   reply: { json: unknown; status?: number } | null;
+  held: Route[];
 }
 
 /** Signed in, on a wallet that takes `wallet`, with Whop's script played here and the money routes ours. */
 async function wallet(page: Page, sheet: 'approved' | 'closed' = 'approved', walletName: 'apple' | 'google' = 'apple'): Promise<Server> {
-  const s: Server = { deposit: 'pending', charge: null, sent: [], reply: null };
+  const s: Server = { deposit: 'pending', charge: null, sent: [], reply: null, held: [] };
+  // One deposit a key, as the server has it.
+  const keys: (string | undefined)[] = [];
   await signIn(page.context(), createUser({ tag: 'charge-reload' }));
   await page.route(/\/features\/wallet\/whopLoader\.ts/, (r) =>
     r.fulfill({
@@ -47,14 +52,19 @@ async function wallet(page: Page, sheet: 'approved' | 'closed' = 'approved', wal
     if (response && body) await r.fulfill({ response, json: { ...body, depositMethods: ['card', 'wallet'], ...(s.deposit === 'succeeded' ? { balanceCents: '10000' } : {}) } }).catch(() => undefined);
   });
   await page.route(api('/wallet/deposit/quote'), (r) => answer(r, { quoteId: 'quote-1', totalCents: '10700', accountId: 'biz_e2e', environment: 'sandbox' }));
-  await page.route(api('/wallet/deposit'), (r) => answer(r, { deposit: { id: 'dep-1', status: 'pending', amountCents: '10000' }, checkoutUrl: null, checkoutId: 'ch_1', balanceCents: '0' }));
-  await page.route(api('/wallet/deposits/dep-1'), (r) =>
-    answer(r, { deposit: { id: 'dep-1', status: s.deposit, amountCents: '10000' }, ...(s.charge === undefined ? {} : { charge: s.charge }), balanceCents: s.deposit === 'succeeded' ? '10000' : '0' }),
+  await page.route(api('/wallet/deposit'), (r) => {
+    const key = r.request().headers()['idempotency-key'];
+    if (!keys.includes(key)) keys.push(key);
+    return answer(r, { deposit: { id: `dep-${keys.indexOf(key) + 1}`, status: 'pending', amountCents: '10000' }, checkoutUrl: null, checkoutId: 'ch_1', balanceCents: '0' });
+  });
+  await page.route(status, (r) =>
+    answer(r, { deposit: { id: new URL(r.request().url()).pathname.split('/').pop(), status: s.deposit, amountCents: '10000' }, ...(s.charge === undefined ? {} : { charge: s.charge }), balanceCents: s.deposit === 'succeeded' ? '10000' : '0' }),
   );
-  await page.route(api('/wallet/deposits/dep-1/apple-pay'), async (r) => {
+  await page.route((url) => url.port === String(API_PORT) && /^\/wallet\/deposits\/dep-\d+\/apple-pay$/.test(url.pathname), async (r) => {
     if (r.request().method() === 'OPTIONS') return r.fallback();
     s.sent.push((r.request().postDataJSON() as { chargeId?: string }).chargeId);
     if (s.reply) await answer(r, s.reply.json, s.reply.status);
+    else s.held.push(r);
   });
   await page.goto('/wallet');
   return s;
@@ -86,10 +96,10 @@ for (const walletName of ['apple', 'google'] as const) {
     await expect(processing(page)).toBeVisible();
     await expect(payButton(page)).toHaveCount(0);
     // An earlier charge of this deposit was declined, and this one hasn't got there yet: not this one's end.
-    const polled = page.waitForResponse((r) => api('/wallet/deposits/dep-1')(new URL(r.url())));
+    const polled = page.waitForResponse((r) => status(new URL(r.url())));
     s.charge = { id: '00000000-0000-4000-8000-000000000000', status: 'declined', reason: 'declined' };
     await polled;
-    await page.waitForResponse((r) => api('/wallet/deposits/dep-1')(new URL(r.url())));
+    await page.waitForResponse((r) => status(new URL(r.url())));
     await expect(processing(page)).toBeVisible();
 
     s.charge = { id: s.sent[0]!, status: 'declined', reason: 'declined' };
@@ -143,7 +153,7 @@ test('never answered: processing, reload after reload, and no second payment is 
   await reloadMidCharge(page, s);
   s.charge = { id: s.sent[0]!, status: 'unknown', reason: null };
   for (let i = 0; i < 2; i++) {
-    await page.waitForResponse((r) => api('/wallet/deposits/dep-1')(new URL(r.url())));
+    await page.waitForResponse((r) => status(new URL(r.url())));
     await expect(processing(page)).toBeVisible();
     await expect(payButton(page)).toHaveCount(0);
     await page.reload();
@@ -166,9 +176,35 @@ test('the sheet closed and opened again mid-charge: processing, then declined, s
   await expect(declined(page)).toBeVisible();
 });
 
+test("a decline answered late, to a sheet closed since, says nothing about the payment made after it", async ({ page }) => {
+  const s = await wallet(page);
+  const reopen = async () => {
+    await sheetOf(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(sheetOf(page)).toBeHidden();
+    await addFunds(page);
+  };
+  await addFunds(page);
+  await payButton(page).click();
+  await expect.poll(() => s.sent.length).toBe(1);
+  await reopen();
+  s.charge = { id: s.sent[0]!, status: 'declined', reason: 'declined' };
+  await expect(declined(page)).toBeVisible();
+  await payButton(page).click();
+  await expect.poll(() => s.sent.length).toBe(2);
+  const heard = page.waitForResponse((r) => r.status() === 402);
+  await answer(s.held[0]!, REFUSED, 402);
+  await heard;
+  await reopen();
+  await expect(processing(page)).toBeVisible();
+  expect(new Set(await kept(page))).toEqual(new Set([s.sent[1]]));
+  s.deposit = 'succeeded';
+  await expect(payButton(page)).toBeVisible();
+  await expect(declined(page)).toHaveCount(0);
+});
+
 test('a decline that is answered is forgotten at once', async ({ page }) => {
   const s = await wallet(page);
-  s.reply = { status: 402, json: { error: { code: 'PAYMENT_DECLINED', message: 'That payment didn’t go through. Try again or pay by card.' } } };
+  s.reply = { status: 402, json: REFUSED };
   await addFunds(page);
   await payButton(page).click();
   await expect(declined(page)).toBeVisible();

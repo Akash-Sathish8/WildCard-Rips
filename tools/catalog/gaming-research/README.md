@@ -8,6 +8,7 @@ visitor. They don't log in or get around blocks, CAPTCHAs or rate limits. Output
 |---|---|---|
 | `gs3.mjs urls.txt out.jsonl` | GameStop pages: the selected condition card, each card's price and class, the New card's buyability, the delivery text and Add to Cart | one JSON line per page |
 | `gen2.mjs urls.txt out.jsonl` | Other stores: the JSON-LD offer, visible was or strike-through prices, "% off" and "save $" text, stock text | one JSON line per page |
+| `gen3.mjs urls.txt out.jsonl` | Same as `gen2.mjs`, one page at a time at least 12 s apart (`DELAY`); stops for good on a 403, 429 or challenge page | one JSON line per page, plus a screenshot of the product photo for the look check |
 | `dims.mjs urls.txt out.jsonl` | Description, size and dimension lines, and color words, for `gaming-models.csv` | one JSON line per page |
 | `links.mjs pattern url...` | Product links on listing pages | URLs to stdout |
 | `terms.mjs url...` | Terms pages | text into `$RESEARCH_DIR/terms/` |

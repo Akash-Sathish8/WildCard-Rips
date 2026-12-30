@@ -14,6 +14,7 @@ STORES = {
     'stoneagegamer.com': ('stoneagegamer', 'Stone Age Gamer', None, lambda v: 6.99, 'modeled: $6.99 per order (shipping page shows no rates)'),
     'www.gloriousgaming.com': ('glorious', 'Glorious', 'Glorious', lambda v: 0 if v >= 49 else 6.99, 'modeled: help page says free shipping depends on the address; $6.99 under $49 modeled'),
     'shop.8bitdo.com': ('8bitdo', '8BitDo', '8BitDo', lambda v: 0 if v >= 49 else 6.99, 'modeled: shipping page shows no rates; $6.99 under $49 modeled'),
+    'steelseries.com': ('steelseries', 'SteelSeries', 'SteelSeries', lambda v: 0 if v >= 75 else 6.99, 'store page: "Free Shipping on orders over $75.00"; under that $6.99 modeled'),
     'www.keychron.com': ('keychron', 'Keychron', 'Keychron', lambda v: 0 if v >= 69 else 7.99, 'store banner: "free shipping $69+"; under that $7.99 modeled'),
 }
 CHARACTER = re.compile(r'amiibo|plush|\bpins?\b|badge|figure|figurine|statue|pok[eé]mon|pikachu|mario|zelda|kirby|sonic|yoshi|luigi|koopa|bowser|peach|metroid|mega ?man|castlevania|pac-?man|donkey kong|hello kitty|sanrio|star wars|marvel|disney|naruto|one piece|dragon ball|gundam|street fighter|evangelion|halo|minecraft|fortnite|call of duty|overwatch|wuthering|genshin|espeon|umbreon|spongebob|tmnt|turtles|batman|spider-?man|animal crossing|splatoon|master sword|mushroom|hyrule|triforce|heroes|color splash|pikmin|inkling|sneki|wuthering', re.I)
@@ -24,7 +25,7 @@ COLOR = re.compile(r'\b(black|white|red|blue|green|yellow|pink|purple|orange|gr[
 def money(s): return [float(x.replace(',', '')) for x in re.findall(r'\$\s?([\d,]+\.\d{2})', s or '')]
 def norm(n):
     n = re.sub(r'\s[-–]\s[^-–]*$', '', re.sub('[™®©]', '', n)) if re.search(r'\s[-–]\s', n) else n
-    return ' '.join(re.findall(r'[a-z0-9]+', COLOR.sub('', re.sub(r'^(powera|razer|glorious|8bitdo|keychron)\s+', '', n, flags=re.I)).lower()))
+    return ' '.join(re.findall(r'[a-z0-9]+', COLOR.sub('', re.sub(r'^(powera|razer|glorious|8bitdo|keychron|steelseries)\s+', '', n, flags=re.I)).lower()))
 
 def evaluate(j):
     host = re.match(r'https://([^/]+)/', j['url']).group(1)
@@ -38,11 +39,15 @@ def evaluate(j):
     strikes = sorted({v for s in j.get('strike') or [] for v in money(s)})
     # A was-price counts only when it is the page's single struck price; product grids list other items' prices too.
     reg = strikes[0] if len(strikes) == 1 and cur and strikes[0] > cur else cur
-    st = ' '.join(j.get('stockText') or []); av = (j.get('ldAvail') or '').split('/')[-1]
+    st = (j.get('stockText') or [''])[0]  # the item's own buy box comes first; later matches are related products
+    av = (j.get('ldAvail') or '').split('/')[-1]
+    # PowerA's page template always carries hidden "Backorder" and "Pre-Order" labels; its JSON-LD gives the item's stock.
+    if host == 'www.powera.com' and av == 'InStock' and any(re.fullmatch(r'add to cart', t, re.I) for t in j.get('stockText') or []): st = 'Add to Cart'
     if cur is None: reasons.append('price not readable')
     if cur is not None and any(v != cur for v in strikes): reasons.append('on sale: regular price not verified on the page')
+    elif re.search(r'\d+% off|save \$|\bsale\b', ' '.join(j.get('offText') or []), re.I): reasons.append('on sale ("' + '", "'.join(j['offText']) + '" by the price)')
     if re.search(r'sold out|out of stock|currently unavailable|notify me|coming soon|pre-?order', st, re.I) or (av and av not in ('InStock', 'LimitedAvailability')): reasons.append('not in stock: ' + (av or st)[:40])
-    if not re.search(r'add to cart|buy now', st, re.I): reasons.append('no add-to-cart')
+    if not re.search(r'add to cart|buy now|in stock', st, re.I): reasons.append('no add-to-cart')
     if rid == 'razer': ident, idt = j['url'].rstrip('/').split('/')[-1], 'SKU'
     elif rid == 'powera':
         m = re.search(r'SKU (\S+)', seen); ident, idt = (m.group(1) if m else ''), 'SKU'
@@ -51,6 +56,7 @@ def evaluate(j):
     else:
         g = str(j.get('gtin') or '').lstrip('0'); ident, idt = (g, 'UPC') if g else (str(j.get('sku') or ''), 'SKU')
     if not ident: reasons.append('no item number on the page')
+    if rid == 'powera' and re.match(r'(LucidSound|MOGA)\b', name): brand = name.split()[0]
     if not brand:
         m = re.search(r' - ([A-Z][\w&. ]+)$', name)
         brand = m.group(1).strip() if m else ''
@@ -62,8 +68,14 @@ def evaluate(j):
         platform = {'nintendo-switch-2': 'Nintendo Switch 2', 'nintendo-switch': 'Nintendo Switch', 'xbox-series-x-s': 'Xbox Series X|S', 'playstation-5': 'PlayStation 5', 'pc': 'PC'}.get(seg, '')
     if not platform: platform = next((p for k, p in PLAT if re.search(k, n)), '')
     ty = 'Controller' if re.search(r'controller|gamepad|arcade stick|fight ?stick|fightpad|joystick|wolverine|kishi|raiju|\bprio\b', n) else 'Accessory'
-    if re.search(r'\bfor (dreamcast|genesis|mega drive|snes|super nintendo|nes|game ?boy|n64|nintendo 64|colecovision|atari|neo ?geo|saturn|playstation 1|ps1|jaguar|virtual boy|turbografx)\b', n) and not re.search(r'case|cover|stand|protector|storage|box|grip|organizer|holder|rack|controller', n): ty = 'Game'
-    if ty == 'Game': reasons.append('game: not in this accessories batch')
+    if re.search(r'\bfor (dreamcast|genesis|mega drive|snes|super nintendo|nes|game ?boy|n64|nintendo 64|colecovision|atari|neo ?geo|saturn|playstation 1|ps1|jaguar|virtual boy|turbografx)\b', n) and not re.search(r'case|cover|stand|protector|storage|box|grip|organizer|holder|rack|controller|gamepad|\\bpad\\b|joystick|mouse|dock|charg', n): ty = 'Game'
+    if re.search(r'\bcover\b|\bstand\b|\bcase\b|\bclip\b|\bdock\b', n) and ty == 'Controller': ty = 'Accessory'
+    if re.search(r'evercade', n) and re.search(r'cartridge|collection', n): ty, platform = 'Game', 'Evercade'
+    if ty == 'Game' and not platform: reasons.append('game with no platform named')
+    if rid == 'stoneagegamer' and re.fullmatch(r'NES|SNES|Super NES|N64|Nintendo 64|Sega Genesis|Genesis|Mega Drive|Dreamcast|Saturn|Game Boy( Color| Advance)?|GBA|Evercade|Atari \d+|Jaguar|Neo Geo|TurboGrafx-16|PC Engine', brand or ''):
+        ty, platform = 'Game', brand
+    if platform == 'Evercade' and brand.lower().startswith('evercade'): brand = platform
+    if ty == 'Game' and brand and brand.lower() == platform.lower(): brand = ''; reasons.append('publisher not named on the page (the name gives only the platform, ' + platform + ')')
     if BANNED.search(name): reasons.append('banned type (part, cable, used, code or apparel)')
     character = 'yes' if CHARACTER.search(name) else ''
     v = reg
@@ -80,7 +92,7 @@ prices = list(csv.DictReader(open(REPO + 'gaming-prices.csv')))
 recheck = list(csv.DictReader(open(REPO + 'gaming-recheck.csv')))
 cols, rcols = list(prices[0].keys()), list(recheck[0].keys())
 reads = [json.loads(l) for f in sys.argv[1:] for l in open(R + f)]
-new = list({r['key']: r for r in sorted((evaluate(j) for j in reads if re.match(r'https://([^/]+)/', j['url']).group(1) in STORES), key=lambda r: not r['reasons'])}.values())
+new = list({r['key']: r for r in [r for r in sorted((evaluate(j) for j in reads if re.match(r'https://([^/]+)/', j['url']).group(1) in STORES), key=lambda r: not r['reasons']) if r['identifier']]}.values())  # no item number, no key
 by_url = {p['url'].rstrip('/'): p['key'] for p in prices}
 for r in new: r['key'] = by_url.get(r['url'].rstrip('/')) or by_url.get(r['url'].rstrip('/').rsplit('/', 1)[0]) or r['key']  # published keys never change (Razer's older rows lack the SKU segment)
 newkeys = {r['key'] for r in new}
@@ -93,13 +105,31 @@ for r in sorted(new, key=lambda r: (bool(r['reasons']), r['key'])):
     v = r['regular_price_usd']
     if r['identifier'].lstrip('0') in ids: r['reasons'].append('duplicate of ' + ids[r['identifier'].lstrip('0')])
     elif norm(r['name']) in names: r['reasons'].append('duplicate of ' + names[norm(r['name'])])
-    elif (r['retailer_id'], norm(r['name'])) in seen_names: r['reasons'].append('colour variant of ' + seen_names[(r['retailer_id'], norm(r['name']))])
-    else: seen_names[(r['retailer_id'], norm(r['name']))] = r['key']
+    elif len(seen_names.get((r['retailer_id'], norm(r['name'])), [])) >= 3: r['reasons'].append('fourth colour or size of ' + seen_names[(r['retailer_id'], norm(r['name']))][0])
+    if not r['reasons']: seen_names.setdefault((r['retailer_id'], norm(r['name'])), []).append(r['key'])
     if not r['reasons'] and v > 100: r['reasons'].append('needs in-stock second source (over $100 or console)')
     if not r['reasons'] and not pools(v, r['type']): r['reasons'].append('value below $4')
 # Stores that refused a scripted read: rows stay as evidence, out of the packs, checked by hand only.
 HELD = {'8bitdo': "needs_manual_or_feed_check: shop.8bitdo.com answered a helper with a 429 on its first request, so 8BitDo is not opened again",
         'razer': "needs_manual_or_feed_check: Razer's image server refused a scripted read (403); held until the owner's lawyer and Razer's business team clear it"}
+# From looking at each product photo, not just the title (2026-12-30 batch).
+PHOTO_CHARACTER = {
+    'g-powera-1526550-01': 'photo: Link from The Legend of Zelda printed on the case',
+    'g-powera-1522646-01': 'photo: Pikachu and Charizard (Pokémon) printed on the case',
+    'g-powera-nshs0397-01': 'photo: teal headset with a Pokémon character printed on the ear cups',
+    'g-powera-nshs0138-01': 'photo: Pikachu earbuds (yellow, purple and orange with Pokémon faces)',
+    'g-powera-nsgp0121-01': 'photo: yellow Pikachu controller',
+}
+PHOTO_OUT = {
+    'g-powera-xbhs0461-01': 'photo does not show the product: the page shows a headset, not earbuds, so the look cannot be confirmed',
+    'g-powera-1524375-01': 'photo is a video still, so the look cannot be confirmed',
+    'g-powera-1522767-02': 'photo is a video still, so the look cannot be confirmed',
+    'g-powera-nsac0530-01': 'photo is a video still, so the look cannot be confirmed',
+    'g-powera-xbpw0119-02': 'photo: two rechargeable battery packs (batteries are left out)',
+}
+for r in new:
+    if r['key'] in PHOTO_CHARACTER: r['character'] = 'yes'; r['reasons'].append(PHOTO_CHARACTER[r['key']])
+    if r['key'] in PHOTO_OUT: r['reasons'].append(PHOTO_OUT[r['key']])
 out = []
 for r in new:
     v = r['regular_price_usd']; ok = not r['reasons']

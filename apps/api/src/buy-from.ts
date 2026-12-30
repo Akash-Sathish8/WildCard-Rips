@@ -8,7 +8,12 @@ import type { BuyFrom, ShippableItem } from '@rip/core';
 import { fragranceNetLink } from './catalog';
 
 const q = encodeURIComponent;
-const pathOf = (path: string) => path.replace(/^\/+/, '').split('/').map(q).join('/');
+// A product page path, with any query that picks a colour or size kept as it is ("qck?color=black&mousepadSize=small").
+const pathOf = (path: string) => {
+  const [page = '', query] = path.replace(/^\/+/, '').split(/\?(.*)/s);
+  const parts = page.split('/').map(q).join('/');
+  return query === undefined ? parts : `${parts}?${new URLSearchParams(query).toString()}`;
+};
 
 /** Apple's "item number" is its product page; these moved. */
 const APPLE_PAGES: Record<string, string> = { 'vision-pro': 'apple-vision-pro', 'watch-ultra': 'watch' };

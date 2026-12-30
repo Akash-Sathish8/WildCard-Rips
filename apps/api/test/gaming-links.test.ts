@@ -21,6 +21,8 @@ describe('gaming builder and buy links', () => {
     expect(() => retailerSku({ key: 'g-x', store: 'ultrapro', id: ' ', url: 'https://ultrapro.com/products/x' })).toThrow('No item number for the buy link on g-x');
     expect(() => retailerSku({ key: 'g-y', store: 'estarland', id: '', url: 'https://www.estarland.com/' })).toThrow('No product page path for the buy link on g-y');
     expect(retailerSku({ key: 'g-z', store: 'estarland', id: '', url: 'https://www.estarland.com/made-up-product-123456' })).toBe('made-up-product-123456');
+    const variant = { key: 'g-steelseries-v', store: 'steelseries', id: '', url: 'https://steelseries.com/gaming-mousepads/qck?color=black&mousepadSize=small' };
+    expect(STORES.steelseries!.url(retailerSku(variant))).toBe(variant.url);
     expect(consolePlatform('Nintendo Switch')).toBe('Nintendo Switch');
     expect(() => consolePlatform('Nintendo Switch OLED Model with Neon Blue and Neon Red Joy-Con')).toThrow('the catalog allows 40');
   });

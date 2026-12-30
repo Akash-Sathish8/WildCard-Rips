@@ -26,8 +26,11 @@ export const MANUAL_ONLY = ['gamestop', 'logitech', 'microcenter', 'hori', 'esta
 export const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'hori', 'estarland']);
 
 /** The item number saved for the buy link: the product page's path for path stores, the store's own item number for search stores. */
+/** The product page's path, keeping a query that picks the variant (SteelSeries puts colour and size there). */
+const pagePath = (url: string) => { const u = new URL(url); return (u.pathname + u.search).replace(/^\/+/, ''); };
+
 export function retailerSku(r: Pick<Row, 'key' | 'store' | 'id' | 'url'>): string {
-  const sku = PATH_STORES.has(r.store) ? new URL(r.url).pathname.replace(/^\/+/, '') : r.id.trim();
+  const sku = PATH_STORES.has(r.store) ? pagePath(r.url) : r.id.trim();
   if (!sku) throw new Error(`No ${PATH_STORES.has(r.store) ? 'product page path' : 'item number'} for the buy link on ${r.key}`);
   return sku;
 }

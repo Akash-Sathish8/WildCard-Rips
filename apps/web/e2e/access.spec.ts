@@ -140,16 +140,25 @@ async function measureHitArea(locator: Locator): Promise<{ width: number; height
 }
 
 test('reveal Provable Odds, Share this pull, and sign-in Show password have 44px hit areas', async ({ page, context }, testInfo) => {
-  // 1. Sign-in: Show password
+  // 1. Sign-in: Show password at default size and at 320x568 with 24px root font-size (no overlap with Forgot?)
   await page.goto('/profile');
   await page.getByRole('button', { name: 'Sign in' }).click();
   const showPassword = page.getByRole('button', { name: 'Show password' });
+  const forgot = page.getByRole('button', { name: 'Forgot password?' });
   await expect(showPassword).toBeVisible();
-  const eyeHit = await measureHitArea(showPassword);
-  expect(eyeHit.width, `Show password hit width (${eyeHit.width})`).toBeGreaterThanOrEqual(44);
-  expect(eyeHit.height, `Show password hit height (${eyeHit.height})`).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await measureHitArea(showPassword)).width).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await measureHitArea(showPassword)).height).toBeGreaterThanOrEqual(44);
 
-  // 2. Reveal: Provable Odds and Share this pull
+  const originalViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addStyleTag({ content: 'html { font-size: 24px !important; }' });
+  await expect.poll(async () => (await measureHitArea(showPassword)).width).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await measureHitArea(showPassword)).height).toBeGreaterThanOrEqual(44);
+  const [eyeBox, forgotBox] = await Promise.all([showPassword.boundingBox(), forgot.boundingBox()]);
+  expect(eyeBox!.x + eyeBox!.width).toBeLessThanOrEqual(forgotBox!.x + 0.5);
+  await page.setViewportSize(originalViewport);
+
+  // 2. Reveal: Provable Odds and Share this pull (poll until the panel's entrance animation settles)
   const user = createUser({ tag: 'reveal-targets' });
   await deposit(user, 500);
   await signIn(context, user);
@@ -167,10 +176,8 @@ test('reveal Provable Odds, Share this pull, and sign-in Show password have 44px
   await expect(verify).toBeVisible();
   await expect(share).toBeVisible();
 
-  const verifyHit = await measureHitArea(verify);
-  const shareHit = await measureHitArea(share);
-  expect(verifyHit.width, `Provable Odds hit width (${verifyHit.width})`).toBeGreaterThanOrEqual(44);
-  expect(verifyHit.height, `Provable Odds hit height (${verifyHit.height})`).toBeGreaterThanOrEqual(44);
-  expect(shareHit.width, `Share this pull hit width (${shareHit.width})`).toBeGreaterThanOrEqual(44);
-  expect(shareHit.height, `Share this pull hit height (${shareHit.height})`).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await measureHitArea(verify)).width).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await measureHitArea(verify)).height).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await measureHitArea(share)).width).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await measureHitArea(share)).height).toBeGreaterThanOrEqual(44);
 });

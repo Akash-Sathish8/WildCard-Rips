@@ -53,6 +53,8 @@ export interface DecisionPanelProps {
   packSlug?: string;
   /** The share sheet is up: S, K and P must not act on the pull under it. */
   onSharing?: (open: boolean) => void;
+  /** Fires once per pull when the visible retail value count-up has finished (immediately under Reduce Motion). */
+  onValueReady?: () => void;
   reduced: boolean;
   /** The stage's light: the kit's, or a For Her pack's (rose, then champagne). */
   light?: StageLight;
@@ -92,9 +94,12 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const [landed, setLanded] = useState(reduced);
   const started = useRef(false);
   const runRef = useRef<HTMLSpanElement>(null);
+  const onValueReadyRef = useRef(p.onValueReady);
+  onValueReadyRef.current = p.onValueReady;
   // Reduce Motion: no count, but the result still lands with its haptic and sound.
   useEffect(() => {
     if (!reduced) return;
+    onValueReadyRef.current?.();
     const id = setTimeout(() => land(fmv > price), 200);
     return () => clearTimeout(id);
     // Once per pull.
@@ -128,6 +133,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         } else {
           setShownCents(fmv);
           if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+          onValueReadyRef.current?.();
         }
       };
       raf = requestAnimationFrame(tick);
@@ -179,10 +185,12 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const brand = brandOf(pull.item);
   const hitStamp = won ? HIT_STAMP[rarity] : undefined;
   const ships = `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
-  const choicesRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (decision.kind !== 'none') return;
-    choicesRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.matches('[role="dialog"]')) return;
+    titleRef.current?.focus({ preventScroll: true });
   }, [pull.id]);
 
   return (
@@ -201,7 +209,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
           <div className="decision-name-row">
             <div className="decision-name">
               {brand && <div className="decision-brand">{brand.toUpperCase()}</div>}
-              <h2 className="decision-title">{nameOf(pull.item)}</h2>
+              <h2 ref={titleRef} tabIndex={-1} className="decision-title">{nameOf(pull.item)}</h2>
               <div className="decision-meta">{metaOf(pull.item)}</div>
             </div>
             {hitStamp && <KitBadge name={hitStamp} size={72} className={`decision-stamp${landed ? ' landed' : ''}${reduced ? ' still' : ''}`} />}
@@ -235,13 +243,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         ) : decision.kind === 'shipped' ? (
           <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : (
-          <div
-            ref={choicesRef}
-            className="decision-choices"
-            onKeyDown={(e) => {
-              if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
-            }}
-          >
+          <div className="decision-choices">
             {decision.kind === 'failed' && (
               <div className="decision-error" role="alert">
                 <ExclamationCircle size={17} className="decision-error-icon" />

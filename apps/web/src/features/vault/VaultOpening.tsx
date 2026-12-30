@@ -92,6 +92,8 @@ export interface VaultOpeningProps {
   retailValue?: string;
   /** Sell-back offer formatted for the screen-reader announcement after the reveal. */
   sellOffer?: string | null;
+  /** True once the visible value count-up has finished (defaults true when standalone). */
+  valueReady?: boolean;
   /** The vault's metal: the pack's (see vaultFinishFor). Steel when absent. */
   finish?: VaultFinish;
   /**
@@ -1667,10 +1669,11 @@ export function VaultOpening(props: VaultOpeningProps) {
   }, [item, rarity, announced]);
 
   const [announcement, setAnnouncement] = useState('');
+  const readyToAnnounce = announced && (props.valueReady ?? true);
   const latestReveal = useRef({ item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer });
   latestReveal.current = { item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer };
   useEffect(() => {
-    if (!announced) {
+    if (!readyToAnnounce) {
       setAnnouncement('');
       return;
     }
@@ -1679,11 +1682,11 @@ export function VaultOpening(props: VaultOpeningProps) {
       setAnnouncement('');
       return;
     }
-    const parts = [`Vault open. ${itemLabel(revealedItem)}, ${revealedRarity[0]!.toUpperCase()}${revealedRarity.slice(1)}.`];
+    const parts = [`Vault open. ${fullItemLabel(revealedItem)}, ${revealedRarity[0]!.toUpperCase()}${revealedRarity.slice(1)}.`];
     if (retailValue) parts.push(`Retail value ${retailValue}.`);
     if (sellOffer) parts.push(`Sell back ${sellOffer}.`);
     setAnnouncement(parts.join(' '));
-  }, [announced]);
+  }, [readyToAnnounce]);
 
   const R = Math.max(size.w, size.h) * 0.85;
   const brand = item ? brandOf(item) : null;

@@ -511,18 +511,20 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
-                <button
-                  type="button"
-                  className="acct-eye"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((v) => !v)}
-                >
-                  <EyeIcon open={!showPassword} />
-                </button>
-                <button type="button" className="acct-forgot" aria-label="Forgot password?" onClick={() => switchTo('forgot')}>
-                  Forgot?
-                </button>
+                <div className="acct-password-actions">
+                  <button
+                    type="button"
+                    className="acct-eye"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((v) => !v)}
+                  >
+                    <EyeIcon open={!showPassword} />
+                  </button>
+                  <button type="button" className="acct-forgot" aria-label="Forgot password?" onClick={() => switchTo('forgot')}>
+                    Forgot?
+                  </button>
+                </div>
               </div>
               <p className={`acct-hint${password.length > 0 && password.length < PASSWORD_MIN ? ' short' : ''}`} aria-live="polite">
                 {password.length > 0 && password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : `New here? Pick a password with ${PASSWORD_MIN}+ characters.`}

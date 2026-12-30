@@ -240,13 +240,18 @@ test('sound off creates no AudioContext and fetches no sound files', async ({ pa
   expect(soundFetches).toEqual([]);
 });
 
-test('reveal announces retail value and sell-back offer once after reveal and focuses the next choice', async ({ page, context }, testInfo) => {
+test('reveal focuses the result heading so two quick Enters after Skip never sell, keep, or ship', async ({ page, context }, testInfo) => {
   const isPhone = testInfo.project.name.endsWith('-phone');
-  const user = createUser({ tag: 'reveal-a11y' });
+  const user = createUser({ tag: 'reveal-focus' });
   await deposit(user, 500);
   await signIn(context, user);
   await page.goto(`/packs/${PACK.slug}`);
   await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+
+  const actions: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && /\/pulls\/[^/]+\/(sell|vault)$|\/shipments$/.test(req.url())) actions.push(req.url());
+  });
 
   const purchase = purchased(page);
   await page.getByRole('button', { name: 'Rip pack' }).click();
@@ -258,36 +263,72 @@ test('reveal announces retail value and sell-back offer once after reveal and fo
   const skip = stage.getByRole('button', { name: 'Skip', exact: true });
   await expect(skip).toBeVisible();
 
-  // Before the reveal, the live region is empty.
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+
+  // Two quick Enters (~120 ms apart) right after Skip must not sell, keep, or ship the pull.
+  await page.waitForTimeout(120);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(120);
+  await page.keyboard.press('Enter');
+
+  const heading = stage.locator('h2.decision-title');
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
+
+  const retail = formatUsd(BigInt(body.pull.fmvAtRevealCents));
+  const offer = formatUsd(BigInt(body.pull.buyback.offerCents));
+  const live = stage.locator('p[aria-live="polite"]');
+  await expect(live).toContainText(`Retail value ${retail}.`);
+  if (body.pull.buyback.available) await expect(live).toContainText(`Sell back ${offer}.`);
+
+  await page.waitForTimeout(300);
+  expect(actions).toEqual([]);
+});
+
+test('unskipped reveal announces value and offer only after the visible count-up finishes and clears on Rip another', async ({ page, context }) => {
+  const user = createUser({ tag: 'reveal-order' });
+  await deposit(user, 600);
+  await signIn(context, user);
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+
+  const purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const res = await purchase;
+  expect(res.status()).toBe(200);
+  const body = (await res.json()) as { pull: Pull };
+
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
   const live = stage.locator('p[aria-live="polite"]');
   await expect(live).toHaveText('');
 
   await page.evaluate(() => {
     const el = document.querySelector('[role="dialog"] p[aria-live="polite"]');
-    const win = window as unknown as { __announcements?: string[] };
+    const win = window as unknown as { __announcements?: { text: string; shown: string }[] };
     win.__announcements = [];
     if (!el) return;
     const mo = new MutationObserver(() => {
       const text = (el.textContent ?? '').trim();
-      if (text) win.__announcements!.push(text);
+      const shown = document.querySelector('[role="dialog"] .decision-amount-run')?.textContent?.trim() ?? '';
+      if (text) win.__announcements!.push({ text, shown });
     });
     mo.observe(el, { childList: true, characterData: true, subtree: true });
   });
 
-  if (isPhone) await skip.tap();
-  else await page.keyboard.press('Enter');
-
+  // Unskipped: wait for the opening and count-up to finish on their own.
   const retail = formatUsd(BigInt(body.pull.fmvAtRevealCents));
   const offer = formatUsd(BigInt(body.pull.buyback.offerCents));
-  await expect(live).toContainText(`Retail value ${retail}.`);
+  await expect(live).toContainText(`Retail value ${retail}.`, { timeout: 25_000 });
   if (body.pull.buyback.available) await expect(live).toContainText(`Sell back ${offer}.`);
 
-  const sell = stage.getByRole('button', { name: new RegExp(`^Sell back ${offer.replace(/[$.,]/g, '\\$&')} `) });
-  await expect(sell).toBeVisible();
-  await expect(body.pull.buyback.available ? sell : stage.getByRole('button', { name: /^Keep/ })).toBeFocused();
-
-  // Announced once, never duplicated.
   await page.waitForTimeout(300);
-  const announcements = await page.evaluate(() => (window as unknown as { __announcements?: string[] }).__announcements ?? []);
+  const announcements = await page.evaluate(() => (window as unknown as { __announcements?: { text: string; shown: string }[] }).__announcements ?? []);
   expect(announcements).toHaveLength(1);
+  // The visible counter had already finished counting up when the live region spoke.
+  expect(announcements[0]!.shown).toBe(retail);
+
+  // Rip another clears the live region before the next reveal.
+  await stage.getByRole('button', { name: 'Rip another, keep this' }).click();
+  await expect(live).toHaveText('');
 });

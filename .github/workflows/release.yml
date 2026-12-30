@@ -90,6 +90,8 @@ jobs:
           GH_TOKEN: ${{ secrets.THREE_READ_TOKEN }}
           THREE_REPOSITORY: ${{ vars.THREE_REPOSITORY }}
         run: |
+          gh api "repos/$THREE_REPOSITORY" | jq -e '.private == true' >/dev/null ||
+            { echo "::error::THREE_REPOSITORY must be a private repository"; exit 1; }
           manifest=$(sha256sum apps/web/scripts/three-assets.json | cut -d' ' -f1)
           gh release download "three-$manifest" --repo "$THREE_REPOSITORY" --pattern store.tar --dir "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/store"
@@ -178,10 +180,6 @@ jobs:
         env: *cloudflare
         timeout-minutes: 8
         run: pnpm exec wrangler deploy --cwd apps/web/deploy --tag "${GITHUB_SHA:0:12}"
-      - name: Recheck before redirect
-        if: inputs.publish
-        env: *github
-        run: *guard
       - name: Deploy redirect
         id: redirect
         if: inputs.publish

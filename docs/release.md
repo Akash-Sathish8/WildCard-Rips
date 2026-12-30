@@ -2,13 +2,15 @@
 
 Until rehearsal and cutover, keep using the [local release instructions](../CLAUDE.md).
 Only one publisher may run. Pause local deploys for a coordinated cutover and confirm
-who controls the three Workers, their domains and backup access.
+who controls the three Workers, their domains and backup access. The local
+`freeze.sh` does not stop Actions. Refuse approval during a release freeze.
 
 ## Setup
 
 Protect the GitHub environment `production` **before** adding credentials. Allow only
-the selected branch `main`, no tags or PR refs. Require a release reviewer, prevent
-self-review and disable admin bypass. Approve only the reviewed Release workflow and SHA.
+the selected branch `main`, no tags or PR refs. Require the release owner as reviewer.
+Allow self-review so the owner can both start and approve the run. Check the Release
+workflow and exact commit before approving.
 Require the `ci` result on protected `main`. Keep other automatic publishers off.
 
 Set these five secrets only in that environment. Leave API runtime secrets in Cloudflare.
@@ -39,6 +41,7 @@ pnpm --filter @rip/web three:assets push "$dir/store"
 pnpm --filter @rip/web three:assets check
 manifest=$(shasum -a 256 apps/web/scripts/three-assets.json | cut -d' ' -f1)
 tar -cf "$dir/store.tar" -C "$dir/store" .
+gh api "repos/$THREE_REPOSITORY" | jq -e '.private == true' >/dev/null || exit 1
 gh release create "three-$manifest" "$dir/store.tar" --repo "$THREE_REPOSITORY" --title "3D $manifest" --notes "Web build inputs"
 ```
 
@@ -56,7 +59,9 @@ The build checks every listed hash and size and fails if any required file is ab
    use Playwright WebKit profiles. Include real phones in the launch checks.
 3. Verify stale and concurrent runs and recovery with the release owner before cutover.
    Check the release window and API mode. To publish, run again with **Publish** checked
-   and approve the exact SHA. A moved branch or failed check stops publication.
+   and approve the exact SHA. Release checks the tip before publishing the API and
+   again before web. Once web deploys, it finishes the redirect and live checks
+   even if `main` moves.
 4. Check the run summary, Worker versions, readiness SHA and sign-in result. On a web
    failure the workflow restores the recorded web and redirect versions it attempted
    and tests sign-in again. If the runner stopped, check both versions and restore

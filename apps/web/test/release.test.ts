@@ -4,9 +4,15 @@ import { describe, expect, it } from 'vitest';
 
 // Exercise the actual shell blocks with no credentials, checkout or network.
 const workflow = readFileSync(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8');
-function run(step: string, stubs: string, env: Record<string, string> = {}) {
-  const body = workflow.split(`      - name: ${step}\n`)[1]?.split('\n      - ')[0]?.split(/ {8}run: (?:&guard )?\|\n/)[1];
-  if (!body) throw new Error(`Missing release step ${step}`);
+function step(name: string) {
+  const block = workflow.split(`      - name: ${name}\n`)[1]?.split('\n      - ')[0];
+  if (!block) throw new Error(`Missing release step ${name}`);
+  return block;
+}
+
+function run(name: string, stubs: string, env: Record<string, string> = {}) {
+  const body = step(name).split(/ {8}run: (?:&guard )?\|\n/)[1];
+  if (!body) throw new Error(`Missing shell block for ${name}`);
   return spawnSync('bash', ['-eo', 'pipefail', '-c', stubs + '\n' + body], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH, GITHUB_SHA: 'abc', GITHUB_REPOSITORY: 'owner/repo', GITHUB_ENV: '/dev/null', ...env },
@@ -14,6 +20,40 @@ function run(step: string, stubs: string, env: Record<string, string> = {}) {
 }
 
 describe('release', () => {
+  it('limits production to main and keeps rehearsal from publishing', () => {
+    expect(workflow).toContain("  release:\n    if: github.ref == 'refs/heads/main'\n    environment: production\n");
+    for (const name of ['Upload the tested image and pin its registry digest', 'Deploy API', 'Deploy web', 'Deploy redirect']) {
+      expect(step(name).split('\n'), name).toContain('        if: inputs.publish');
+    }
+  });
+
+  it('recovers even when an earlier failure skips live sign-in', () => {
+    expect(step('Restore the previous web and redirect versions')).toContain(`        if: >-
+          always() && steps.before.outcome == 'success' &&
+          steps.web.outcome != '' && steps.web.outcome != 'skipped' &&
+          steps.live.outcome != 'success'
+`);
+  });
+
+  it('only downloads assets from a confirmed private repository', () => {
+    const fetchStore = (metadata: string) => run('Fetch the store for this manifest', `
+      gh() {
+        case "$1 $2" in
+          'api repos/owner/assets') echo "$METADATA" ;;
+          'release download') echo download; exit 0 ;;
+          *) return 1 ;;
+        esac
+      }
+      sha256sum() { echo fixture; }
+    `, { THREE_REPOSITORY: 'owner/assets', METADATA: metadata });
+    for (const metadata of ['{"private":false}', '{}', '']) {
+      const result = fetchStore(metadata);
+      expect(result.status).toBe(1);
+      expect(result.stdout).not.toContain('download');
+    }
+    expect(fetchStore('{"private":true}').stdout).toContain('download');
+  });
+
   it('names every missing setting before checkout', () => {
     const result = run('Require production settings', '', { SIGNIN_PASSWORD: 'true' });
     expect(result.status).toBe(1);
@@ -33,14 +73,15 @@ describe('release', () => {
       }`, { RUNS: JSON.stringify({ workflow_runs: [{ ...success, ...change }] }), TIP: tip, CI_RUN: runId });
   }
 
-  it('requires the same successful main push at each publish', () => {
+  it('requires the same successful main push until the web deploy starts', () => {
     expect(guard({}).status).toBe(0);
     for (const change of [{ event: 'pull_request' }, { head_branch: 'other' }, { head_sha: 'old' }, { status: 'queued' }, { conclusion: 'failure' }, { head_repository: null }]) {
       expect(guard(change).status).toBe(1);
     }
     expect(guard({}, 'new').status).toBe(1);
     expect(guard({}, 'abc', '6').status).toBe(1);
-    expect(workflow.match(/run: \*guard/g)).toHaveLength(4);
+    for (const target of ['uploading', 'API', 'web']) expect(step(`Recheck before ${target}`)).toContain('run: *guard');
+    expect(workflow.split('      - name: Deploy web\n')[1]).not.toContain('run: *guard');
   });
 
   it('refuses to deploy over an ambiguous web version', () => {

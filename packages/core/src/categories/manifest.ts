@@ -51,8 +51,8 @@ export function itemDisplay(
   const d = presentation.display ?? {};
   const scale = typeof d.scale === 'number' && Number.isFinite(d.scale) ? Math.min(MAX_ITEM_SCALE, Math.max(0.1, d.scale)) : 0.85;
   const name = d.name ?? title;
-  // Keep a brand already in the model ("Apple Watch", "1 oz Royal Mint …") on the name line.
-  const embedded = !d.label && d.brand && ` ${name.toLowerCase()} `.includes(` ${d.brand.toLowerCase()} `);
+  // Keep a leading brand ("Apple Watch") on the name line.
+  const embedded = !d.label && d.brand && `${name.toLowerCase()} `.startsWith(`${d.brand.toLowerCase()} `);
   const brand = embedded ? null : d.brand ?? null;
   const label = d.label ?? (brand ? `${brand} ${name}` : name);
   // null means "no detail line"; only a missing detail falls back to the subtitle.

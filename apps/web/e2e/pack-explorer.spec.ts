@@ -80,6 +80,8 @@ test('a saved model keeps its original key and an unavailable variant stays out 
   await page.goto('/packs/tech-ace');
   const pool = page.getByRole('region', { name: 'Every item' });
   await pool.getByRole('searchbox').fill('MDYP4LL/A');
+  await expect(pool.getByRole('status')).toContainText('No matching products');
+  await pool.getByRole('searchbox').fill('iPad Pro 13-inch 1TB Silver');
   await expect(pool.locator('.pk-row-title')).toHaveText('Apple iPad Pro 13-inch 1TB Silver');
   await pool.getByRole('searchbox').clear();
   await pool.getByRole('button', { name: 'Want list (1)' }).click();

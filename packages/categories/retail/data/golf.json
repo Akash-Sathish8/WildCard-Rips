@@ -1815,8 +1815,7 @@
    "tint": "#686868",
    "product": "Z-Star Diamond 3 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": "12 balls",
-   "specSource": "https://us.dunlopsports.com/srixon/balls/z-star-series/z-star-diamond/z-star-diamond-golf-balls/MZSTARD3.html"
+   "spec": null
   },
   "golf-srixon-z-star-xv9-2025-golf-balls": {
    "brand": "Srixon",

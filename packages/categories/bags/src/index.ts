@@ -142,10 +142,12 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoo
 
     presentItem(a) {
       const s = shape(a);
-      const size = a.size ? a.size[0]!.toUpperCase() + a.size.slice(1) : null;
-      const detail = [size, a.color ? titleCase(a.color) : null].filter(Boolean).join(' · ') || STYLE_LABEL[a.style];
+      const original = a.size ? a.size[0]!.toUpperCase() + a.size.slice(1) : null;
+      // The subtitle is part of older saved-item keys. Only show sizes stated by the retailer.
+      const size = a.size && a.model.toLowerCase().split(/\W+/).includes(a.size) ? original : null;
+      const detail = (value: string | null) => [value, a.color ? titleCase(a.color) : null].filter(Boolean).join(' · ') || STYLE_LABEL[a.style];
       return {
-        subtitle: detail,
+        subtitle: detail(original),
         badges: [],
         facts: [
           { label: 'Brand', value: a.brand },
@@ -153,13 +155,12 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoo
           { label: 'Style', value: STYLE_LABEL[a.style] },
           ...(size ? [{ label: 'Size', value: size }] : []),
           ...(a.color ? [{ label: 'Colour', value: titleCase(a.color) }] : []),
-          { label: 'SKU', value: a.retailerSku },
           { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,
           name: a.model,
-          detail,
+          detail: detail(size),
           highlight: null,
           scale: s.scale,
           heightCm: s.heightCm,

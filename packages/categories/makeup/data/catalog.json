@@ -394,8 +394,7 @@
    "product": "Mighty Fine Brow Pen",
    "shade": "3",
    "type": "brow",
-   "size": "Full size",
-   "sizeSource": "https://www.benefitcosmetics.com/en-us/product/mighty-fine-brow-pen-BM289.html",
+   "size": null,
    "kind": "full"
   },
   "makeup-benefit-cosmetics-precisely-my-brow-pencil-waterproof-eyebrow-definer": {
@@ -456,7 +455,7 @@
    "product": "Extra Blushing pH Tinted Lip Oil",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": "6 ml",
+   "size": "0.2 oz",
    "sizeSource": "https://m.bobbibrowncosmetics.com/product/2339/139809/makeup/lips/extra-blushing-ph-tinted-lip-oil",
    "kind": "full"
   },
@@ -592,11 +591,12 @@
    "aspectMilli": 1003,
    "tint": "#dfb49d",
    "product": "Charlotte's Palette of Beautifying Eye Trends",
-   "shade": null,
+   "shade": "Denim Dimension",
    "type": "palette",
    "size": "9 shades",
    "sizeSource": "https://www.charlottetilbury.com/us/product/beautifying-eye-trends-palette-denim-dimension",
-   "kind": "full"
+   "kind": "full",
+   "shadeSource": "https://www.charlottetilbury.com/us/product/beautifying-eye-trends-palette-denim-dimension"
   },
   "makeup-charlotte-tilbury-hollywood-instant-look-in-a-palette": {
    "brand": "Charlotte Tilbury",

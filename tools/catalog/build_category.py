@@ -187,7 +187,7 @@ def bag_size(title, style):
                        ("petite", "small"), ("small", "small"), ("medium", "medium"), ("large", "large"), ("maxi", "large")):
         if re.search(rf"\b{word}\b", t):
             return size
-    return "medium"
+    return None
 
 
 def read_bags():
@@ -553,10 +553,15 @@ def main():
         old = prior.get("products", {}).get(key, {})
         if (old.get("retailer"), old.get("retailerSku")) != (product["retailer"], product["retailerSku"]):
             continue
-        for field in ("size", "spec"):
+        # Keep existing key fields when the listing omits them.
+        if cat in ("bags", "makeup"):
+            for field in ("size", "shade"):
+                if field in product and not product[field] and old.get(field):
+                    product[field] = old[field]
+        for field in ("size", "spec", "shade"):
             source = field + "Source"
-            if old.get(source) and not product.get(field):
-                product[field], product[source] = old[field], old[source]
+            if old.get(source):
+                product[field], product[source] = product.get(field) or old[field], old[source]
     target.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     print(f"  wrote {target.relative_to(ROOT)}: {len(packs)} packs, {len(used)} products")
 

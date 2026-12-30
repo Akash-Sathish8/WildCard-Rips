@@ -131,21 +131,34 @@ describe('plug-and-play categories', () => {
         if (brand) expect(label.toLowerCase().startsWith(`${brand} ${brand} `.toLowerCase()), p.key).toBe(false);
         expect(labels.get(fullLabel) ?? p.key, fullLabel).toBe(p.key);
         labels.set(fullLabel, p.key);
-        for (const value of [attributes.shade, attributes.size, attributes.spec, attributes.vialSize, attributes.sizeMl && `${attributes.sizeMl} ml`]) {
+        const facts = attributes.confirmed as Record<string, string> | undefined;
+        for (const value of [...Object.values(facts ?? {}), attributes.shade !== 'Single shade' && attributes.shade, !attributes.model && attributes.size, attributes.spec, attributes.vialSize, attributes.sizeMl && `${attributes.sizeMl} ml`]) {
           if (value) expect(fullLabel.toLowerCase(), p.key).toContain(String(value).toLowerCase());
         }
         expect(fullLabel, p.key).not.toMatch(/\b(SKU|unspecified)\b/i);
-        if (['tech', 'golf', 'makeup'].includes(categoryId)) {
-          expect(card.facts).toContainEqual({ label: 'SKU', value: attributes.retailerSku });
+        expect(fullLabel).not.toMatch(/Single shade|Full size|Apple I(Phone|Mac|Pad)\b/);
+        if (label.includes('KIT Launch Monitor')) expect(label).toBe('Full Swing KIT Launch Monitor + Full Swing Software');
+        if (label.includes("Charlotte's Palette")) expect(fullLabel).toContain('Denim Dimension');
+        if (label.includes('Z-Star')) expect(fullLabel).not.toContain('12 balls');
+        if (attributes.brand === 'BOBBI BROWN') expect(fullLabel).toContain('0.2 oz');
+        if (attributes.model && !/\bmedium\b/i.test(String(attributes.model))) {
+          expect(card.display.detail).not.toMatch(/\bmedium\b/i);
+          expect(card.facts).not.toContainEqual({ label: 'Size', value: 'Medium' });
+        }
+        if (attributes.retailerSku) {
+          expect(card.facts).not.toContainEqual({ label: 'SKU', value: attributes.retailerSku });
         }
         const sku = String(attributes.retailerSku);
         if (earlier.has(sku)) {
           const field = categoryId === 'makeup' ? 'size' : 'spec';
-          expect(attributes[field]).toBeTruthy();
-          const old = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes: { ...attributes, [field]: null }, photos: [], photoCredit: null, fmvCents: p.valueCents });
+          expect(facts?.[field]).toBeTruthy();
+          const old = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes: { ...attributes, confirmed: undefined }, photos: [], photoCredit: null, fmvCents: p.valueCents });
           expect(old.subtitle).toBe(earlier.get(sku));
           expect(productKeyOf(old)).toBe(productKeyOf(card));
-          expect(old.display.fullLabel).toBe(fullLabel);
+          expect(old.display.fullLabel).not.toBe(fullLabel);
+          const corrected = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes: { ...attributes, confirmed: { [field]: 'Correction' } }, photos: [], photoCredit: null, fmvCents: p.valueCents });
+          expect(corrected.display.fullLabel).toContain('Correction');
+          expect(productKeyOf(corrected)).toBe(productKeyOf(card));
           earlier.delete(sku);
         }
         if (attributes.retailerSku === 'vision-pro') {

@@ -21,7 +21,7 @@ const twin = ({ m: _m, ...q }) => {
 };
 const quat = (d = [0, 0, 0]) => new Quaternion().setFromEuler(new Euler(...d.map((v) => v / deg)));
 /** Scales a whole group, turns it by `r` (degrees), then moves it. */
-const pose = (parts, r, [x, y, z] = [0, 0, 0], k = 1) => {
+export const pose = (parts, r, [x, y, z] = [0, 0, 0], k = 1) => {
   const all = quat(r);
   return place(parts, [0, 0, 0], k).flatMap((q) => (q.m ? [{ ...q, m: undefined }, twin(q)] : [q])).map(({ m: _m, ...q }) => {
     const p = new Vector3(...(q.at ?? [0, 0, 0])).applyQuaternion(all);
@@ -31,17 +31,17 @@ const pose = (parts, r, [x, y, z] = [0, 0, 0], k = 1) => {
 };
 const joined = (parts, j) => parts.map((q) => ({ ...q, j }));
 /** An outline drawn from the side ([z, y]), as long as `w` along x. */
-const side = (pts, w, c, at = [0, 0, 0], o) => cut(pts.map(([z, y]) => [-z, y]), w, c, at, { r: [0, 90, 0], ...o });
+export const side = (pts, w, c, at = [0, 0, 0], o) => cut(pts.map(([z, y]) => [-z, y]), w, c, at, { r: [0, 90, 0], ...o });
 /** An outline drawn from above ([x, z]), `h` high. */
-const plan = (pts, h, c, at = [0, 0, 0], o) => cut(pts.map(([x, z]) => [x, -z]), h, c, at, { r: [-90, 0, 0], ...o });
+export const plan = (pts, h, c, at = [0, 0, 0], o) => cut(pts.map(([x, z]) => [x, -z]), h, c, at, { r: [-90, 0, 0], ...o });
 /** A body from cross-sections at heights: [y, half width, front, back, how square, middle]. */
 const rise = (rows, c, o) => hull(rows.map(([y, a, front, back, n = 5, x = 0]) => [y, a, -front, -back, n, x]), c, { r: [-90, 0, 0], ...o });
-const oblong = (w, h, r, [x, y] = [0, 0]) => rounded([[x - w / 2, y - h / 2, r], [x + w / 2, y - h / 2, r], [x + w / 2, y + h / 2, r], [x - w / 2, y + h / 2, r]]);
+export const oblong = (w, h, r, [x, y] = [0, 0]) => rounded([[x - w / 2, y - h / 2, r], [x + w / 2, y - h / 2, r], [x + w / 2, y + h / 2, r], [x - w / 2, y + h / 2, r]]);
 const round = (r, n = 20, [x, y] = [0, 0], from = 0) => range(n, (i) => [x + r * cos((i / n) * 2 * PI + from), y + r * sin((i / n) * 2 * PI + from)]);
-const even = (half) => [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
-const disc = (x, y, z, r, h, c, o) => cyl([r, r * 1.03, h, min(0.012, h / 3)], c, [x, y, z], { r: FACE, f: 'gloss', ...o });
-const four = (x, y, z, r, gap, c, h = 0.05, o) => [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([a, b], i) => disc(x + a * gap, y + b * gap, z, r, h, Array.isArray(c) ? c[i] : c, o));
-const cross = (x, y, z, size, w, h, c, o) => [box([size, w, h, 0.014], c, [x, y, z], { f: 'satin', ...o }), box([w, size, h, 0.014], c, [x, y, z], { f: 'satin', ...o })];
+export const even = (half) => [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
+export const disc = (x, y, z, r, h, c, o) => cyl([r, r * 1.03, h, min(0.012, h / 3)], c, [x, y, z], { r: FACE, f: 'gloss', ...o });
+export const four = (x, y, z, r, gap, c, h = 0.05, o) => [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([a, b], i) => disc(x + a * gap, y + b * gap, z, r, h, Array.isArray(c) ? c[i] : c, o));
+export const cross = (x, y, z, size, w, h, c, o) => [box([size, w, h, 0.014], c, [x, y, z], { f: 'satin', ...o }), box([w, size, h, 0.014], c, [x, y, z], { f: 'satin', ...o })];
 const stick = (x, y, z, { r = 0.105, well = '0e0f11', collar = '1b1c20', post = '1b1c20', c = '303238', j, tall = 0.09, rim } = {}) => [
   cyl([r * 1.28, r * 1.34, 0.024, 0.008], collar, [x, y, z + 0.004], { r: FACE, f: 'satin' }),
   cyl([r * 1.06, r * 1.06, 0.01, 0.003], well, [x, y, z + 0.018], { r: FACE, f: 'matte' }),
@@ -338,8 +338,8 @@ function guitar() {
 }
 
 /* ---------- Machines for old games. ---------- */
-const port7 = (x, y, z, c = '2a2c32', dot = '8f949f') => [box([0.36, 0.13, 0.04, 0.05], c, [x, y, z]), ...range(5, (i) => disc(x - 0.12 + i * 0.06, y, z + 0.02, 0.016, 0.014, dot))];
-const port9 = (x, y, z, c = '15161a') => [cut(rounded([[-0.15, 0.06, 0.02], [0.15, 0.06, 0.02], [0.12, -0.06, 0.02], [-0.12, -0.06, 0.02]]), 0.05, c, [x, y, z], { e: 0.01 }), ...range(5, (i) => disc(x - 0.08 + i * 0.04, y + 0.02, z + 0.026, 0.01, 0.01, 'aeb3be'))];
+export const port7 = (x, y, z, c = '2a2c32', dot = '8f949f') => [box([0.36, 0.13, 0.04, 0.05], c, [x, y, z]), ...range(5, (i) => disc(x - 0.12 + i * 0.06, y, z + 0.02, 0.016, 0.014, dot))];
+export const port9 = (x, y, z, c = '15161a') => [cut(rounded([[-0.15, 0.06, 0.02], [0.15, 0.06, 0.02], [0.12, -0.06, 0.02], [-0.12, -0.06, 0.02]]), 0.05, c, [x, y, z], { e: 0.01 }), ...range(5, (i) => disc(x - 0.08 + i * 0.04, y + 0.02, z + 0.026, 0.01, 0.01, 'aeb3be'))];
 /** A dog-bone pad, lying on its back. */
 const bone = ({ c, disc: d, keys, dpad = '2b2d33', face }) => [
   cut(even([[0, 0.14], [0.3, 0.14], [0.44, 0.28], [0.66, 0.33], [0.86, 0.2], [0.93, -0.03], [0.85, -0.25], [0.66, -0.36], [0.46, -0.3], [0.3, -0.17], [0, -0.17]].map(([x, y]) => [x, y * 1.02])), 0.17, c, [0, 0, 0], { o: 1, e: 0.06, f: 'satin' }),
@@ -371,51 +371,6 @@ function retron5({ body, band, deck, frame, flap, pad, keys, dot }) {
   };
 }
 
-/** Three slots in a stepped wedge, a big dial to choose the machine, six plugs in a row, two small wireless pads. */
-function retron3() {
-  const teal = '6fd6cf', pink = 'ff8f8a', sun = 'ffd76a', cream = 'fff3d6', slot = '2a3a40';
-  const step = (y, z, w, c) => [box([1.96, 0.09, 0.36, 0.035], c, [0, y, z], { r: [7, 0, 0], f: 'satin' }), box([w, 0.02, 0.18, 0.008], slot, [0, y + 0.043, z], { r: [7, 0, 0], f: 'matte' }), box([w - 0.06, 0.022, 0.025, 0.006], 'dfe3e8', [0, y + 0.045, z], { r: [7, 0, 0], f: 'metal' })];
-  const pad = (c, k) => [
-    cut(even([[0, 0.24], [0.4, 0.26], [0.62, 0.2], [0.7, -0.02], [0.6, -0.3], [0.42, -0.3], [0.28, -0.14], [0, -0.13]]), 0.17, c, [0, 0, 0], { o: 1, e: 0.06, f: 'satin' }), disc(-0.42, 0.03, 0.084, 0.16, 0.012, cream), ...cross(-0.42, 0.03, 0.105, 0.22, 0.075, 0.04, k), ...many(2, (r) => range(3, (i) => disc(0.26 + i * 0.12, -0.04 + r * 0.115 + i * 0.02, 0.1, 0.042, 0.036, r ? sun : k))), ...[-0.07, 0.07].map((x) => cut(oblong(0.09, 0.036, 0.017), 0.024, cream, [x, 0.06, 0.09], { e: 0.006 })), box([0.4, 0.2, 0.014, 0.02], '4fb5af', [0, 0.06, -0.082]),
-  ];
-  return {
-    parts: [
-      // Broad and low, round at the nose, narrower behind.
-      plan(rounded([[-1.12, -0.92, 0.2], [1.12, -0.92, 0.2], [1.38, 0.5, 0.3], [0.9, 0.98, 0.35], [-0.9, 0.98, 0.35], [-1.38, 0.5, 0.3]]), 0.42, teal, [0, 0.27, 0], { e: 0.1, f: 'satin' }), plan(rounded([[-1.06, -0.86, 0.2], [1.06, -0.86, 0.2], [1.3, 0.46, 0.3], [0.86, 0.92, 0.3], [-0.86, 0.92, 0.3], [-1.3, 0.46, 0.3]]), 0.08, '3f8f8b', [0, 0.05, 0], { e: 0.02 }),
-      side([[0.42, 0.44], [0.36, 0.52], [-0.72, 0.68], [-0.82, 0.6], [-0.82, 0.4], [0.4, 0.4]], 2.08, pink, [0, 0, 0], { e: 0.04, f: 'satin' }), ...step(0.655, -0.6, 1.3, sun), ...step(0.605, -0.21, 1.42, cream), ...step(0.555, 0.18, 1.2, sun),
-      // The dial in a ring, with its pointer; a key at each side.
-      cyl([0.25, 0.28, 0.05, 0.02], cream, [0, 0.49, 0.64]), ...joined([cyl([0.17, 0.19, 0.12, 0.03], pink, [0, 0.55, 0.64], { f: 'gloss' }), box([0.05, 0.05, 0.3, 0.02], 'ffffff', [0, 0.61, 0.64])], 0), ...[-0.62, 0.62].map((x) => box([0.28, 0.07, 0.14, 0.03], x < 0 ? sun : pink, [x, 0.49, 0.62], { f: 'gloss' })), box([0.08, 0.02, 0.03, 0.008], '8dff9a', [0.33, 0.482, 0.76], { f: 'glow' }),
-      ...port7(-0.62, 0.27, 0.975, slot), ...port9(-0.24, 0.28, 0.975, slot), ...port9(0.08, 0.28, 0.975, slot), box([0.22, 0.12, 0.04, 0.02], slot, [0.36, 0.27, 0.975]), ...port7(0.7, 0.27, 0.975, slot),
-      ...['ffd76a', 'ffffff', 'ff5a5a'].map((c, i) => cyl([0.05, 0.05, 0.06, 0.01], c, [-0.5 + i * 0.16, 0.3, -0.93], { r: FACE })), box([0.2, 0.1, 0.03, 0.01], slot, [0.3, 0.3, -0.92]), box([1.5, 0.04, 0.02, 0.01], '3f8f8b', [0, 0.42, -0.915]),
-      ...pose(pad(teal, pink), [-78, 0, 14], [-0.82, 0.115, 1.68]), ...pose(pad(pink, '3f8f8b'), [-78, 0, -12], [0.84, 0.115, 1.66]),
-    ],
-    joints: [{ label: 'Turn the dial', at: [0, 0.55, 0.64], axis: [0, 1, 0], by: 55 }], view: [-0.42, 0.56],
-  };
-}
-
-/** Two slots: a wide one in front, a curved one in a raised arch behind; a square pad and a dog-bone one. */
-function retron2() {
-  const c = 'a3a5af', low = '7d808b', lilac = '8f7fd0', deep = '5b43b0', dark = '34363d';
-  const square = [
-    box([1.24, 0.54, 0.14, 0.03], 'aeb0b9', [0, 0, 0], { f: 'satin' }), box([1.14, 0.4, 0.014, 0.01], '24262c', [0, -0.02, 0.07]), ...range(3, (i) => box([0.36, 0.05, 0.012, 0.01], '8f949f', [-0.02, 0.12 - i * 0.075, 0.077])), box([0.36, 0.1, 0.014, 0.02], 'c3c5cc', [-0.02, -0.13, 0.077]), ...[-0.1, 0.07].map((x) => cut(oblong(0.11, 0.04, 0.019), 0.03, '24262c', [x, -0.13, 0.088], { e: 0.007 })),
-    ...cross(-0.4, -0.03, 0.09, 0.24, 0.08, 0.04, '3f424b'), ...[0.27, 0.45].flatMap((x) => [box([0.16, 0.16, 0.014, 0.02], 'c3c5cc', [x, -0.09, 0.077]), disc(x, -0.09, 0.095, 0.058, 0.04, 'd6303a')]), box([0.8, 0.3, 0.012, 0.02], 'a9abb5', [0, 0, -0.072]),
-  ];
-  return {
-    parts: [
-      plan(oblong(2.3, 2.0, 0.1), 0.26, low, [0, 0.17, 0], { e: 0.03, f: 'satin' }), plan(oblong(2.26, 1.96, 0.1), 0.18, c, [0, 0.36, 0], { e: 0.05, f: 'satin' }),
-      // The arch behind, with the curved slot; the plain slot before it.
-      side([[-0.02, 0.42], [-0.08, 0.6], [-0.22, 0.72], [-0.48, 0.77], [-0.74, 0.72], [-0.88, 0.58], [-0.92, 0.42]], 1.72, c, [0, 0, 0], { e: 0.05, f: 'satin' }), ...[-1, 1].map((s) => box([0.16, 0.16, 0.7, 0.03], low, [s * 0.95, 0.48, -0.46])), box([1.38, 0.03, 0.2, 0.012], dark, [0, 0.765, -0.48]), { ...box([1.32, 0.02, 0.09, 0.006], lilac, [0, 0.782, -0.435]), j: 0 }, { ...box([1.32, 0.02, 0.09, 0.006], lilac, [0, 0.782, -0.528]), j: 1 },
-      box([1.4, 0.08, 0.34, 0.03], low, [0, 0.46, 0.24]), box([1.22, 0.02, 0.17, 0.01], '15161a', [0, 0.5, 0.24]), box([1.16, 0.022, 0.03, 0.006], 'd9b257', [0, 0.501, 0.24], { f: 'metal' }),
-      // Two sliding keys, the switch between machines, the light.
-      ...[-0.62, 0.62].flatMap((x) => [box([0.34, 0.03, 0.24, 0.02], low, [x, 0.455, 0.7]), box([0.26, 0.09, 0.13, 0.03], deep, [x, 0.49, 0.69], { f: 'gloss' })]), box([0.26, 0.03, 0.12, 0.02], dark, [0, 0.455, 0.7]), box([0.09, 0.06, 0.1, 0.02], 'eceef2', [-0.05, 0.48, 0.7]), box([0.06, 0.02, 0.03, 0.006], 'ff5145', [0, 0.45, 0.88], { f: 'glow' }),
-      ...port7(-0.72, 0.21, 0.995), ...port7(-0.28, 0.21, 0.995), ...[0.26, 0.68].flatMap((x) => [cut([[-0.13, 0.08], [0.13, 0.08], [0.13, -0.08], [-0.05, -0.08], [-0.13, 0]], 0.05, '15161a', [x, 0.21, 0.995], { e: 0.01 }), ...range(6, (i) => disc(x - 0.05 + (i % 3) * 0.06, 0.235 - Math.floor(i / 3) * 0.055, 1.022, 0.013, 0.01, 'd9b257'))]),
-      ...[[-0.5, 0.2, 0.08], [0, 0.12, 0.06], [0.45, 0.3, 0.12]].map(([x, w, h]) => box([w, h, 0.03, 0.01], '15161a', [x, 0.2, -0.99])), ...range(5, (i) => box([1.2, 0.02, 0.02, 0.008], '8f949f', [0, 0.5 + i * 0.04, -0.93])),
-      ...pose(bone({ c: 'a3a5af', disc: '8b8e99', face: '6d717c', keys: [lilac, deep, deep, lilac] }), [-76, 0, 10], [-0.92, 0.12, 1.82]), ...pose(square, [-76, 0, -12], [0.86, 0.11, 1.8]), lead([[-0.91, 0.12, 1.76], [-0.86, 0.06, 1.42], [-0.76, 0.1, 1.18], [-0.72, 0.21, 1.02]]), lead([[0.84, 0.12, 1.66], [0.8, 0.06, 1.38], [0.7, 0.12, 1.14], [0.68, 0.21, 1.02]]),
-    ],
-    joints: [{ label: 'Push in the doors', at: [0, 0.782, -0.39], axis: [1, 0, 0], by: 50, press: 1 }, { label: 'Push in the back door', at: [0, 0.782, -0.573], axis: [1, 0, 0], by: -50, press: 1 }], view: [-0.42, 0.54],
-  };
-}
-
 /** One slot: a small round-shouldered box like a loaf, its door on the crown, two dog-bone pads. */
 function supaRetron({ c, low, crown, a, b, face, dpad }) {
   const pad = bone({ c, disc: low, face, keys: [a, b, b, a], dpad });
@@ -429,48 +384,6 @@ function supaRetron({ c, low, crown, a, b, face, dpad }) {
       ...pose(pad, [-76, 0, 12], [-0.96, 0.12, 1.5]), ...pose(pad, [-76, 0, -12], [0.98, 0.12, 1.5]), lead([[-0.95, 0.12, 1.45], [-0.88, 0.06, 1.12], [-0.42, 0.1, 0.92], [-0.36, 0.24, 0.77]]), lead([[0.97, 0.12, 1.45], [0.88, 0.06, 1.12], [0.42, 0.1, 0.92], [0.36, 0.24, 0.77]]),
     ],
     joints: [{ label: 'Push in the door', at: [0, 0.768, -0.225], axis: [1, 0, 0], by: 45, press: 1 }], view: [-0.42, 0.5],
-  };
-}
-
-/** After the ribbed wedge of 1977: amber, a slot in its step, a row of bright switches, a stick with one red button. */
-function retron77() {
-  const c = 'd9771f', deep = '8a4312', dark = '2a221e', steel = 'dfe2e8';
-  const joy = [
-    box([0.74, 0.2, 0.74, 0.08], c, [0, 0.12, 0], { f: 'gloss' }), box([0.66, 0.04, 0.66, 0.02], dark, [0, 0.23, 0]), cut(round(0.24, 8, [0, 0], PI / 8), 0.03, deep, [0, 0.255, 0.04], { r: [-90, 0, 0], e: 0.008 }), cyl([0.11, 0.2, 0.1, 0.03], '1b1614', [0, 0.31, 0.04], { f: 'rubber' }),
-    { ...cyl([0.05, 0.062, 0.5, 0.02], '3a322d', [0, 0.56, 0.04], { f: 'rubber' }), j: 1 }, { ...blob([0.085, 0.07, 0.085], '3a322d', [0, 0.82, 0.04], { f: 'rubber' }), j: 1 }, flatDisc(-0.24, 0.27, 0.23, 0.075, 0.06, 'e8322c'), flatDisc(0.24, 0.265, -0.23, 0.07, 0.05, steel, { f: 'metal' }),
-  ];
-  const tops = [-0.92, -0.72, -0.36, 0.36, 0.72, 0.92];
-  return {
-    parts: [
-      // A flat front part with ribs, and a sloping bank behind it.
-      side([[0.88, 0.04], [0.88, 0.22], [-0.1, 0.32], [-0.26, 0.62], [-0.72, 0.68], [-0.86, 0.6], [-0.86, 0.04]], 2.3, c, [0, 0, 0], { e: 0.035, f: 'gloss' }), side([[0.84, 0], [0.84, 0.05], [-0.82, 0.05], [-0.82, 0]], 2.2, dark, [0, 0.01, 0], { e: 0.01 }),
-      ...range(15, (i) => box([2.18, 0.03, 0.026, 0.008], deep, [0, 0.238 + i * 0.0062, 0.78 - i * 0.06], { r: [6, 0, 0] })), side([[0.905, 0.05], [0.905, 0.2], [0.87, 0.2], [0.87, 0.05]], 2.26, deep, [0, 0, 0], { e: 0.008, f: 'gloss' }),
-      side([[-0.13, 0.33], [-0.27, 0.6], [-0.3, 0.59], [-0.16, 0.32]], 2.2, dark, [0, 0.016, 0.02], { e: 0.006, f: 'gloss' }), box([1.0, 0.03, 0.26, 0.02], dark, [0, 0.67, -0.5], { r: [-7, 0, 0] }), box([0.8, 0.034, 0.14, 0.01], '0c0a09', [0, 0.673, -0.5], { r: [-7, 0, 0] }), box([0.76, 0.036, 0.024, 0.006], 'd9b257', [0, 0.674, -0.5], { r: [-7, 0, 0], f: 'metal' }),
-      ...tops.flatMap((x, i) => [cyl([0.05, 0.06, 0.025, 0.006], steel, [x, 0.46, -0.192], { r: [63, 0, 0], f: 'metal' }), { ...cap([0.022, 0.12], steel, [x, 0.5, -0.13], { r: [i ? 48 : 48, 0, 0], f: 'metal' }), ...(i ? {} : { j: 0 }) }]), disc(0, 0.46, -0.196, 0.026, 0.02, 'ffd76a', { r: [27, 0, 0], f: 'glow' }),
-      ...port9(-0.7, 0.42, -0.862), ...port9(0.7, 0.42, -0.862), ...[[-0.25, 0.2, 0.08], [0.05, 0.12, 0.06], [0.3, 0.14, 0.05]].map(([x, w, h]) => box([w, h, 0.03, 0.01], '15161a', [x, 0.42, -0.862])),
-      // A plain cartridge in the slot.
-      box([0.74, 0.52, 0.12, 0.03], '34302e', [0, 0.92, -0.53], { r: [-7, 0, 0] }), box([0.6, 0.3, 0.014, 0.01], 'f0b429', [0, 0.95, -0.468], { r: [-7, 0, 0], f: 'satin' }), ...range(3, (i) => box([0.6, 0.03, 0.016, 0.004], ['e8322c', 'ff8a3d', 'fff3d6'][i], [0, 0.9 + i * 0.05, -0.462 - i * 0.0062], { r: [-7, 0, 0] })), box([0.66, 0.03, 0.124, 0.01], '4a4542', [0, 1.14, -0.557], { r: [-7, 0, 0] }),
-      ...pose(joined(joy, undefined).map((q, i) => (i === 4 || i === 5 ? { ...q, j: 1 } : q)), [0, -16, 0], [0.62, 0, 1.52]), lead([[0.72, 0.1, 1.16], [0.95, 0.03, 1.02], [1.4, 0.03, 0.6], [1.42, 0.03, -0.7], [0.95, 0.2, -1.05], [0.7, 0.42, -0.89]], '3a322d'),
-    ],
-    joints: [{ label: 'Flip the switch', at: [-0.92, 0.46, -0.19], axis: [1, 0, 0], by: -40 }, { label: 'Push the stick', at: [0.62, 0.3, 1.56], axis: [1, 0, -0.4], by: 14, press: 1 }], view: [-0.42, 0.5],
-  };
-}
-
-/** The smallest: a square black box you could hold in one hand, a thin game card in its mouth, bright lines in yellow and orange. */
-function retronGx() {
-  const c = '34363d', yellow = 'ffc61a', orange = 'ff7a2e';
-  return {
-    parts: [
-      plan(oblong(1.5, 1.44, 0.12), 0.34, c, [0, 0.22, 0], { e: 0.05, f: 'satin' }), plan(oblong(1.42, 1.36, 0.12), 0.06, '1d1e22', [0, 0.04, 0], { e: 0.02 }), plan(oblong(1.52, 1.46, 0.12), 0.03, yellow, [0, 0.16, 0], { e: 0.01, f: 'satin' }),
-      // The raised lid, cut away in front round the card; grooves at its back.
-      plan(rounded([[-0.68, -0.64, 0.1], [0.68, -0.64, 0.1], [0.68, 0.24, 0.05], [0.4, 0.3, 0.04], [0.36, 0.06, 0.03], [-0.36, 0.06, 0.03], [-0.4, 0.3, 0.04], [-0.68, 0.24, 0.05]]), 0.1, '4a4d57', [0, 0.42, 0], { e: 0.03, f: 'satin' }), ...range(6, (i) => box([1.1, 0.02, 0.03, 0.008], '1d1e22', [0, 0.468, -0.54 + i * 0.07])), box([1.36, 0.012, 0.035, 0.004], orange, [0, 0.47, -0.08]), box([0.72, 0.05, 0.05, 0.01], '08090b', [0, 0.41, 0.07]),
-      ...joined([box([0.54, 0.026, 0.86, 0.012], 'f4f6f8', [0, 0.408, 0.4], { f: 'gloss' }), box([0.48, 0.03, 0.5, 0.006], '3c86e0', [0, 0.408, 0.5]), cut(star(0.12, 0.05, 4), 0.01, yellow, [0, 0.426, 0.52], { r: [-90, 0, 0], e: 0.002 }), ...range(3, (i) => box([0.4, 0.03, 0.012, 0.003], 'c3c8d2', [0, 0.409, 0.72 + i * 0.03]))], 0),
-      // The sliding key at the left locks the card in.
-      box([0.12, 0.03, 0.4, 0.015], '1d1e22', [-0.55, 0.392, 0.48]), { ...box([0.1, 0.07, 0.16, 0.03], yellow, [-0.55, 0.41, 0.56], { f: 'gloss' }), j: 1 }, box([0.12, 0.03, 0.18, 0.02], orange, [0.55, 0.4, 0.52], { f: 'gloss' }), flatDisc(0.55, 0.392, 0.34, 0.022, 0.02, '8dff9a', { f: 'glow' }),
-      ...port9(-0.45, 0.255, 0.722), ...port9(0.45, 0.255, 0.722), ...[-0.12, 0.12].map((x) => box([0.15, 0.06, 0.03, 0.01], '08090b', [x, 0.255, 0.716])), ...[-0.12, 0.12].map((x) => box([0.11, 0.016, 0.034, 0.004], 'e8ebf0', [x, 0.262, 0.717])),
-      ...[[-0.4, 0.2, 0.07], [0, 0.12, 0.06], [0.35, 0.16, 0.06]].map(([x, w, h]) => box([w, h, 0.03, 0.01], '08090b', [x, 0.27, -0.716])), ...[-1, 1].flatMap((s) => range(5, (i) => box([0.02, 0.1, 0.04, 0.008], '1d1e22', [s * 0.748, 0.29, -0.4 + i * 0.09]))), ...[[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([x, z]) => cyl([0.07, 0.07, 0.04, 0.01], '15161a', [x, 0.02, z])),
-    ],
-    joints: [{ label: 'Pull out the card', to: [0, 0, 0.5] }, { label: 'Slide the key', to: [0, 0, -0.16] }], view: [-0.5, 0.5],
   };
 }
 
@@ -834,20 +747,13 @@ const atelier = () => {
   ]);
 };
 
-const beach = { body: '6fd6cf', band: 'ffd76a', deck: 'ff8f8a', frame: 'e8736f', flap: 'fff3d6', pad: '6fd6cf', keys: 'ff8f8a', dot: 'ffd76a' };
 const night = { body: '34363d', band: '565a65', deck: '17181c', frame: '24262c', flap: '7b808c', pad: '3b3e46', keys: 'aeb3be', dot: '6d717c' };
 export default {
   'g-estarland-47634': retron5(night),
   'g-estarland-51873': doorway(),
   'g-estarland-55951': supaRetron({ c: 'a3a5af', low: '7d808b', crown: '94969f', a: '8f7fd0', b: '5b43b0', face: '8f949f' }),
   'g-estarland-61021': openCase(),
-  'g-estarland-63047': supaRetron({ c: '363840', low: '565a65', crown: '43464f', a: '9aa0ac', b: '6d717c', face: '24262c', dpad: '8f949f' }),
-  'g-estarland-64955': retron5(beach),
-  'g-estarland-64957': retron77(),
-  'g-estarland-68099': retron2(),
   'g-estarland-70203': proKit(),
-  'g-estarland-77830': retron3(),
-  'g-estarland-80839': retronGx(),
   'g-estarland-51788': ringWar(),
   'g-estarland-58906': iceHunt(),
   'g-estarland-59767': lostValley(),
@@ -880,4 +786,4 @@ export default {
   'g-estarland-80488': pro2(),
 };
 
-export { cross, disc, even, four, lean, oblong, stick, xboxPad };
+export { lean, stick, xboxPad };

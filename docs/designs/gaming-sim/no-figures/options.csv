@@ -1,0 +1,4 @@
+pack,status,current_target_pct,option_target_pct,ev_pct,margin_worst_mix,margin_sold_back,margin_shipped,everyday_ev_pct,everyday_ev_pct_now,at_price_pct,at_price_pct_now,under_half_pct,under_half_pct_now,top_item,top_item_pct
+gaming-10,no target from the current one down to 60% reaches 4%,,,,,,,,,,,,,,
+gaming-25,ok,86.7,86.7,86.704,6.4093,6.787,9.0545,82.704,82.704,34.456,34.456,0,0,g-nintendo-00810166780063,2.8616
+gaming-75,ok,90.2,89.2,89.1973,4.1325,5.2804,8.0297,87.8639,88.8619,17.0603,18.5178,2.2055,1.7767,g-gamestop-196388813834,1.7943

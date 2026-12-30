@@ -1,0 +1,4 @@
+pack,status,current_target_pct,option_target_pct,ev_pct,margin_worst_mix,margin_sold_back,margin_shipped,everyday_ev_pct,everyday_ev_pct_now,at_price_pct,at_price_pct_now,under_half_pct,under_half_pct_now,top_item,top_item_pct
+gaming-10,ok,87,84,84.0016,4.2234,7.2694,9.1843,74.0016,76.9957,18.0734,22.6529,0,0,g-funko-88918,6.6495
+gaming-25,ok,86.7,86.7,86.7043,4.6934,6.7867,6.427,82.7043,82.7043,31.3931,31.3931,2.96,2.96,g-nintendo-00661127120998,1.0345
+gaming-75,ok,90.2,89.2,89.1973,4.0915,5.2804,7.8465,87.8639,88.8619,18.2443,19.7124,2.1532,1.7658,g-gamestop-196388813834,1.7402

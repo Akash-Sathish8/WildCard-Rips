@@ -165,6 +165,9 @@ for g in groups.values():
         if x['ev'] and x['ev']['ok'] and x['retailer_id']!=p['retailer_id']: p['second']=x; break
     for x in others: x['reasons']=['duplicate of '+p['key']+' (merged as second source)' if p['second'] is x else 'duplicate of '+p['key']]
     final+=g
+SEC={g[0]['second']['key']:g[0]['key'] for g in groups.values() if g[0].get('second')}
+for x in recheck:
+    if x['key'] in SEC: x['role']='second source of '+SEC[x['key']]
 # trivial variants (Funko finishes; Joy-Con colorways) inside a retailer
 seen={}
 for r in sorted(final,key=lambda r:r['key']):

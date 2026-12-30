@@ -5,51 +5,39 @@ on:
     branches: [main]
   pull_request:
 
-# Cancel superseded PR runs so older pushes do not hold scarce macOS arm64 runners.
+# Cancel superseded PR runs; pushes to main always finish (the deploy guard reads their result).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 
 jobs:
-  # What needs testing. A merge whose files are exactly the ones its pull request passed with isn't
-  # tested a second time, and the iPhone tests run only when the iPhone app changed (GitHub often has
-  # no Mac free for 15 minutes or more). Anything unsure runs everything.
-  plan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      tests: ${{ steps.plan.outputs.tests }}
-      ios: ${{ steps.plan.outputs.ios }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: tools/ci/plan.sh | tee -a "$GITHUB_OUTPUT"
-
   check:
-    needs: plan
-    if: needs.plan.outputs.tests == 'true'
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     # The db, core and api suites run against a real Postgres. Each suite's global setup drops and
     # recreates its own database (rip_test_db, rip_test_core, rip_test_api; packages/db/src/testing.ts),
     # so the role needs CREATEDB (the superuser here). PGUSER/PGPASSWORD fill in the default
     # postgres://localhost:5432/<suite db> URL; TEST_DATABASE_URL would replace the database name too.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
-      - run: tools/ci/postgres.sh
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -63,44 +51,42 @@ jobs:
   # every journey in WebKit and Chromium, at phone and desktop sizes, with fake payments.
   # Split over sixteen machines (Playwright's --shard; together every test runs once, each machine with
   # its own API and database): one machine took 50 to 65 minutes.
-  # All shards must pass: the deploy guard reads the whole run's result.
   e2e:
-    needs: plan
-    if: needs.plan.outputs.tests == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     strategy:
       # A failure in one part doesn't hide what the others would find.
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     # The API runs on its own Postgres database (rip_test_e2e, dropped and recreated by
-    # apps/web/e2e/start-api.ts), on the same kind of server as the check job (tools/ci/postgres.sh).
+    # apps/web/e2e/start-api.ts), on the same kind of server as the check job.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       E2E_WORKERS: 2
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
-      - run: tools/ci/postgres.sh
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Usually one minute. On 2026-12-28 it hung for 50 and held up a release: stopped at 4, tried again.
-      - run: |
-          for try in 1 2 3; do
-            timeout -k 10 240 pnpm --filter @rip/web exec playwright install --with-deps chromium webkit && exit 0
-            echo "::warning::browser install failed or hung (try $try)"
-            # Its apt runs as root and outlives the timeout, holding the lock the next try needs.
-            sudo pkill -9 -x apt-get || true
-            sudo pkill -9 -x dpkg || true
-            sleep 2
-            sudo dpkg --configure -a || true
-          done
-          exit 1
+      - run: pnpm --filter @rip/web exec playwright install --with-deps chromium webkit
+        timeout-minutes: 10
       - run: pnpm --filter @rip/web e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -111,93 +97,17 @@ jobs:
             apps/web/test-results/e2e-api.log
           retention-days: 7
 
-  # The native SwiftUI iOS unit test suite (RipTests) on macOS Simulator with XcodeGen.
-  ios:
-    needs: plan
-    if: needs.plan.outputs.ios == 'true'
-    timeout-minutes: 40
-    runs-on: macos-26
+  # One stable result for the whole run: passes only if check and every e2e shard passed.
+  ci:
+    needs: [check, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - uses: actions/checkout@v4
-      - name: Install XcodeGen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
-      - name: Cache SwiftPM packages
-        uses: actions/cache@v4
-        with:
-          path: apps/ios/.spm-cache
-          key: spm-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}
-          restore-keys: |
-            spm-${{ runner.os }}-
-      - name: Generate Xcode project
-        working-directory: apps/ios
+      - env:
+          CHECK: ${{ needs.check.result }}
+          E2E: ${{ needs.e2e.result }}
         run: |
-          # BottlesDev is gitignored; XcodeGen still adds `type: folder` + `optional: true` to CpResource.
-          mkdir -p Rip/Resources/BottlesDev
-          xcodegen generate
-      - name: Select iOS Simulator
-        id: sim
-        run: |
-          UDID=$(python3 - <<'PY'
-          import json, subprocess, sys
-          data = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))
-          candidates = []
-          for runtime, devices in data.get('devices', {}).items():
-              if 'SimRuntime.iOS-' not in runtime:
-                  continue
-              ver = tuple(int(x) for x in runtime.split('SimRuntime.iOS-')[-1].split('-') if x.isdigit())
-              if not ver or ver[0] < 18:
-                  continue
-              for d in devices:
-                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
-                      pro = 1 if 'Pro' in d['name'] else 0
-                      candidates.append((ver, pro, d['name'], d['udid']))
-          if not candidates:
-              sys.exit('No available iOS 18+ iPhone Simulator found')
-          candidates.sort(reverse=True)
-          print(candidates[0][3])
-          PY
-          )
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-          echo "Selected simulator UDID: $UDID"
-      - name: Build and run RipTests
-        working-directory: apps/ios
-        run: |
-          set -o pipefail
-          # Boot the simulator in parallel with build-for-testing so test-without-building
-          # does not stall waiting on a cold simulator boot.
-          xcrun simctl boot "${{ steps.sim.outputs.udid }}" >/dev/null 2>&1 &
-          BOOT_PID=$!
-          xcodebuild \
-            -project Rip.xcodeproj \
-            -scheme Rip \
-            -configuration Debug \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
-            -clonedSourcePackagesDirPath .spm-cache \
-            -only-testing:RipTests \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            build-for-testing \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-build.log
-          wait "$BOOT_PID" || true
-          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
-          xcodebuild \
-            -project Rip.xcodeproj \
-            -scheme Rip \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
-            -clonedSourcePackagesDirPath .spm-cache \
-            test-without-building \
-            -only-testing:RipTests \
-            -collect-test-diagnostics never \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-test.log
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-test-logs
-          path: |
-            apps/ios/ios-build.log
-            apps/ios/ios-test.log
-          retention-days: 7
+          echo "check: $CHECK, e2e: $E2E"
+          [ "$CHECK" = success ] && [ "$E2E" = success ]

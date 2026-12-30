@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
-import { aModel, aSet, address, giveModels, only } from './support/models';
+import { aModel, aSet, address, byName, giveModels, only } from './support/models';
 import { packModels } from '../src/art/modelIndex';
 import { skipOpening } from './support/ui';
 
@@ -267,8 +267,12 @@ test('a LEGO set: its box out of the rip, swiped away, and the set stands built'
 });
 
 test('What could be inside opens the tapped product in 3D and returns to the carousel', async ({ page }) => {
-  await giveModels(page);
-  await page.goto('/packs/wallets-deuce');
+  const models = new Set(['card holder', 'folding wallet', 'money clip'].map(aModel));
+  await giveModels(page, (item) => {
+    const id = byName(item);
+    return id && models.has(id) ? id : null;
+  });
+  await page.goto('/packs/wallets-jack');
   const cards = page.locator('.pk-inside-card button');
   for (const index of [0, 1, 2]) {
     const card = cards.nth(index);
@@ -276,6 +280,7 @@ test('What could be inside opens the tapped product in 3D and returns to the car
     const title = (await card.getAttribute('aria-label'))!.slice(5, -6);
     await card.click();
     const preview = page.getByRole('dialog', { name: title, exact: true });
+    await expect(preview.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await expect(preview.getByRole('application')).toHaveAccessibleName(`${title} in 3D. Arrow keys turn it, plus and minus zoom, Tab for its parts.`);
     await expect(preview.locator('.live-item[data-ready] canvas')).toBeVisible({ timeout: 30_000 });
     await preview.getByRole('button', { name: 'Done' }).click();

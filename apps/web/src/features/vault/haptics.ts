@@ -3,26 +3,17 @@
  * it (Android; iOS Safari doesn't). Durations stand in for intensity: a vibration motor only
  * knows on and off. The Haptics switch lives in localStorage `rip.haptics` (on unless set off).
  */
+import { feedbackEnabled } from '../profile/settings';
 import { VaultFlags } from './flags';
 
 /** The Haptics switch alone (enabled() also requires the Vibration API). */
 function hapticsSwitchOn(): boolean {
-  try {
-    const v = localStorage.getItem('rip.haptics');
-    return v === null || !['0', 'off', 'false'].includes(v);
-  } catch {
-    return true;
-  }
+  return feedbackEnabled('rip.haptics');
 }
 
 function enabled(): boolean {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
-  try {
-    const v = localStorage.getItem('rip.haptics');
-    return v === null || !['0', 'off', 'false'].includes(v);
-  } catch {
-    return true;
-  }
+  return feedbackEnabled('rip.haptics');
 }
 
 /**

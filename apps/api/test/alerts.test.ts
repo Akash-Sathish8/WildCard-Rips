@@ -305,6 +305,11 @@ describe('Alert emails', () => {
       // Nor a shipment canceled by an account deletion: ops must not buy or send it (F4).
       await sink.send({ severity: 'warning', code: 'SHIPMENT_CANCELLED_BY_DELETION', message: 'Shipment s1 was canceled' });
       expect(subjects.at(-1)).toContain('SHIPMENT_CANCELLED_BY_DELETION');
+      // Nor Apple or Google sign-in being down, or Apple refusing our key.
+      for (const code of ['SIGNIN_UNAVAILABLE', 'APPLE_CODE_NOT_EXCHANGED', 'APPLE_TOKEN_NOT_SAVED']) {
+        await sink.send({ severity: 'warning', code, message: 'x' });
+        expect(subjects.at(-1)).toContain(code);
+      }
     } finally {
       console.log = log;
     }

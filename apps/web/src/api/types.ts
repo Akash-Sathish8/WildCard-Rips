@@ -67,6 +67,7 @@ export interface ItemDisplay {
   name: string;
   /** Brand and name on one line ("Creed Aventus", "Hugo Boss Bottled"). Absent from an API older than 12 Dec 2026. */
   label?: string;
+  fullLabel?: string;
   /** One line under the name ("Eau de Parfum · 100 ml"). */
   detail: string | null;
   /** The one badge worth putting on the art ("Tester", "Discontinued"). */

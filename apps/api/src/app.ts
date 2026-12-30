@@ -6,12 +6,12 @@ import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompi
 import { DomainError, dbErrorCode, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
 import { assertSameOrigin, cookieToken, setSessionCookie, type WebSessionConfig } from './web-session';
-import type { AppleTokenClient, IdentityVerifier } from './identity';
+import { SigninUnavailable, type AppleTokenClient, type IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, rateLimitIp, type EmailSender, type GeoProvider } from './providers';
 import { recordLaneCompletion } from './jobs';
-import { registerRoutes } from './routes';
+import { registerRoutes, type RouteHooks } from './routes';
 import { WhopError } from './whop';
 
 export interface AppDeps {
@@ -207,6 +207,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       }),
     ).catch(() => undefined);
   };
+  // Apple or Google sign-in broken on their side or by our key: ops hear each kind at most every `everyMs`.
+  const signinToldAt = new Map<string, number>();
+  const signinProblem: RouteHooks['signinProblem'] = ({ code, provider, reason, message, everyMs }) => {
+    const t = deps.ctx.now().getTime();
+    const kind = `${code} ${provider} ${reason ?? ''}`;
+    if (t - (signinToldAt.get(kind) ?? Number.NEGATIVE_INFINITY) < everyMs) return;
+    signinToldAt.set(kind, t);
+    void (async () => deps.ctx.alerts.send({ severity: 'warning', code, message, data: { provider, reason } }))().catch(() => undefined);
+  };
   app.setErrorHandler((err, req, reply) => {
     if (isDomainError(err)) return reply.status(err.httpStatus).send(errorBody(err.code, err.message, err.details));
     if (hasZodFastifySchemaValidationErrors(err)) {
@@ -235,6 +244,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       req.log.error({ message: (err as Error).message }, 'email provider unavailable');
       emailDown(err, req.routeOptions.url ?? null);
       return reply.status(503).send(errorBody('EMAIL_UNAVAILABLE', "We couldn't send the email just now. Try again in a minute."));
+    }
+    if (err instanceof SigninUnavailable) {
+      req.log.error({ provider: err.provider, message: err.message }, 'sign-in provider unavailable');
+      signinProblem({
+        code: err.code,
+        provider: err.provider,
+        message: `${err.provider}'s signing keys couldn't be read: ${err.message}. Players can't sign in with ${err.provider} until they can.`,
+        everyMs: 15 * 60_000,
+      });
+      return reply.status(503).send(errorBody(err.code, `${err.provider} sign-in isn't answering. Try again in a minute, or use your email.`));
     }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
@@ -348,7 +367,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
-  await registerRoutes(app, deps, { emailDown });
+  await registerRoutes(app, deps, { emailDown, signinProblem });
   return app;
 }
 

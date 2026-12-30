@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
@@ -14,6 +15,11 @@ import {
   postDepositSettled,
   purchasePack,
   requestShipment,
+  markWithdrawalPaid,
+  postWithdrawalRequested,
+  reverseDeposit,
+  reversePaidWithdrawal,
+  systemAccountCode,
   sellBack,
   type Alert,
   type CoreContext,
@@ -24,6 +30,7 @@ import type { Env } from '../src/env';
 import { STORE_CHECK_STALE_MS } from '../src/jobs';
 import { AlertHistory, RequestMetrics, trackAlerts } from '../src/metrics';
 import { makeOps } from '../src/ops/commands';
+import { packMix } from '../src/ops/pack-mix';
 import { opsRunner } from '../src/ops/run';
 import { fakePayments, headerGeoProvider, type DeliverableAlertSink } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -115,6 +122,47 @@ describe('RequestMetrics daily summary and AlertHistory', () => {
     // Roll over to next UTC day.
     nowMs = Date.parse('2026-12-21T00:00:01.000Z');
     expect(history.summary().total).toBe(0);
+  });
+});
+
+describe('pack mix', () => {
+  const now = new Date('2026-12-20T15:00:00Z');
+  const row = (itemId: string, title: string, weight: number, fmvCents: bigint) =>
+    ({ itemId, title, productKey: title, weight, fmvCents, costCents: 950n, asOf: now });
+
+  it('combines units for repeats, but uses each value for EV and conditional median shortfall', () => {
+    const rows = [row('1', 'A', 4, 500n), row('2', 'A', 1, 1000n), row('3', 'B', 3, 999n), row('4', 'C', 2, 1400n)];
+    expect(packMix(1000n, rows, now)).toMatchObject({
+      mostLikely: 'A', topPpm: 500000, repeatPpm: 380000, belowPpm: 700000, medianShortfallCents: 500n,
+      evCents: 879n, evPpm: 879700, grossMarginPpm: 50000, review: [],
+    });
+  });
+
+  it('flags low margin and a three-day-old quote right at the freshness cutoff', () => {
+    const rows = [{ ...row('1', 'A', 1, 1000n), costCents: 960n, asOf: new Date(now.getTime() - STORE_CHECK_STALE_MS) }];
+    expect(packMix(1000n, rows, now)).toMatchObject({ grossMarginPpm: 40000, review: ['stale price', 'margin'] });
+  });
+
+  it('compares each level with its design and weights stale prices by chance, skipping fixed prices', () => {
+    const old = new Date(now.getTime() - STORE_CHECK_STALE_MS);
+    const a = { ...row('1', 'A', 9, 900n), asOf: old };
+    const b = { ...row('2', 'B', 91, 1010n), pinned: true, asOf: old };
+    const design = packMix(1000n, [a, b], now)!;
+    expect(design).toMatchObject({ stalePpm: 90000, pinnedPpm: 910000, review: [] });
+    expect(packMix(1000n, [a, b], now, design)?.review).toEqual([]);
+    expect(packMix(1000n, [{ ...a, weight: 10 }, { ...b, weight: 90 }], now, design)?.review).toEqual(['stale price']);
+    const broken = packMix(1000n, [{ ...a, weight: 99, fmvCents: 700n }, { ...b, weight: 1 }], now, design);
+    expect(broken?.review).toEqual(['repeat', 'below price', 'shortfall', 'stale price']);
+  });
+
+  it('keeps tiny positive weights and handles no loss, missing costs and unpriced pools', () => {
+    const rows = [row('1', 'A', 2_000_000_000, 1000n), { ...row('2', 'B', 1, 1001n), costCents: null, asOf: null }];
+    expect(packMix(1000n, rows, now)).toMatchObject({
+      repeatPpm: 999999, belowPpm: 0, medianShortfallCents: null, grossMarginPpm: null, missingPriceDates: 1,
+      review: ['missing cost'],
+    });
+    expect(packMix(1000n, [{ ...rows[0]!, fmvCents: null }], now)).toBeNull();
+    expect(packMix(1000n, [], now)).toBeNull();
   });
 });
 
@@ -233,6 +281,28 @@ describe('ops launch (O6)', () => {
     return pullId;
   }
 
+  it('reports one stale manual feed across packs and identifies the comparison revision and date', async () => {
+    const asOf = new Date('2026-11-01T00:00:00Z');
+    for (const name of ['A', 'B']) {
+      const user = await createUser(`${name}@example.com`);
+      await setupPackAndWin(user.id, `manual-${name}`, name, { inStock: true, source: 'fragrancenet', asOf }, clock.now);
+    }
+    const run = opsRunner({ NODE_ENV: 'test' } as Env, ctx);
+    const { output } = await run('launch', [], {});
+    expect(output.match(/REVIEW stale price/g)).toHaveLength(1);
+    expect(output).toContain('stale price feed: FragranceNet (manual refresh)');
+    const data = JSON.parse((await run('launch', ['--json'], {})).output);
+    expect(data.staleManualFeeds).toEqual(['FragranceNet']);
+    expect(data.packMix.length).toBeGreaterThanOrEqual(2);
+    for (const row of data.packMix) {
+      expect(row.mix.review).toEqual([]);
+      expect(row.mix.stalePpm).toBe(1_000_000);
+      expect(row.designRevision).toBeGreaterThan(0);
+      expect(row.designDate).toBe('2026-12-20');
+      expect(output).toContain(`baseline revision ${row.designRevision} (2026-12-20 UTC)`);
+    }
+  });
+
   it('reports deposits, first-time and repeat depositors, waiting withdrawals, and sold-out wins (excluding demo by default)', async () => {
     const today = new Date('2026-12-20T12:00:00.000Z');
     const yesterday = new Date('2026-12-19T18:00:00.000Z');
@@ -345,6 +415,12 @@ describe('ops launch (O6)', () => {
       oldestAt: '2026-12-20T10:00:00.000Z',
     });
 
+    expect(data.packMix).toContainEqual(expect.objectContaining({
+      level: 'classic', priceCents: '2500', mix: expect.objectContaining({
+        mostLikely: 'House Stale Scent · Eau de Parfum · 100 ml', grossMarginPpm: 400000, medianShortfallCents: '250',
+        review: ['stale price'],
+      }),
+    }));
     expect(data.soldOutWins.openTotal).toBe(2);
     expect(data.soldOutWins.wonToday).toBe(1);
     expect(data.soldOutWins.shipRequested).toBe(1);
@@ -360,6 +436,7 @@ describe('ops launch (O6)', () => {
     expect(text).toContain('Withdrawals waiting');
     expect(text).toContain('$45.00');
     expect(text).toContain('Sold-out wins');
+    expect(text).toContain('top House Stale Scent · Eau de Parfum · 100 ml 100.0000%, below 100.0000%, median gap $2.50');
     expect(text).toContain('Sold Out Scent');
     expect(text).toContain('unavailable locally');
 
@@ -474,6 +551,167 @@ describe('ops launch (O6)', () => {
       rips: 4,
       ripsToday: 3,
     });
+  });
+
+  const runAdmin = async (command: 'launch' | 'stats', args: string[]) => {
+    const lines: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    await ops[command]!(args);
+    return lines;
+  };
+
+  it('leaves staff out of every count of players, and keeps them in what is waiting', async () => {
+    const today = new Date('2026-12-20T12:00:00.000Z');
+    const staff = await createUser('staff@example.com', { role: 'admin' });
+    await handle.db.update(schema.users).set({ signupCreator: 'mia', createdAt: today }).where(eq(schema.users.id, staff.id));
+    await insertDeposit(staff.id, 2500n, 'succeeded', today);
+    await insertDeposit(staff.id, 2500n, 'failed', today);
+    await insertDeposit(staff.id, 1000n, 'pending', today);
+    await insertWithdrawal(staff.id, 1200n, 'requested', today);
+
+    const data = JSON.parse((await runAdmin('launch', ['--json'])).join('\n'));
+    expect(data.deposits.today).toEqual({ count: 0, totalCents: '0' });
+    expect(data.deposits.allTime).toEqual({ count: 0, totalCents: '0' });
+    expect(data.deposits.failedToday).toBe(0);
+    expect(data.depositors).toEqual({ firstTimeToday: 0, returningToday: 0, depositorsToday: 0, totalAllTime: 0, repeatAllTime: 0 });
+    expect(data.creators).toEqual([]);
+    expect(data.deposits.pending.count).toBe(1);
+    expect(data.withdrawalsWaiting.count).toBe(1);
+
+    const all = JSON.parse((await runAdmin('launch', ['--with-demo', '--json'])).join('\n'));
+    expect(all.deposits.today.count).toBe(1);
+    expect(all.creators[0].signUps).toBe(1);
+  });
+
+  it('ops stats counts each thing on the day it happened, for players only', async () => {
+    const today = new Date('2026-12-20T12:00:00.000Z');
+    const yesterday = new Date('2026-12-19T18:00:00.000Z');
+    const old = new Date('2026-12-01T12:00:00.000Z');
+    const signedUp = async (email: string, at: Date, opts: Parameters<typeof createUser>[1] = {}) => {
+      const u = await createUser(email, opts);
+      await handle.db.update(schema.users).set({ createdAt: at }).where(eq(schema.users.id, u.id));
+      return u;
+    };
+    /** A ledger row dated `at` (posting always dates it now, and rows can't be changed afterwards). */
+    const ledgerAt = (kind: string, cents: bigint, at: Date, metadata: Record<string, unknown> = {}) =>
+      inTransaction(handle.db, async (tx) => {
+        const accounts = await tx.select().from(schema.ledgerAccounts).where(inArray(schema.ledgerAccounts.code, [systemAccountCode('processor_clearing'), systemAccountCode('pending_withdrawals')]));
+        const [t] = await tx.insert(schema.ledgerTransactions).values({ kind, idempotencyKey: randomUUID(), metadata, createdAt: at }).returning();
+        await tx.insert(schema.ledgerEntries).values(accounts.map((acc, i) => ({ transactionId: t!.id, accountId: acc.id, amount: i ? cents : -cents })));
+        return t!.id;
+      });
+    /** Returned: the bank sent it back today, which moves `decided_at` and `status` but not when it was sent or arrived. */
+    const paidOut = async (userId: string, amountCents: bigint, sentAt: Date, arrivedAt: Date | null, returned = false) =>
+      handle.db.insert(schema.withdrawals).values({
+        userId, amountCents, status: returned ? 'returned' : 'paid', idempotencyKey: randomUUID(), payoutMethod: 'whop_bank', createdAt: old,
+        settleTransactionId: await ledgerAt('withdrawal_paid', amountCents, sentAt), decidedAt: returned ? today : sentAt, payoutArrivedAt: arrivedAt, payoutStatus: returned ? 'returned' : 'completed',
+      });
+    const refundedAt = async (userId: string, cents: bigint, at: Date) => {
+      const depositId = await insertDeposit(userId, 5000n, 'succeeded', old);
+      await ledgerAt('deposit_reversed', cents, at, { depositId, fromCashCents: String(cents - 100n), owedCents: '100' });
+    };
+    const lastOfYesterday = new Date('2026-12-19T23:59:59.999Z');
+    const midnight = new Date('2026-12-20T00:00:00.000Z');
+    const seed = async (userId: string) => {
+      // Opened yesterday, paid today: today's deposit. The first ones were long ago.
+      await insertDeposit(userId, 1000n, 'succeeded', old);
+      await insertDeposit(userId, 2000n, 'succeeded', yesterday, today);
+      // Each side of midnight UTC, sent and arrived.
+      await paidOut(userId, 1100n, midnight, null);
+      await paidOut(userId, 1200n, lastOfYesterday, midnight);
+      await paidOut(userId, 1300n, old, lastOfYesterday);
+      // Sent and arrived, then returned by the bank today: both still happened, when they did.
+      await paidOut(userId, 1400n, old, yesterday, true);
+      await refundedAt(userId, 500n, midnight);
+      await refundedAt(userId, 700n, lastOfYesterday);
+      await refundedAt(userId, 900n, old);
+    };
+    const ann = await signedUp('ann@example.com', old);
+    await seed(ann.id);
+    // Ben signed up today and paid twice today: one first-time depositor who is a repeat one too.
+    const ben = await signedUp('ben@example.com', today);
+    await insertDeposit(ben.id, 1000n, 'succeeded', today);
+    const refunded = await insertDeposit(ben.id, 3000n, 'succeeded', new Date('2026-12-20T13:00:00.000Z'));
+    // Demo by flag only, demo by email only, and staff: none of it counts.
+    for (const u of [
+      await signedUp('flagged@example.com', today, { demoFlag: true }),
+      await signedUp(`plain@${DEMO_EMAIL_DOMAIN}`, today),
+      await signedUp('staff@example.com', today, { role: 'admin' }),
+    ])
+      await seed(u.id);
+    // Ann's parcel left yesterday and was marked delivered today.
+    const pullId = await setupPackAndWin(ann.id, 'fragrances:parcel', 'Parcel', { inStock: true, source: 'store-check:sephora', asOf: today }, yesterday);
+    const [pull] = await handle.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    await handle.db.insert(schema.shipments).values({
+      userId: ann.id, pullId, itemId: pull!.itemId, status: 'delivered', feeCents: 999n, recipientName: 'Ann', line1: '1 Main St', city: 'Raleigh', region: 'US-NC', postalCode: '27601',
+      createdAt: yesterday, shippedAt: yesterday, deliveredAt: today,
+    });
+
+    const lines = await runAdmin('stats', ['7']);
+    const section = (label: string) => {
+      const from = lines.indexOf(label);
+      const end = lines.indexOf('', from);
+      return lines.slice(from, end < 0 ? undefined : end).join('\n');
+    };
+    const day = section('Today (UTC)');
+    expect(day).toMatch(/Deposits +\$60\.00 {2}3/);
+    expect(day).toMatch(/Withdrawals sent +\$11\.00 {2}1/);
+    expect(day).toMatch(/Payouts arrived +\$12\.00 {2}1/);
+    expect(day).toMatch(/Refunds and disputes +\$5\.00 {2}1/);
+    expect(day).toMatch(/Sign-ups +1$/m);
+    expect(day).toMatch(/Depositors +1 first-time, 2 repeat/);
+    expect(day).toMatch(/Parcels +0 shipped, 1 marked delivered/);
+    const week = section('Last 7 days');
+    expect(week).toMatch(/Withdrawals sent +\$23\.00 {2}2/);
+    expect(week).toMatch(/Payouts arrived +\$39\.00 {2}3/);
+    expect(week).toMatch(/Refunds and disputes +\$12\.00 {2}2/);
+    expect(week).toMatch(/Depositors +1 first-time, 2 repeat/);
+    expect(week).toMatch(/Parcels +1 shipped, 1 marked delivered/);
+    const ever = section('All time');
+    expect(ever).toMatch(/Deposits +\$220\.00 {2}7/);
+    expect(ever).toMatch(/Withdrawals sent +\$50\.00 {2}4/);
+    expect(ever).toMatch(/Payouts arrived +\$39\.00 {2}3/);
+    expect(ever).toMatch(/Refunds and disputes +\$21\.00 {2}3/);
+    expect(ever).toMatch(/Sign-ups +2$/m);
+    expect(ever).toMatch(/Depositors +2 first-time, 2 repeat/);
+
+    // The seeded ledger rows have the shape a real refund and a real payout leave.
+    await inTransaction(handle.db, async (tx) => {
+      await ensureUserCashAccount(tx, ben.id);
+      await postDepositSettled(tx, { userId: ben.id, amount: 3000n, depositId: refunded, provider: 'whop' });
+    });
+    await reverseDeposit(ctx, actor, refunded, 'refund', { amountCents: 500n, eventKey: 'rfnd_1' });
+    const [asked] = await handle.db.insert(schema.withdrawals).values({ userId: ann.id, amountCents: 1500n, idempotencyKey: randomUUID() }).returning();
+    await inTransaction(handle.db, (tx) => postWithdrawalRequested(tx, { withdrawalId: asked!.id, userId: ann.id, amount: 1500n }));
+    await markWithdrawalPaid(ctx, actor, asked!.id, 'po_1');
+    // Posted now, which is after the report's clock: not in it yet.
+    lines.splice(0, Infinity, ...(await runAdmin('stats', ['7'])));
+    for (const label of ['Today (UTC)', 'Last 7 days', 'All time']) expect(section(label)).toMatch(label === 'All time' ? /disputes +\$21\.00 {2}3/ : label === 'Last 7 days' ? /disputes +\$12\.00 {2}2/ : /disputes +\$5\.00 {2}1/);
+    expect(section('All time')).toMatch(/Withdrawals sent +\$50\.00 {2}4/);
+    clock.now = new Date(Date.now() + 1000);
+    lines.splice(0, Infinity, ...(await runAdmin('stats', ['7'])));
+    expect(section('All time')).toMatch(/Refunds and disputes +\$26\.00 {2}4/);
+    expect(section('All time')).toMatch(/Withdrawals sent +\$65\.00 {2}5/);
+    await reversePaidWithdrawal(ctx, actor, asked!.id, 'bounced');
+    lines.splice(0, Infinity, ...(await runAdmin('stats', ['7'])));
+    expect(section('All time')).toMatch(/Withdrawals sent +\$65\.00 {2}5/);
+  });
+
+  it('ops stats still counts an item as kept when it was sold just after the report started', async () => {
+    const at = clock.now;
+    const cy = await createUser('cy@example.com');
+    const pullId = await setupPackAndWin(cy.id, 'fragrances:late', 'Late', { inStock: true, source: 'store-check:sephora', asOf: at }, at);
+    clock.now = new Date(at.getTime() + 32);
+    await sellBack(ctx, { userId: cy.id, pullId, idempotencyKey: randomUUID(), geo: { ipRegion: 'US-NC', addressRegion: 'US-NC' } });
+    const count = async (label: string) => (await runAdmin('stats', ['7'])).filter((l) => l.startsWith(`  ${label}`)).map((l) => /\$[\d.]+ {2}\d*/.exec(l)![0].trim());
+
+    clock.now = at;
+    expect(await count('Kept (value')).toEqual(['$22.50  1', '$22.50  1', '$22.50  1']);
+    expect(await count('Sold back')).toEqual(['$0.00  0', '$0.00  0', '$0.00  0']);
+    expect(await count('House kept')).toEqual(['$2.50', '$2.50', '$2.50']);
+    clock.now = new Date(at.getTime() + 32);
+    expect(await count('Kept (value')).toEqual(['$0.00  0', '$0.00  0', '$0.00  0']);
+    expect((await count('Sold back')).every((l) => l.endsWith('  1'))).toBe(true);
   });
 
   it('says so when nobody has signed up from a creator link', async () => {

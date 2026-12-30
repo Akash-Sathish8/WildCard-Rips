@@ -267,7 +267,8 @@
    "tint": "#e7ae9b",
    "product": "IMac",
    "type": "Desktop",
-   "spec": null
+   "spec": "24-inch M6 · 10-core CPU · 10-core GPU · 16 GB memory · 256 GB storage",
+   "specSource": "https://www.apple.com/shop/buy-mac/imac"
   },
   "tech-apple-ipad-128gb-blue": {
    "brand": "Apple",
@@ -553,7 +554,8 @@
    "tint": "#cbcdce",
    "product": "Mac mini",
    "type": "Desktop",
-   "spec": null
+   "spec": "M6 · 12-core CPU · 12-core GPU · 16 GB memory · 256 GB storage",
+   "specSource": "https://www.apple.com/shop/buy-mac/mac-mini"
   },
   "tech-apple-mac-studio": {
    "brand": "Apple",
@@ -566,7 +568,8 @@
    "tint": "#cbcdce",
    "product": "Mac Studio",
    "type": "Desktop",
-   "spec": null
+   "spec": "M5 Max · 18-core CPU · 32-core GPU · 36 GB memory · 512 GB storage",
+   "specSource": "https://www.apple.com/shop/buy-mac/mac-studio"
   },
   "tech-apple-macbook-air": {
    "brand": "Apple",
@@ -605,7 +608,8 @@
    "tint": "#060607",
    "product": "MacBook Pro",
    "type": "Laptop",
-   "spec": null
+   "spec": "14-inch M6 · 12-core CPU · 12-core GPU · 16 GB memory · 1 TB storage",
+   "specSource": "https://www.apple.com/shop/buy-mac/macbook-pro"
   },
   "tech-apple-magic-keyboard-usbc-us-english": {
    "brand": "Apple",

@@ -266,7 +266,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
-| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
+| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }`. Here and at `/auth/apple`: `503 SIGNIN_UNAVAILABLE` when Google's or Apple's signing keys can't be read (the same token can be sent again) |
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account). The want list goes with it. |

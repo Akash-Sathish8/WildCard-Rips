@@ -484,6 +484,9 @@ describe("A stranger can't use up an email's codes", () => {
   });
 
   it("a code that couldn't be sent says so and gives its slot back, whatever a stranger has spent", async () => {
+    // Clear of the 15 minutes an earlier test's failure keeps ops from being told again.
+    clock.now = new Date(START.getTime() + 60 * 60_000);
+    alerts.length = 0;
     const email = await passwordAccount();
     for (let i = 0; i < 4; i++) await start(email, `a stranger's guess ${i}`);
     codesFail = true;
@@ -491,6 +494,7 @@ describe("A stranger can't use up an email's codes", () => {
       // The fifth for this email, of either kind, still waits for the email and reports it.
       const res = await start(email);
       expect([res.statusCode, res.json().error.code]).toEqual([503, 'EMAIL_UNAVAILABLE']);
+      expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical EMAIL_UNAVAILABLE']);
       expect(await codeRows(email, 'login')).toHaveLength(4);
     } finally {
       codesFail = false;
@@ -771,6 +775,55 @@ describe('A password reset ends every earlier sign-in', () => {
     expect((await me(session)).statusCode).toBe(200);
     const res = await verify(email, loginCode);
     expect(res.statusCode, res.body).toBe(200);
+  });
+});
+
+describe("Apple's or Google's signing keys can't be read", () => {
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload, headers: { ...REGION, 'x-test-ip': ip() } });
+  const told = (name: string) => alerts.filter((a) => a.code === 'SIGNIN_UNAVAILABLE' && a.data?.provider === name);
+  beforeAll(() => {
+    signup.inviteOnly = false;
+  });
+  afterEach(() => ids.answerKeysWith(null));
+  afterAll(() => {
+    signup.inviteOnly = true;
+  });
+
+  for (const [provider, name] of [['apple', 'Apple'], ['google', 'Google']] as const) {
+    it(`${provider}: the player hears it isn't them, ops hear once per 15 minutes, and the same token works after`, async () => {
+      alerts.length = 0;
+      const body = await ids[provider]({ sub: `${provider}-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: true });
+      const failures = [
+        () => Promise.reject(new TypeError('fetch failed')),
+        () => Promise.resolve(new Response('down', { status: 503 })),
+        () => Promise.resolve(new Response('<html>')),
+        () => Promise.resolve(Response.json({ nothing: true })),
+      ];
+      for (const fail of failures) {
+        ids.answerKeysWith(fail);
+        const res = await post(`/auth/${provider}`, body);
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error).toMatchObject({ code: 'SIGNIN_UNAVAILABLE', message: `${name} sign-in isn't answering. Try again in a minute, or use your email.` });
+      }
+      expect(told(name)).toHaveLength(1);
+      clock.now = new Date(START.getTime() + 15 * 60_000);
+      await post(`/auth/${provider}`, body);
+      expect(told(name)).toHaveLength(2);
+
+      ids.answerKeysWith(() => Promise.resolve(Response.json(ids.keySet)));
+      expect((await post(`/auth/${provider}`, body)).statusCode).toBe(200);
+    });
+  }
+
+  it('a token signed with a key they never had is still just refused, and tells nobody', async () => {
+    alerts.length = 0;
+    const strangers = await testIdentity();
+    const body = await strangers.google({ sub: 'g-1', email: 'g@gmail.com', email_verified: true });
+    ids.answerKeysWith(() => Promise.resolve(Response.json({ keys: [{ ...ids.keySet.keys[0]!, kid: 'another-key' }] })));
+    expect((await post('/auth/google', body)).statusCode).toBe(401);
+    ids.answerKeysWith(null);
+    expect((await post('/auth/google', body)).statusCode).toBe(401);
+    expect(alerts).toEqual([]);
   });
 });
 

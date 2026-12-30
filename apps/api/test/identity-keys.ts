@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from 'jose';
+import { SignJWT, createLocalJWKSet, createRemoteJWKSet, customFetch, exportJWK, generateKeyPair, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { jwtIdentityVerifier, type AppleClient, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
 
 export const APPLE_AUD = 'dev.akash.Rip';
@@ -11,7 +11,11 @@ export const GOOGLE_WEB_AUD = 'test-web-client.apps.googleusercontent.com';
 export async function testIdentity(opts: { google?: boolean } = {}) {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256' };
-  const keys = createLocalJWKSet({ keys: [jwk] });
+  const local = createLocalJWKSet({ keys: [jwk] });
+  /** Set to answer for Apple's and Google's key addresses, read the way production reads them. */
+  let answer: (() => Promise<Response>) | null = null;
+  const keys: JWTVerifyGetKey = (header, jws) =>
+    answer ? createRemoteJWKSet(new URL('https://keys.test/'), { [customFetch]: answer })(header, jws) : local(header, jws);
   const verifier: IdentityVerifier = jwtIdentityVerifier({
     appleAudiences: [APPLE_AUD, APPLE_WEB_AUD],
     googleAudiences: opts.google === false ? [] : [GOOGLE_AUD, GOOGLE_WEB_AUD],
@@ -31,6 +35,10 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
 
   return {
     verifier,
+    keySet: { keys: [jwk] },
+    answerKeysWith(next: typeof answer) {
+      answer = next;
+    },
     /** An Apple identity token plus the raw nonce the app would send alongside it. */
     async apple(claims: JWTPayload, overrides: { aud?: string; nonceFor?: string; expiresIn?: string | number } = {}) {
       const rawNonce = randomBytes(16).toString('hex');
@@ -70,6 +78,7 @@ export function fakeAppleTokens() {
       return `refresh-for-${code}`;
     },
     async revoke(refreshToken, clientId) {
+      if (refreshToken === 'refresh-for-unrevokable') throw new Error('Apple token revocation failed: 400');
       calls.revoked.push(refreshToken);
       calls.revokeClients.push(clientId);
     },

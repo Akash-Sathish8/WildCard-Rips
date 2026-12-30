@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { ensureSystemAccounts, isDomainError, type CoreContext } from '@rip/core';
+import { ensureSystemAccounts, isDomainError, type Alert, type CoreContext } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { TERMS_VERSION, ageOn, parseDate } from '../src/profile';
@@ -15,11 +15,12 @@ import { APPLE_WEB_AUD, fakeAppleTokens, testIdentity } from './identity-keys';
 
 const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
+const alerts: Alert[] = [];
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
   seedKey: randomBytes(32),
-  alerts: { send() {} },
+  alerts: { send: (a) => void alerts.push(a) },
   now: () => clock.now,
 };
 const REGION = { 'x-dev-region': 'US-NC' };
@@ -568,10 +569,21 @@ describe('Deleting an account', () => {
     expect(appleTokens.calls.revokeClients[r]).toBe(APPLE_WEB_AUD);
   });
 
-  it('still signs in when Apple refuses the authorization code', async () => {
+  it('deletes the account when Apple will not revoke its token, and tells ops', async () => {
+    alerts.length = 0;
+    const sub = `apple-${randomUUID()}`;
+    const res = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'unrevokable' });
+    expect((await app.inject({ method: 'DELETE', url: '/me', headers: auth(res.json().token) })).statusCode).toBe(200);
+    expect(alerts.map((a) => a.code)).toEqual(['APPLE_REVOKE_FAILED']);
+  });
+
+  it('still signs in when Apple refuses the authorization code, and tells ops once', async () => {
+    alerts.length = 0;
     const sub = `apple-${randomUUID()}`;
     const res = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'bad-code' });
     expect(res.statusCode).toBe(200);
+    await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'bad-code' });
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning APPLE_CODE_NOT_EXCHANGED']);
     const [identity] = await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub));
     expect(identity!.refreshTokenEnc).toBeNull();
   });

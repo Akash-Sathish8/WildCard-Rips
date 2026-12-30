@@ -5,7 +5,7 @@ RUN corepack enable
 WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them. Only the API and what it uses
-# (plus the root, which has tsx) are installed.
+# (plus the root, which has tsx) are installed, without development tools.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY packages/core/package.json packages/core/
@@ -18,7 +18,7 @@ COPY packages/categories/fragrances/package.json packages/categories/fragrances/
 COPY packages/categories/gold/package.json packages/categories/gold/
 COPY packages/categories/makeup/package.json packages/categories/makeup/
 COPY packages/categories/retail/package.json packages/categories/retail/
-RUN pnpm install --frozen-lockfile --filter rip-platform --filter "@rip/api..."
+RUN pnpm install --frozen-lockfile --prod --filter rip-platform --filter "@rip/api..."
 
 COPY . .
 

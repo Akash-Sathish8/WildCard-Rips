@@ -43,12 +43,12 @@ pnpm --filter @rip/web early-boxes || { echo "Refusing to deploy: the first pack
 pnpm --filter @rip/web build
 signin_check_build "$ROOT" || { echo "Refusing to deploy: this build fails the sign-in check (above)." >&2; exit 1; }
 cd apps/web/deploy
-pnpm exec wrangler deploy
+pnpm exec wrangler deploy --tag "$(git -C "$ROOT" rev-parse --short HEAD)"
 
 # From here the new version is live: if anything below fails, the version before goes back up.
 live_ok() {
   # app.ripwildcard.com and www.ripwildcard.com redirect to ripwildcard.com.
-  (cd redirect && pnpm exec wrangler deploy) || { echo "The redirect deploy failed." >&2; return 1; }
+  (cd redirect && pnpm exec wrangler deploy --tag "$(git -C "$ROOT" rev-parse --short HEAD)") || { echo "The redirect deploy failed." >&2; return 1; }
   local up=""
   for _ in $(seq 1 20); do
     [ "$(curl -s -o /dev/null -w '%{http_code}' https://ripwildcard.com/)" = 200 ] && { echo "ripwildcard.com is up"; up=1; break; }

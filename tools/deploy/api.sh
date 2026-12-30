@@ -14,7 +14,8 @@ export PATH="/Applications/Docker.app/Contents/Resources/bin:$HOME/.local/bin:$P
 docker info >/dev/null 2>&1 || { echo "Docker Desktop isn't running: start it, then run this again." >&2; exit 1; }
 
 cd "$ROOT/apps/api/deploy"
-pnpm exec wrangler deploy --env=""
+# The commit, on the version: `pnpm exec wrangler deployments list` says what is live.
+pnpm exec wrangler deploy --env="" --tag "$(git -C "$ROOT" rev-parse --short HEAD)"
 
 for i in $(seq 1 60); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' https://api.ripwildcard.com/health/ready)" = 200 ] && { echo "api.ripwildcard.com is ready"; exit 0; }

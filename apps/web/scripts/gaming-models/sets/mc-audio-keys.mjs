@@ -1008,4 +1008,4 @@ export default id([
   [686972, waveStand()], [663690, nexigo()], [668646, neewer()], [686973, neo()], [659328, gk30()], [690144, aura()],
 ]);
 
-export { crown, cushion, ear, g321, HEAD, lead, moves, OUT, oval, over, swing };
+export { board, crown, cushion, ear, g321, HEAD, lead, moves, OUT, oval, over, seventyFive, sixtyFive, swing, U };

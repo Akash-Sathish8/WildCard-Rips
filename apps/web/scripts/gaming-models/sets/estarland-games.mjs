@@ -1148,3 +1148,6 @@ export default {
   'g-estarland-81684': riverStreet(),
   'g-estarland-82264': jadeSpeedway(),
 };
+
+/** Shared with newyork-games.mjs. */
+export { b, clear, cloud, coupe, cx, cy, cz, game, glow, gloss, halo, isle, k, lie, many, metal, orb, p, palm, panes, PS4, PS5, put, rock, rod, round, s, slab, stand, SW, t };

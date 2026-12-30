@@ -58,6 +58,25 @@ No logins, CAPTCHAs or blocks were bypassed.
 | Logitech G | [Logitech Terms of Use](https://www.logitech.com/tos/terms.html) bar exploiting "any information, software, or other material obtained through this Website for commercial purposes"; nothing on reselling goods. The sale terms pages tried (logitechg.com and logitech.com `/legal/terms-of-sale`, `/legal/sales-terms.html`) rendered only menus to us, so the sale terms are unread. | yes, sale terms unread |
 | Walmart (other seller, not used yet) | [Terms of Use](https://www.walmart.com/help/article/walmart-com-terms-of-use/3b75080af40340d6bbd596f116fae5a0): "Walmart also reserves the right, at our sole discretion, to prohibit sales to dealers or resellers", defining reselling as "purchasing or intending to purchase any Product(s) from Walmart for the purpose of engaging in a commercial sale of the same Product(s) to a third party." | no |
 
+**Stores checked 2026-12-30.**
+
+| Store | Finding | Used |
+|---|---|---|
+| Videogames New York | robots.txt allows our reader (10 s apart, no search or sorted lists). Terms bar evading purchase limits for resale; no reseller ban found. Pages state the condition and the store's own stock. | yes: stock of 3 or more, or untracked |
+| Colamco | read in full | yes |
+| Central Computers | 36 more pages: marked down, under 3 left, or office gear | nothing new |
+| Beach Audio | well above ordinary prices | no |
+| Neobits | may be read; a reseller at marked-up prices | not explored |
+| PCNation | terms: not for commercial use | no |
+| JSAUX, Hand Held Legend | bar resellers and scraping | no |
+| CDW, Connection, ShopBLT, GameGenix | refused our reader (403); not retried | no |
+| TigerDirect | closed | no |
+
+**Small runs.** A game whose page gives a small fixed run (1,500 or 2,000 made), a copy number or a pre-order is out,
+whatever its Add to Cart button says. At Videogames New York that took Galactic Wars EX, Hyper-5, Overdriven Evolution,
+Rick Henderson and Stellar Interface for PS5. Inertial Drift and R-Type Final 2 had sold out, Radiant Silvergun had 2 left,
+and Wolflame's page warns that some Dreamcasts can't read it.
+
 Shipping a prize straight from a store to a winner (a different name and address from the buyer)
 is not addressed by any terms read. Owner decision.
 

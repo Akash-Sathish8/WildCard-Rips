@@ -74,6 +74,7 @@
  *   catalog:prune --category <id>[,<id>] [--dry-run] <reason...>
  *                                             take out of those categories' packs every product their catalog pool no
  *                                             longer lists (for good), re-solve: with catalog:restock, packs match the catalog
+ *   catalog:facts [--dry-run | --undo <ids>]   fill missing confirmed product details on existing units
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
  *   catalog:photos [--images <https base>] [--dry-run]
  *                                             point every catalog item at its current photo in docs/bottle-images.json
@@ -131,6 +132,7 @@ import {
   releaseHold,
   reverseDeposit,
   reversePaidWithdrawal,
+  itemCard,
   markShipmentDelivered,
   markShipmentShipped,
   markWithdrawalPaid,
@@ -166,6 +168,7 @@ import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
 import type { AlertHistory, RequestMetrics } from '../metrics';
+import { catalogFacts } from './catalog-facts';
 import { collectLaunchMetrics, formatLaunchReport, playersOnly } from './launch';
 
 export interface OpsIO {
@@ -194,6 +197,7 @@ export const OPS_FILE_SLOTS: Readonly<Record<string, readonly OpsFileSlot[]>> = 
   'invite:import': [{ kind: 'positional', index: 0, label: '<file>' }],
   reprice: [{ kind: 'flag', flags: ['--feed', '--sku-feed'], label: '--feed or --sku-feed' }],
   'pool:remove': [{ kind: 'flag', flags: ['--keys'], label: '--keys' }],
+  'catalog:facts': [{ kind: 'flag', flags: ['--apply', '--undo'], label: '--apply or --undo', optional: true }],
   'catalog:restock': [{ kind: 'flag', flags: ['--keys'], label: '--keys', optional: true }],
 };
 
@@ -384,7 +388,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const withDemo = args.includes('--with-demo');
       const asJson = args.includes('--json');
       const now = ctx.now?.() ?? new Date();
-      const metrics = await collectLaunchMetrics(db, now, {
+      const metrics = await collectLaunchMetrics(ctx, now, {
         withDemo,
         listPending: args.includes('--pending-deposits'),
         metrics: opts?.metrics,
@@ -624,14 +628,15 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'ship:list'([status = 'requested']) {
       const rows = await db
-        .select({ s: schema.shipments, email: schema.users.email, title: schema.items.title, blockedAt: schema.users.blockedAt, paymentsHoldAt: schema.users.paymentsHoldAt })
+        .select({ s: schema.shipments, email: schema.users.email, item: schema.items, blockedAt: schema.users.blockedAt, paymentsHoldAt: schema.users.paymentsHoldAt })
         .from(schema.shipments)
         .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
         .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
         .where(status === 'all' ? undefined : eq(schema.shipments.status, status as 'requested'))
         .orderBy(schema.shipments.createdAt);
       if (!rows.length) return io.out(`No ${status} shipments.`);
-      for (const { s, email, title, ...u } of rows) {
+      for (const { s, email, item, ...u } of rows) {
+        const title = itemCard(ctx, item).display.fullLabel;
         io.out(`${s.id}  ${s.status}  ${day(s.createdAt)}  fee ${usd(s.feeCents)}  ${title}${marker(u)}`);
         io.out(`    ${s.recipientName}, ${s.line1}${s.line2 ? `, ${s.line2}` : ''}, ${s.city}, ${s.region} ${s.postalCode}  <${email}>`);
         if (s.trackingNumber) io.out(`    ${s.carrier} ${s.trackingNumber}`);
@@ -641,7 +646,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'ship:mark'(args) {
       need(args, 3, 'ship:mark <id> <carrier> <tracking>');
       const [before] = await db
-        .select({ status: schema.shipments.status, carrier: schema.shipments.carrier, trackingNumber: schema.shipments.trackingNumber, title: schema.items.title, email: schema.users.email, deletedAt: schema.users.deletedAt })
+        .select({ status: schema.shipments.status, carrier: schema.shipments.carrier, trackingNumber: schema.shipments.trackingNumber, item: schema.items, email: schema.users.email, deletedAt: schema.users.deletedAt })
         .from(schema.shipments)
         .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
         .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
@@ -652,7 +657,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!before || before.deletedAt || (before.status === 'shipped' && before.carrier === s.carrier && before.trackingNumber === s.trackingNumber)) return;
       if (!email?.sendNotice) return io.out('No email sender here: the player was not told.');
       try {
-        await email.sendNotice(before.email, { kind: 'shipped', title: before.title, carrier: s.carrier!, trackingNumber: s.trackingNumber! });
+        await email.sendNotice(before.email, { kind: 'shipped', title: itemCard(ctx, before.item).display.fullLabel, carrier: s.carrier!, trackingNumber: s.trackingNumber! });
         io.out('The player was emailed the tracking.');
       } catch (err) {
         // The parcel has left either way: say so, so a person tells the player.
@@ -750,6 +755,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
       const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
+    },
+
+    async 'catalog:facts'(args) {
+      await catalogFacts(ctx, args, io, adminActor, readTextFile);
     },
 
     async 'catalog:link'(args) {

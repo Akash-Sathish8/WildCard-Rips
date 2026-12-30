@@ -901,7 +901,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, req.params.id, user.id), getUserCashBalance(ctx.db, user.id)]);
       return {
-        shipment: shipmentDto({ ...shipment, item: { title: pull.item.title, imageUrl: pull.item.imageUrl } }),
+        shipment: shipmentDto({ ...shipment, item: { title: pull.item.display.fullLabel, imageUrl: pull.item.imageUrl } }),
         pull,
         balanceCents: balance.toString(),
       };

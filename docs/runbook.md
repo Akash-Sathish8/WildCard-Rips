@@ -433,6 +433,25 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - `reprice_held`, `reprice_aborted`, `daily_reprice_failed`, `rebalance_pack_failed`: prices weren't
   changed. Read the alert. Nothing is unsafe; packs stay on their old prices.
 
+#### Add confirmed details to existing prizes
+
+Use the ops CLI from section 1 after the updated catalog is deployed. It fills only missing
+sizes, shades and specifications on matching stock and previously won items. It leaves existing
+facts, prices, product keys, odds and proof snapshots alone.
+
+1. Run `ops catalog:facts --dry-run` and check the count. Stop at zero.
+2. Run `ops catalog:facts`. Before writing, the CLI saves the matching item IDs, one per line,
+   in a private file on your computer and prints its path. Keep the file somewhere safe outside
+   the temporary directory with its original filename. Each changed item has an audit entry
+   with that filename, the admin and the old and new confirmed details.
+3. Run `ops catalog:facts --dry-run` again. Repeat steps 2 and 3 until the count is zero.
+   Keep every file. New wins during the run can add items to the next pass.
+
+To undo, run `ops catalog:facts --undo /path/to/catalog-facts-<id>.txt` with the actual saved path,
+newest file first. It restores only the recorded changes for those IDs whose confirmed details
+still match the run. Compare the restored count with the original updated count. Check skipped
+items in the audit log before making any further changes. A dry run will count undone items again.
+
 ### 5.2 A prize is sold out at its store, or can't be shipped
 - Decided 2026-12-19, reaffirmed 2026-12-27: when a won product is out of stock or has stale/unverified
   stock, we find that exact item at another site and ship it, no substitute. Wallet credit only as the

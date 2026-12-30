@@ -29,6 +29,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { fullItemLabel, itemLabel } from '../../lib/itemLabel';
 import { holdBackPrefetch } from '../../lib/network';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
@@ -921,10 +922,10 @@ function TopPulls({ pack }: { pack: PackSummary }) {
           const n = item.oneIn ?? null;
           const want = wants.has(productKey({ item }));
           return (
-            <li key={item.id} aria-label={[item.title, formatMoney(value), n && `1 in ${n.toLocaleString('en-US')}`, want && 'on your want list'].filter(Boolean).join(', ')}>
+            <li key={item.id} aria-label={[fullItemLabel(item), formatMoney(value), n && `1 in ${n.toLocaleString('en-US')}`, want && 'on your want list'].filter(Boolean).join(', ')}>
               <BottleThumb item={item} />
               <span className="pk-top-text" aria-hidden="true">
-                <span className="pk-top-name">{want && <BookmarkIcon className="pk-want" size={12} />}{item.display.name}</span>
+                <span className="pk-top-name">{want && <BookmarkIcon className="pk-want" size={12} />}{itemLabel(item)}</span>
                 <span className="pk-top-value">{formatMoney(value)}{n !== null && <small>{oneInShort(n)}</small>}</span>
               </span>
             </li>

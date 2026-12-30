@@ -14,6 +14,7 @@ import { and, asc, eq, inArray, lt, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   compactAllPullSnapshots,
+  itemCard,
   correctDrift,
   csvFeed,
   DEMO_ACCOUNT_FLAG,
@@ -259,18 +260,16 @@ export interface SoldOutWinRecord extends SoldOutWinFlag {
  * stock. Shared by `watchSoldOutWins` and `ops launch` so alerts and ops reporting never drift.
  */
 export async function findSoldOutWins(
-  db: CoreContext['db'],
+  ctx: CoreContext,
   now: Date,
   opts: { includeDemo?: boolean } = {},
 ): Promise<SoldOutWinRecord[]> {
-  const rows = await db
+  const rows = await ctx.db
     .select({
       pullId: schema.pulls.id,
       pullStatus: schema.pulls.status,
       createdAt: schema.pulls.createdAt,
-      itemId: schema.items.id,
-      productKey: schema.items.productKey,
-      title: schema.items.title,
+      item: schema.items,
       inStock: schema.productPrices.inStock,
       source: schema.productPrices.source,
       asOf: schema.productPrices.asOf,
@@ -293,7 +292,7 @@ export async function findSoldOutWins(
 
   const flags: SoldOutWinRecord[] = [];
   for (const r of rows) {
-    if (!r.productKey) continue;
+    if (!r.item.productKey) continue;
     const asOfDate = new Date(r.asOf);
     const isStoreCheck = r.source.startsWith('store-check:');
     let reason: SoldOutWinReason | null = null;
@@ -305,9 +304,9 @@ export async function findSoldOutWins(
     flags.push({
       pullId: r.pullId,
       shipmentId: r.shipmentId ?? null,
-      itemId: r.itemId,
-      productKey: r.productKey,
-      title: r.title,
+      itemId: r.item.id,
+      productKey: r.item.productKey,
+      title: itemCard(ctx, r.item).display.fullLabel,
       reason,
       stage,
       source: r.source,
@@ -326,7 +325,7 @@ export async function findSoldOutWins(
  */
 export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag[]> {
   const now = ctx.now();
-  const flags = await findSoldOutWins(ctx.db, now);
+  const flags = await findSoldOutWins(ctx, now);
 
   const due: typeof flags = [];
   const told: string[] = [];

@@ -30,6 +30,7 @@ import type { Env } from '../src/env';
 import { STORE_CHECK_STALE_MS } from '../src/jobs';
 import { AlertHistory, RequestMetrics, trackAlerts } from '../src/metrics';
 import { makeOps } from '../src/ops/commands';
+import { packMix } from '../src/ops/pack-mix';
 import { opsRunner } from '../src/ops/run';
 import { fakePayments, headerGeoProvider, type DeliverableAlertSink } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -121,6 +122,47 @@ describe('RequestMetrics daily summary and AlertHistory', () => {
     // Roll over to next UTC day.
     nowMs = Date.parse('2026-12-21T00:00:01.000Z');
     expect(history.summary().total).toBe(0);
+  });
+});
+
+describe('pack mix', () => {
+  const now = new Date('2026-12-20T15:00:00Z');
+  const row = (itemId: string, title: string, weight: number, fmvCents: bigint) =>
+    ({ itemId, title, productKey: title, weight, fmvCents, costCents: 950n, asOf: now });
+
+  it('combines units for repeats, but uses each value for EV and conditional median shortfall', () => {
+    const rows = [row('1', 'A', 4, 500n), row('2', 'A', 1, 1000n), row('3', 'B', 3, 999n), row('4', 'C', 2, 1400n)];
+    expect(packMix(1000n, rows, now)).toMatchObject({
+      mostLikely: 'A', topPpm: 500000, repeatPpm: 380000, belowPpm: 700000, medianShortfallCents: 500n,
+      evCents: 879n, evPpm: 879700, grossMarginPpm: 50000, review: [],
+    });
+  });
+
+  it('flags low margin and a three-day-old quote right at the freshness cutoff', () => {
+    const rows = [{ ...row('1', 'A', 1, 1000n), costCents: 960n, asOf: new Date(now.getTime() - STORE_CHECK_STALE_MS) }];
+    expect(packMix(1000n, rows, now)).toMatchObject({ grossMarginPpm: 40000, review: ['stale price', 'margin'] });
+  });
+
+  it('compares each level with its design and weights stale prices by chance, skipping fixed prices', () => {
+    const old = new Date(now.getTime() - STORE_CHECK_STALE_MS);
+    const a = { ...row('1', 'A', 9, 900n), asOf: old };
+    const b = { ...row('2', 'B', 91, 1010n), pinned: true, asOf: old };
+    const design = packMix(1000n, [a, b], now)!;
+    expect(design).toMatchObject({ stalePpm: 90000, pinnedPpm: 910000, review: [] });
+    expect(packMix(1000n, [a, b], now, design)?.review).toEqual([]);
+    expect(packMix(1000n, [{ ...a, weight: 10 }, { ...b, weight: 90 }], now, design)?.review).toEqual(['stale price']);
+    const broken = packMix(1000n, [{ ...a, weight: 99, fmvCents: 700n }, { ...b, weight: 1 }], now, design);
+    expect(broken?.review).toEqual(['repeat', 'below price', 'shortfall', 'stale price']);
+  });
+
+  it('keeps tiny positive weights and handles no loss, missing costs and unpriced pools', () => {
+    const rows = [row('1', 'A', 2_000_000_000, 1000n), { ...row('2', 'B', 1, 1001n), costCents: null, asOf: null }];
+    expect(packMix(1000n, rows, now)).toMatchObject({
+      repeatPpm: 999999, belowPpm: 0, medianShortfallCents: null, grossMarginPpm: null, missingPriceDates: 1,
+      review: ['missing cost'],
+    });
+    expect(packMix(1000n, [{ ...rows[0]!, fmvCents: null }], now)).toBeNull();
+    expect(packMix(1000n, [], now)).toBeNull();
   });
 });
 
@@ -239,6 +281,28 @@ describe('ops launch (O6)', () => {
     return pullId;
   }
 
+  it('reports one stale manual feed across packs and identifies the comparison revision and date', async () => {
+    const asOf = new Date('2026-11-01T00:00:00Z');
+    for (const name of ['A', 'B']) {
+      const user = await createUser(`${name}@example.com`);
+      await setupPackAndWin(user.id, `manual-${name}`, name, { inStock: true, source: 'fragrancenet', asOf }, clock.now);
+    }
+    const run = opsRunner({ NODE_ENV: 'test' } as Env, ctx);
+    const { output } = await run('launch', [], {});
+    expect(output.match(/REVIEW stale price/g)).toHaveLength(1);
+    expect(output).toContain('stale price feed: FragranceNet (manual refresh)');
+    const data = JSON.parse((await run('launch', ['--json'], {})).output);
+    expect(data.staleManualFeeds).toEqual(['FragranceNet']);
+    expect(data.packMix.length).toBeGreaterThanOrEqual(2);
+    for (const row of data.packMix) {
+      expect(row.mix.review).toEqual([]);
+      expect(row.mix.stalePpm).toBe(1_000_000);
+      expect(row.designRevision).toBeGreaterThan(0);
+      expect(row.designDate).toBe('2026-12-20');
+      expect(output).toContain(`baseline revision ${row.designRevision} (2026-12-20 UTC)`);
+    }
+  });
+
   it('reports deposits, first-time and repeat depositors, waiting withdrawals, and sold-out wins (excluding demo by default)', async () => {
     const today = new Date('2026-12-20T12:00:00.000Z');
     const yesterday = new Date('2026-12-19T18:00:00.000Z');
@@ -351,6 +415,12 @@ describe('ops launch (O6)', () => {
       oldestAt: '2026-12-20T10:00:00.000Z',
     });
 
+    expect(data.packMix).toContainEqual(expect.objectContaining({
+      level: 'classic', priceCents: '2500', mix: expect.objectContaining({
+        mostLikely: 'House Stale Scent · Eau de Parfum · 100 ml', grossMarginPpm: 400000, medianShortfallCents: '250',
+        review: ['stale price'],
+      }),
+    }));
     expect(data.soldOutWins.openTotal).toBe(2);
     expect(data.soldOutWins.wonToday).toBe(1);
     expect(data.soldOutWins.shipRequested).toBe(1);
@@ -366,6 +436,7 @@ describe('ops launch (O6)', () => {
     expect(text).toContain('Withdrawals waiting');
     expect(text).toContain('$45.00');
     expect(text).toContain('Sold-out wins');
+    expect(text).toContain('top House Stale Scent · Eau de Parfum · 100 ml 100.0000%, below 100.0000%, median gap $2.50');
     expect(text).toContain('Sold Out Scent');
     expect(text).toContain('unavailable locally');
 

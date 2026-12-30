@@ -134,6 +134,7 @@ interface ItemDisplay {
   name: string;                // the big line: "Aventus" (default: title)
   label: string;               // brand and name on one line, for rows and sentences: "Creed Aventus",
                                // "Hugo Boss Bottled" (never brand + " " + name yourself: a house is said once)
+  fullLabel: string;           // name, variant and badges as shown on a shipment receipt
   detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
   highlight: string | null;    // the one badge put on the art: "Tester", "Discontinued"
   scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)
@@ -406,7 +407,7 @@ interface Shipment {
   id: string;
   pullId: string;
   /** What's in the parcel: the item's title and its photo (items.photos[0]). */
-  item: { title: string; imageUrl: string | null } | null;
+  item: { title: string; imageUrl: string | null } | null; // title is display.fullLabel
   status: 'requested' | 'shipped' | 'delivered' | 'canceled';
   feeCents: string;
   address: { recipientName: string; line1: string; line2: string | null; city: string; region: string; postalCode: string };

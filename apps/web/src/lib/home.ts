@@ -19,6 +19,23 @@ export function requestHome(): void {
   window.dispatchEvent(new Event(EVENT));
 }
 
+/** Whether a link names a shelf of its own. */
+export const namesShelf = (search: string): boolean => {
+  const params = new URLSearchParams(search);
+  return params.has('shelf') || params.has('audience');
+};
+
+/**
+ * The bare domain is the packs from their start, keeping the link's query (a creator's tracked link)
+ * and hash. Before the app draws anything: as a redirect inside it (App.tsx ToPacks, for a link
+ * followed later), the first thing it drew was a frame without a screen.
+ */
+export function landOnPacks(): void {
+  if (location.pathname !== '/') return;
+  if (!namesShelf(location.search)) requestHome();
+  history.replaceState(history.state, '', `/packs${location.search}${location.hash}`);
+}
+
 /** Whether home was asked for since the last take (and clears it). */
 export function takeHome(): boolean {
   const was = pending;

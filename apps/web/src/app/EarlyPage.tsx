@@ -13,14 +13,24 @@ export function EarlyPage({ kind, titled = false }: { kind: EarlyKind; /** The p
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.early = kind;
+    delete root.dataset.earlyOver;
+    delete root.dataset.earlyDone;
     if (titled) root.dataset.earlyTitled = '';
     return () => {
+      // The intro (public/early.js) is still landing: it stays, over the page, for the moment it has
+      // left. Said before the first screen goes: hidden even for an instant, it would start again.
+      if (kind === 'shelf' && root.dataset.intro !== undefined) root.dataset.earlyOver = '';
+      else if (kind === 'shelf' && document.querySelector('#early [data-fill="first-price"]')?.textContent) {
+        root.dataset.earlyDone = '';
+        setTimeout(() => delete root.dataset.earlyDone, 400);
+      }
       delete root.dataset.early;
       delete root.dataset.earlyTitled;
       // Taken over by another of these (the session check done, the screen's code still coming): it
       // has put the page back by now. Otherwise it is done with: a later one starts empty.
       queueMicrotask(() => {
         if (root.dataset.early) return;
+        if (root.dataset.earlyOver === undefined) delete root.dataset.boxes;
         document.querySelectorAll('#early [data-fill]').forEach((el) => (el.textContent = ''));
         document.querySelectorAll<HTMLElement>('#early [data-drawn]').forEach((el) => {
           delete el.dataset.drawn;

@@ -16,14 +16,37 @@ import { shelfGroups, shelfKey, shelvesFor } from '../lib/shelves';
 
 type Catalog = { packs: PackSummary[]; categories: CategoryManifest[] };
 
-/** The pack this address opens on: the linked one, or a first visit's first. null: only the page knows. */
-export function firstPack({ packs, categories }: Catalog, path: string, search: string, stored: (key: string) => string | null): PackSummary | null {
-  const slug = /^\/packs\/([^/]+)\/?$/.exec(path)?.[1];
-  if (slug) return packs.find((p) => encodeURIComponent(p.slug) === slug) ?? null;
-  // A shelf picked before, or linked to, is the page's to find (unless opening the root `/`).
-  if (search || (path !== '/' && (stored('packs.shelf') || stored('packs.audience') || stored('packs.focus')))) return null;
+/** What the shelf opens on when nobody picked anything: the packs of its first tab, in order. */
+export function firstShelf({ packs, categories }: Catalog): PackSummary[] {
   const tab = shelfGroups(shelvesFor(categories, packs)).filter((g) => g.id !== 'vault')[0]?.tabs[0];
-  return (tab && packs.find((p) => shelfKey(p) === tab.key)) ?? null;
+  return tab ? packs.filter((p) => shelfKey(p) === tab.key) : [];
+}
+
+/** Everything a box's picture shows: one drawn into the page (scripts/early-boxes.mjs) is right only while this is the same. */
+export const boxKey = (p: PackSummary): string => [p.slug, p.name, p.tier, p.palette ?? '', p.status === 'paused' ? 'paused' : '', stillOf(frontOf(p.topItems)) ?? ''].join('|');
+
+/** The pack this address opens on: the linked one, or a first visit's first. null: only the page knows. */
+export function firstPack(catalog: Catalog, path: string, search: string, stored: (key: string) => string | null): PackSummary | null {
+  const slug = /^\/packs\/([^/]+)\/?$/.exec(path)?.[1];
+  if (slug) return catalog.packs.find((p) => encodeURIComponent(p.slug) === slug) ?? null;
+  // A shelf picked before, or linked to, is the page's to find (unless opening the root `/`).
+  if (/[?&](shelf|audience)=/.test(search) || (path !== '/' && (stored('packs.shelf') || stored('packs.audience') || stored('packs.focus')))) return null;
+  return firstShelf(catalog)[0] ?? null;
+}
+
+/** Whether the boxes in the page are today's. One that isn't goes; without the first, so do all of them. */
+function boxesHold(catalog: Catalog): boolean {
+  const root = document.documentElement;
+  if (root.dataset.boxes === undefined) return false;
+  const shelf = firstShelf(catalog);
+  const boxes = [...document.querySelectorAll<HTMLElement>('.early-box')];
+  const right = boxes.map((b, i) => !!shelf[i] && b.dataset.key === boxKey(shelf[i]));
+  if (right[0]) {
+    boxes.forEach((b, i) => (b.hidden = !right[i]));
+    return true;
+  }
+  for (const k of ['boxes', 'intro', 'earlyOver', 'earlyTap']) delete root.dataset[k];
+  return false;
 }
 
 const stored = (key: string): string | null => {
@@ -37,6 +60,7 @@ const stored = (key: string): string | null => {
 async function run(): Promise<void> {
   const catalog = (await window.__early?.packs) as Catalog | null | undefined;
   const pack = catalog && firstPack(catalog, location.pathname, location.search, stored);
+  const drawn = !!catalog && document.documentElement.dataset.early !== 'pack' && boxesHold(catalog);
   // For Her's page is blush, not this dark: left to the page.
   if (!pack || pack.palette === 'rose') return;
   const kind = document.documentElement.dataset.early;
@@ -45,6 +69,13 @@ async function run(): Promise<void> {
   if (!holder || !canvas) return;
   const url = stillOf(frontOf(pack.topItems));
   const photo = url ? loadImage(url) : null;
+  if (drawn) {
+    // Its picture is up already: the live price, and the page's own box finds its photo and type in memory.
+    const price = document.querySelector('#early [data-fill="first-price"]');
+    if (price) price.textContent = formatMoney(cents(pack.priceCents));
+    await packArtReady();
+    return;
+  }
   await packArtReady();
   const draw = (hero: HTMLImageElement | null) => {
     const w = canvas.clientWidth;

@@ -17,7 +17,7 @@ import { useScrollMemory } from './scrollMemory';
 import { useNavFocus } from './navFocus';
 import { sectionTitle } from '../lib/title';
 import { canNavTransition, navTransition } from '../lib/navTransition';
-import { requestHome } from '../lib/home';
+import { namesShelf, requestHome } from '../lib/home';
 
 const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
@@ -330,8 +330,7 @@ function MainTabs() {
 /** The bare domain opens the packs on For Him - Fragrances, keeping the link's query (a creator's tracked link) and hash. */
 function ToPacks() {
   const { search, hash } = useLocation();
-  const params = new URLSearchParams(search);
-  const linked = params.has('shelf') || params.has('audience');
+  const linked = namesShelf(search);
   useLayoutEffect(() => {
     if (!linked) requestHome();
   }, [linked]);

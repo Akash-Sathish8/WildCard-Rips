@@ -14,6 +14,7 @@ import { installPreloadRecovery } from './app/recovery';
 import { installProblemReports } from './app/problems';
 import { installViewportVars } from './design/viewport';
 import { rememberCreator } from './lib/creator';
+import { landOnPacks } from './lib/home';
 import { takeEarly } from './app/early';
 import { api, API_BASE, catalogIsShared } from './api/client';
 
@@ -48,6 +49,7 @@ if (location.pathname === '/' || location.pathname.startsWith('/packs')) {
 // And the screen's own code, alongside the session check rather than after it (the app shows
 // nothing until /me answers, and only then would the lazy screen ask for its chunk).
 preloadScreen(location.pathname);
+landOnPacks();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

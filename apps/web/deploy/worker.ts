@@ -13,6 +13,7 @@ import OG_IMAGES from './og-images.json';
 interface RewrittenElement {
   setAttribute(name: string, value: string): void;
   setInnerContent(content: string): void;
+  remove(): void;
 }
 declare class HTMLRewriter {
   on(selector: string, handlers: { element(el: RewrittenElement): void }): HTMLRewriter;
@@ -115,6 +116,8 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
       .on('meta[property="og:image"]', set('content', p.image))
       .on('meta[property="og:image:alt"]', set('content', p.imageAlt))
       .on('meta[name="twitter:image"]', set('content', p.image));
+    // The shelf's first packs, drawn into the page (scripts/early-boxes.mjs), are for the shelf only.
+    if (!/^\/(packs\/?)?$/.test(path)) rw = rw.on('.early-boxes', { element: (el: RewrittenElement) => el.remove() });
     // Where the visitor is, so "Before you rip" starts on their state (src/lib/rules.ts likelyState).
     if (state) rw = rw.on('html', set('data-state', state));
     // Or that they're outside the US, so the sign-up sheet says it's US only (src/lib/rules.ts isAbroad).

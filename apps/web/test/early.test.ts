@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import type { CategoryManifest, PackSummary } from '../src/api/types';
 import { EARLY_WAIT_MS, takeEarly } from '../src/app/early';
-import { firstPack } from '../src/app/earlyBox';
+import { boxKey, firstPack } from '../src/app/earlyBox';
 import { earlyKind } from '../src/app/EarlyPage';
 
 const API = 'https://api.test';
@@ -105,6 +105,8 @@ describe('the first box', () => {
     expect(firstPack(catalog, '/packs/m2', '', none)?.id).toBe('m2');
     expect(firstPack(catalog, '/packs/gone', '', none)).toBeNull();
     expect(firstPack(catalog, '/packs', '', none)?.id).toBe('m1');
+    // A creator's tracked link opens on it too.
+    expect(firstPack(catalog, '/', '?ref=someone', none)?.id).toBe('m1');
   });
   it('is left to the page once a shelf or a pack was picked, except at the root /', () => {
     expect(firstPack(catalog, '/packs', '?shelf=fragrances:her', none)).toBeNull();
@@ -113,6 +115,95 @@ describe('the first box', () => {
       expect(firstPack(catalog, '/packs', '', (k) => (k === key ? 'x' : null))).toBeNull();
       expect(firstPack(catalog, '/', '', (k) => (k === key ? 'x' : null))?.id).toBe('m1');
     }
+  });
+});
+
+describe("the packs inside the page (public/early.js)", () => {
+  /** Runs it where the build put the packs in; what it left on <html>, and the ways to go on. */
+  function arrive(path: string, { search = '', local = {} as Record<string, string>, session = {} as Record<string, string>, calm = false, hidden = false, blocked = false } = {}) {
+    const root: Record<string, string> = {};
+    const on: Record<string, (e: unknown) => void> = {};
+    const store = (kept: Record<string, string>) => ({
+      getItem: (k: string) => {
+        if (blocked) throw new Error('no storage');
+        return kept[k] ?? null;
+      },
+      setItem: (k: string, v: string) => (kept[k] = v),
+    });
+    const listen = (type: string, fn: (e: unknown) => void) => (on[type] = fn);
+    runInNewContext(script, {
+      window: { matchMedia: () => ({ matches: calm }), addEventListener: listen },
+      location: { pathname: path, search },
+      localStorage: store(local),
+      sessionStorage: store(session),
+      setTimeout: () => 0,
+      document: {
+        currentScript: { getAttribute: (k: string) => (k === 'data-ready' ? '1' : null) },
+        visibilityState: hidden ? 'hidden' : 'visible',
+        addEventListener: listen,
+        documentElement: { setAttribute: (k: string, v: string) => (root[k] = v), getAttribute: (k: string) => root[k] ?? null, removeAttribute: (k: string) => delete root[k] },
+      },
+    });
+    return { root, on, session };
+  }
+
+  it('are shown where the shelf opens on them, and only there', () => {
+    const shows = (...a: Parameters<typeof arrive>) => 'data-boxes' in arrive(...a).root;
+    expect(shows('/')).toBe(true);
+    expect(shows('/packs')).toBe(true);
+    expect(shows('/', { search: '?ref=creator' })).toBe(true);
+    expect(shows('/', { search: '?shelf=fragrances:her' })).toBe(false);
+    expect(shows('/packs', { search: '?a=1&audience=her' })).toBe(false);
+    expect(shows('/packs/ace')).toBe(false);
+    expect(shows('/wallet')).toBe(false);
+    // Picked before: the root starts over, the shelf's own address doesn't (firstPack's rule).
+    expect(shows('/', { local: { 'packs.shelf': 'makeup:her' } })).toBe(true);
+    expect(shows('/packs', { local: { 'packs.shelf': 'makeup:her' } })).toBe(false);
+    expect(shows('/packs', { session: { 'packs.focus': 'p2' } })).toBe(false);
+  });
+
+  it('come with the intro once a visit; never with Reduce Motion, in a hidden tab, or without storage to know', () => {
+    const first = arrive('/');
+    expect(first.root).toHaveProperty('data-intro');
+    expect(arrive('/', { session: first.session }).root).not.toHaveProperty('data-intro');
+    for (const why of [{ calm: true }, { hidden: true }, { blocked: true }]) {
+      const { root } = arrive('/', why);
+      expect(root).toHaveProperty('data-boxes');
+      expect(root).not.toHaveProperty('data-intro');
+    }
+  });
+
+  it('any tap ends the intro; if the page has taken over, everything of it goes', () => {
+    const early = arrive('/');
+    early.on.pointerdown!({});
+    expect(early.root).toEqual({ 'data-early': 'shelf', 'data-boxes': '' });
+    const over = arrive('/');
+    delete over.root['data-early'];
+    over.root['data-early-over'] = '';
+    over.on.animationend!({ animationName: 'intro-drop' });
+    expect(over.root).toHaveProperty('data-intro');
+    over.on.animationend!({ animationName: 'intro-shine' });
+    expect(over.root).toEqual({});
+  });
+
+  it('keeps a tap on the pack for the page, until the page is there', () => {
+    const v = arrive('/');
+    const tap = { target: { closest: () => ({ getAttribute: () => 'minis' }) } };
+    v.on.click!({ target: { closest: () => null } });
+    expect(v.root).not.toHaveProperty('data-early-tap');
+    v.on.click!(tap);
+    expect(v.root['data-early-tap']).toBe('minis');
+    const late = arrive('/');
+    delete late.root['data-early'];
+    late.on.click!(tap);
+    expect(late.root).not.toHaveProperty('data-early-tap');
+  });
+
+  it('are known by all their picture shows, and not by the price', () => {
+    const pack = { slug: 'a', name: 'Ace', tier: 'elite', palette: 'standard', status: 'active', priceCents: '1', topItems: [] } as unknown as PackSummary;
+    const same = (over: object) => boxKey({ ...pack, ...over } as PackSummary) === boxKey(pack);
+    expect(same({ priceCents: '2' })).toBe(true);
+    for (const over of [{ slug: 'b' }, { name: 'B' }, { tier: 'core' }, { palette: 'rose' }, { status: 'paused' }]) expect(same(over), JSON.stringify(over)).toBe(false);
   });
 });
 

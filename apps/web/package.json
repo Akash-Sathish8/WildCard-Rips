@@ -16,6 +16,7 @@
     "three:coverage": "node scripts/three-coverage.mjs",
     "three:assets": "node --no-warnings scripts/three-assets.mjs",
     "og": "node scripts/og-images.mjs",
+    "early-boxes": "node scripts/early-boxes.mjs",
     "paycheck": "vite build --config paycheck/vite.config.ts --mode production --logLevel warn && node paycheck/run.mjs"
   },
   "dependencies": {

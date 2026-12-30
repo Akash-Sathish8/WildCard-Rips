@@ -25,7 +25,7 @@ export const NEVER = ['nintendo', 'antonline', 'razer'];
 /** Stores we may only check by hand: out of the everyday pools (a console may still come from one). */
 export const MANUAL_ONLY = ['gamestop', 'logitech', 'microcenter', 'hori', 'estarland', '8bitdo'];
 /** Stores whose search can't find an item by SKU: the item number is the product page's path (apps/api/src/buy-from.ts). */
-export const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'retrofighters', 'centralcomputer', 'hori', 'estarland']);
+export const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'retrofighters', 'centralcomputer', 'colamco', 'hori', 'estarland']);
 
 /** The item number saved for the buy link: the product page's path for path stores, the store's own item number for search stores. */
 /** The product page's path, keeping a query that picks the variant (SteelSeries puts colour and size there). */

@@ -210,7 +210,7 @@ describe('where ops buy a won item', () => {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
         expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
-        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.|shop\.|stores\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|powera|stoneagegamer|gloriousgaming|8bitdo|keychron|steelseries|retrofighters|centralcomputer|horiusa|estarland|ultrapro|miniaturemarket|microcenter|antonline|asmodee)\.com\//);
+        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.|shop\.|stores\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|powera|stoneagegamer|gloriousgaming|8bitdo|keychron|steelseries|retrofighters|centralcomputer|colamco|horiusa|estarland|ultrapro|miniaturemarket|microcenter|antonline|asmodee)\.com\//);
         seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
       }
     }

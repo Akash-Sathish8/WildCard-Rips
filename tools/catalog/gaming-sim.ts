@@ -27,6 +27,8 @@ const PLAYER_SHIP_FEE = 999;
 /** A winner who ships tops up the $9.99 fee with a minimum $10 deposit (assumption: every shipment). */
 const SHIP_TOPUP_FEE = depositFee(1000);
 /** Store delivery to the winner, per product, from docs/designs/gaming-prices.csv (each store's own shipping page, or modeled where marked). */
+/** The store's own price in cents, before the price job rounds it up to the dollar (VALUE=exact simulates that). */
+let EXACT = new Map<string, number>();
 const DELIVERY = (() => {
   const parse = (line: string) => {
     const out: string[] = [];
@@ -41,7 +43,8 @@ const DELIVERY = (() => {
     return [...out, cur];
   };
   const [head, ...lines] = readFileSync('docs/designs/gaming-prices.csv', 'utf8').trim().split(/\r?\n/).map(parse);
-  const k = head!.indexOf('key'), d = head!.indexOf('shipping_to_winner_usd');
+  const k = head!.indexOf('key'), d = head!.indexOf('shipping_to_winner_usd'), v = head!.indexOf('regular_price_usd');
+  EXACT = new Map(lines.map((c) => [c[k]!, Math.round(Number(c[v]) * 100)] as const));
   return new Map(lines.map((c) => [c[k]!, Math.round(Number(c[d]) * 100)] as const));
 })();
 /** Sell-back steps (DEFAULT_BUYBACK_POLICY): 100% for 2 minutes, 90% to 24 hours, 80% after. */
@@ -51,7 +54,7 @@ const BLENDS: Record<string, { at100: number; at90: number; at80: number; ship: 
   blend_ship_heavy: { at100: 0.4, at90: 0.1, at80: 0.1, ship: 0.4 },
 };
 
-type Row = { key: string; title: string; value: number; cost: number; delivery: number; chase: boolean };
+type Row = { key: string; title: string; type: string; value: number; cost: number; delivery: number; chase: boolean };
 type Level = { pack: string; price: number; level: Volatility; oneIn: number | null; rows: Row[]; weights: number[] };
 
 interface Stress { console?: number; cost?: number; delivery?: number; drop?: (rows: Row[]) => Row[] }
@@ -73,7 +76,9 @@ const fail = (key: string): never => { throw new Error(`${key} has no row in gam
 
 function rowsFor(pool: string): Row[] {
   return catalog.pools[pool]!.flatMap((c) => {
-    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, value: Number(c.valueCents), cost: Number(c.costCents ?? c.valueCents), delivery: DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase === true }));
+    const type = (c.unitAttributes(0) as { type: string }).type;
+    const value = process.env.VALUE === 'exact' ? EXACT.get(c.key) ?? fail(c.key) : Number(c.valueCents);
+    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase === true }));
   });
 }
 
@@ -124,6 +129,7 @@ function exact(l: Level, s: Stress = {}) {
   return {
     ev_pct: 100 * p.reduce((a, pi, i) => a + pi * l.rows[i]!.value, 0) / l.price,
     at_price_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.value >= l.price ? pi : 0), 0),
+    under_half_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.value * 2 < l.price ? pi : 0), 0),
     chase_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.chase ? pi : 0), 0),
     repeat_pct: 100 * [...byKey.values()].reduce((a, q) => a + q * q, 0),
     top_key: top[0], top_pct: 100 * top[1], margins: m,
@@ -248,7 +254,7 @@ function main() {
       const row: Record<string, unknown> = {
         pack: l.pack, price_usd: l.price / 100, level, status: 'ok', items: new Set(rows.map((r) => r.key)).size, chase_one_in: l.oneIn ?? '', pulls: PULLS,
         ev_pct: f(e.ev_pct), ev_pct_mc: f(mc.ev_pct_mc as number), ev_pct_ci95: f(mc.ev_pct_ci95 as number),
-        at_price_pct: f(e.at_price_pct), at_price_pct_mc: f(mc.at_price_pct_mc as number), at_price_ci95: f(mc.at_price_ci95 as number),
+        under_half_pct: f(e.under_half_pct), at_price_pct: f(e.at_price_pct), at_price_pct_mc: f(mc.at_price_pct_mc as number), at_price_ci95: f(mc.at_price_ci95 as number),
         chase_pct: f(e.chase_pct), chase_pct_mc: f(mc.chase_pct_mc as number), chase_ci95: f(mc.chase_ci95 as number),
         top_item: e.top_key, top_item_pct: f(e.top_pct), top_item_mc: mc.top_item_mc, top_item_pct_mc: f(mc.top_item_pct_mc as number),
         repeat_pct: f(e.repeat_pct), repeat_pct_mc: f(mc.repeat_pct_mc as number), repeat_ci95: f(mc.repeat_ci95 as number),
@@ -261,6 +267,35 @@ function main() {
     }
   }
   writeFileSync(`${OUT}/pulls.csv`, csv(pullRows));
+
+  // Top 10 items and share by type, per pack and level, at the exact solved odds.
+  const top10: Record<string, unknown>[] = [], types: Record<string, unknown>[] = [];
+  for (const l of levels) {
+    const W = l.weights.reduce((a, b) => a + b, 0), byKey = new Map<string, [Row, number]>(), byType = new Map<string, number>();
+    l.rows.forEach((r, i) => { const q = l.weights[i]! / W; byKey.set(r.key, [r, (byKey.get(r.key)?.[1] ?? 0) + q]); byType.set(r.type, (byType.get(r.type) ?? 0) + q); });
+    [...byKey.values()].sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([r, q], n) => top10.push({ pack: l.pack, level: l.level, rank: n + 1, key: r.key, title: r.title, type: r.type, value_usd: r.value / 100, pct: f(100 * q), one_in: f(1 / q, 1) }));
+    for (const [t, q] of [...byType.entries()].sort((a, b) => b[1] - a[1])) types.push({ pack: l.pack, level: l.level, type: t, pct: f(100 * q) });
+  }
+  writeFileSync(`${OUT}/top10.csv`, csv(top10));
+  writeFileSync(`${OUT}/types.csv`, csv(types));
+
+  // Owner option, not a recommendation: the highest Classic payout target (0.25-point steps) whose worst-mix margin is at least 4%.
+  const options: Record<string, unknown>[] = [];
+  for (const pack of catalog.packs) {
+    const rows = rowsFor(pack.pool), base = solve(pack, rows, 'classic', pack.chaseOneIn ?? null);
+    let found: Record<string, unknown> = { pack: pack.slug, status: 'no target from the current one down to 60% reaches 4%' };
+    for (let bps = pack.targetEvBps!; bps >= 6000; bps -= 25) {
+      const l = solve({ ...pack, targetEvBps: bps }, rows, 'classic', pack.chaseOneIn ?? null);
+      if (typeof l === 'string') continue;
+      const e = exact(l), b = typeof base === 'string' ? null : exact(base);
+      if (e.margins.worst_mix! < 4) continue;
+      found = { pack: pack.slug, status: 'ok', current_target_pct: pack.targetEvBps! / 100, option_target_pct: bps / 100, ev_pct: f(e.ev_pct), margin_worst_mix: f(e.margins.worst_mix!), margin_sold_back: f(e.margins.sold_back!), margin_shipped: f(e.margins.shipped!),
+        everyday_ev_pct: f(e.everyday_ev_pct), everyday_ev_pct_now: b ? f(b.everyday_ev_pct) : '', at_price_pct: f(e.at_price_pct), at_price_pct_now: b ? f(b.at_price_pct) : '', under_half_pct: f(e.under_half_pct), under_half_pct_now: b ? f(b.under_half_pct) : '', top_item: e.top_key, top_item_pct: f(e.top_pct) };
+      break;
+    }
+    options.push(found);
+  }
+  writeFileSync(`${OUT}/options.csv`, csv(options));
 
   writeFileSync(`${OUT}/players.csv`, csv(levels.flatMap(players)));
   console.error('players done');

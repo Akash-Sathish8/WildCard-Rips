@@ -48,4 +48,31 @@ describe('gaming', () => {
       expect(p.title, p.key).not.toMatch(/refurb|recertified|pre-owned|used|digital code|download|gift card|code in box|madden|fc 2\d|nba 2k|mlb|nhl|pga/i);
     }
   });
+
+  it('carries each product once: no two items share a normalized title and platform', () => {
+    const stop = new Set(['the', 'a', 'an', 'of', 'and', 'edition', 'nintendo', 'switch', '2', 'playstation', '5', 'ps5', 'xbox', 'series', 'x', 's', 'one', 'for', 'standard', 'game']);
+    const same = (name: string) => (name.replace(/[\u2122\u00ae\u00a9]/g, '').toLowerCase().replace(/&/g, ' and ').match(/[a-z0-9]+/g) ?? []).filter((t) => !stop.has(t)).join(' ');
+    const seen = new Map<string, string>();
+    for (const p of new Map(Object.values(catalog.pools).flat().map((p) => [p.key, p])).values()) {
+      const a = p.unitAttributes(0) as { product: string; platform: string | null; retailerSku: string };
+      for (const id of [`${same(a.product)}|${a.platform ?? ''}`, `sku:${a.retailerSku.replace(/^0+/, '')}`]) {
+        expect(seen.get(id), `${p.key} repeats ${seen.get(id)}`).toBeUndefined();
+        seen.set(id, p.key);
+      }
+    }
+    expect(same('The Legend of Zelda\u2122: Breath of the Wild \u2013 Nintendo Switch\u2122 2 Edition')).toBe(same('The Legend of Zelda: Breath of the Wild Nintendo Switch 2 Edition - Nintendo Switch 2'));
+  });
+
+  it('carries no spare parts, cables, adapters, covers, baby items or clothes', () => {
+    for (const p of Object.values(catalog.pools).flat()) {
+      expect(p.title, p.key).not.toMatch(/replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|straps?\b/i);
+    }
+  });
+
+  it('labels Switch 2 hardware as Switch 2', () => {
+    for (const p of Object.values(catalog.pools).flat()) {
+      const a = p.unitAttributes(0) as { product: string; platform: string | null };
+      if (/switch\W*2\b|joy-con\W*2\b/i.test(a.product)) expect(a.platform, p.key).toMatch(/^Nintendo Switch 2/);
+    }
+  });
 });

@@ -130,16 +130,16 @@ describe('gaming', () => {
   // Charging, display, storage and vertical stands are whole products; a bare stand is a console part.
   // Whole display stands the owner allowed by name, though their titles don't say "display".
   const allowedStands = new Set([
-    'Retro Frog Analogue Pocket Stand White - Retro Frog',
-    'Retro Frog Analogue Pocket Stand Black - Retro Frog',
-    'Humble Bazooka Virtual Boy Cartridge and Box Stand Yellow - Humble Bazooka',
-    'Humble Bazooka Virtual Boy Cartridge and Box Stand Red - Humble Bazooka',
-    'Humble Bazooka Virtual Boy Cartridge and Box Stand Black - Humble Bazooka',
-    'Humble Bazooka Virtual Boy Cartridge Stand Yellow - Humble Bazooka',
-    'Humble Bazooka Virtual Boy Cartridge Stand Red - Humble Bazooka',
-    'Humble Bazooka Virtual Boy Cartridge Stand Light Blue - Humble Bazooka',
-    'Retro Frog Neo Geo CD Control Pad Stand Black - Retro Frog',
-    'Retro Frog Neo Geo CD Control Pad Stand Red - Retro Frog',
+    'Retro Frog Analogue Pocket Stand White',
+    'Retro Frog Analogue Pocket Stand Black',
+    'Humble Bazooka Virtual Boy Cartridge and Box Stand Yellow',
+    'Humble Bazooka Virtual Boy Cartridge and Box Stand Red',
+    'Humble Bazooka Virtual Boy Cartridge and Box Stand Black',
+    'Humble Bazooka Virtual Boy Cartridge Stand Yellow',
+    'Humble Bazooka Virtual Boy Cartridge Stand Red',
+    'Humble Bazooka Virtual Boy Cartridge Stand Light Blue',
+    'Retro Frog Neo Geo CD Control Pad Stand Black',
+    'Retro Frog Neo Geo CD Control Pad Stand Red',
   ]);
   const notAPrize = (title: string) =>
     !allowedStands.has(title) &&
@@ -155,9 +155,9 @@ describe('gaming', () => {
     expect(notAPrize('Solo Charging Stand for XBOX Series X|S')).toBe(false);
     expect(notAPrize('Display Stand for Super NES Cartridges (Trogg Tech)')).toBe(false);
     expect(notAPrize('3DO Xport ODE Vertical Stand')).toBe(false);
-    expect(notAPrize('Retro Frog Analogue Pocket Stand White - Retro Frog')).toBe(false);
-    expect(notAPrize('Humble Bazooka Virtual Boy Cartridge and Box Stand Yellow - Humble Bazooka')).toBe(false);
-    expect(notAPrize('Retro Frog Nintendo Switch Stand - Retro Frog')).toBe(true);
+    expect(notAPrize('Retro Frog Analogue Pocket Stand White')).toBe(false);
+    expect(notAPrize('Humble Bazooka Virtual Boy Cartridge and Box Stand Yellow')).toBe(false);
+    expect(notAPrize('Retro Frog Nintendo Switch Stand')).toBe(true);
     expect(notAPrize('Nintendo Virtual Boy Stand w/ Trogg Tech Medallion + Brace')).toBe(true);
     expect(notAPrize('Replacement Stand for Virtual Boy')).toBe(true);
     expect(notAPrize('Replacement Charging Stand')).toBe(true);

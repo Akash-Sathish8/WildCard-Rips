@@ -102,6 +102,12 @@ export function storeId(name: string, key = ''): string {
   return id;
 }
 
+/** Some stores end a page title with the maker ("Cadet Controller - Hyperkin"); we print the maker in front, so it goes. */
+export const tidyName = (name: string, brand: string): string => {
+  const cut = name.replace(/ [-–] Officially Licensed(?= [-–] |$)/i, ''), end = [` - ${brand}`, ` – ${brand}`].find((e) => brand && cut.toLowerCase().endsWith(e.toLowerCase()));
+  return (end ? cut.slice(0, -end.length) : cut).trim();
+};
+
 /** A row already left out in our CSV may name a store we no longer use (mattel); it stays out, so it needn't be known. */
 const heldStore = (name: string) => { try { return storeId(name); } catch { return name.toLowerCase(); } };
 
@@ -119,7 +125,7 @@ export function readRows(text: string): Row[] {
   return parseCsv(text).map((r) => {
     const ours = 'retailer_id' in r;
     return {
-      key: r.key!, store: ours && r.in_catalog !== 'yes' ? heldStore(r.retailer_id!) : storeId((ours ? r.retailer_id : r.store)!, r.key), name: r.name!, brand: r.brand ?? '', type: r.type ?? '', platform: r.platform ?? '',
+      key: r.key!, store: ours && r.in_catalog !== 'yes' ? heldStore(r.retailer_id!) : storeId((ours ? r.retailer_id : r.store)!, r.key), name: tidyName(r.name!, r.brand ?? ''), brand: r.brand ?? '', type: r.type ?? '', platform: r.platform ?? '',
       id: (ours ? r.identifier : r.upc_or_model) ?? '', url: r.url ?? '', condition: r.condition ?? '',
       regular: cents(r.regular_price_usd), current: cents(r.current_price_usd), stock: (ours ? r.stock : r.stock_text_seen) ?? '',
       shipping: cents(ours ? r.shipping_to_winner_usd : r.shipping_usd), soldBy: r.sold_by ?? '',

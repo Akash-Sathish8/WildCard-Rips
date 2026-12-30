@@ -238,6 +238,10 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   set `payouts '*' off`, `withdrawals '*' off` and `deposits US off`, and run `db:verify`. Then `open`.
   Check every Whop payment and payout made after that minute against the database by hand
   (`ops deposit:check`, `ops wd:check`), then turn the switches back on.
+- **Practised 2026-12-30:** a branch of `production` from two hours earlier (Neon → `production` → Create child
+  branch → from a past point in time; auto-delete after 1 day) was made in 3 seconds and answered in 4 more.
+  Its ledger checked out, and the migrations made since then applied cleanly. The new branch has its own host and the
+  same user and password. Not practised: restoring `production` itself, or running the API on a branch.
 
 - **Neon down entirely** (`/health/ready` 503, Postgres connection errors): nothing to switch; the switches
   live in the database too. The catalog is served from the edge for up to an hour, then "Busy right now".

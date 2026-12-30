@@ -1,5 +1,5 @@
 {
-  "id": "e372bf76-2c60-4a59-91db-510ce75131dd",
+  "id": "4a1e6be1-0bbb-4bfe-9369-4ed20b19aca4",
   "prevId": "405e7711-6e2b-44a3-b0f0-e80a2867e2e4",
   "version": "7",
   "dialect": "postgresql",
@@ -2345,6 +2345,13 @@
           "notNull": true,
           "default": "'standard'"
         },
+        "wild_offered": {
+          "name": "wild_offered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "chase_one_in_steady": {
           "name": "chase_one_in_steady",
           "type": "integer",
@@ -2359,6 +2366,24 @@
         },
         "chase_one_in_wild": {
           "name": "chase_one_in_wild",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chase_retro_one_in_steady": {
+          "name": "chase_retro_one_in_steady",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chase_retro_one_in_classic": {
+          "name": "chase_retro_one_in_classic",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chase_retro_one_in_wild": {
+          "name": "chase_retro_one_in_wild",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -2442,7 +2467,7 @@
         },
         "packs_chase_one_in_valid": {
           "name": "packs_chase_one_in_valid",
-          "value": "(\"packs\".\"chase_one_in_steady\" IS NULL OR \"packs\".\"chase_one_in_steady\" >= 2) AND (\"packs\".\"chase_one_in_classic\" IS NULL OR \"packs\".\"chase_one_in_classic\" >= 2) AND (\"packs\".\"chase_one_in_wild\" IS NULL OR \"packs\".\"chase_one_in_wild\" >= 2)"
+          "value": "(\"packs\".\"chase_one_in_steady\" IS NULL OR \"packs\".\"chase_one_in_steady\" >= 2) AND (\"packs\".\"chase_one_in_classic\" IS NULL OR \"packs\".\"chase_one_in_classic\" >= 2) AND (\"packs\".\"chase_one_in_wild\" IS NULL OR \"packs\".\"chase_one_in_wild\" >= 2) AND (\"packs\".\"chase_retro_one_in_steady\" IS NULL OR \"packs\".\"chase_retro_one_in_steady\" >= 2) AND (\"packs\".\"chase_retro_one_in_classic\" IS NULL OR \"packs\".\"chase_retro_one_in_classic\" >= 2) AND (\"packs\".\"chase_retro_one_in_wild\" IS NULL OR \"packs\".\"chase_retro_one_in_wild\" >= 2)"
         },
         "packs_price_positive": {
           "name": "packs_price_positive",
@@ -2672,12 +2697,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "chase": {
-          "name": "chase",
-          "type": "boolean",
+        "chase_group": {
+          "name": "chase_group",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         },
         "status": {
           "name": "status",
@@ -2795,6 +2819,10 @@
         "pool_entries_weight_wild_positive": {
           "name": "pool_entries_weight_wild_positive",
           "value": "\"pool_entries\".\"weight_wild\" IS NULL OR \"pool_entries\".\"weight_wild\" > 0"
+        },
+        "pool_entries_chase_group": {
+          "name": "pool_entries_chase_group",
+          "value": "\"pool_entries\".\"chase_group\" IS NULL OR \"pool_entries\".\"chase_group\" IN ('new', 'retro')"
         }
       },
       "isRLSEnabled": false

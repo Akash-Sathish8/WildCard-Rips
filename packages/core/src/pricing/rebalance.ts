@@ -6,10 +6,10 @@ import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreCont
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { DomainError } from '../errors';
-import { activateLocked, activatePack, loadActivePool, lockPack, packChaseOdds, recordOddsRevision, type PackRow } from '../packs/pool';
+import { activateLocked, activatePack, loadActivePool, lockPack, packChaseGroups, recordOddsRevision, type PackRow } from '../packs/pool';
 import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
-import { solveLevel } from '../packs/chase';
+import { levelChaseOdds, solveLevel } from '../packs/chase';
 import type { Volatility } from '../packs/volatility';
 import type { FeedRow } from './feed';
 
@@ -484,9 +484,9 @@ async function rebalancePack(
   // Re-solve the odds on what's in the pack now.
   const pool = await loadActivePool(tx, packId);
   const priced = pool.every((p) => p.fmvCents !== null && p.fmvCents > 0n);
-  const chaseOdds = packChaseOdds(pack);
-  const chaseFlags = pool.map((p) => p.chase);
-  const solved = priced ? solveLevel(pool.map((p) => p.fmvCents!), chaseFlags, pack, 'classic', pack.classicShape, chaseOdds?.classic ?? null) : null;
+  const chaseOdds = packChaseGroups(pack);
+  const chaseFlags = pool.map((p) => p.chaseGroup);
+  const solved = priced ? solveLevel(pool.map((p) => p.fmvCents!), chaseFlags, pack, 'classic', pack.classicShape, levelChaseOdds(chaseOdds, 'classic')) : null;
   let weightsChanged = 0;
   let statusAfter = pack.status;
   let afterRatio: number | null = beforeCheck.ratioBps;
@@ -496,13 +496,13 @@ async function rebalancePack(
     // Steady and Wild ride along with Classic. A level that can't reach its own target is
     // withdrawn (null weights: not offered) rather than pausing the whole pack.
     const values = pool.map((p) => p.fmvCents!);
-    const steady = solveLevel(values, chaseFlags, pack, 'steady', pack.classicShape, chaseOdds?.steady ?? null);
-    const wild = solveLevel(values, chaseFlags, pack, 'wild', 'standard', chaseOdds?.wild ?? null);
+    const steady = solveLevel(values, chaseFlags, pack, 'steady', pack.classicShape, levelChaseOdds(chaseOdds, 'steady'));
+    const wild = pack.wildOffered ? solveLevel(values, chaseFlags, pack, 'wild', 'standard', levelChaseOdds(chaseOdds, 'wild')) : null;
     const next = pool.map((p, i) => ({
       entryId: p.entryId,
       weight: solved.weights[i]!,
       weightSteady: steady.ok ? steady.weights[i]! : null,
-      weightWild: wild.ok ? wild.weights[i]! : null,
+      weightWild: wild?.ok ? wild.weights[i]! : null,
     }));
     const changed = next.filter((w, i) => w.weight !== pool[i]!.weight || w.weightSteady !== pool[i]!.weightSteady || w.weightWild !== pool[i]!.weightWild);
     weightsChanged = changed.length;
@@ -516,7 +516,7 @@ async function rebalancePack(
     afterRatio = solved.check.ratioBps;
     levelsBps.classic = solved.check.ratioBps;
     levelsBps.steady = steady.ok ? steady.check.ratioBps : null;
-    levelsBps.wild = wild.ok ? wild.check.ratioBps : null;
+    levelsBps.wild = wild?.ok ? wild.check.ratioBps : null;
     if (autoPaused) {
       await activateLocked(tx, { type: 'system', name: 'rebalance' }, pack, finalPool, now);
       statusAfter = 'active';

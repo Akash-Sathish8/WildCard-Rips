@@ -18,9 +18,11 @@ import {
   intakeItem,
   removeProductsFromPools,
   setPriceOverrides,
+  levelChaseOdds,
   solveLevel,
   writeAudit,
   type Actor,
+  type ChaseGroup,
   type CoreContext,
 } from '@rip/core';
 import { and, eq } from 'drizzle-orm';
@@ -137,7 +139,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         opts.log(`${catalog.categoryId.padEnd(12)} ${spec.slug.padEnd(24)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(unitCount).padStart(3)} items  ${missingPhotos ? `${missingPhotos} without a photo` : 'all photos'}  (dry run)`);
         continue;
       }
-      const units: Array<{ id: string; fmv: bigint; chase: boolean }> = [];
+      const units: Array<{ id: string; fmv: bigint; chase: ChaseGroup | null }> = [];
       for (const c of pool) {
         for (let u = 0; u < c.units; u++) {
           const storageLocation = `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`;
@@ -154,7 +156,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
                   row.photos[0] !== photos.get(c.key)?.url || row.fmvOverrideCents !== c.valueCents || row.fmvCents !== c.valueCents) {
                 throw Error('Unexpected Joker inventory at ' + storageLocation);
               }
-              units.push({ id: row.id, fmv: row.fmvCents, chase: c.chase === true });
+              units.push({ id: row.id, fmv: row.fmvCents, chase: c.chase ?? null });
               continue;
             }
           }
@@ -176,7 +178,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
           }
           // Intake can quote the rounded feed price. Check the persisted value after the override.
           const priced = spec.tier === 'joker' ? await getItem(ctx.db, item.id) : item;
-          units.push({ id: priced.id, fmv: priced.fmvCents!, chase: c.chase === true });
+          units.push({ id: priced.id, fmv: priced.fmvCents!, chase: c.chase ?? null });
         }
       }
       if (spec.tier === 'joker' && units.some((unit, index) => unit.fmv !== pool[index]?.valueCents)) {
@@ -187,13 +189,13 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       const values = units.map((u) => u.fmv);
       const chase = units.map((u) => u.chase);
       const odds = spec.chaseOneIn ?? null;
-      const solved = solveLevel(values, chase, band, 'classic', spec.classicShape, odds?.classic ?? null);
+      const solved = solveLevel(values, chase, band, 'classic', spec.classicShape, levelChaseOdds(odds, 'classic'));
       if (!solved.ok) throw new Error(`pack ${spec.slug}: its pool can't reach ${target / 100}% EV (${solved.reason})`);
       const weights = solved.weights;
       // Steady and Wild odds; a level that can't reach its target is left unsolved (not offered).
-      const steady = solveLevel(values, chase, band, 'steady', spec.classicShape, odds?.steady ?? null);
-      const wild = solveLevel(values, chase, band, 'wild', 'standard', odds?.wild ?? null);
-      if (spec.tier === 'joker' && (!steady.ok || !wild.ok)) throw Error('Missing Joker odds for ' + spec.slug);
+      const steady = solveLevel(values, chase, band, 'steady', spec.classicShape, levelChaseOdds(odds, 'steady'));
+      const wild = spec.offerWild === false ? null : solveLevel(values, chase, band, 'wild', 'standard', levelChaseOdds(odds, 'wild'));
+      if (spec.tier === 'joker' && (!steady.ok || !wild?.ok)) throw Error('Missing Joker odds for ' + spec.slug);
       const pack = await createPack(ctx, actor, {
         slug: spec.slug,
         name: spec.name,
@@ -204,9 +206,13 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         priceCents: spec.priceCents,
         targetEvBps: band.targetEvBps,
         classicShape: spec.classicShape ?? 'standard',
-        chaseOneInSteady: odds?.steady ?? null,
-        chaseOneInClassic: odds?.classic ?? null,
-        chaseOneInWild: odds?.wild ?? null,
+        wildOffered: spec.offerWild !== false,
+        chaseOneInSteady: odds?.new?.steady ?? null,
+        chaseOneInClassic: odds?.new?.classic ?? null,
+        chaseOneInWild: odds?.new?.wild ?? null,
+        chaseRetroOneInSteady: odds?.retro?.steady ?? null,
+        chaseRetroOneInClassic: odds?.retro?.classic ?? null,
+        chaseRetroOneInWild: odds?.retro?.wild ?? null,
         evBandLowBps: band.evBandLowBps,
         evBandHighBps: band.evBandHighBps,
       });
@@ -214,7 +220,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         ctx,
         actor,
         pack.id,
-        units.map((u, i) => ({ itemId: u.id, weight: weights[i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild.ok ? wild.weights[i]! : null, chase: u.chase })),
+        units.map((u, i) => ({ itemId: u.id, weight: weights[i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild?.ok ? wild.weights[i]! : null, chaseGroup: u.chase })),
       );
       if (!draftOnly) await activatePack(ctx, actor, pack.id);
       const evBps = check.ok ? check.ratioBps : null;
@@ -287,7 +293,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       report.packs.push({ slug: spec.slug, added: missing.reduce((n, c) => n + c.units, 0), products: missing.map((c) => c.key) });
       opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (opts.dryRun) continue;
-      const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number; chase: boolean }> = [];
+      const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number; chaseGroup: ChaseGroup | null }> = [];
       for (const c of missing) {
         for (let u = 0; u < c.units; u++) {
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
@@ -301,7 +307,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/R${String(entries.length + 1).padStart(3, '0')}`,
           });
           if (!authenticated) throw new Error(`restock item failed auth: ${c.title}: ${reasons.join('; ')}`);
-          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1, chase: c.chase === true });
+          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1, chaseGroup: c.chase ?? null });
         }
       }
       await addToPool(ctx, actor, pack.id, entries);

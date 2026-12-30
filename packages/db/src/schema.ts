@@ -682,10 +682,16 @@ export const packs = pgTable(
     /** Expected value as a ratio of price, in basis points (9000 = 90%). */
     targetEvBps: integer('target_ev_bps').notNull(),
     classicShape: text('classic_shape', { enum: ['standard', 'centered'] }).notNull().default('standard'),
-    /** Fixed published "1 in N" chance of any chase entry, per level (packages/core/src/packs/chase.ts). Null: no fixed chase on that level. */
+    /** False: the pack never offers Wild (its Wild weights stay null through every re-solve). */
+    wildOffered: boolean('wild_offered').notNull().default(true),
+    /** Fixed published "1 in N" chance of any "new" chase entry, per level (packages/core/src/packs/chase.ts). Null: no fixed chase on that level. */
     chaseOneInSteady: integer('chase_one_in_steady'),
     chaseOneInClassic: integer('chase_one_in_classic'),
     chaseOneInWild: integer('chase_one_in_wild'),
+    /** The same for a second, "retro" chase group (pool_entries.chase_group = 'retro'), with its own chance. */
+    chaseRetroOneInSteady: integer('chase_retro_one_in_steady'),
+    chaseRetroOneInClassic: integer('chase_retro_one_in_classic'),
+    chaseRetroOneInWild: integer('chase_retro_one_in_wild'),
     evBandLowBps: integer('ev_band_low_bps').notNull(),
     evBandHighBps: integer('ev_band_high_bps').notNull(),
     status: packStatus('status').notNull().default('draft'),
@@ -701,7 +707,7 @@ export const packs = pgTable(
     check('packs_classic_shape', sql`${t.classicShape} IN ('standard', 'centered')`),
     check(
       'packs_chase_one_in_valid',
-      sql`(${t.chaseOneInSteady} IS NULL OR ${t.chaseOneInSteady} >= 2) AND (${t.chaseOneInClassic} IS NULL OR ${t.chaseOneInClassic} >= 2) AND (${t.chaseOneInWild} IS NULL OR ${t.chaseOneInWild} >= 2)`,
+      sql`(${t.chaseOneInSteady} IS NULL OR ${t.chaseOneInSteady} >= 2) AND (${t.chaseOneInClassic} IS NULL OR ${t.chaseOneInClassic} >= 2) AND (${t.chaseOneInWild} IS NULL OR ${t.chaseOneInWild} >= 2) AND (${t.chaseRetroOneInSteady} IS NULL OR ${t.chaseRetroOneInSteady} >= 2) AND (${t.chaseRetroOneInClassic} IS NULL OR ${t.chaseRetroOneInClassic} >= 2) AND (${t.chaseRetroOneInWild} IS NULL OR ${t.chaseRetroOneInWild} >= 2)`,
     ),
     check('packs_price_positive', sql`${t.priceCents} > 0`),
     check(
@@ -728,8 +734,8 @@ export const poolEntries = pgTable(
     /** Steady and Wild odds (packages/core/src/packs/volatility.ts). Null until solved: that level isn't offered. */
     weightSteady: integer('weight_steady'),
     weightWild: integer('weight_wild'),
-    /** A chase entry: it shares the pack's fixed chase odds (packs.chase_one_in_*) with the other chase entries. */
-    chase: boolean('chase').notNull().default(false),
+    /** A chase entry's group: it shares that group's fixed odds (packs.chase_one_in_* for 'new', chase_retro_one_in_* for 'retro') equally with the group's other entries. Null: an everyday entry. */
+    chaseGroup: text('chase_group', { enum: ['new', 'retro'] }),
     status: poolEntryStatus('status').notNull().default('active'),
     addedAt: ts('added_at').notNull().default(NOW_MS),
     removedAt: ts('removed_at'),
@@ -751,6 +757,7 @@ export const poolEntries = pgTable(
     check('pool_entries_weight_positive', sql`${t.weight} > 0`),
     check('pool_entries_weight_steady_positive', sql`${t.weightSteady} IS NULL OR ${t.weightSteady} > 0`),
     check('pool_entries_weight_wild_positive', sql`${t.weightWild} IS NULL OR ${t.weightWild} > 0`),
+    check('pool_entries_chase_group', sql`${t.chaseGroup} IS NULL OR ${t.chaseGroup} IN ('new', 'retro')`),
   ],
 );
 
@@ -764,6 +771,8 @@ export interface OddsRevisionEntry {
   weightWild: number | null;
   /** Present (true) only on chase entries, so revisions of packs without a chase hash as before. */
   chase?: true;
+  /** Present only on "retro" chase entries, so one-group packs hash as before. */
+  chaseGroup?: 'retro';
   /** What the odds table showed for the item: its value and where it came from, and what its card is drawn from. */
   fmvCents: string | null;
   fmvSource: string | null;

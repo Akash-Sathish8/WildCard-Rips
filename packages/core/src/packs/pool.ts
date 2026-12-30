@@ -7,7 +7,7 @@ import { alertInBackground, inTransaction, type Actor, type Alert, type CoreCont
 import { DomainError } from '../errors';
 import { oddsVersionOf } from '../fairness/fairness';
 import { formatUsd, type Cents } from '../money';
-import type { ChaseOdds } from './chase';
+import type { ChaseGroup, ChaseGroupOdds, ChaseOdds } from './chase';
 import { MAX_EV_BPS, checkEvBand, type EvCheck } from './ev';
 import { VOLATILITIES, bandFor, levelsOffered, poolAt, type ClassicShape, type Volatility } from './volatility';
 
@@ -21,8 +21,8 @@ export interface PoolRow {
   /** Steady and Wild odds; null until solved (that level isn't offered). */
   weightSteady: number | null;
   weightWild: number | null;
-  /** Shares the pack's fixed chase odds (chase.ts). */
-  chase: boolean;
+  /** The chase group whose fixed odds it shares (chase.ts); null: an everyday entry. */
+  chaseGroup: ChaseGroup | null;
   title: string;
   categoryId: string;
   itemStatus: (typeof schema.itemStatus.enumValues)[number];
@@ -45,7 +45,7 @@ export async function loadActivePool(db: DbOrTx, packId: string): Promise<PoolRo
       weight: pe.weight,
       weightSteady: pe.weightSteady,
       weightWild: pe.weightWild,
-      chase: pe.chase,
+      chaseGroup: pe.chaseGroup,
       title: i.title,
       categoryId: i.categoryId,
       itemStatus: i.status,
@@ -161,7 +161,23 @@ export function packChaseOdds(pack: Pick<PackRow, 'chaseOneInSteady' | 'chaseOne
   return odds.steady === null && odds.classic === null && odds.wild === null ? null : odds;
 }
 
-type OfferTerms = Pick<PackRow, 'id' | 'status' | 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps' | 'classicShape' | 'chaseOneInSteady' | 'chaseOneInClassic' | 'chaseOneInWild'>;
+/** The pack's "retro" chase group odds, or null when it has none on any level. */
+export function packRetroChaseOdds(pack: Pick<PackRow, 'chaseRetroOneInSteady' | 'chaseRetroOneInClassic' | 'chaseRetroOneInWild'>): ChaseOdds | null {
+  const odds = { steady: pack.chaseRetroOneInSteady ?? null, classic: pack.chaseRetroOneInClassic ?? null, wild: pack.chaseRetroOneInWild ?? null };
+  return odds.steady === null && odds.classic === null && odds.wild === null ? null : odds;
+}
+
+/** Every chase group the pack publishes, with its odds; null when none. */
+export function packChaseGroups(pack: Pick<PackRow, 'chaseOneInSteady' | 'chaseOneInClassic' | 'chaseOneInWild' | 'chaseRetroOneInSteady' | 'chaseRetroOneInClassic' | 'chaseRetroOneInWild'>): ChaseGroupOdds | null {
+  const groups: ChaseGroupOdds = {};
+  const fresh = packChaseOdds(pack);
+  const retro = packRetroChaseOdds(pack);
+  if (fresh) groups.new = fresh;
+  if (retro) groups.retro = retro;
+  return fresh || retro ? groups : null;
+}
+
+type OfferTerms = Pick<PackRow, 'id' | 'status' | 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps' | 'classicShape' | 'wildOffered' | 'chaseOneInSteady' | 'chaseOneInClassic' | 'chaseOneInWild' | 'chaseRetroOneInSteady' | 'chaseRetroOneInClassic' | 'chaseRetroOneInWild'>;
 
 /** JSON with object keys in sorted order, so equal content always hashes the same. */
 function stableJson(value: unknown): string {
@@ -173,14 +189,8 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-/**
- * Record what the pack offers from now on, if it differs from its latest revision: the pack's terms
- * and status, and every active entry with its weights and the title and value the odds table shows.
- * Call it in the transaction that made the change, with the pack row locked and `pack` and `pool` as
- * they now stand; it rolls back with the change, and a repeat that changed nothing adds nothing.
- * Reads and stores only: the pool, its order and its weights are left exactly as they are.
- */
-export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonly PoolRow[], cause: string, now: Date): Promise<{ id: string; revision: number; created: boolean }> {
+/** What a revision records for the pack as it stands, and the hash that says whether it changed. Pure: no reads or writes. */
+export function oddsRevisionContent(pack: Omit<OfferTerms, 'id'>, pool: readonly PoolRow[]) {
   const entries: OddsRevisionEntry[] = pool
     .map((p) => ({
       entryId: p.entryId,
@@ -188,7 +198,9 @@ export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonl
       weight: p.weight,
       weightSteady: p.weightSteady,
       weightWild: p.weightWild,
-      ...(p.chase ? { chase: true as const } : {}),
+      // A one-group pack's entries read as before; only the second group is named.
+      ...(p.chaseGroup ? { chase: true as const } : {}),
+      ...(p.chaseGroup === 'retro' ? { chaseGroup: 'retro' as const } : {}),
       fmvCents: p.fmvCents === null ? null : p.fmvCents.toString(),
       fmvSource: p.fmvSource,
       categoryId: p.categoryId,
@@ -205,10 +217,24 @@ export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonl
     evBandLowBps: pack.evBandLowBps,
     evBandHighBps: pack.evBandHighBps,
     classicShape: pack.classicShape,
+    ...(pack.wildOffered === false ? { wildOffered: false } : {}),
     // Only packs with fixed chase odds carry them, so every other pack's revisions hash as before.
     ...(packChaseOdds(pack) ? { chaseOneIn: packChaseOdds(pack) } : {}),
+    ...(packRetroChaseOdds(pack) ? { chaseOneInRetro: packRetroChaseOdds(pack) } : {}),
   };
   const contentHash = createHash('sha256').update(stableJson({ ...terms, entries }), 'utf8').digest('hex');
+  return { terms, entries, contentHash };
+}
+
+/**
+ * Record what the pack offers from now on, if it differs from its latest revision: the pack's terms
+ * and status, and every active entry with its weights and the title and value the odds table shows.
+ * Call it in the transaction that made the change, with the pack row locked and `pack` and `pool` as
+ * they now stand; it rolls back with the change, and a repeat that changed nothing adds nothing.
+ * Reads and stores only: the pool, its order and its weights are left exactly as they are.
+ */
+export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonly PoolRow[], cause: string, now: Date): Promise<{ id: string; revision: number; created: boolean }> {
+  const { terms, entries, contentHash } = oddsRevisionContent(pack, pool);
   const oddsVersions = Object.fromEntries(
     VOLATILITIES.map((level) => {
       const odds = poolAt(entries, level);
@@ -314,10 +340,16 @@ export interface CreatePackInput {
   shelf?: string;
   priceCents: Cents;
   classicShape?: ClassicShape;
+  /** False: Wild is never offered (Wild weights stay null). Default true. */
+  wildOffered?: boolean;
   /** Fixed published chase odds per level ("1 in N"); absent: none. */
   chaseOneInSteady?: number | null;
   chaseOneInClassic?: number | null;
   chaseOneInWild?: number | null;
+  /** The same for the "retro" chase group. */
+  chaseRetroOneInSteady?: number | null;
+  chaseRetroOneInClassic?: number | null;
+  chaseRetroOneInWild?: number | null;
   targetEvBps: number;
   evBandLowBps: number;
   evBandHighBps: number;
@@ -383,8 +415,8 @@ export interface PoolEntryWeights {
   weight: number;
   weightSteady?: number | null;
   weightWild?: number | null;
-  /** A chase entry (shares the pack's fixed chase odds). */
-  chase?: boolean;
+  /** A chase entry's group (it shares that group's fixed odds); absent or null: everyday. */
+  chaseGroup?: ChaseGroup | null;
 }
 
 function assertWeights(e: PoolEntryWeights): void {
@@ -406,7 +438,7 @@ export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entrie
         .from(schema.poolEntries)
         .where(and(eq(schema.poolEntries.itemId, e.itemId), eq(schema.poolEntries.status, 'active')));
       if (inPool) throw new DomainError('INVALID_STATE', 'Item is already in an active pool', { itemId: e.itemId, packId: inPool.packId });
-      await tx.insert(schema.poolEntries).values({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null, chase: e.chase ?? false });
+      await tx.insert(schema.poolEntries).values({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null, chaseGroup: e.chaseGroup ?? null });
     }
   });
 }

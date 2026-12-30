@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { solveLevel, VOLATILITIES } from '@rip/core';
+import { levelChaseOdds, solveLevel, VOLATILITIES } from '@rip/core';
 import { INSTALLED_CATEGORIES } from '../src/registry';
 import { jokerCatalogs } from '../src/joker';
 
@@ -29,11 +29,11 @@ describe('existing packs keep exactly the same odds', () => {
         expect(products.some((p) => p.chase)).toBe(false);
         const units = products.flatMap((p) => Array.from({ length: p.units }, () => p));
         const values = units.map((p) => p.valueCents);
-        const chase = units.map((p) => p.chase === true);
+        const chase = units.map((p) => p.chase ?? null);
         const t = spec.targetEvBps ?? 9000;
         const band = { priceCents: spec.priceCents, targetEvBps: t, evBandLowBps: t - 500, evBandHighBps: t + 500 };
         for (const level of VOLATILITIES) {
-          const r = solveLevel(values, chase, band, level, level === 'wild' ? 'standard' : spec.classicShape, spec.chaseOneIn?.[level] ?? null);
+          const r = solveLevel(values, chase, band, level, level === 'wild' ? 'standard' : spec.classicShape, levelChaseOdds(spec.chaseOneIn, level));
           h.update(`${catalog.categoryId}/${spec.slug}/${level}:${r.ok ? r.weights.join(',') : r.reason}\n`);
         }
       }

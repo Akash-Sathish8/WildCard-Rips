@@ -1,4 +1,5 @@
 /** The ops commands support uses: user:close, ship:credit, ship:replaced and user:move-email. */
+import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -19,6 +20,7 @@ import {
   markShipmentShipped,
   openHold,
   placeHold,
+  postWithdrawalRequested,
   releaseHold,
   requestShipment,
   type Alert,
@@ -29,9 +31,11 @@ import { buildApp } from '../src/app';
 import { removeSignIns } from '../src/auth';
 import { verifyLedger } from '../src/database';
 import type { Env } from '../src/env';
+import { fakeKyc, recordKycResult } from '../src/kyc';
 import { makeOps } from '../src/ops/commands';
-import { fakePayments, headerGeoProvider, noticeEmail, type AccountNotice } from '../src/providers';
+import { fakePayments, headerGeoProvider, noticeEmail, type AccountNotice, type EmailSender } from '../src/providers';
 import { buildRegistry } from '../src/registry';
+import { shellWord } from '../src/shell';
 import { fakeAppleTokens, testIdentity } from './identity-keys';
 
 const handle = createTestDb();
@@ -507,6 +511,75 @@ describe('ship:credit and ship:replaced', () => {
     await run('stats');
     expect(line('Credited parcels') - credited).toBeCloseTo(Number(value) / 100);
     expect(kept - line('House kept')).toBeCloseTo(Number(value) / 100);
+  });
+});
+
+describe('what is waiting on an account, and printed addresses', () => {
+  it('a move and a release list the waiting withdrawals and shipments with where they go', async () => {
+    const { p, id } = await parcel('requested');
+    const to = newEmail();
+    const none = await codeOf('user:move-email', p.email, to);
+    const [w] = await db.insert(schema.withdrawals).values({ userId: p.id, amountCents: 1200n, payoutLabel: 'Test Bank ••4242', idempotencyKey: randomUUID() }).returning();
+    await inTransaction(db, (tx) => postWithdrawalRequested(tx, { withdrawalId: w!.id, userId: p.id, amount: 1200n }));
+    const listed = () => {
+      const text = out.splice(0).join('\n');
+      expect(text).toContain('1 withdrawal(s) and 1 shipment(s)');
+      expect(text).toMatch(new RegExp(`withdrawal ${w!.id} .*\\$12\\.00  to Test Bank ••4242`));
+      expect(text).toMatch(new RegExp(`shipment ${id} .*fee \\$9\\.99  .*Bottle[^]*to Test User, 1 Franklin St, Chapel Hill, NC 27514`));
+    };
+    out = [];
+    await run('user:move-email', p.email, to, '--dry-run');
+    listed();
+    // One that came after the dry run hasn't been seen.
+    await expect(run('user:move-email', p.email, to, none, '--checked', 'the private checklist matched')).rejects.toThrow('is not for this account as it is now');
+    const code = await codeOf('user:move-email', p.email, to);
+    out = [];
+    await run('user:move-email', p.email, to, code, '--checked', 'the private checklist matched');
+    listed();
+    await expect(run('user:release', to)).rejects.toThrow('every reason');
+    listed();
+    await run('ship:cancel', id, 'not theirs');
+    await run('wd:reject', w!.id, 'not theirs');
+    out = [];
+    await run('user:release', to, (await openHold(db, p.id)).code!);
+    expect(out.join('\n')).toContain('No withdrawals or shipments waiting.');
+  });
+
+  it('an address with a quote in it is printed so the line can be pasted', async () => {
+    const from = `o'brien+${randomUUID()}@test.local`;
+    const to = `o'neil+${randomUUID()}@test.local`;
+    await signIn(from);
+    await run('user:close', from, '--dry-run');
+    await run('user:move-email', from, to, '--dry-run');
+    // The shell itself splits each line back into its words.
+    const words = out.filter((l) => l.trim().startsWith('ops ')).map((l) => execFileSync('/bin/sh', ['-c', `ops() { printf '%s\\n' "$@"; }\n${l}`], { encoding: 'utf8' }).trim().split('\n'));
+    expect(words).toEqual([
+      ['user:close', from, expect.stringMatching(/^[0-9a-f]{8}$/), 'HOW THEY ASKED'],
+      ['user:move-email', from, to, expect.stringMatching(/^[0-9a-f]{8}$/), '--checked', 'HOW YOU CHECKED WHO THEY ARE'],
+    ]);
+    expect(shellWord('a.b+c@x.co')).toBe('a.b+c@x.co');
+    expect(shellWord('a$(id)`b`@x.co')).toBe("'a$(id)`b`@x.co'");
+  });
+
+  it('a blocked account is not emailed a corrected tracking number or a finished ID check; others are', async () => {
+    const { p, id } = await parcel();
+    const sender: EmailSender = { name: 'test', async sendLoginCode() {}, async sendNotice(to, notice) { emails.push({ to, notice }); } };
+    const check = async (status: 'verified' | 'rejected') => {
+      await recordKycResult(ctx, fakeKyc, p.id, { status, url: null }, sender);
+      expect((await userRow(p.id)).kycStatus).toBe(status);
+    };
+    await run('user:block', p.email, 'taken over');
+    await run('ship:mark', id, 'UPS', '1Z998');
+    expect(out.at(-1)).toBe('The account is blocked: the player was not emailed the tracking.');
+    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, id)))[0]!.trackingNumber).toBe('1Z998');
+    await check('rejected');
+    expect(emails).toEqual([]);
+
+    // On hold only: told as before.
+    await run('user:unblock', p.email);
+    await run('ship:mark', id, 'UPS', '1Z997');
+    await check('verified');
+    expect(emails.map((e) => [e.to, e.notice.kind])).toEqual([[p.email, 'shipped'], [p.email, 'identity_verified']]);
   });
 });
 

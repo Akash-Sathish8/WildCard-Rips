@@ -185,8 +185,9 @@ import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { lockUser, setUsername } from '../community';
 import type { Env } from '../env';
+import { shellWord } from '../shell';
 import type { AccountNotice, EmailSender } from '../providers';
-import { closeAccount, moveAccountEmail } from '../accounts';
+import { closeAccount, moveAccountEmail, waitingToLeave, type WaitingToLeave } from '../accounts';
 import { deleteAccount } from '../auth';
 import { appleTokensFromEnv, type AppleTokenClient } from '../identity';
 import { verifyLedger } from '../database';
@@ -433,6 +434,17 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     if (!PARCEL_PROBLEMS.includes(raw as ParcelProblem)) throw new Error(`usage: ${usage}`);
     return raw as ParcelProblem;
   };
+
+  /** What is queued to leave an account, with where it goes, for the operator to check with the player. */
+  function printWaiting({ withdrawals, shipments }: WaitingToLeave): void {
+    if (!withdrawals.length && !shipments.length) return io.out('  No withdrawals or shipments waiting.');
+    io.out(`  Waiting: ${withdrawals.length} withdrawal(s) and ${shipments.length} shipment(s). They go ahead once the account is released and not blocked. Not the player's: wd:reject or ship:cancel.`);
+    for (const w of withdrawals) io.out(`    withdrawal ${w.id}  ${day(w.createdAt)}  ${usd(w.amountCents)}${w.payoutLabel ? `  to ${w.payoutLabel}` : ''}`);
+    for (const { s, item } of shipments) {
+      io.out(`    shipment ${s.id}  ${day(s.createdAt)}  fee ${usd(s.feeCents)}  ${itemCard(ctx, item).display.fullLabel}`);
+      io.out(`      to ${s.recipientName}, ${s.line1}${s.line2 ? `, ${s.line2}` : ''}, ${s.city}, ${s.region} ${s.postalCode}`);
+    }
+  }
 
   /** The parcel's item and player, for the operator to check against the message. */
   const parcelLine = ({ shipment: s, title, email, closed }: ParcelShown): string =>
@@ -690,7 +702,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
           const p = await deleteAccount(ctx, u.id, rules, { reserved: reservedEmails });
           io.out(`${p.email} would give up ${usd(p.forfeitedCents)} and ${p.forfeitedItems} item(s)${p.shipmentsCanceled ? `, ${p.shipmentsCanceled} of them waiting to ship (canceled, the fee is kept)` : ''}. It can't be undone.`);
           io.out('Nothing was done. Tell the player that, and once they agree in writing:');
-          io.out(`  ops user:close ${p.email} ${p.code} "HOW THEY ASKED"`);
+          io.out(`  ops user:close ${shellWord(p.email)} ${p.code} "HOW THEY ASKED"`);
           return;
         }
         const closed = await closeAccount(
@@ -727,9 +739,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`  Blocked and on hold: nobody signs in, plays or withdraws. After the wait: user:release, then user:unblock. Whoever reads ${m.to} can sign in from then on.${m.holdReasons.length > 1 ? ` ${m.holdReasons.length} reasons, to settle one by one: ${m.holdReasons.join('; ')}.` : ''}`);
       if (m.wasBlocked) io.out('  It was blocked before this too: settle why before user:unblock.');
       if (m.atWhop) io.out(`  Whop still has ${m.from} on their sub-account: change it in Whop's dashboard before user:release.`);
+      printWaiting(m.waiting);
       if (dryRun) {
         io.out(`Nothing was done. ${m.from} and ${m.to} are both emailed when it is. Check the new address letter by letter against the message they sent from it, then:`);
-        return io.out(`  ops user:move-email ${m.from} ${m.to} ${m.code} --checked "HOW YOU CHECKED WHO THEY ARE"`);
+        return io.out(`  ops user:move-email ${shellWord(m.from)} ${shellWord(m.to)} ${m.code} --checked "HOW YOU CHECKED WHO THEY ARE"`);
       }
       await tellPlayer(m.from, { kind: 'email_moved_from' });
       await tellPlayer(m.to, { kind: 'email_moved_to' });
@@ -812,7 +825,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'ship:mark'(args) {
       need(args, 3, 'ship:mark <id> <carrier> <tracking>');
       const [before] = await db
-        .select({ status: schema.shipments.status, carrier: schema.shipments.carrier, trackingNumber: schema.shipments.trackingNumber, item: schema.items, email: schema.users.email, deletedAt: schema.users.deletedAt })
+        .select({ status: schema.shipments.status, carrier: schema.shipments.carrier, trackingNumber: schema.shipments.trackingNumber, item: schema.items, email: schema.users.email, deletedAt: schema.users.deletedAt, blockedAt: schema.users.blockedAt })
         .from(schema.shipments)
         .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
         .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
@@ -821,6 +834,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`Shipment ${s.id} shipped (${s.carrier} ${s.trackingNumber}).`);
       // The player hears it left, and again if the tracking is corrected; the same command twice sends nothing new.
       if (!before || before.deletedAt || (before.status === 'shipped' && before.carrier === s.carrier && before.trackingNumber === s.trackingNumber)) return;
+      if (before.blockedAt) return io.out('The account is blocked: the player was not emailed the tracking.');
       if (!email?.sendNotice) return io.out('No email sender here: the player was not told.');
       try {
         await email.sendNotice(before.email, { kind: 'shipped', title: itemCard(ctx, before.item).display.fullLabel, carrier: s.carrier!, trackingNumber: s.trackingNumber! });
@@ -1213,6 +1227,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 1, usage);
       if (args.length > 2) throw new Error(`usage: ${usage}`);
       const u = await findUser(args[0]!);
+      // Before the hold is lifted, and when it's refused for want of the code.
+      if (u.paymentsHoldAt) printWaiting(await waitingToLeave(db, u.id));
       const released = await releaseHold(ctx, await adminActor(), u.id, { code: args[1] ?? null });
       io.out(released ? `Released ${u.email}.${u.blockedAt ? ' Still blocked; user:unblock to lift that.' : ''}` : `${u.email} had no payments hold.`);
     },

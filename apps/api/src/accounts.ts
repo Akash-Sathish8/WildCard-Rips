@@ -19,6 +19,7 @@ import {
   writeAudit,
   type Actor,
   type CoreContext,
+  type DbOrTx,
   type DeletionExpectation,
 } from '@rip/core';
 import { decodeAppleRefreshToken, deleteAccount, normalizeEmail, removeSignIns, assertPlayersAccount, type DeletedAccount, type OperatorClosing } from './auth';
@@ -59,6 +60,25 @@ export async function closeAccount(
   return deleted;
 }
 
+export interface WaitingToLeave {
+  withdrawals: Array<typeof schema.withdrawals.$inferSelect>;
+  shipments: Array<{ s: typeof schema.shipments.$inferSelect; item: typeof schema.items.$inferSelect }>;
+}
+
+/** An account's withdrawals not paid yet and parcels not sent yet, oldest first. */
+export async function waitingToLeave(db: DbOrTx, userId: string): Promise<WaitingToLeave> {
+  const { withdrawals: w, shipments: s, items } = schema;
+  return {
+    withdrawals: await db.select().from(w).where(and(eq(w.userId, userId), eq(w.status, 'requested'))).orderBy(w.createdAt, w.id),
+    shipments: await db
+      .select({ s, item: items })
+      .from(s)
+      .innerJoin(items, eq(items.id, s.itemId))
+      .where(and(eq(s.userId, userId), eq(s.status, 'requested')))
+      .orderBy(s.createdAt, s.id),
+  };
+}
+
 export interface MovedEmail {
   from: string;
   to: string;
@@ -70,6 +90,8 @@ export interface MovedEmail {
   wasBlocked: boolean;
   /** They have a sub-account at Whop, which still has the old address. */
   atWhop: boolean;
+  /** Stays queued while the account is blocked and on hold, and goes ahead once it isn't. */
+  waiting: WaitingToLeave;
   /** Names this account, both addresses and everything above: the real run needs it from the dry run. */
   code: string;
 }
@@ -84,7 +106,7 @@ export interface MovedEmail {
  *    while the old address has time to object. A person unblocks and releases it after;
  *  - staff, demo and App Review accounts are refused;
  *  - an account already on hold or blocked can be moved, but only as the dry run showed it: a hold,
- *    a block or a sign-in link that came since is another code, and refused.
+ *    a block, a sign-in link, a withdrawal or a shipment that came since is another code, and refused.
  */
 export async function moveAccountEmail(
   ctx: CoreContext,
@@ -122,7 +144,9 @@ export async function moveAccountEmail(
       .from(schema.authIdentities)
       .where(eq(schema.authIdentities.userId, user.id))
       .orderBy(schema.authIdentities.id);
-    const code = confirmationCode('move-email', user.id, user.email, to, links, (await openHold(tx, user.id)).code, user.blockedAt, user.whopAccountId);
+    const waiting = await waitingToLeave(tx, user.id);
+    const queued = [waiting.withdrawals.map((w) => w.id), waiting.shipments.map(({ s }) => s.id)];
+    const code = confirmationCode('move-email', user.id, user.email, to, links, (await openHold(tx, user.id)).code, user.blockedAt, user.whopAccountId, queued);
     if (!deps.dryRun) assertConfirmed(deps.code, code, 'account');
     const appleRefreshTokens = await removeSignIns(tx, user);
     await tx.update(schema.users).set({ email: to, passwordHash: null, blockedAt: user.blockedAt ?? now }).where(eq(schema.users.id, user.id));
@@ -137,7 +161,7 @@ export async function moveAccountEmail(
       after: { email: to, unlinked },
       reason: input.checked,
     });
-    const moved: MovedEmail = { from: user.email, to, unlinked, holdReasons: (await openHold(tx, user.id)).reasons.map((r) => r.reason), wasBlocked: user.blockedAt !== null, atWhop: user.whopAccountId !== null, code };
+    const moved: MovedEmail = { from: user.email, to, unlinked, holdReasons: (await openHold(tx, user.id)).reasons.map((r) => r.reason), wasBlocked: user.blockedAt !== null, atWhop: user.whopAccountId !== null, waiting, code };
     return { moved, appleRefreshTokens };
   }).catch((err: unknown) => {
     // Someone signed up with the new address while this ran.

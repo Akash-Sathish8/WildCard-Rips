@@ -24,6 +24,7 @@ import type { Env } from '../src/env';
 import { STORE_CHECK_STALE_MS } from '../src/jobs';
 import { AlertHistory, RequestMetrics, trackAlerts } from '../src/metrics';
 import { makeOps } from '../src/ops/commands';
+import { packMix } from '../src/ops/pack-mix';
 import { opsRunner } from '../src/ops/run';
 import { fakePayments, headerGeoProvider, type DeliverableAlertSink } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -115,6 +116,35 @@ describe('RequestMetrics daily summary and AlertHistory', () => {
     // Roll over to next UTC day.
     nowMs = Date.parse('2026-12-21T00:00:01.000Z');
     expect(history.summary().total).toBe(0);
+  });
+});
+
+describe('pack mix', () => {
+  const now = new Date('2026-12-20T15:00:00Z');
+  const row = (itemId: string, title: string, weight: number, fmvCents: bigint) =>
+    ({ itemId, title, productKey: title, weight, fmvCents, costCents: 950n, asOf: now });
+
+  it('combines units for repeats, but uses each value for EV and conditional median shortfall', () => {
+    const rows = [row('1', 'A', 4, 500n), row('2', 'A', 1, 1000n), row('3', 'B', 3, 999n), row('4', 'C', 2, 1400n)];
+    expect(packMix(1000n, rows, now)).toMatchObject({
+      mostLikely: 'A', topPpm: 500000, repeatPpm: 380000, belowPpm: 700000, medianShortfallCents: 500n,
+      evCents: 879n, evPpm: 879700, grossMarginPpm: 50000, review: ['repeat', 'concentration', 'shortfall'],
+    });
+  });
+
+  it('flags low margin and a three-day-old quote right at the freshness cutoff', () => {
+    const rows = [{ ...row('1', 'A', 1, 1000n), costCents: 960n, asOf: new Date(now.getTime() - STORE_CHECK_STALE_MS) }];
+    expect(packMix(1000n, rows, now)).toMatchObject({ grossMarginPpm: 40000, review: ['repeat', 'concentration', 'stale price', 'margin'] });
+  });
+
+  it('keeps tiny positive weights and handles no loss, missing costs and unpriced pools', () => {
+    const rows = [row('1', 'A', 2_000_000_000, 1000n), { ...row('2', 'B', 1, 1001n), costCents: null, asOf: null }];
+    expect(packMix(1000n, rows, now)).toMatchObject({
+      repeatPpm: 999999, belowPpm: 0, medianShortfallCents: null, grossMarginPpm: null, missingPriceDates: 1,
+      review: ['repeat', 'concentration', 'missing price date', 'missing cost'],
+    });
+    expect(packMix(1000n, [{ ...rows[0]!, fmvCents: null }], now)).toBeNull();
+    expect(packMix(1000n, [], now)).toBeNull();
   });
 });
 
@@ -345,6 +375,12 @@ describe('ops launch (O6)', () => {
       oldestAt: '2026-12-20T10:00:00.000Z',
     });
 
+    expect(data.packMix).toContainEqual(expect.objectContaining({
+      level: 'classic', priceCents: '2500', mix: expect.objectContaining({
+        mostLikely: 'Stale Scent', grossMarginPpm: 400000, medianShortfallCents: '250',
+        review: ['repeat', 'concentration', 'below price', 'stale price'],
+      }),
+    }));
     expect(data.soldOutWins.openTotal).toBe(2);
     expect(data.soldOutWins.wonToday).toBe(1);
     expect(data.soldOutWins.shipRequested).toBe(1);
@@ -360,6 +396,7 @@ describe('ops launch (O6)', () => {
     expect(text).toContain('Withdrawals waiting');
     expect(text).toContain('$45.00');
     expect(text).toContain('Sold-out wins');
+    expect(text).toContain('top Stale Scent 100.0000%, below 100.0000%, median gap $2.50');
     expect(text).toContain('Sold Out Scent');
     expect(text).toContain('unavailable locally');
 

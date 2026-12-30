@@ -7,6 +7,7 @@ import { and, eq, gte, isNotNull, like, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { DEMO_ACCOUNT_FLAG, type CoreContext } from '@rip/core';
 import { schema } from '@rip/db';
+import { collectPackMix, formatPackMix, type PackMixReport } from './pack-mix';
 import { DEMO_EMAIL_DOMAIN } from '../demo';
 import { findSoldOutWins, LANE_PREFIX, lastStoreReads, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
 import type { AlertHistory, AlertSummary, LaunchRequestMetrics, RequestMetrics } from '../metrics';
@@ -49,6 +50,7 @@ export interface LaunchMetrics {
   };
   /** Players by the creator's link they signed up from (`users.signup_creator`), most sign-ups first. */
   creators: CreatorMetrics[];
+  packMix: PackMixReport;
   jobLanes: Record<string, string | null>;
   storeReads: Record<string, string | null>;
   api: LaunchRequestMetrics | null;
@@ -141,7 +143,7 @@ export async function collectLaunchMetrics(
     .as('rips_per_user');
 
   const pending = and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId));
-  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes, storeReads] = await Promise.all([
+  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes, storeReads, packMix] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
@@ -212,6 +214,7 @@ export async function collectLaunchMetrics(
       .where(and(like(schema.jobRuns.job, LANE_PREFIX + '%'), isNotNull(schema.jobRuns.finishedAt)))
       .groupBy(schema.jobRuns.job),
     lastStoreReads(db),
+    collectPackMix(db, now),
   ]);
 
   const jobLanes: LaunchMetrics['jobLanes'] = { tick: null, payouts: null };
@@ -263,6 +266,7 @@ export async function collectLaunchMetrics(
       items: soldOutList,
     },
     creators: creatorRows.map((r) => ({ ...r, creator: r.creator! })),
+    packMix,
     jobLanes,
     storeReads,
     api: opts.metrics ? opts.metrics.summary() : null,
@@ -370,5 +374,6 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
     }
   }
 
+  lines.push('', ...formatPackMix(m.packMix));
   return lines;
 }

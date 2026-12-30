@@ -9,7 +9,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 - [x] [All 28 packs](designs/pack-quality.md): live 2026-12-24, approved by Akash.
 - [ ] Replay the proof of the first real pull on the centered odds.
-- [ ] Replace every product photo with our own 3D render before launch (Akash, 2026-12-24). Today's 1,783 are
+- [ ] Replace every product photo with our own 3D render before launch (Akash, 2026-12-24). Today's 1,920 are
   unlicensed placeholders.
 - [ ] Thin pools: the $15 fragrance packs (one item is about a third of pulls), makeup-ace, tech-ace,
   golf-ace and lego-ace need more products (tech-ace and tech-king: 2026-12-29, below). Repricing enforces payout only, not this mix.

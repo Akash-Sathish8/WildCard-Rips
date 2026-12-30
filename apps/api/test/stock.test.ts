@@ -189,8 +189,14 @@ describe('ops catalog:stock', () => {
     };
     expect(await missing()).toEqual([a, b]);
 
+    out.length = 0;
     await restock('--keys', 'one');
+    expect(out.join('\n')).not.toMatch(/not added/);
     expect(await missing()).toEqual([b]);
+    // Again: nothing to add, and it says why.
+    out.length = 0;
+    await restock('--keys', 'one');
+    expect(out.join('\n')).toContain(`not added, it has or had them already: ${a}`);
     // Without a list: everything the catalog has, as before.
     await restock();
     expect(await missing()).toEqual([]);

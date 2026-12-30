@@ -44,8 +44,8 @@ export interface Wants {
   ready: boolean;
   /** Where a save goes. `visit`: this browser keeps nothing. */
   kept: 'account' | 'browser' | 'visit';
-  /** Why the last tap didn't hold, if it didn't. */
-  problem: string | null;
+  /** Why the last tap didn't hold, if it was on this product and didn't. */
+  problem(key: string): string | null;
   /** How many products on the list each pack holds, by pack id. Empty signed out. */
   packs: Record<string, number>;
 }
@@ -60,7 +60,7 @@ export function useWants(): Wants {
   // No answer (offline, an API from before want lists): saves stay in the browser and join later.
   const account = id === null ? undefined : query.data;
   const keys = useMemo<ReadonlySet<string>>(() => (account ? new Set(account.keys) : mine), [account, mine]);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ key: string; text: string } | null>(null);
 
   const toggle = useCallback(
     (key: string) => {
@@ -78,11 +78,11 @@ export function useWants(): Wants {
       }).then(
         (list) => {
           if (!list) return;
-          if (want && !list.keys.includes(key)) setProblem('Your want list is full.');
+          if (want && !list.keys.includes(key)) setProblem({ key, text: 'Your want list is full.' });
           if (waiting === 0) qc.setQueryData<WantList>(queryKey, (l) => l && list);
         },
         () => {
-          setProblem("Couldn't save. Try again.");
+          setProblem({ key, text: "Couldn't save. Try again." });
           void qc.invalidateQueries({ queryKey });
           // Undone here too: the refetch may fail the same way.
           qc.setQueryData<WantList>(queryKey, (l) => l && { ...l, keys: want ? l.keys.filter((k) => k !== key) : [key, ...l.keys.filter((k) => k !== key)] });
@@ -95,9 +95,10 @@ export function useWants(): Wants {
   return {
     has: (key) => keys.has(key),
     toggle,
-    ready: id === null || !query.isPending,
+    // Offline before the first answer: the save stays in this browser, as after a failed one.
+    ready: id === null || !query.isPending || query.fetchStatus === 'paused',
     kept: account ? 'account' : keptInBrowser() ? 'browser' : 'visit',
-    problem,
+    problem: (key) => (problem?.key === key ? problem.text : null),
     packs: account?.packs ?? NONE,
   };
 }

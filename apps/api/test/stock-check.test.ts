@@ -65,6 +65,9 @@ describe('page readers', () => {
     const page = [ld([{ '@type': 'Offer', sku: 'MDYN4LL/A', priceCurrency: 'USD', price: 2099 }])];
     expect(readApple(page, 'MDYN4LL/A')).toEqual({ status: 'ok', regularCents: 209900, currentCents: 209900, inStock: true });
     expect(readApple(page, 'MDYP4LL/A')).toMatchObject({ status: 'error', why: expect.stringContaining('MDYN4LL/A') });
+    // A whole family's page (a retired part sent there): its "from" price is not ours.
+    expect(readApple([ld({ '@type': 'AggregateOffer', lowPrice: 599 })], 'MH5V4LL/A')).toMatchObject({ status: 'error', why: expect.stringContaining('MH5V4LL/A') });
+    expect(readApple([ld({ '@type': 'AggregateOffer', lowPrice: 599 }), ...page], 'MDYN4LL/A')).toMatchObject({ status: 'ok', regularCents: 209900 });
   });
 
   it('says a page with no product data is unreadable, not sold out', () => {
@@ -217,6 +220,8 @@ describe('the feed', () => {
     const read = buildFeed({ products: apple, reads: { ipad: ok(49900, true) }, state: {}, today });
     expect(read.rows.map((r) => [r.key, r.retailCents, r.inStock])).toEqual([['imac', 149900, true], ['ipad', 49900, true]]);
     expect(read.stores.apple).toMatchObject({ products: 2, fixed: 1, read: 1, trusted: true });
+    // The unread one is dated today every day: under its own source, it can't hide a store that stopped answering.
+    expect(read.rows.map((r) => r.source)).toEqual(['store-check:apple-fixed', 'store-check:apple']);
     expect(read.changes.prices).toEqual([{ key: 'ipad', from: 44900, to: 49900 }]);
     // Apple unreadable: the store is said to be, and both keep their value.
     const blocked = buildFeed({ products: apple, reads: { ipad: { status: 'error', why: 'HTTP 503' } }, state: {}, today });

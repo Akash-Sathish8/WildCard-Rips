@@ -102,7 +102,7 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
                     ))}</dl>
                     <span className="t-footnote">Exact odds · {weight.toLocaleString('en-US')} in {total.toLocaleString('en-US')}</span>
                     <SecondaryButton compact disabled={!wants.ready} onClick={() => wants.toggle(key)}>{wants.has(key) ? 'Remove from want list' : 'Add to want list'}</SecondaryButton>
-                    <span className="t-footnote" role={wants.problem ? 'alert' : undefined}>{wants.problem ?? WANT_NOTE[wants.kept]}</span>
+                    <span className="t-footnote" role={wants.problem(key) ? 'alert' : undefined}>{wants.problem(key) ?? WANT_NOTE[wants.kept]}</span>
                   </div>
                 )}
                 {i < rows.length - 1 && <div className="pk-pool-rule"><Hairline /></div>}

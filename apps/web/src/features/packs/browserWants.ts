@@ -71,7 +71,11 @@ const onStorage = (e: StorageEvent) => {
 };
 
 export function subscribeWants(listener: () => void): () => void {
-  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  if (listeners.size === 0) {
+    window.addEventListener('storage', onStorage);
+    // Nobody was listening since the last screen that shows it: another tab may have changed it.
+    if (kept) wants = null;
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

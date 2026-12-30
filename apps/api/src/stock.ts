@@ -221,6 +221,12 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
         ).map((r) => r.key),
       );
       const missing = catalog.pools[spec.pool]!.filter((c) => !have.has(c.key) && (!only || only.has(c.key)));
+      if (only) {
+        const pool = new Set(catalog.pools[spec.pool]!.map((c) => c.key));
+        const skip = (why: string, keys: string[]) => keys.length && opts.log(`${spec.slug.padEnd(24)} not added, ${why}: ${keys.join(', ')}`);
+        skip("not in this pack's catalog", [...only].filter((k) => !pool.has(k)));
+        skip('it has or had them already', [...only].filter((k) => pool.has(k) && have.has(k)));
+      }
       if (missing.length === 0) continue;
       report.packs.push({ slug: spec.slug, added: missing.reduce((n, c) => n + c.units, 0), products: missing.map((c) => c.key) });
       opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);

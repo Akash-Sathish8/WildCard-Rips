@@ -13,6 +13,7 @@ const load = async () => {
 beforeEach(() => {
   store = new Map();
   full = false;
+  vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => {
@@ -47,6 +48,17 @@ describe('the want list in this browser', () => {
     expect([...a.browserWants()]).toEqual([key('B')]);
     a.dropBrowserWants([key('B')]);
     expect(store.has(KEY)).toBe(false);
+  });
+
+  it('sees what another tab saved while no screen here was listening', async () => {
+    const a = await load();
+    const leave = a.subscribeWants(() => {});
+    a.setBrowserWant(key('A'), true);
+    leave();
+    store.set(KEY, JSON.stringify([key('A'), key('X')]));
+    a.subscribeWants(() => {});
+    a.setBrowserWant(key('Y'), true);
+    expect(JSON.parse(store.get(KEY)!)).toEqual([key('A'), key('X'), key('Y')]);
   });
 
   it('says when the browser keeps nothing, and still holds it for the visit', async () => {

@@ -55,7 +55,7 @@ export function withdrawalNext(w: Withdrawal, now = Date.now()): NextStep {
     case 'processing':
       return { text: 'Nothing to do. We’re getting it ready to send.' };
     case 'waiting':
-      return { text: 'Nothing to do. It sends by itself once our payout balance covers it.' };
+      return { text: 'Nothing to do. It’s in line and sends by itself.' };
     case 'held':
       return { text: 'Your account is on hold. Contact us to release it.', support: true };
     case 'sent':

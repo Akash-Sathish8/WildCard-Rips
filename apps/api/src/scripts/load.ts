@@ -56,7 +56,8 @@ async function once(token: string | null, method: string, path: string, body?: u
   if (idem) headers['idempotency-key'] = idem;
   const started = performance.now();
   const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(
-    (e: Error) => ({ status: 0, json: async () => ({ error: e.message }) }) as unknown as Response,
+    // Why it never got an answer: refused, reset or timed out (fetch's own words are only "fetch failed").
+    (e: Error & { cause?: { code?: string } }) => ({ status: 0, json: async () => ({ error: e.cause?.code ?? e.message }) }) as unknown as Response,
   );
   const json = (await res.json().catch(() => null)) as Res['json'];
   const key = `${method} ${path.replace(/[0-9a-f-]{36}/g, ':id').replace(/\?.*$/, '')}`;

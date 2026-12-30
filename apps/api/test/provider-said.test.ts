@@ -135,12 +135,6 @@ describe("a provider's answer in alerts and the log", () => {
     // Not one word or fingerprint of it anywhere.
     const shown = JSON.stringify([alerts, failures]);
     expect(shown).not.toMatch(/card details|disabled|pay_|card_error|[0-9a-f]{32}/i);
-    // Only so many are remembered: after 500 others the first is told again, a recent one isn't.
-    const words = (n: number) => [...String(n)].map((d) => 'abcdefghij'[Number(d)]).join('');
-    for (let n = 1000; n < 1500; n++) await refuse(`Problem ${words(n)}`);
-    expect(alerts).toHaveLength(505);
-    expect(await refuse(`Problem ${words(1499)}`)).toBe(505);
-    expect(await refuse('Invalid card details')).toBe(506);
   });
 
   it('the same words about another field, or with a code or type that differs only in its digits, are another alert', async () => {

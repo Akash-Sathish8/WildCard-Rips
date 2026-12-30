@@ -42,7 +42,7 @@ export interface WhopConfig {
    * person still hears of it (whopErrorAlerts). `same` is equal for two failures that said the same thing;
    * it stays out of the failure, which is shown. Must not throw.
    */
-  onError?: (failure: WhopFailure, same?: string) => void;
+  onError?: (failure: WhopFailure, same?: SameAnswer) => void;
 }
 
 /** One call Whop refused or that got no answer (status 0): only what may be shown of it (provider-said.ts). */
@@ -231,11 +231,17 @@ function pathTemplate(path: string): string {
 /** Made anew by each process and kept nowhere: `sameAnswer` can't be worked back to an answer without it. */
 const SAME_KEY = randomBytes(32);
 
+/** Two answers the same: `answer`, whole; `kind`, in their code and type alone. */
+interface SameAnswer {
+  answer: string;
+  kind: string;
+}
+
 /**
  * Equal for two answers with the same code, type and fields at fault whose messages differ only in
  * ids, numbers and emails, so one problem is one alert and two are two. Never shown.
  */
-export function sameAnswer(a: { code?: unknown; type?: unknown; about?: unknown[]; message: string }): string {
+export function sameAnswer(a: { code?: unknown; type?: unknown; about?: unknown[]; message: string }): SameAnswer {
   const id = new RegExp(`^${WHOP_ID}$`);
   // As they came. One that isn't text says only what it is: it can be nested too deep to print.
   const exact = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? v : v === null || v === undefined ? null : { is: typeof v });
@@ -245,13 +251,17 @@ export function sameAnswer(a: { code?: unknown; type?: unknown; about?: unknown[
     .replace(/[\w-]+/g, (word) => (/\d/.test(word) || id.test(word) ? '#' : word.toLowerCase()))
     .replace(/#(?:[.,:/-]#)+/g, '#')
     .replace(/\s+/g, ' ');
-  return createHmac('sha256', SAME_KEY).update(JSON.stringify([exact(a.code), exact(a.type), (a.about ?? []).map(exact), shape])).digest('hex');
+  const digest = (parts: unknown[]) => createHmac('sha256', SAME_KEY).update(JSON.stringify(parts)).digest('hex');
+  const kind = [exact(a.code), exact(a.type)];
+  return { answer: digest([...kind, (a.about ?? []).map(exact), shape]), kind: digest(kind) };
 }
 
 /** The same refusal tells ops again this often. */
 const WHOP_ALERT_EVERY_MS = 6 * 60 * 60_000;
-/** Different refusals remembered at once (the oldest are forgotten past this). */
-const WHOP_ALERT_KINDS = 500;
+/** Past this many alerts in that time, only a new kind of refusal (another call, status, code or type) has its own; the rest are counted in one summary. */
+export const WHOP_ALERTS_AT_MOST = 50;
+/** Past this many, only a kind that is new by what we list (provider-said.ts), so codes made up as they go can't get past it. */
+export const WHOP_ALERT_KINDS_AT_MOST = 100;
 /** An alert that didn't go out is sent again after each of these; then the next refusal of its kind starts over. */
 const WHOP_ALERT_RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000];
 
@@ -260,17 +270,24 @@ const quietly = (ms: number) => new Promise<void>((done) => void setTimeout(done
 
 /**
  * `onError` for the running API: every kind of failed Whop call emails ops once, then at most every
- * six hours. A kind is the call, the status and what Whop's answer said (sameAnswer), shown or not:
- * a hundred declined cards are one email and a new way of failing is a new one. One whose email
- * didn't go out hasn't been told: it is tried again, and then the next refusal like it is.
+ * six hours. The same refusal is the call, the status and what Whop's answer said (sameAnswer), shown
+ * or not: a hundred declined cards are one email and a new way of failing is a new one. One whose
+ * email didn't go out hasn't been told: it is tried again, and then the next refusal like it is.
+ * However many ways Whop finds to say no, the emails are bounded: past WHOP_ALERTS_AT_MOST the rest
+ * are counted, and told in one summary every six hours.
  *
  * Why: on 2026-12-11 Whop was answering 400 to every payout (our Idempotency-Key was too long) and
  * the code read it as "retry later". Whatever a caller makes of a refusal, a person sees it too.
  * A 401 or 403 means our key lost a permission, which stops money for everyone: critical.
  */
-export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now, sleep: (ms: number) => Promise<void> = quietly): (failure: WhopFailure, same?: string) => void {
-  /** Told, or being told now, and when. */
-  const told = new Map<string, { at: number }>();
+export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now, sleep: (ms: number) => Promise<void> = quietly): (failure: WhopFailure, same?: SameAnswer) => void {
+  /** What was told in the last six hours, or is being told now: when, and its kind as it came and as we list it. */
+  const told = new Map<string, { at: number; kind: string; listed: string }>();
+  /** Refusals counted for the next summary, by call and status. */
+  let held = new Map<string, number>();
+  let summaryAt = Number.NEGATIVE_INFINITY;
+  let summing = false;
+  let waiting = false;
   /** True once it went out. Never throws: an alert that fails never reaches the Whop call that reported. */
   const deliver = async (alert: Alert): Promise<boolean> => {
     for (let attempt = 0; ; attempt++) {
@@ -279,17 +296,59 @@ export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now,
       await sleep(WHOP_ALERT_RETRY_MS[attempt]!);
     }
   };
-  return (f, same = sameAnswer(f)) => {
-    const kind = `${f.method} ${f.path} ${f.status} ${same}`;
-    const t = now();
-    if (t - (told.get(kind)?.at ?? Number.NEGATIVE_INFINITY) < WHOP_ALERT_EVERY_MS) return;
-    const mine = { at: t };
-    told.delete(kind);
-    told.set(kind, mine);
-    if (told.size > WHOP_ALERT_KINDS) told.delete(told.keys().next().value!);
-    void deliver(alertFor(f)).then((sent) => {
-      if (!sent && told.get(kind) === mine) told.delete(kind);
+  const hold = (call: string, n: number) => held.set(call, (held.get(call) ?? 0) + n);
+  /** The summary, when there is something to count and the last one was six hours ago; else when it will be. */
+  const summarize = (due = false): void => {
+    if (!held.size || summing) return;
+    const wait = summaryAt + WHOP_ALERT_EVERY_MS - now();
+    if (wait > 0 && !due) {
+      if (waiting) return;
+      waiting = true;
+      void sleep(wait).then(() => {
+        waiting = false;
+        summarize(true);
+      });
+      return;
+    }
+    const counted = held;
+    held = new Map();
+    summing = true;
+    const at = now();
+    void deliver(summaryFor(counted)).then((sent) => {
+      summing = false;
+      if (!sent) return counted.forEach((n, call) => hold(call, n));
+      summaryAt = at;
+      summarize();
     });
+  };
+  return (f, same = sameAnswer(f)) => {
+    const t = now();
+    for (const [key, a] of told) if (t - a.at >= WHOP_ALERT_EVERY_MS) told.delete(key);
+    const call = `${f.method} ${f.path} ${f.status}`;
+    const key = `${call} ${same.answer}`;
+    if (told.has(key)) return;
+    const mine = { at: t, kind: `${call} ${same.kind}`, listed: `${call} ${f.code} ${f.type}` };
+    const others = [...told.values()];
+    const room = told.size < WHOP_ALERTS_AT_MOST || (told.size < WHOP_ALERT_KINDS_AT_MOST && !others.some((a) => a.kind === mine.kind)) || !others.some((a) => a.listed === mine.listed);
+    if (!room) {
+      hold(call, 1);
+      return summarize();
+    }
+    told.set(key, mine);
+    void deliver(alertFor(f)).then((sent) => {
+      if (!sent && told.get(key) === mine) told.delete(key);
+    });
+  };
+}
+
+function summaryFor(counted: Map<string, number>): Alert {
+  const calls = [...counted].sort((a, b) => b[1] - a[1]);
+  const total = calls.reduce((sum, [, n]) => sum + n, 0);
+  return {
+    severity: 'warning',
+    code: 'WHOP_REFUSED_MANY',
+    message: `Whop is failing in more ways than are emailed one by one (${WHOP_ALERTS_AT_MOST} in 6 hours): ${total} more not emailed: ${calls.slice(0, 5).map(([call, n]) => `${call} (${n})`).join(', ')}${calls.length > 5 ? ', and others' : ''}. New kinds still are; the rest are counted again in 6 hours. Look at Whop's dashboard.`,
+    data: { total, calls: Object.fromEntries(calls.slice(0, 50)) },
   };
 }
 

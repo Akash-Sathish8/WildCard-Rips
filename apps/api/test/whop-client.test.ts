@@ -4,7 +4,7 @@ import type { Payer } from '@rip/core';
 import { AlertHistory, trackAlerts } from '../src/metrics';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
 import { emailAlerts } from '../src/providers';
-import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
+import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopClient, WHOP_ALERT_KINDS_AT_MOST, WHOP_ALERTS_AT_MOST, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -619,6 +619,69 @@ describe('Whop refusals reach a person', () => {
       },
     });
     expect(() => tell({ method: 'GET', path: '/accounts/:id', status: 500, type: null, code: null, message: 'Whop error 500: x' })).not.toThrow();
+  });
+
+  it('however many ways Whop says no, the emails are bounded: past the cap one summary every six hours with counts, and a new kind still gets its own', async () => {
+    const HOUR = 60 * 60_000;
+    let now = 0;
+    let up = true;
+    const sent: { code: string; severity: string; message: string; data?: unknown }[] = [];
+    const wakes: (() => void)[] = [];
+    let answer: object = {};
+    const tell = whopErrorAlerts({ send: (a) => { if (!up) throw new Error('email down'); sent.push(a); } }, () => now, () => new Promise<void>((r) => void wakes.push(r)));
+    const settled = () => new Promise((r) => setTimeout(r, 0));
+    const call = whopClient({ ...cfg((async () => Response.json({ error: answer }, { status })) as unknown as typeof fetch), onError: tell });
+    let status = 400;
+    const refuse = async (error: object, path = '/payouts', as = 400) => {
+      answer = error;
+      status = as;
+      await expect(call('POST', path)).rejects.toThrow();
+    };
+    const letters = (n: number) => [...String(n)].map((d) => 'abcdefghij'[Number(d)]).join('');
+    const variants = async () => { for (let n = 1000; n < 1501; n++) await refuse({ type: 'bad_request', message: `Problem ${letters(n)}` }); };
+    const summaries = () => sent.filter((a) => a.code === 'WHOP_REFUSED_MANY');
+
+    await variants();
+    await variants();
+    await settled();
+    expect(sent).toHaveLength(WHOP_ALERTS_AT_MOST + 1);
+    expect(summaries()).toHaveLength(1);
+    // Another code, listed or not, another type, another call, our key refused: each its own, once.
+    for (const [error, path, as] of [[{ type: 'bad_request', code: 'payout_method_invalid' }], [{ type: 'bad_request', code: 'never_seen_1' }], [{ type: 'bad_request', code: 'never_seen_2' }], [{ type: 'never_seen' }], [{ type: 'bad_request', message: 'x' }, '/transfers'], [{ type: 'forbidden', message: 'x' }, '/payouts', 403]] as [object, string?, number?][]) {
+      const before = sent.length;
+      await refuse(error, path, as);
+      expect(sent.length, JSON.stringify(error)).toBe(before + 1);
+      await refuse(error, path, as);
+      expect(sent.length).toBe(before + 1);
+    }
+    expect(sent.at(-1)!.severity).toBe('critical');
+    // Codes made up as they go are bounded too, and one we list still gets through.
+    for (let n = 0; n < 300; n++) await refuse({ type: 'bad_request', code: `made_up_${n}` });
+    expect(sent).toHaveLength(WHOP_ALERT_KINDS_AT_MOST + 1);
+    await refuse({ type: 'bad_request', code: 'new_payout_method_hold' });
+    expect(sent.at(-1)!.message).toContain('new_payout_method_hold');
+    expect(summaries()).toHaveLength(1);
+
+    // Six hours on, with nothing new said: the summary with every one held back since. The email being
+    // down loses none of the counts.
+    now += 6 * HOUR;
+    up = false;
+    const total = sent.length;
+    // Each run of 501 holds back all but the 50 told; the first summary took one; 6 new kinds left room for 44 made up.
+    const heldBack = 2 * (501 - WHOP_ALERTS_AT_MOST) - 1 + 300 - (WHOP_ALERT_KINDS_AT_MOST - WHOP_ALERTS_AT_MOST - 6);
+    expect(wakes).toHaveLength(1);
+    wakes.shift()!();
+    for (let i = 0; i < 4; i++) { await settled(); wakes.shift()?.(); }
+    expect(sent).toHaveLength(total);
+    up = true;
+    await variants();
+    await settled();
+    expect(sent).toHaveLength(total + WHOP_ALERTS_AT_MOST + 1);
+    expect(summaries()).toHaveLength(2);
+    expect(summaries()[1]!.data).toEqual({ total: heldBack + 1, calls: { 'POST /payouts 400': heldBack + 1 } });
+    expect(summaries()[1]!.message).toContain(`${heldBack + 1} more not emailed: POST /payouts 400 (${heldBack + 1})`);
+    // The count since is on its way too.
+    expect(wakes).toHaveLength(1);
   });
 
   it('an alert whose email did not go out is tried again a few times, once at a time, and has not been told until it goes', async () => {

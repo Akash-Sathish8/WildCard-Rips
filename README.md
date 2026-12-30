@@ -134,8 +134,8 @@ Set up after the workflow and both preview configs reach the default branch.
    Use an app role that can run the boot migrations. Each child gets a separate password.
 2. In Cloudflare, enable Containers and workers.dev Preview URLs for `wildcard-api` and
    `wildcard-app` under the same account subdomain, in a preview-only account. The production account is refused.
-3. Protect the GitHub environment `preview` with required reviewers, prevent self-review
-   and disable admin bypass. Review the exact PR, including workflow, build and Dockerfile
+3. Protect the GitHub environment `preview` with a required reviewer (the repository owner,
+   who approves their own PRs too). Review the exact PR, including workflow, build and Dockerfile
    changes, before approving either publish job. Approve close runs too.
 4. Set these secrets **only** in that environment. Use a project-scoped Neon key
    (`PREVIEW_NEON_API_KEY`) and a single-account token with Workers Scripts Edit and Workers

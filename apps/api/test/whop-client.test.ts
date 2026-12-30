@@ -2,7 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Payer } from '@rip/core';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
-import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
+import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, readRefusal, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -437,6 +437,14 @@ describe('Whop idempotency keys', () => {
     });
     expect(Buffer.byteLength(requests[0]!.headers['idempotency-key']!)).toBeLessThanOrEqual(255);
     expect(requests[0]!.headers['idempotency-key']!.startsWith('wallet:dep-1:ctok_')).toBe(true);
+  });
+});
+
+describe('reading a refusal', () => {
+  it('a type on its own says no only with the statuses it comes with; invalid_parameters is one, as in Whop\'s API overview', () => {
+    const body = { error: { type: 'invalid_parameters', message: 'initial_price must be greater than 0' } };
+    for (const status of [400, 404, 422]) expect(readRefusal(status, body), String(status)).toEqual({ codes: [], clear: true });
+    for (const status of [402, 409, 425, 429, 500]) expect(readRefusal(status, body), String(status)).toEqual({ codes: [], clear: false });
   });
 });
 

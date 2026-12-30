@@ -72,7 +72,7 @@ export const whopApiBase = (env: WhopEnv) => (env === 'production' ? 'https://ap
  * `bad_request` with a message and no code; read 2026-12-30). Not `api_error`, `conflict`, `rate_limit`
  * and the like, which say nothing about the request itself.
  */
-const REFUSAL_TYPES = new Set(['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']);
+const REFUSAL_TYPES = new Set(['bad_request', 'invalid_parameters', 'invalid_request', 'not_found', 'unprocessable_entity']);
 /** The statuses those types come with. Another one (a 425, say) with such a type isn't an answer we know. */
 const REFUSAL_STATUSES = new Set([400, 404, 422]);
 /** A 4xx that means "try again", whatever code comes with it: timed out, in conflict with something under way, too early, too many. */

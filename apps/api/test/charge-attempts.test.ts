@@ -253,6 +253,7 @@ describe('a wallet charge is written down before Whop is asked', () => {
   for (const [http, error] of [
     [402, { code: 'card_declined' }],
     [400, { type: 'bad_request', message: DECLINE_WORDS }],
+    [400, { type: 'invalid_parameters', message: DECLINE_WORDS }],
     [422, { type: 'invalid_request', code: '', message: DECLINE_WORDS }],
   ] as const) {
     it(`a refusal that says no is a decline at once: ${http} ${JSON.stringify(error)}`, async () => {

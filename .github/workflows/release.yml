@@ -1,0 +1,232 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish after the checks pass (leave off for rehearsal)
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      IMAGE: wc-api:${{ github.sha }}
+    steps:
+      - name: Require production settings
+        env:
+          PRODUCTION_CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN != '' }}
+          VITE_MAPKIT_TOKEN: ${{ secrets.VITE_MAPKIT_TOKEN != '' }}
+          SIGNIN_LOGINS: ${{ secrets.SIGNIN_LOGINS != '' }}
+          SIGNIN_PASSWORD: ${{ secrets.SIGNIN_PASSWORD != '' }}
+          THREE_READ_TOKEN: ${{ secrets.THREE_READ_TOKEN != '' }}
+          THREE_REPOSITORY: ${{ vars.THREE_REPOSITORY != '' }}
+        run: |
+          missing=()
+          for key in PRODUCTION_CLOUDFLARE_API_TOKEN VITE_MAPKIT_TOKEN SIGNIN_LOGINS SIGNIN_PASSWORD THREE_READ_TOKEN THREE_REPOSITORY; do
+            if [[ ${!key} != true ]]; then missing+=("$key"); fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Release is off. Missing production settings: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Require successful main push CI on the current tip
+        env: &github
+          GH_TOKEN: ${{ github.token }}
+        run: &guard |
+          repo="repos/$GITHUB_REPOSITORY"
+          runs="$repo/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1"
+          run=$(gh api "$runs" | jq -er '.workflow_runs[0] | select(.status == "completed" and
+            .conclusion == "success" and .head_sha == env.GITHUB_SHA and .head_branch == "main" and
+            .event == "push" and .head_repository.full_name == env.GITHUB_REPOSITORY) | .id') ||
+            { echo "::error::No successful main CI run for $GITHUB_SHA"; exit 1; }
+          [[ "$run" == "${CI_RUN:-$run}" ]] || { echo "::error::CI run changed"; exit 1; }
+          [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]] ||
+            { echo "::error::main has moved past $GITHUB_SHA"; exit 1; }
+          echo "CI_RUN=$run" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && -z "$(git status --porcelain)" ]] || exit 1
+          docker info >/dev/null
+          pnpm install --frozen-lockfile
+          pnpm --filter @rip/web exec playwright install --with-deps chromium webkit
+
+      - name: Load the image tested by CI
+        env: *github
+        run: |
+          gh run download "$CI_RUN" --name "api-$GITHUB_SHA" --dir "$RUNNER_TEMP/image"
+          docker load -i "$RUNNER_TEMP/image/api.tar"
+          docker inspect --type image "$IMAGE" | jq -e '.[0].Config.Env | index("RELEASE_SHA=" + env.GITHUB_SHA) != null'
+          echo "CI run $CI_RUN, image $(docker image inspect -f '{{.Id}}' "$IMAGE")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fetch the store for this manifest
+        env:
+          GH_TOKEN: ${{ secrets.THREE_READ_TOKEN }}
+          THREE_REPOSITORY: ${{ vars.THREE_REPOSITORY }}
+        run: |
+          manifest=$(sha256sum apps/web/scripts/three-assets.json | cut -d' ' -f1)
+          gh release download "three-$manifest" --repo "$THREE_REPOSITORY" --pattern store.tar --dir "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/store"
+          tar -xf "$RUNNER_TEMP/store.tar" --no-same-owner -C "$RUNNER_TEMP/store"
+      - run: pnpm --filter @rip/web three:assets pull "$RUNNER_TEMP/store"
+      - run: pnpm --filter @rip/web paycheck
+      - run: pnpm --filter @rip/web early-boxes
+      - name: Build the site
+        env:
+          VITE_MAPKIT_TOKEN: ${{ secrets.VITE_MAPKIT_TOKEN }}
+        run: |
+          unset VITE_API_BASE_URL
+          pnpm --filter @rip/web three:assets check
+          pnpm --filter @rip/web build
+      - name: Sign in through this build
+        env: &signin
+          SIGNIN_LOGINS: ${{ secrets.SIGNIN_LOGINS }}
+          SIGNIN_PASSWORD: ${{ secrets.SIGNIN_PASSWORD }}
+        run: pnpm --filter @rip/web exec playwright test -c paycheck/playwright.config.mjs
+
+      - name: Dry-run the Workers
+        run: |
+          pnpm exec wrangler deploy --cwd apps/web/deploy --dry-run
+          pnpm exec wrangler deploy --cwd apps/web/deploy/redirect --dry-run
+          pnpm exec wrangler deploy --cwd apps/api/deploy --env="" --dry-run --containers-rollout none
+      - name: Record the two versions to restore
+        id: before
+        env: &cloudflare
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+        working-directory: apps/web/deploy
+        run: |
+          for worker in web redirect; do
+            dir=.
+            if [[ $worker == redirect ]]; then dir=redirect; fi
+            id=$(pnpm exec wrangler deployments status --cwd "$dir" --json |
+              jq -er '.versions | select(length == 1 and .[0].percentage == 100) | .[0].version_id | select(test("^[a-f0-9-]{36}$"))')
+            echo "$worker=$id" >> "$GITHUB_OUTPUT"
+            echo "Previous $worker version $id" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Recheck before uploading
+        env: *github
+        run: *guard
+      - name: Upload the tested image and pin its registry digest
+        if: inputs.publish
+        env: *cloudflare
+        working-directory: apps/api/deploy
+        run: |
+          sed '/^[[:space:]]*\/\//d' wrangler.jsonc > base.json
+          account=$(jq -er .account_id base.json)
+          export DOCKER_CONFIG="$RUNNER_TEMP/registry"
+          mkdir "$DOCKER_CONFIG"
+          CLOUDFLARE_ACCOUNT_ID="$account" pnpm exec wrangler containers push "$IMAGE"
+          repo="registry.cloudflare.com/$account/wc-api"
+          image=$(docker image inspect "$repo:$GITHUB_SHA" | jq -er --arg repo "$repo" '
+            [.[0].RepoDigests[] | select(startswith($repo + "@sha256:"))] | unique | select(length == 1) | .[0]')
+          jq --arg image "$image" '.containers[0].images.base = {image: $image}' base.json > wrangler.release.json
+          echo "API image $image" >> "$GITHUB_STEP_SUMMARY"
+      - name: Recheck before API
+        if: inputs.publish
+        env: *github
+        run: *guard
+      - name: Deploy API
+        if: inputs.publish
+        working-directory: apps/api/deploy
+        env: *cloudflare
+        run: pnpm exec wrangler deploy --config wrangler.release.json --env="" --tag "${GITHUB_SHA:0:12}"
+      - name: Require this image to answer from production
+        if: inputs.publish
+        timeout-minutes: 6
+        run: |
+          for _ in {1..60}; do
+            if curl -fsS --max-time 5 -w '\n%{http_code}' https://api.ripwildcard.com/health/ready |
+              jq -se 'length == 2 and .[1] == 200 and .[0].ok and .[0].releaseSha == env.GITHUB_SHA'; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::API not ready. Repair forward."
+          exit 1
+
+      - name: Recheck before web
+        if: inputs.publish
+        env: *github
+        run: *guard
+      - name: Deploy web
+        id: web
+        if: inputs.publish
+        env: *cloudflare
+        timeout-minutes: 8
+        run: pnpm exec wrangler deploy --cwd apps/web/deploy --tag "${GITHUB_SHA:0:12}"
+      - name: Recheck before redirect
+        if: inputs.publish
+        env: *github
+        run: *guard
+      - name: Deploy redirect
+        id: redirect
+        if: inputs.publish
+        env: *cloudflare
+        timeout-minutes: 3
+        run: pnpm exec wrangler deploy --cwd apps/web/deploy/redirect --tag "${GITHUB_SHA:0:12}"
+      - name: Check the live site, assets and headers
+        if: inputs.publish
+        timeout-minutes: 5
+        run: |
+          for _ in {1..20}; do
+            status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' https://ripwildcard.com/ || true)
+            if [[ $status == 200 ]]; then break; fi
+            sleep 3
+          done
+          [[ $status == 200 ]] || { echo "::error::Site did not answer 200"; exit 1; }
+          node apps/web/paycheck/live-assets.mjs
+          node apps/web/paycheck/live-headers.mjs
+      - name: Sign in on the live site
+        id: live
+        if: inputs.publish
+        timeout-minutes: 8
+        env: *signin
+        run: node apps/web/paycheck/live-signin.mjs
+
+      - name: Restore the previous web and redirect versions
+        id: restore
+        if: >-
+          always() && steps.before.outcome == 'success' &&
+          steps.web.outcome != '' && steps.web.outcome != 'skipped' &&
+          steps.live.outcome != 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          WEB: ${{ steps.before.outputs.web }}
+          REDIRECT: ${{ steps.before.outputs.redirect }}
+          REDIRECT_RESULT: ${{ steps.redirect.outcome }}
+        working-directory: apps/web/deploy
+        run: |
+          failed=0
+          pnpm exec wrangler rollback "$WEB" -y --message "Release $GITHUB_SHA failed" </dev/null || failed=1
+          if [[ -n $REDIRECT_RESULT && $REDIRECT_RESULT != skipped ]]; then
+            pnpm exec wrangler rollback "$REDIRECT" --cwd redirect -y --message "Release $GITHUB_SHA failed" </dev/null || failed=1
+          fi
+          exit "$failed"
+      - name: Check sign-in after recovery
+        if: always() && (steps.restore.outcome == 'success' || steps.restore.outcome == 'failure')
+        env: *signin
+        run: node apps/web/paycheck/live-signin.mjs

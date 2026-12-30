@@ -180,19 +180,19 @@ function tribute() {
 }
 
 /** Retro-Bit's Saturn Pro, black: the Saturn's bowed pad with two small sticks on a plate low in the middle; its two receivers in front. */
-function saturnPro() {
-  const P = from(309, 350, 0.0049), c = '34363c', edge = '5b5e67', line = '0e0f11', D = P(264, 207), S = [P(319, 254), P(381, 254)], key = '4a4d55';
+function saturnPro({ c = '34363c', back = '2b2d32', edge = '5b5e67', line = '0e0f11', key = '4a4d55', plate = '3f4249', top: high = '5b5e67', low = [key, key, key], start = '5b5e67', bump = '43464e', bump2 = '3a3c43', rim = dark } = {}) {
+  const P = from(309, 350, 0.0049), D = P(264, 207), S = [P(319, 254), P(381, 254)];
   const half = [[350, 137], [380, 135], [405, 129], [430, 126], [452, 133], [475, 155], [495, 190], [506, 225], [510, 260], [508, 285], [495, 302], [475, 309], [455, 304], [430, 288], [395, 281], [350, 279]];
   const face = [[350, 150], [400, 147], [440, 151], [470, 173], [489, 205], [496, 240], [490, 272], [472, 287], [448, 280], [420, 270], [350, 266]];
-  const { parts } = shell(P, half, 195, { c, back: '2b2d32', line, edge, D: 0.26, W: 0.38 }), oval = (a, b) => range(28, (i) => [a * cos((i / 28) * 2 * PI), b * sin((i / 28) * 2 * PI)]);
+  const { parts } = shell(P, half, 195, { c, back, line, edge, D: 0.26, W: 0.38 }), oval = (a, b) => range(28, (i) => [a * cos((i / 28) * 2 * PI), b * sin((i / 28) * 2 * PI)]);
   return {
     parts: [
       ...parts, tube([...dense(even(face.map(([x, y]) => P(x, y)))), P(350, 150)].filter((_, i) => i % 2 === 0).map(([x, y]) => [x, y, z + 0.001]), [0.005, 0.005], edge, { f: 'satin' }),
       hill(D, 0.2, 0.17, c, 0.03), disc(D, z + 0.006, 0.166, 0.012, dark, { f: 'matte' }), disc(D, z + 0.024, 0.15, 0.036, '3a3c43'), cut([[-0.045, -0.13], [0.045, -0.13], [0.045, -0.045], [0.13, -0.045], [0.13, 0.045], [0.045, 0.045], [0.045, 0.13], [-0.045, 0.13], [-0.045, 0.045], [-0.13, 0.045], [-0.13, -0.045], [-0.045, -0.045]], 0.034, key, [...D, z + 0.05], { e: 0.012, f: 'satin' }), ring([0.026, 0.005], '7b7f88', [...D, z + 0.068]),
-      ...[[405, 200], [429, 184], [456, 174]].flatMap(([x, y]) => gem(P(x, y), 0.044, '5b5e67', dark, { h: 0.045 })), ...[[415, 234], [443, 215], [477, 202]].flatMap(([x, y]) => gem(P(x, y), 0.058, key, dark, { h: 0.052 })),
-      cut([P(304, 231), P(396, 231), P(411, 277), P(289, 277)].reverse(), 0.02, '3f4249', [0, 0, z + 0.004], { e: 0.007, f: 'satin' }), ...S.flatMap((at, j) => [disc(at, z + 0.016, 0.096, 0.012, dark, { f: 'matte' }), ...stick(at, z + 0.014, 0.082, { post: '26282d', c: '4a4d55', dish: '3a3c43', rim: '7b7f88' }, j, 0.075)]),
-      cut(oval(0.085, 0.038), 0.016, dark, [...P(350, 217), z + 0.003], { e: 0.005 }), cut(oval(0.07, 0.026), 0.032, '5b5e67', [...P(350, 217), z + 0.01], { e: 0.01, f: 'gloss' }), ...[333, 367].flatMap((x) => gem(P(x, 193), 0.023, key, line, { h: 0.024 })),
-      tube([[405, 131], [430, 128], [451, 135], [471, 152]].map(([x, y]) => [...P(x, y), -0.02]), [0.055, 0.045], '43464e', { m: 1, f: 'gloss', w: 1.2 }), tube([[408, 137], [430, 134], [450, 141], [467, 156]].map(([x, y]) => [...P(x, y), -0.15]), [0.06, 0.05], '3a3c43', { m: 1, f: 'gloss' }), socket(P(0, 137)[1]),
+      ...[[405, 200], [429, 184], [456, 174]].flatMap(([x, y]) => gem(P(x, y), 0.044, high, rim, { h: 0.045 })), ...[[415, 234], [443, 215], [477, 202]].flatMap(([x, y], i) => gem(P(x, y), 0.058, low[i], rim, { h: 0.052 })),
+      cut([P(304, 231), P(396, 231), P(411, 277), P(289, 277)].reverse(), 0.02, plate, [0, 0, z + 0.004], { e: 0.007, f: 'satin' }), ...S.flatMap((at, j) => [disc(at, z + 0.016, 0.096, 0.012, dark, { f: 'matte' }), ...stick(at, z + 0.014, 0.082, { post: '26282d', c: '4a4d55', dish: '3a3c43', rim: '7b7f88' }, j, 0.075)]),
+      cut(oval(0.085, 0.038), 0.016, rim, [...P(350, 217), z + 0.003], { e: 0.005 }), cut(oval(0.07, 0.026), 0.032, start, [...P(350, 217), z + 0.01], { e: 0.01, f: 'gloss' }), ...[333, 367].flatMap((x) => gem(P(x, 193), 0.023, key, line, { h: 0.024 })),
+      tube([[405, 131], [430, 128], [451, 135], [471, 152]].map(([x, y]) => [...P(x, y), -0.02]), [0.055, 0.045], bump, { m: 1, f: 'gloss', w: 1.2 }), tube([[408, 137], [430, 134], [450, 141], [467, 156]].map(([x, y]) => [...P(x, y), -0.15]), [0.06, 0.05], bump2, { m: 1, f: 'gloss' }), socket(P(0, 137)[1]),
       ...pose([box([0.28, 0.1, 0.22, 0.03], '3a3c43', [0, 0.05, 0]), box([0.22, 0.07, 0.14, 0.01], 'c9ccd4', [0, 0.05, 0.16], { f: 'metal' }), box([0.18, 0.034, 0.145, 0.004], dark, [0, 0.05, 0.162], { f: 'matte' })], [0, -22, 0], [-0.24, 0, 0.44]), ...USB([0, 24, 0], [0.24, 0, 0.42], '3a3c43', '5b5e67'),
     ],
     joints: leans(...S.map((s) => [s, z + 0.014])), view: [-0.32, 0.24],
@@ -213,6 +213,7 @@ function capture() {
 }
 
 const NSO = { ...GRAY, shell: 'b3b3b6', back: 'a0a0a4', dish: 'a7a7ab', edge: 'cfcfd3', line: '77777c', fold: 'bfbfc4', gate: '97979c', bump: '5b5c62' };
+export { NSO, saturnPro };
 const MODELS = {
   [g('sagdefendbt')]: defender(), [g('sag0btlrgcpro')]: recolour(battler(), { '3b3f9c': '2f3137', '33378c': '282a2f', '23265f': '0e0f11', '6a70d8': '5b5e67', '2a2d70': '0e0f11', '34388c': '26282d' }), [g('sag0dsred-zz-1e')]: doubleShock(), [g('sag0ps3xyab-bb-3h')]: eclipse(), [g('sag0nurival-lll-3d')]: nurival(), [g('sag0wiicproxyab')]: classic(),
   [g('rfb64btnso')]: brawler(NSO, { wired: false, alone: true }), [g('sag00b64wireless')]: brawler(GRAY, { wired: false }), [g('sag034281')]: defender({ c: '3f7bff', edge: '9dbcff', line: '173a9a', clear: '1f4fd0', board: '1a3587' }), [g('sag00-9c1dc091')]: tribute(), [g('sagssproctrl')]: saturnPro(), [g('sag0033231-rf-d5')]: capture(),

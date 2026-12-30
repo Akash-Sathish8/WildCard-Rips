@@ -652,6 +652,14 @@
   "title": "Brawler64 NSO Edition Wireless Controller for Switch Gray - Retro Fighters"
  },
  {
+  "id": "g-stoneagegamer-rfb64btnso-blue",
+  "title": "Brawler64 NSO Edition Wireless Controller for Switch Blue - Retro Fighters"
+ },
+ {
+  "id": "g-stoneagegamer-rfb64btnso-white",
+  "title": "Brawler64 NSO Edition Wireless Controller for Switch White - Retro Fighters"
+ },
+ {
   "id": "g-stoneagegamer-sag00-9c1dc091",
   "title": "Tribute64 2.4GHz Wireless Controller for Nintendo 64 Orange - Retro-Bit"
  },
@@ -692,6 +700,14 @@
   "title": "Captain Controller for Nintendo 64 Gray - Hyperkin"
  },
  {
+  "id": "g-stoneagegamer-sag0033116-purple",
+  "title": "Captain Controller for Nintendo 64 Atomic Purple - Hyperkin"
+ },
+ {
+  "id": "g-stoneagegamer-sag0033116-turquoise",
+  "title": "Captain Controller for Nintendo 64 Turquoise - Hyperkin"
+ },
+ {
   "id": "g-stoneagegamer-sag0033231-rf-d5",
   "title": "HD Video Capture Card - Old Skool"
  },
@@ -700,8 +716,16 @@
   "title": "Admiral Bluetooth Controller for Nintendo 64 Black - Hyperkin"
  },
  {
+  "id": "g-stoneagegamer-sag0033244-purple",
+  "title": "Admiral Bluetooth Controller for Nintendo 64 Atomic Purple - Hyperkin"
+ },
+ {
   "id": "g-stoneagegamer-sag0033602",
   "title": "Digital Controller for GameCube Black - Old Skool"
+ },
+ {
+  "id": "g-stoneagegamer-sag0033602-indigo",
+  "title": "Digital Controller for GameCube Indigo - Old Skool"
  },
  {
   "id": "g-stoneagegamer-sag0033775",
@@ -844,6 +868,14 @@
   "title": "Super Space Acer - ColecoVision"
  },
  {
+  "id": "g-stoneagegamer-sag0cptnpls-purple",
+  "title": "Captain+ Premium Controller for Nintendo 64 Purple - Hyperkin"
+ },
+ {
+  "id": "g-stoneagegamer-sag0cptnpls-red",
+  "title": "Captain+ Premium Controller for Nintendo 64 Red - Hyperkin"
+ },
+ {
   "id": "g-stoneagegamer-sag0cptnpls-zz-1c",
   "title": "Captain+ Premium Controller for Nintendo 64 Green - Hyperkin"
  },
@@ -916,6 +948,10 @@
   "title": "Activision Collection 2 - Evercade"
  },
  {
+  "id": "g-stoneagegamer-sagflcngcw-black",
+  "title": "Falcon Wireless Controller for GameCube Black - Old Skool"
+ },
+ {
   "id": "g-stoneagegamer-sagflcngcw-zz-1e",
   "title": "Falcon Wireless Controller for GameCube Silver - Old Skool"
  },
@@ -972,6 +1008,10 @@
   "title": "Origin8 2.4 GHz Wireless Controller Gray - Retro-Bit"
  },
  {
+  "id": "g-stoneagegamer-sagorigin8-red",
+  "title": "Origin8 2.4 GHz Wireless Controller Red - Retro-Bit"
+ },
+ {
   "id": "g-stoneagegamer-sagospgsgen-ll-4h",
   "title": "Pro Gamer Series 6-Button Controller for Sega Genesis - Old Skool"
  },
@@ -1002,6 +1042,10 @@
  {
   "id": "g-stoneagegamer-sagssproctrl",
   "title": "2.4GHz Wireless Pro Controller for Sega Saturn Black - Retro-Bit"
+ },
+ {
+  "id": "g-stoneagegamer-sagssproctrl-white",
+  "title": "2.4GHz Wireless Pro Controller for Sega Saturn White - Retro-Bit"
  },
  {
   "id": "g-stoneagegamer-sagwiimotenun-zz-1h",
@@ -1070,6 +1114,10 @@
  {
   "id": "g-ultrapro-074427159337",
   "title": "Vivid Deluxe ALCOVE® Flip DECK BOX® - Blue"
+ },
+ {
+  "id": "g-ultrapro-074427163471",
+  "title": "Marble SATIN® Tower DECK BOX® - Black / White"
  },
  {
   "id": "g-ultrapro-074427163532",

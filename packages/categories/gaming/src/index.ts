@@ -136,7 +136,7 @@ const productSchema = z.object({
   costCents: z.number().int().positive(),
   units: z.number().int().positive(),
   chase: z.boolean().default(false),
-});
+}).refine((p) => p.platform !== null || (p.type !== 'Game' && p.type !== 'Console'), { message: 'Games and consoles name their platform', path: ['platform'] });
 
 const oneIn = z.number().int().min(2).max(1_000_000);
 

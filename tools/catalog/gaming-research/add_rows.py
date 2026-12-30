@@ -98,7 +98,8 @@ for r in sorted(new, key=lambda r: (bool(r['reasons']), r['key'])):
     if not r['reasons'] and v > 100: r['reasons'].append('needs in-stock second source (over $100 or console)')
     if not r['reasons'] and not pools(v, r['type']): r['reasons'].append('value below $4')
 # Stores that refused a scripted read: rows stay as evidence, out of the packs, checked by hand only.
-HELD = {'razer': "needs_manual_or_feed_check: Razer's image server refused a scripted read (403); held until the owner's lawyer and Razer's business team clear it"}
+HELD = {'8bitdo': "needs_manual_or_feed_check: shop.8bitdo.com answered a helper with a 429 on its first request, so 8BitDo is not opened again",
+        'razer': "needs_manual_or_feed_check: Razer's image server refused a scripted read (403); held until the owner's lawyer and Razer's business team clear it"}
 out = []
 for r in new:
     v = r['regular_price_usd']; ok = not r['reasons']

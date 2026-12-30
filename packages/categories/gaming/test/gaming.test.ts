@@ -80,6 +80,14 @@ describe('gaming', () => {
     }
   });
 
+  it('refuses a catalog game or console without a platform, naming the product', () => {
+    const json = structuredClone(catalogJson) as { products: Record<string, { type: string; platform: string | null }> };
+    const [key, product] = Object.entries(json.products).find(([, p]) => p.type === 'Console')!;
+    product.type = 'Game';
+    product.platform = null;
+    expect(() => parseGamingCatalog(json)).toThrow(new RegExp(`"products",\\s*"${key}",\\s*"platform"[\\s\\S]*Games and consoles name their platform`));
+  });
+
   it('names the platform on every game and console, and carries nothing banned', () => {
     for (const p of Object.values(catalog.pools).flat()) {
       const a = p.unitAttributes(0) as { type: string; platform: string | null; product: string };

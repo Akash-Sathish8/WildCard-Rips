@@ -82,7 +82,7 @@ tools or AI agents is not read again; its existing rows stay listed for the owne
 | Backbone | [Terms of Service](https://playbackbone.com/policies/terms-of-service): users may not "access or search the Services or Content ... through the use of any engine, software, tool, agent, device, or mechanism (including spiders, robots, crawlers, data mining tools, or the like) other than the software and/or search agents provided by Backbone or other generally available third-party web browsers". | — | no |
 | GameSir | Not read. | [robots.txt](https://gamesir.com/robots.txt): `Disallow: /` for GPTBot, ClaudeBot, CCBot, Applebot-Extended, meta-externalagent, Bytespider, Amazonbot. | no |
 | SteelSeries | [Terms & Conditions](https://steelseries.com/policies/terms), the only terms its [policies page](https://steelseries.com/policies) links, cover sales and warranty; no clause on automated access or resale. | No AI-specific group. | yes |
-| 8BitDo | [Terms of service](https://shop.8bitdo.com/policies/terms-of-service) of its only official shop hold the warranty policy only; no clause on automated access or resale. | www.8bitdo.com: `Content-Signal: search=yes,ai-train=no,use=reference`; shop.8bitdo.com: no AI-specific group. | yes (no AI training) |
+| 8BitDo | [Terms of service](https://shop.8bitdo.com/policies/terms-of-service) of its only official shop hold the warranty policy only; no clause on automated access or resale. | www.8bitdo.com: `Content-Signal: search=yes,ai-train=no,use=reference`; shop.8bitdo.com: no AI-specific group. | no: hand-checked only. shop.8bitdo.com answered a helper with a 429 on its first request (2026-12-30), so it is not opened again; its rows are `needs_manual_or_feed_check`. |
 | Hyperkin | Footer links to [Terms of Use](https://wholesale.hyperkin.com/pages/terms-of-use), a wholesale page with no terms text. | No AI-specific group. | no (terms unreadable) |
 | Hori | No US store or terms page found (horiusa.com does not resolve; hori.com links none). | — | no |
 | Keychron | [Terms of service](https://www.keychron.com/policies/terms-of-service): restrictions cover copying content, reverse engineering and malware; no clause on automated access or resale. | `anthropic-ai` and PerplexityBot have an empty `Disallow:` (allowed). | yes |
@@ -244,7 +244,7 @@ What this means:
 Per-pack margins need the real list: `pnpm exec tsx tools/catalog/gaming-packs.ts --csv <list> --console-name ... --console-price ... --console-store ...`, adding `--own-stock` for the owned model. Today's permitted pool is infeasible.
 
 **Own-stock mode (`--own-stock`):**
-- Lets stores we check by hand into the pools: GameStop, Logitech G, Micro Center, HORI and eStarland. A person checks the price when buying in bulk.
+- Lets stores we check by hand into the pools: GameStop, Logitech G, Micro Center, HORI, eStarland and 8BitDo. A row left out for any other reason as well (on sale, out of stock, edition unconfirmed) stays out. A person checks the price when buying in bulk.
 - Never lets in character items, the Nintendo Store, Antonline (retail orders "not for resale") or Razer (held for the owner's lawyer and Razer's business team).
 - The catalog records `"stockModel": "owned"`.
 - `gamingPackSellable` sells a pack only when every unit of every pooled product, the console included, is in hand. Nothing is bought after a win.

@@ -21,7 +21,7 @@ import { GAMING_SOURCES, parseGamingCatalog } from '../../packages/categories/ga
 /** Never in any pool: the Nintendo Store, Antonline (retail orders "not for resale") and Razer (held for the owner's lawyer and Razer's business team). */
 export const NEVER = ['nintendo', 'antonline', 'razer'];
 /** Stores we may only check by hand. Strict mode leaves them out; own-stock mode lets them in, since a person buys in bulk ahead of time and checks the price then. */
-export const MANUAL_ONLY = ['gamestop', 'logitech', 'microcenter', 'hori', 'estarland'];
+export const MANUAL_ONLY = ['gamestop', 'logitech', 'microcenter', 'hori', 'estarland', '8bitdo'];
 /** Stores whose search can't find an item by SKU: the item number is the product page's path (apps/api/src/buy-from.ts). */
 export const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'hori', 'estarland']);
 
@@ -75,6 +75,9 @@ export function storeId(name: string, key = ''): string {
   return id;
 }
 
+/** A row already left out in our CSV may name a store we no longer use (mattel); it stays out, so it needn't be known. */
+const heldStore = (name: string) => { try { return storeId(name); } catch { return name.toLowerCase(); } };
+
 const cents = (usd: string | undefined) => (usd ? Math.round(Number(usd.replace(/[$,]/g, '')) * 100) : null);
 const dollarsUp = (c: number) => Math.ceil(c / 100) * 100;
 
@@ -83,16 +86,24 @@ export function readRows(text: string): Row[] {
   return parseCsv(text).map((r) => {
     const ours = 'retailer_id' in r;
     return {
-      key: r.key!, store: storeId((ours ? r.retailer_id : r.store)!, r.key), name: r.name!, brand: r.brand ?? '', type: r.type ?? '', platform: r.platform ?? '',
+      key: r.key!, store: ours && r.in_catalog !== 'yes' ? heldStore(r.retailer_id!) : storeId((ours ? r.retailer_id : r.store)!, r.key), name: r.name!, brand: r.brand ?? '', type: r.type ?? '', platform: r.platform ?? '',
       id: (ours ? r.identifier : r.upc_or_model) ?? '', url: r.url ?? '', condition: r.condition ?? '',
       regular: cents(r.regular_price_usd), current: cents(r.current_price_usd), stock: (ours ? r.stock : r.stock_text_seen) ?? '',
       shipping: cents(ours ? r.shipping_to_winner_usd : r.shipping_usd), soldBy: r.sold_by ?? '',
       video: r.video ? r.video === 'yes' : r.type !== 'Tabletop',
       character: r.character === 'yes',
-      held: ours && r.in_catalog !== 'yes' ? (/needs_manual_or_feed_check/.test(r.exclusion ?? '') ? 'store checked by hand only' : 'left out in the CSV (see its exclusion column)') : null,
+      held: ours && r.in_catalog !== 'yes' ? heldReason(r.exclusion ?? '') : null,
       secondSource: Boolean(r.second_source_url && /^(InStock|In stock)/.test(r.second_source_stock ?? '')),
     };
   });
+}
+
+const MANUAL_CLAUSE = /needs_manual_or_feed_check:.*?\(last read [^)]*\)/g;
+
+/** A row held only because its store is checked by hand can come back in own-stock mode; a row with any other reason stays out. */
+export function heldReason(exclusion: string): string {
+  const other = exclusion.replace(MANUAL_CLAUSE, '').replace(/^[\s;]+|[\s;]+$/g, '');
+  return /needs_manual_or_feed_check/.test(exclusion) && !other ? 'store checked by hand only' : 'left out in the CSV (see its exclusion column)';
 }
 
 const IN_STOCK = /^(InStock|In stock|LimitedAvailability)|in stock|add to cart|usually ships/i;

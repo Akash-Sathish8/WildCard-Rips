@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildPack, consoleItem, LEVELS, leftOut, readRows, TABLETOP_MAX, asItem, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
+import { buildPack, consoleItem, heldReason, LEVELS, leftOut, readRows, TABLETOP_MAX, asItem, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
@@ -64,6 +64,13 @@ describe('gaming pack builder', () => {
     expect(leftOut(held)).toBe('store checked by hand only');
     expect(leftOut(held, { ownStock: true })).toBeNull();
     expect(leftOut({ ...held, store: 'razer' }, { ownStock: true })).toBe('store barred in every mode');
+    const eightBitDo = { ...rows.find((r) => r.key === 'g-test-1')!, store: '8bitdo' };
+    expect(leftOut(eightBitDo)).toBe('store checked by hand only');
+    expect(leftOut(eightBitDo, { ownStock: true })).toBeNull();
+    const manual = 'needs_manual_or_feed_check: the store answered with a 429 (last read 2026-12-30T05:00:00Z)';
+    expect(heldReason(manual)).toBe('store checked by hand only');
+    expect(heldReason(`sold in several editions; ${manual}`)).toBe('left out in the CSV (see its exclusion column)');
+    expect(heldReason(`on sale: regular price not verified on the page; ${manual}`)).toBe('left out in the CSV (see its exclusion column)');
   });
 
   it('takes store names as product lists write them, counts "Usually ships" as in stock, and refuses an unknown store', () => {

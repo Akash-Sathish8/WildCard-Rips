@@ -45,6 +45,7 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   razer: { name: 'Razer', url: (sku) => `https://www.razer.com/search/${q(sku)}` },
   // Maker stores whose own search finds the exact item by its SKU.
   stoneagegamer: { name: 'Stone Age Gamer', url: (sku) => `https://stoneagegamer.com/search.php?search_query=${q(sku)}` },
+  // 8BitDo answered a helper with a 429: checked by hand only, never opened by a script again.
   '8bitdo': { name: '8BitDo', url: (sku) => `https://shop.8bitdo.com/search?q=${q(sku)}` },
   // Maker stores whose search does not find an item by SKU: the item number is the product page's path.
   powera: { name: 'PowerA', url: (path) => `https://www.powera.com/${pathOf(path)}` },

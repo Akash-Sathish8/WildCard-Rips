@@ -68,16 +68,16 @@ function bar({ W, D, Y, c, trim, knob, holes, remote }) {
 }
 
 /** Yeti Orb: a cloth ball with a smooth band over it, on a post with three round legs. */
-function orb() {
-  const Ry = 0.44, y = 1.5, c = '1d1e22', cloth = '2f3136', band = { r: [58, 0, -24] };
+function orb({ c = '1d1e22', cloth = '2f3136', neck = '2b2d31', foot = '3a3c42', plug = '26282d', cable = '202227' } = {}) {
+  const Ry = 0.44, y = 1.5, band = { r: [58, 0, -24] };
   const zone = (from, to, r) => range(13, (i) => { const a = from + ((to - from) * i) / 12; return [r * cos(a), r * sin(a)]; });
   return {
     parts: [
       turn([[0, -Ry], ...zone(-1.5, 1.5, Ry), [0, Ry]], cloth, [0, y, 0], { f: 'cloth' }), turn([[Ry - 0.01, 0.02 * Ry], ...zone(0.05, 0.62, Ry + 0.009), [(Ry - 0.012) * cos(0.64), (Ry - 0.012) * sin(0.64)]], c, [0, y, 0], { ...band, f: 'satin' }),
       blob([0.02, 0.02, 0.012], '58d6f0', [0.03, y + 0.05, Ry + 0.004], { f: 'glow' }),
-      cyl([0.1, 0.1, 0.62, 0.012], c, [0, 0.83, 0], { f: 'satin' }), cyl([0.115, 0.115, 0.06, 0.012], '2b2d31', [0, 1.05, 0], { f: 'satin' }), blob([0.12, 0.11, 0.12], c, [0, 0.52, 0], { f: 'satin' }),
-      ...range(3, (i) => { const a = (i * 2 * PI) / 3 + PI / 2; return tube([[0, 0.52, 0], [0.3 * cos(a), 0.31, 0.3 * sin(a)], [0.58 * cos(a), 0.1, 0.58 * sin(a)]], [0.095, 0.092], c, { f: 'satin' }); }), ...range(3, (i) => { const a = (i * 2 * PI) / 3 + PI / 2; return blob([0.055, 0.02, 0.055], '3a3c42', [0.57 * cos(a), 0.018, 0.57 * sin(a)], { f: 'rubber' }); }),
-      box([0.08, 0.13, 0.055, 0.015], '26282d', [-0.07, y - Ry - 0.02, -0.16], { r: [18, 0, 0] }), tube([[-0.07, y - Ry - 0.07, -0.18], [-0.3, 0.8, -0.36], [-0.34, 0.3, -0.42], [-0.1, 0.05, -0.5], [0.4, 0.026, -0.5], [0.85, 0.026, -0.3]], [0.024, 0.022], '202227', { f: 'rubber' }),
+      cyl([0.1, 0.1, 0.62, 0.012], c, [0, 0.83, 0], { f: 'satin' }), cyl([0.115, 0.115, 0.06, 0.012], neck, [0, 1.05, 0], { f: 'satin' }), blob([0.12, 0.11, 0.12], c, [0, 0.52, 0], { f: 'satin' }),
+      ...range(3, (i) => { const a = (i * 2 * PI) / 3 + PI / 2; return tube([[0, 0.52, 0], [0.3 * cos(a), 0.31, 0.3 * sin(a)], [0.58 * cos(a), 0.1, 0.58 * sin(a)]], [0.095, 0.092], c, { f: 'satin' }); }), ...range(3, (i) => { const a = (i * 2 * PI) / 3 + PI / 2; return blob([0.055, 0.02, 0.055], foot, [0.57 * cos(a), 0.018, 0.57 * sin(a)], { f: 'rubber' }); }),
+      box([0.08, 0.13, 0.055, 0.015], plug, [-0.07, y - Ry - 0.02, -0.16], { r: [18, 0, 0] }), tube([[-0.07, y - Ry - 0.07, -0.18], [-0.3, 0.8, -0.36], [-0.34, 0.3, -0.42], [-0.1, 0.05, -0.5], [0.4, 0.026, -0.5], [0.85, 0.026, -0.3]], [0.024, 0.022], cable, { f: 'rubber' }),
     ],
     view: [-0.42, 0.14],
   };
@@ -107,3 +107,5 @@ export default {
   [id('51mf8465aa000')]: bar({ W: 4.09, D: 0.92, Y: 0.62, c: '202227', trim: '2b2d31', knob: '303238' }), [id('51mf8465aa002')]: bar({ W: 4.09, D: 0.92, Y: 0.62, c: 'e8eaee', trim: 'd5d8de', knob: 'c9ccd4', holes: '565a63' }), [id('51mf8470aa000')]: bar({ W: 5.08, D: 1.02, Y: 0.72, c: '1d1e22', trim: '2b2d31', knob: '303238', remote: true }),
   [id('988-000549')]: orb(), [id('magger68-perf-white')]: magger(), [id('kj1-h4')]: j1(), [id('943-000797')]: cloth(4.6, 4, 0.03), [id('943-000783')]: cloth(3.4, 2.8, 0.012),
 };
+
+export { orb };

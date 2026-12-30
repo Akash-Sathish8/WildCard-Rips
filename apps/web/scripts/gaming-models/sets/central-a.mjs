@@ -227,3 +227,5 @@ export default {
   [id('nc16-rog-hone-ace')]: { parts: aimLab(), view: FLAT }, [id('rog-sheath')]: { parts: sheathRed(), view: FLAT }, [id('sgpxlw3s')]: { parts: glass(), view: FLAT },
   [id('ch351')]: ch351(), [id('981-001562')]: g321(), [id('tufgamingh1wl')]: h1(), [id('981-000977')]: g335(), [id('981-000769')]: g432(),
 };
+
+export { g305, under };

@@ -447,15 +447,15 @@ const wheelBox = (x, y, z, w) => [
   ...[-0.3, -0.1, 0.1, 0.3].map((i) => box([w * 0.94, 0.01, 0.01, 0.002], '1b1c1f', [x, y - 0.012 + 0.086 * cos(i * 2), z + 0.086 * sin(i * 2)])),
 ];
 const COOL = ['f2a02c', 'e8d23a', '7ddc48', '3fd08a', '2fc4e0', '3f86f0', '6a5cf0', 'b04ce6'];
-const apexTkl = () => board({
+const apexTkl = ({ body = '2c2e34', cap = '26282d', key = '3a3d44', cable } = {}) => board({
   // Tall keys on a plain deck with square shoulders; a roller and one long button stand over the arrows' block.
-  keys: tkl(0.3, false), body: '2c2e34', low: 0.15, slope: 0.09, back: 0.12, right: 0.12, left: 0.12, front: 0.12, e: 0.045, cap: { c: '26282d', side: 0.042, h: 0.12, f: 'matte' },
+  keys: tkl(0.3, false), body, low: 0.15, slope: 0.09, back: 0.12, right: 0.12, left: 0.12, front: 0.12, e: 0.045, cap: { c: cap, side: 0.042, h: 0.12, f: 'matte' },
   glow: [{ x: [0, 15], z: [0, 6.3], hues: COOL.slice(0, 7) }, { x: [15.25, 18.25], z: [1.3, 3.3], hues: ['b04ce6'] }, { x: [15.25, 18.25], z: [5.3, 6.3], hues: ['b04ce6'] }, { x: [16.25, 17.25], z: [4.3, 5.4], hues: ['b04ce6'] }],
   add: (on, { across }) => [
     ...wheelBox(17.3 * U, on(0.3 * U) + 0.02, 0.38 * U, 0.26),
-    box([0.24, 0.05, 0.11, 0.03], '3a3d44', [15.95 * U, on(0.3 * U) + 0.01, 0.4 * U], { f: 'gloss' }), box([0.1, 0.012, 0.018, 0.004], 'f2f5fa', [15.95 * U, on(0.3 * U) + 0.038, 0.4 * U], { f: 'glow' }),
+    box([0.24, 0.05, 0.11, 0.03], key, [15.95 * U, on(0.3 * U) + 0.01, 0.4 * U], { f: 'gloss' }), box([0.1, 0.012, 0.018, 0.004], 'f2f5fa', [15.95 * U, on(0.3 * U) + 0.038, 0.4 * U], { f: 'glow' }),
     ...[0, 1, 2].map((i) => pip(i ? '6c7079' : 'f2f5fa', (15.6 + i * 0.4) * U, on(1.1 * U) + 0.004, 1.05 * U, 0.018)),
-    wire(across / 2, 0.16, -0.12),
+    wire(across / 2, 0.16, -0.12, cable),
   ],
 });
 const apexFull = () => board({
@@ -1008,4 +1008,4 @@ export default id([
   [686972, waveStand()], [663690, nexigo()], [668646, neewer()], [686973, neo()], [659328, gk30()], [690144, aura()],
 ]);
 
-export { board, crown, cushion, ear, g321, HEAD, lead, moves, OUT, oval, over, seventyFive, sixtyFive, swing, U };
+export { apexFull, apexTkl, board, crown, cushion, ear, g321, HEAD, lead, moves, OUT, oval, over, seventyFive, sixtyFive, swing, U, full as fullKeys, wire };

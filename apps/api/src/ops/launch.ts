@@ -17,7 +17,12 @@ export interface LaunchMetrics {
   withDemo: boolean;
   deposits: {
     today: { count: number; totalCents: bigint };
-    pending: { count: number; totalCents: bigint };
+    pending: {
+      count: number;
+      totalCents: bigint;
+      oldestAt: string | null;
+      items?: { id: string; createdAt: Date; amountCents: bigint }[];
+    };
     failedToday: number;
     allTime: { count: number; totalCents: bigint };
   };
@@ -63,6 +68,7 @@ export interface CreatorMetrics {
 
 export interface CollectLaunchOptions {
   withDemo?: boolean;
+  listPending?: boolean;
   metrics?: RequestMetrics;
   alertHistory?: AlertHistory;
 }
@@ -132,15 +138,27 @@ export async function collectLaunchMetrics(
     .groupBy(schema.pulls.userId)
     .as('rips_per_user');
 
-  const [[depToday], [depPending], [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows] = await Promise.all([
+  const pending = and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId));
+  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
       .where(and(eq(schema.deposits.status, 'succeeded'), gte(schema.deposits.updatedAt, startOfDay), realUser(schema.deposits.userId))),
     db
-      .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
+      .select({
+        count: sql<number>`count(*)::int`,
+        cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)`,
+        oldestAt: sql<Date | string | null>`min(${schema.deposits.createdAt})`,
+      })
       .from(schema.deposits)
-      .where(and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId))),
+      .where(pending),
+    opts.listPending
+      ? db
+          .select({ id: schema.deposits.id, createdAt: schema.deposits.createdAt, amountCents: schema.deposits.amountCents })
+          .from(schema.deposits)
+          .where(pending)
+          .orderBy(schema.deposits.createdAt, schema.deposits.id)
+      : undefined,
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.deposits)
@@ -203,7 +221,12 @@ export async function collectLaunchMetrics(
     withDemo,
     deposits: {
       today: { count: depToday?.count ?? 0, totalCents: toBigInt(depToday?.cents) },
-      pending: { count: depPending?.count ?? 0, totalCents: toBigInt(depPending?.cents) },
+      pending: {
+        count: depPending?.count ?? 0,
+        totalCents: toBigInt(depPending?.cents),
+        oldestAt: depPending?.oldestAt ? new Date(depPending.oldestAt).toISOString() : null,
+        items: pendingItems,
+      },
       failedToday: depFailedToday?.count ?? 0,
       allTime: { count: depAllTime?.count ?? 0, totalCents: toBigInt(depAllTime?.cents) },
     },
@@ -241,7 +264,11 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
   lines.push('');
   lines.push('Deposits');
   lines.push(`  Today (succeeded)       ${usd(m.deposits.today.totalCents)}  (${m.deposits.today.count})`);
-  lines.push(`  Pending now             ${usd(m.deposits.pending.totalCents)}  (${m.deposits.pending.count}), failed today: ${m.deposits.failedToday}`);
+  const pending = m.deposits.pending;
+  const oldestPending = pending.oldestAt ? `, oldest ${fmtTs(pending.oldestAt)}` : '';
+  lines.push(`  Pending now             ${usd(pending.totalCents)}  (${pending.count}${oldestPending}), failed today: ${m.deposits.failedToday}`);
+  if (pending.count && !pending.items) lines.push('    List oldest first with ops launch --pending-deposits');
+  for (const item of pending.items ?? []) lines.push(`    ${item.id}  ${fmtTs(item.createdAt.toISOString())}  ${usd(item.amountCents)}`);
   lines.push(`  All time (succeeded)    ${usd(m.deposits.allTime.totalCents)}  (${m.deposits.allTime.count})`);
 
   lines.push('');

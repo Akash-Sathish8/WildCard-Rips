@@ -85,12 +85,10 @@ export default function PackDetailView() {
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
   const [ripping, setRipping] = useState(false);
-  // The opening's code comes right after the first screen is tappable, well before a human tap.
+  // The opening's code comes as soon as the page is up, well before a tap.
   const loaded = detail != null;
   useEffect(() => {
-    if (!loaded) return;
-    const t = window.setTimeout(() => void RipStage.preload(), 150);
-    return () => clearTimeout(t);
+    if (loaded) void RipStage.preload();
   }, [loaded]);
   /** The stage stays for its fade out after it's closed. */
   const ripStage = usePresence(ripping);
@@ -239,7 +237,7 @@ export default function PackDetailView() {
           onHeadOnScreen={setHeadOnScreen}
           buyBar={
             <>
-            {app.phase === 'signedIn' && !ripping && <WaitingPull />}
+            {app.phase !== 'signedOut' && !ripping && <WaitingPull />}
             <BuyBar
               pack={(detail ?? summary)!}
               // A purchase says which odds and price were on screen: not before they are.
@@ -423,34 +421,27 @@ function PackHero({ detail, paused }: { detail: PackSummary; paused: boolean }) 
   );
 }
 
-const wavePaths = new Map<string, string>();
-function wavePath(lines: number, waves: number): string {
-  const key = `${lines}:${waves}`;
-  let out = wavePaths.get(key);
-  if (out !== undefined) return out;
-  // Drawn in a 1000×1000 box and stretched to the panel, as the Shape is drawn in its rect.
-  const W = 1000;
-  const H = 1000;
-  const steps = 48;
-  out = '';
-  for (let l = 0; l < lines; l++) {
-    const y0 = (H * (l + 0.5)) / lines;
-    const amp = (H / lines) * 1.6;
-    const phase = l * 0.55;
-    for (let i = 0; i <= steps; i++) {
-      const x = (W * i) / steps;
-      const t = (i / steps) * Math.PI * 2 * waves;
-      const y = y0 + amp * Math.sin(t + phase) * Math.sin(t * 0.5 + phase * 0.3);
-      out += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
-    }
-  }
-  wavePaths.set(key, out);
-  return out;
-}
-
 /** GuillocheWaves(lines: 22, waves: 2): fine engraved wave bands across the panel. */
 function GuillocheWaves({ lines = 22, waves = 2 }: { lines?: number; waves?: number }) {
-  const d = useMemo(() => wavePath(lines, waves), [lines, waves]);
+  const d = useMemo(() => {
+    // Drawn in a 1000×1000 box and stretched to the panel, as the Shape is drawn in its rect.
+    const W = 1000;
+    const H = 1000;
+    const steps = 160;
+    let out = '';
+    for (let l = 0; l < lines; l++) {
+      const y0 = (H * (l + 0.5)) / lines;
+      const amp = (H / lines) * 1.6;
+      const phase = l * 0.55;
+      for (let i = 0; i <= steps; i++) {
+        const x = (W * i) / steps;
+        const t = (i / steps) * Math.PI * 2 * waves;
+        const y = y0 + amp * Math.sin(t + phase) * Math.sin(t * 0.5 + phase * 0.3);
+        out += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+      }
+    }
+    return out;
+  }, [lines, waves]);
   return (
     <svg className="pk-waves" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <path d={d} fill="none" stroke="var(--waves)" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />

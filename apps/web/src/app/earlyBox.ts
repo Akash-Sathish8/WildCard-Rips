@@ -89,7 +89,7 @@ async function run(): Promise<void> {
     const theme = packTheme(pack.tier, pack.palette);
     const windowed = !!url;
     if (cachesFace(w)) {
-      const key = packFaceKey(theme, pack.name, hero, true, windowed, w);
+      const key = packFaceKey(theme, pack.name, hero, true, windowed, w, h);
       const face = renderCachedPackFace(key, theme, pack.name, hero, true, windowed, w, h);
       if (!face || !blitPackFace(canvas, face, w, h)) return;
     } else {

@@ -112,7 +112,7 @@ export function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const set = (w: number, h: number) => setSize((s) => (Math.abs(s.w - w) < 0.5 && Math.abs(s.h - h) < 0.5 ? s : { w, h }));
+    const set = (w: number, h: number) => setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
     set(el.clientWidth, el.clientHeight);
     // contentRect is fractional and ignores transforms (a scaled carousel card keeps its size).
     const ro = new ResizeObserver((entries) => {

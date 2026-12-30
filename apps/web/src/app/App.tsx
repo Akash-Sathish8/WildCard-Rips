@@ -170,19 +170,6 @@ function useOnline(): boolean {
   return online;
 }
 
-/** True at desktop/tablet width (`min-width: 768px`), where the top tab bar stays visible on pushed routes. */
-function useWide(): boolean {
-  const [wide, setWide] = useState(() => (typeof matchMedia === 'undefined' ? true : matchMedia('(min-width: 768px)').matches));
-  useEffect(() => {
-    if (typeof matchMedia === 'undefined') return;
-    const mq = matchMedia('(min-width: 768px)');
-    const on = () => setWide(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return wide;
-}
-
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */
 function MainTabs() {
   useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView, SignedOutCollection, SignedOutProfile]), []);
@@ -225,9 +212,6 @@ function MainTabs() {
     changeLook(look, () => navigate(to));
   };
   const online = useOnline();
-  const wide = useWide();
-  const pushed = PUSHED.test(pathname);
-  const showTabs = wide || !pushed;
   /**
    * The selection capsule: one shape that slides from tab to tab (as iOS 26's bar does), not one
    * per tab that fades. Placed on the selected tab after every route change and resize; the
@@ -235,7 +219,6 @@ function MainTabs() {
    */
   const capsuleRef = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (!showTabs) return;
     const cap = capsuleRef.current;
     const bar = cap?.parentElement;
     if (!cap || !bar) return;
@@ -247,6 +230,7 @@ function MainTabs() {
       }
       const first = cap.dataset.placed === undefined;
       if (first) cap.style.transition = 'none';
+      const wide = matchMedia('(min-width: 768px)').matches;
       // Wider than its slot on phones (94pt over ~86pt), as iOS draws it.
       const grow = wide ? 0 : 4.2;
       cap.style.width = `${tab.offsetWidth + grow * 2}px`;
@@ -269,7 +253,7 @@ function MainTabs() {
       ro.disconnect();
       window.removeEventListener('resize', place);
     };
-  }, [pathname, showTabs, wide]);
+  }, [pathname]);
   /** A link into a pushed screen (a profile row, Provable Odds): pushed in, as iOS does (phones). */
   const pushLinks = (e: MouseEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -281,39 +265,37 @@ function MainTabs() {
     navTransition('push', () => void navigate(url.pathname + url.search + url.hash));
   };
   return (
-    <div className={pushed ? 'app pushed-route' : 'app'} onClickCapture={pushLinks}>
+    <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'} onClickCapture={pushLinks}>
       {/* First in the page, so the keyboard reaches the tabs before the screen (desktop-09); fixed, so where it sits in the page changes nothing on screen. */}
-      {showTabs && (
-        <nav className="tabbar" aria-label="Main">
-          {/* The logo goes home from anywhere: Packs at its start (lib/home.ts). */}
-          <Link
-            to="/packs"
-            className="tabbar-brand"
-            aria-label="Wildcard, home"
-            onClick={(e) => {
-              if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) requestHome();
-              tabLook('/packs')(e);
-            }}
-          >
-            {/* Lazy: the tab bar hides the logo on a phone, and a hidden lazy image isn't fetched. */}
-            <img
-              src="/img/brand/lockup-compact-holo.png"
-              srcSet="/img/brand/lockup-compact-holo.png 1x, /img/brand/lockup-compact-holo@2x.png 2x, /img/brand/lockup-compact-holo@3x.png 3x"
-              alt="Wildcard"
-              width={133}
-              height={36}
-              loading="lazy"
-            />
-          </Link>
-          <span ref={capsuleRef} className="tabbar-capsule" aria-hidden="true" />
-          {TABS.map(({ to, label, Icon }) => (
-            <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>
-              <Icon />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </nav>
-      )}
+      <nav className="tabbar" aria-label="Main">
+        {/* The logo goes home from anywhere: Packs at its start (lib/home.ts). */}
+        <Link
+          to="/packs"
+          className="tabbar-brand"
+          aria-label="Wildcard, home"
+          onClick={(e) => {
+            if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) requestHome();
+            tabLook('/packs')(e);
+          }}
+        >
+          {/* Lazy: the tab bar hides the logo on a phone, and a hidden lazy image isn't fetched. */}
+          <img
+            src="/img/brand/lockup-compact-holo.png"
+            srcSet="/img/brand/lockup-compact-holo.png 1x, /img/brand/lockup-compact-holo@2x.png 2x, /img/brand/lockup-compact-holo@3x.png 3x"
+            alt="Wildcard"
+            width={133}
+            height={36}
+            loading="lazy"
+          />
+        </Link>
+        <span ref={capsuleRef} className="tabbar-capsule" aria-hidden="true" />
+        {TABS.map(({ to, label, Icon }) => (
+          <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>
+            <Icon />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
       {/* While there's no connection: a small pill under the top edge (the app's matches). */}
       <div className="offline-pill" role="status" hidden={online}>
         <OfflineIcon size={14} />

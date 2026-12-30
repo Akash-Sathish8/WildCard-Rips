@@ -596,11 +596,14 @@ const themeId = (t: PackTheme) => {
 const faceDpr = () => (typeof window === 'undefined' ? 1 : Math.max(1, Math.min(window.devicePixelRatio || 1, 3)));
 
 /**
- * Everything a face is drawn from, as one string. Width to the whole point (aspect is fixed at
- * PACK_ASPECT): earlyBox's clientWidth and PackBox's getBoundingClientRect share the same entry.
+ * Everything a face is drawn from, as one string. Keyed by exact backing pixel dimensions
+ * (`prepare`'s `pw`×`ph`) so a cached face is only reused when it matches pixel for pixel.
  */
-export function packFaceKey(theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number): string {
-  return [themeId(theme), name, hero?.src ?? '', hero && drawsHero ? 1 : 0, windowed ? 1 : 0, Math.round(w), faceDpr()].join('|');
+export function packFaceKey(theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): string {
+  const dpr = faceDpr();
+  const pw = Math.max(1, Math.round(w * dpr));
+  const ph = Math.max(1, Math.round(h * dpr));
+  return [themeId(theme), name, hero?.src ?? '', hero && drawsHero ? 1 : 0, windowed ? 1 : 0, pw, ph].join('|');
 }
 
 /** Draws a face offscreen and keeps it in faceCache. Reuses a cached empty-window base face when adding a hero photo. */
@@ -611,8 +614,8 @@ export function renderCachedPackFace(key: string, theme: PackTheme, name: string
   const ctx = prepare(face, w, h);
   if (!ctx) return null;
   if (hero && drawsHero && windowed) {
-    const base = cachedFace<HTMLCanvasElement>(packFaceKey(theme, name, null, false, true, w));
-    if (base) {
+    const base = cachedFace<HTMLCanvasElement>(packFaceKey(theme, name, null, false, true, w, h));
+    if (base && base.width === face.width && base.height === face.height) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(base, 0, 0, face.width, face.height);

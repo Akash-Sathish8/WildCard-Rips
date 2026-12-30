@@ -99,7 +99,7 @@ export async function prewarmPackFace(pack: Pick<PackSummary, 'tier' | 'palette'
   const windowed = hero !== null;
   const theme = packTheme(pack.tier, pack.palette);
   const h = w / PACK_ASPECT;
-  const key = packFaceKey(theme, pack.name, hero, true, windowed, w);
+  const key = packFaceKey(theme, pack.name, hero, true, windowed, w, h);
   if (!cachedFace(key)) renderCachedPackFace(key, theme, pack.name, hero, true, windowed, w, h);
 }
 
@@ -125,7 +125,7 @@ function PackFace({ theme, name, hero, drawsHero, windowed, w, h, defer }: { the
       el.dataset.drawn = '';
       return;
     }
-    const key = packFaceKey(theme, name, hero, drawsHero, windowed, w);
+    const key = packFaceKey(theme, name, hero, drawsHero, windowed, w, h);
     const show = (face: HTMLCanvasElement | null) => {
       if (!face || !blitPackFace(el, face, w, h)) return;
       el.dataset.drawn = '';
@@ -141,7 +141,7 @@ function PackFace({ theme, name, hero, drawsHero, windowed, w, h, defer }: { the
   // coming back to this shelf (from the Vault) is a blit, not a draw.
   useEffect(() => {
     if (drawsHero || !hero || !artReady || !cachesFace(w)) return;
-    const key = packFaceKey(theme, name, hero, true, windowed, w);
+    const key = packFaceKey(theme, name, hero, true, windowed, w, h);
     if (cachedFace(key)) return;
     const run = () => {
       if (!cachedFace(key)) renderCachedPackFace(key, theme, name, hero, true, windowed, w, h);

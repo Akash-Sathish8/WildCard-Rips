@@ -1,9 +1,8 @@
 /**
  * What a pack can hold and what happens after, for someone who has never opened one.
  */
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PackDetail, PackSummary } from '../../api/types';
-import { lazyRetry } from '../../app/recovery';
 import { useCategoryNoun } from '../../lib/categories';
 import { fullItemLabel, itemLabel, keepUnits } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
@@ -11,17 +10,14 @@ import { RARITY_LABEL, rarityColor } from '../../lib/rarity';
 import { crossSection } from './pool';
 import { modelOf } from '../../art/items3d';
 import { prepareLive, warmLive } from '../../art/live';
+import { ItemStage } from '../../art/ItemStage';
 import { GlassButton, Sheet, SheetBar } from '../../design/components';
 import { BottleThumb } from './shared';
-
-const ItemStage = lazyRetry(() => import('../../art/ItemStage').then((m) => ({ default: m.ItemStage })));
 
 /** A row of what it can hold: the likeliest item of every tier, then the next of each. */
 export function InsidePack({ detail }: { detail: PackDetail }) {
   const picks = useMemo(() => crossSection(detail, (i) => modelOf(i) !== null), [detail]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [sheetMounted, setSheetMounted] = useState(false);
-  if (selected && !sheetMounted) setSheetMounted(true);
   const preview = picks.find(({ row }) => row.item.id === selected);
   const close = () => setSelected(null);
   // Tapped, a card is a 3D model, and so is what a rip gives.
@@ -61,23 +57,19 @@ export function InsidePack({ detail }: { detail: PackDetail }) {
           </li>
         ))}
       </ul>
-      {sheetMounted && (
-        <Sheet open={!!preview} onClose={close} label={preview ? fullItemLabel(preview.row.item) : '3D preview'}>
-          <SheetBar title="3D preview" trailing={<GlassButton onClick={close}>Done</GlassButton>} />
-          {preview && (
-            <div className="pk-preview-body">
-              <Suspense fallback={<div className="pk-preview-stage" />}>
-                <ItemStage item={preview.row.item} className="pk-preview-stage" />
-              </Suspense>
-              <h2>{keepUnits(fullItemLabel(preview.row.item))}</h2>
-              <div className="pk-inside-value">
-                {formatMoney(cents(preview.row.item.fmvCents))}
-                <small>{preview.chance} chance</small>
-              </div>
+      <Sheet open={!!preview} onClose={close} label={preview ? fullItemLabel(preview.row.item) : '3D preview'}>
+        <SheetBar title="3D preview" trailing={<GlassButton onClick={close}>Done</GlassButton>} />
+        {preview && (
+          <div className="pk-preview-body">
+            <ItemStage item={preview.row.item} className="pk-preview-stage" />
+            <h2>{keepUnits(fullItemLabel(preview.row.item))}</h2>
+            <div className="pk-inside-value">
+              {formatMoney(cents(preview.row.item.fmvCents))}
+              <small>{preview.chance} chance</small>
             </div>
-          )}
-        </Sheet>
-      )}
+          </div>
+        )}
+      </Sheet>
     </section>
   );
 }

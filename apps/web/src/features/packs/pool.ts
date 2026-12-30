@@ -6,14 +6,15 @@ import { RARITIES } from '../../lib/rarity';
 // Want lists are kept by it, and the API builds the same string (core views.ts productKeyOf): change one, change both.
 export const productKey = ({ item }: { item: Pick<ItemCard, 'categoryId' | 'title' | 'subtitle' | 'badges'> }) => JSON.stringify([item.categoryId, item.title, item.subtitle, item.badges]);
 
-type GroupedOdds = { row: OddsRow; count: number; weight: number }[];
-const groupedCache = new WeakMap<OddsRow[], GroupedOdds>();
+type GroupedRow = { row: OddsRow; count: number; weight: number };
+type GroupedOdds = readonly Readonly<GroupedRow>[];
+const groupedCache = new WeakMap<readonly OddsRow[], GroupedOdds>();
 
-/** The odds with the same product at the same value as one row. */
-export function groupOdds(odds: OddsRow[]): GroupedOdds {
+/** The odds with the same product at the same value as one row. Kept per list: odds are never changed in place, a new answer is a new list. */
+export function groupOdds(odds: readonly OddsRow[]): GroupedOdds {
   const cached = groupedCache.get(odds);
   if (cached) return cached;
-  const out: GroupedOdds = [];
+  const out: GroupedRow[] = [];
   const at = new Map<string, number>();
   for (const row of odds) {
     const key = `${productKey(row)}\0${row.item.fmvCents}`;
@@ -44,7 +45,7 @@ export function crossSection(detail: Pool, seen: (item: ItemCard) => boolean, co
   if (!(total > 0)) return [];
   const grouped = groupOdds(detail.odds);
   // Group by rarity and sort by weight first, then test `seen` lazily only for the candidates we need.
-  const byTier = new Map<string, GroupedOdds>();
+  const byTier = new Map<string, GroupedOdds[number][]>();
   for (const g of grouped) {
     if (!(g.weight > 0)) continue;
     let list = byTier.get(g.row.rarity);
@@ -54,7 +55,7 @@ export function crossSection(detail: Pool, seen: (item: ItemCard) => boolean, co
   const tiers = [...RARITIES]
     .reverse()
     .map((r) => byTier.get(r)?.sort((a, b) => b.weight - a.weight))
-    .filter((t): t is GroupedOdds => !!t && t.length > 0);
+    .filter((t): t is GroupedOdds[number][] => !!t && t.length > 0);
   const cursors = tiers.map(() => 0);
   const out: Inside[] = [];
   let progressed = true;

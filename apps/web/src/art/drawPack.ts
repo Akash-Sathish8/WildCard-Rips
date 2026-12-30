@@ -597,13 +597,14 @@ const faceDpr = () => (typeof window === 'undefined' ? 1 : Math.max(1, Math.min(
 
 /**
  * Everything a face is drawn from, as one string. Keyed by exact backing pixel dimensions
- * (`prepare`'s `pw`×`ph`) so a cached face is only reused when it matches pixel for pixel.
+ * (`prepare`'s `pw`×`ph`) and the scale: 192 points at 2x and 128 at 3x are both 384 pixels wide,
+ * but their lines and text are drawn differently.
  */
 export function packFaceKey(theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): string {
   const dpr = faceDpr();
   const pw = Math.max(1, Math.round(w * dpr));
   const ph = Math.max(1, Math.round(h * dpr));
-  return [themeId(theme), name, hero?.src ?? '', hero && drawsHero ? 1 : 0, windowed ? 1 : 0, pw, ph].join('|');
+  return [themeId(theme), name, hero?.src ?? '', hero && drawsHero ? 1 : 0, windowed ? 1 : 0, pw, ph, dpr].join('|');
 }
 
 /** Draws a face offscreen and keeps it in faceCache. Reuses a cached empty-window base face when adding a hero photo. */

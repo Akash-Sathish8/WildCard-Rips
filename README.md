@@ -133,7 +133,7 @@ Set up after the workflow and both preview configs reach the default branch.
    Keep existing data. Give it a demo login named `preview` (`ops demo:add`) for the sign-in check.
    Use an app role that can run the boot migrations. Each child gets a separate password.
 2. In Cloudflare, enable Containers and workers.dev Preview URLs for `wildcard-api` and
-   `wildcard-app` under the same account subdomain. Prefer a preview-only account.
+   `wildcard-app` under the same account subdomain, in a preview-only account. The production account is refused.
 3. Protect the GitHub environment `preview` with required reviewers, prevent self-review
    and disable admin bypass. Review the exact PR, including workflow, build and Dockerfile
    changes, before approving either publish job. Approve close runs too.

@@ -6,7 +6,8 @@ on:
 
 concurrency:
   group: preview-${{ github.event.number }}
-  cancel-in-progress: false
+  # Every step can be repeated, and a run waiting for approval must not hold up a newer one.
+  cancel-in-progress: true
 
 permissions: {}
 
@@ -70,6 +71,10 @@ jobs:
           if [[ $CONFIGURED != true ]]; then
             echo "::notice::Previews are off until the preview environment secrets in the README are set."
             exit 0
+          fi
+          if [[ $CLOUDFLARE_ACCOUNT_ID == ac70971995455ea013592df704d40a3a ]]; then
+            echo "::error::Previews need their own Cloudflare account, not the production one."
+            exit 1
           fi
           [[ $WORKERS_SUBDOMAIN =~ ^[a-z0-9-]+$ && $CLOUDFLARE_ACCOUNT_ID =~ ^[a-f0-9]{32}$ ]]
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
@@ -281,7 +286,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 22
+          node-version-file: .node-version
           package-manager-cache: false
       - name: Build the site and crawler with the verified origins
         env:

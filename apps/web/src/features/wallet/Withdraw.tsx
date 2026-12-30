@@ -217,6 +217,12 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       if (e instanceof ApiError && automatic && (e.details.bankChanged === true || e.details.readyAt)) {
         const now = await api.payoutAccount().catch(() => null);
         if (now?.account) setAccount(now.account);
+        // "Try again" means nothing until it's ready: say when that is.
+        const wait = destinationWait(now?.account);
+        if (wait) {
+          setError(`Your bank changed. ${wait}`);
+          return;
+        }
       }
       setError(message(e));
     } finally {

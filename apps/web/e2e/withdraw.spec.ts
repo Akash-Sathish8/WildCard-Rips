@@ -558,7 +558,7 @@ test.describe('the bank changed since', () => {
       await send.click();
       if (another) {
         // The one they just saved, with its wait: never asked for again, which would start the wait over.
-        await expect(sheet.getByRole('alert')).toContainText('Your bank changed. Check it and try again.');
+        await expect(sheet.getByRole('alert')).toContainText(/^Your bank changed\. New bank: ready /);
         await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Ally ••4321');
         await expect(sheet.getByRole('textbox', { name: 'Routing number' })).toHaveCount(0);
         await expect(send).toBeDisabled();

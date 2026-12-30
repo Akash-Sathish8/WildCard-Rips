@@ -279,7 +279,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     } else {
       // Still on this one: what was held back is said now.
       setChaining(false);
-      if (valueUp.current) setValueReady(true);
+      if (valueUp.current && !rootRef.current?.inert) setValueReady(true);
     }
   }, [model, again]);
   // After a reset the model is idle again: buy once it is.

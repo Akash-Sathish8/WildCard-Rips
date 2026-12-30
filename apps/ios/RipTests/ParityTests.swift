@@ -61,9 +61,8 @@ import Testing
 }
 
 @Suite struct RulesTests {
-    @Test func shippingIsFreeOnlyOverOneHundred() {
-        #expect(Rules.shippingLabel(value: Cents(10_001)) == "Free shipping")
-        #expect(Rules.shippingLabel(value: Cents(10_000)) == "$9.99 shipping")
+    @Test func shippingIsFlatRate() {
+        #expect(Rules.shippingLabel == "$9.99 shipping")
     }
 
     @Test func offerCaptionWithoutAWindow() {
@@ -73,6 +72,7 @@ import Testing
 
     @Test func offerCaptionInEachWindow() {
         #expect(Rules.sellOfferCaption(bps: 10_000, nextBps: 9_000, remaining: 102) == "Full value for 1:42 · then 90%")
+        #expect(Rules.sellOfferCaption(bps: 9_000, nextBps: 8_000, remaining: 86_400) == "90% of value for 24h 0m · then 80%")
         #expect(Rules.sellOfferCaption(bps: 9_000, nextBps: 8_000, remaining: 23 * 3600 + 5 * 60 + 30) == "90% of value for 23h 5m · then 80%")
         #expect(Rules.sellOfferCaption(bps: 9_000, nextBps: 8_000, remaining: 20) == "90% of value for 1m · then 80%")
     }

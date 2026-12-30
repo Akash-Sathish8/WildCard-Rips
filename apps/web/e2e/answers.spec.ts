@@ -112,10 +112,10 @@ test('Share your shelves says where they will be, makes them public, and the lin
   await page.goto('/collection');
   await page.getByRole('button', { name: 'Share your shelves' }).click();
   const sheet = page.getByRole('dialog', { name: 'Username' });
-  await expect(sheet.getByText('Your shelves will be at ripwildcard.com/u/…')).toBeVisible();
+  await expect(sheet.getByText('Anyone can see your shelves at ripwildcard.com/u/…')).toBeVisible();
   const name = `shelf${Date.now().toString(36)}`;
   await sheet.getByRole('textbox', { name: 'Username' }).fill(name);
-  await expect(sheet.getByText(`Your shelves will be at ripwildcard.com/u/${name}`)).toBeVisible();
+  await expect(sheet.getByText(`Anyone can see your shelves at ripwildcard.com/u/${name}`)).toBeVisible();
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => sql(`select collection_public::text from users where id = '${user.id}'`)).toBe('true');

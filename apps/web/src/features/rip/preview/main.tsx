@@ -99,13 +99,13 @@ function installMock(pick: Pick) {
   const offer = () => {
     const elapsed = ((frozen ? frozenEpochDate() : new Date()).getTime() - created.getTime()) / 1000;
     const full = elapsed < 120;
-    const bps = full ? 10_000 : 9_000;
+    const bps = full ? 10_000 : elapsed < 86_520 ? 9_000 : 8_000;
     return {
       available: true,
       offerCents: String((fmv * BigInt(bps)) / 10_000n),
       bps,
-      nextChangeAt: new Date(created.getTime() + (full ? 120 : 86_400) * 1000).toISOString(),
-      nextBps: full ? 9_000 : 8_000,
+      nextChangeAt: bps === 8_000 ? null : new Date(created.getTime() + (full ? 120 : 86_520) * 1000).toISOString(),
+      nextBps: full ? 9_000 : bps === 9_000 ? 8_000 : null,
     };
   };
   const me = api.me;

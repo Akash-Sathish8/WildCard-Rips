@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
+import { forgetCreator } from '../lib/creator';
 import { confirmSignOut } from '../lib/signOut';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
@@ -260,6 +261,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       async deleteAccount(expected) {
         await api.deleteAccount(expected);
+        forgetCreator();
         clearSession();
       },
       setBalance: setBalanceState,

@@ -9,34 +9,8 @@
 # 2026-12-13: a preload in the worker signed everyone out on Safari and no test noticed, because
 # local tests run without the worker, on one origin. Logins: ~/.config/wildcard/livecheck.txt.
 
-SIGNIN_CHECK_PORT="${SIGNIN_CHECK_PORT:-8797}"
-
 signin_check_build() {
-  local root="$1" dir log pid ok=0
-  dir="$(mktemp -d)"
-  log="$dir/wrangler-dev.log"
-  # The deploy's own config, pointed at this build, with no route or account (nothing is published).
-  sed -e "s|\"directory\": \"../dist\"|\"directory\": \"$root/apps/web/dist\"|" \
-      -e "s|\"main\": \"worker.ts\"|\"main\": \"$root/apps/web/deploy/worker.ts\"|" \
-      -e 's|"name": "wildcard-app"|"name": "wildcard-app-signin-check"|' \
-      -e '/"routes"/d' -e '/"account_id"/d' -e '/"\$schema"/d' \
-      "$root/apps/web/deploy/wrangler.jsonc" > "$dir/wrangler.jsonc"
-  (cd "$root" && exec pnpm exec wrangler dev --port "$SIGNIN_CHECK_PORT" --local-protocol https \
-    --config "$dir/wrangler.jsonc" > "$log" 2>&1) &
-  pid=$!
-  for _ in $(seq 1 90); do
-    [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost:$SIGNIN_CHECK_PORT/" 2>/dev/null)" = 200 ] && { ok=1; break; }
-    sleep 1
-  done
-  if [ "$ok" = 1 ]; then
-    node "$root/apps/web/paycheck/live-signin.mjs" --via "https://localhost:$SIGNIN_CHECK_PORT" || ok=0
-  else
-    echo "The local worker didn't start (log: $log)." >&2
-  fi
-  # Wrangler forwards SIGTERM to its dev server. Let pnpm reap it.
-  pkill -P "$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
-  [ "$ok" = 1 ]
+  (cd "$1" && pnpm --filter @rip/web exec playwright test -c paycheck/playwright.config.mjs)
 }
 
 signin_check_live() {

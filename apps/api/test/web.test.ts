@@ -319,6 +319,10 @@ describe('Invite-only sign-up', () => {
       expect(invite!.acceptedAt).not.toBeNull();
       // Invited: off the waiting list.
       expect((await listInviteRequests(handle.db)).some((r) => r.email === email)).toBe(false);
+      const closed = await app.inject({ method: 'DELETE', url: '/me', headers: { ...WEB, cookie: sessionCookie(verify) } });
+      expect(closed.statusCode, closed.body).toBe(200);
+      expect(await handle.db.select().from(schema.invites).where(eq(schema.invites.email, email))).toHaveLength(0);
+      expect((await listInviteRequests(handle.db)).some((r) => r.email === email)).toBe(false);
     } finally {
       signup.inviteOnly = false;
     }

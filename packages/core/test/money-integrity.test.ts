@@ -518,13 +518,15 @@ describe('buying out a prize nobody can buy (E2)', () => {
   it('pays 100% of its value at the reveal, after any shipment is canceled; once', async () => {
     const { user, pullId } = await userWithBottle();
     const [pull] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    const original = await getUserCashBalance(env.ctx.db, user);
     const { shipment } = await requestShipment(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original - 999n);
     await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere'), 'INVALID_STATE');
     await cancelShipment(env.ctx, env.admin, shipment.id, 'sold out everywhere');
-    const before = await getUserCashBalance(env.ctx.db, user);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original);
     const r = await buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere');
     expect(r.paidCents).toBe(pull!.fmvAtRevealCents);
-    expect(await getUserCashBalance(env.ctx.db, user)).toBe(before + pull!.fmvAtRevealCents);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original + pull!.fmvAtRevealCents);
     await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'again'), 'INVALID_STATE');
     await expectInvariants();
   });
@@ -701,7 +703,7 @@ describe('added funds go on rips before an account can be deleted (Akash, 2026-1
       inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), { expectedBalanceCents: 5_000n, expectedItems: 0, withdrawalsEnabled: true, cheapestRipCents }));
     // $50 of added funds, a $15 pack open to them: rip first, and the preview says the same.
     const err = await del(1_500n).catch((e: unknown) => e);
-    expect(err).toMatchObject({ code: 'RIP_FIRST', message: 'Your $50.00 in added funds is for rips. Use it, then delete your account.', details: { ripFirstCents: '5000' } });
+    expect(err).toMatchObject({ code: 'RIP_FIRST', message: 'Your $50.00 in added funds is unused. Email support@ripwildcard.com to close without buying a pack.', details: { ripFirstCents: '5000' } });
     expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), 1_500n)).ripFirstCents).toBe(5_000n);
     expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), null)).ripFirstCents).toBe(0n);
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);

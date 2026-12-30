@@ -95,7 +95,7 @@ import {
   updateProfile,
 } from './profile';
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
-import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
+import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
@@ -360,6 +360,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   app.get('/health/ready', async (_req, reply) => {
     try {
       await rawAll(ctx.db, sql`select 1`);
+      if (deps.releaseSha) return { ok: true, releaseSha: deps.releaseSha };
       return deps.previewBuild ? { ok: true, previewBuild: deps.previewBuild } : { ok: true };
     } catch {
       return reply.status(503).send({ ok: false });
@@ -588,6 +589,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const user = requireUser(req);
     const p = await deletionPreview(ctx.db, user.id, ctx.now(), await cheapestRip(ctx, await geoOf(req), user.id));
     return {
+      paymentsHold: p.paymentsHold,
       balanceCents: p.balanceCents.toString(),
       withdrawableCents: p.withdrawableCents.toString(),
       withdrawableLaterCents: p.withdrawableLaterCents.toString(),
@@ -723,7 +725,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // -------------------------------------------------------------------------
 
   app.put('/me/username', { schema: { body: z.object({ username: z.string().max(40) }) } }, async (req) => {
-    const user = await setUsername(ctx, requireUser(req), req.body.username);
+    const user = await chooseUsername(ctx, requireUser(req).id, req.body.username);
     return { user: await loadUserDto(ctx.db, user) };
   });
 

@@ -11,6 +11,7 @@ Give each creator one short name and use it everywhere:
   in front is ignored. Their Instagram or TikTok name works. Example: `https://ripwildcard.com/?c=maya.scents`.
 - **One spelling per creator.** `maya` and `maya.scents` count as two people.
 - Any page works: open it, copy its address, add `?c=name`. If the address already has a `?`, add `&c=name`.
+- Capitals in the pack's address are fine: `/packs/Daily-Wear?c=name` goes to `/packs/daily-wear?c=name`.
 - Test a new link before sending it: open it, and check the name is still at the end of the address.
 
 ## What it counts
@@ -24,6 +25,6 @@ Give each creator one short name and use it everywhere:
 Safari may also forget it after 7 days without a visit. So the numbers run a little low.
 
 **Privacy.** The name sits in the visitor's own browser and goes to our API only with a sign-up. No cookie, pixel or outside service.
-The privacy page lists what we collect and doesn't include it: `docs/trust-copy.md` asks the lawyer.
+Deleting the account clears the tag from the account and the browser used to delete it. Those sign-ups, deposits and pulls leave the creator totals.
 
 Code: `apps/web/src/lib/creator.ts`.

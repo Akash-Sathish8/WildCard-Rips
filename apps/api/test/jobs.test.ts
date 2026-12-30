@@ -424,7 +424,7 @@ describe('watchSoldOutWins', () => {
     const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
     expect(sent).toHaveLength(1);
     expect(sent[0]!.text).toContain('prod-kept');
-    expect(sent[0]!.text).toContain('Policy: source the won product from another site and ship it (no wallet credit or substitute).');
+    expect(sent[0]!.text).toContain('Source the exact item from another site. No substitutes.');
     await watchSoldOutWins(ctx);
     expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
   });
@@ -500,6 +500,7 @@ describe('watchSoldOutWins', () => {
     expect(shipAlerts).toHaveLength(1);
     expect(shipAlerts[0]!.text).toContain(shipment.id);
     expect(shipAlerts[0]!.text).toContain('ops ship:mark');
+    expect(shipAlerts[0]!.text).toMatch(/approval and tell the player first.*ship:cancel.*pull:buyout/);
 
     // No duplicate alert on subsequent ticks after shipment request.
     alerts.length = 0;

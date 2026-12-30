@@ -96,7 +96,7 @@ import {
 } from './profile';
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable } from './providers';
 import { rateLimitIp } from './network';
-import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_PER_NETWORK, QUARTER_HOUR_MS, RollingLimit, SIGNINS_PER_NETWORK, longestWait, refusedCrowdAlert, signInRefused, type OtherWay } from './signin-limits';
+import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_PER_NETWORK, QUARTER_HOUR_MS, RollingLimit, SIGNINS_PER_NETWORK, STARTS_PER_EMAIL, longestWait, refusedCrowdAlert, signInRefused, type OtherWay } from './signin-limits';
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
@@ -274,24 +274,32 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
   const refusedOn = refusedCrowdAlert(ctx.alerts);
   const perNetwork = (max: number, windowMs = QUARTER_HOUR_MS) => new RollingLimit(deps.emailAuthPerIp ?? max, windowMs);
-  /** Every limit is looked at first: a refused try uses up none of them, and hears the longest wait. */
-  const signInLimit = (limits: RollingLimit[], instead: OtherWay, forCode = false) => (req: FastifyRequest) => {
+  /**
+   * Every limit is looked at first: a refused try uses up none of them, and hears the longest wait.
+   * `perEmail` counts one email from one network.
+   */
+  const signInLimit = (limits: RollingLimit[], instead: OtherWay, { forCode = false, perEmail }: { forCode?: boolean; perEmail?: RollingLimit } = {}) => (req: FastifyRequest) => {
     const now = Date.now();
     const network = limitIp(req);
-    const wait = longestWait(limits, network, now);
-    if (wait > 0) {
-      const email = (req.body as { email?: string }).email;
-      refusedOn(network, email ? normalizeEmail(email) : null);
-      throw signInRefused('Too many sign-ins from this network.', wait, instead, forCode);
+    const typed = (req.body as { email?: string }).email;
+    const email = typed ? normalizeEmail(typed) : null;
+    const networkWait = longestWait(limits, network, now);
+    const emailWait = perEmail?.waitMs(`${network}|${email}`, now) ?? 0;
+    if (networkWait > 0) refusedOn(network, email);
+    if (networkWait > 0 || emailWait > 0) {
+      throw signInRefused(emailWait > 0 ? 'Too many tries.' : 'Too many sign-ins from this network.', Math.max(networkWait, emailWait), instead, forCode);
     }
     for (const limit of limits) limit.count(network, now);
+    perEmail?.count(`${network}|${email}`, now);
   };
   const emailLimits = [perNetwork(EMAILS_PER_NETWORK_MINUTE, 60_000), perNetwork(EMAILS_PER_NETWORK_DAY, 24 * 60 * 60_000)];
-  const startLimits = [perNetwork(SIGNINS_PER_NETWORK), ...emailLimits];
-  const startPerIp = signInLimit(startLimits, 'social');
-  const verifyPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK)], 'social', true);
+  // Password checks (argon2) for one email, from one network. Nothing is keyed on the email alone:
+  // anyone can type an email, so such a cap would let a stranger lock its owner out. A stranger's
+  // guesses are bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
+  const startPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK), ...emailLimits], 'social', { perEmail: new RollingLimit(STARTS_PER_EMAIL, QUARTER_HOUR_MS) });
+  const verifyPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK)], 'social', { forCode: true });
   const resetStartPerIp = signInLimit([perNetwork(OTHERS_PER_NETWORK), ...emailLimits], 'social');
-  const resetFinishPerIp = signInLimit([perNetwork(OTHERS_PER_NETWORK)], 'social', true);
+  const resetFinishPerIp = signInLimit([perNetwork(OTHERS_PER_NETWORK)], 'social', { forCode: true });
   const socialPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK)], 'email');
 
   /** Whether this request gets its code back in the response (AppDeps.exposeDevCodes). */
@@ -394,21 +402,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     {
       // `email` is an email address, or a demo account's login name (src/demo.ts).
       schema: { body: z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
-      // Password checks (argon2): 10 per address per IP per 15 minutes (@fastify/rate-limit), and
-      // `startPerIp` across addresses. Nothing here is keyed on the email alone: anyone can type
-      // an email, so such a cap would let a stranger lock its owner out. A stranger's guesses are
-      // bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
-      config: {
-        rateLimit: {
-          max: 10,
-          timeWindow: '15 minutes',
-          cache: LIMIT_KEYS,
-          hook: 'preHandler',
-          keyGenerator: (req: FastifyRequest) => `${limitIp(req)}|${normalizeEmail((req.body as { email: string }).email)}`,
-          errorResponseBuilder: (req: FastifyRequest, { ttl }: { ttl: number }) =>
-            signInRefused('Too many tries.', Math.max(ttl, longestWait(startLimits, limitIp(req), Date.now())), 'social'),
-        },
-      },
     },
     async (req, reply) => {
       startPerIp(req);

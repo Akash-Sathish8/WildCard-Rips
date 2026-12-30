@@ -1,5 +1,5 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { SignJWT, createRemoteJWKSet, customFetch, errors, importJWK, importPKCS8, jwtVerify, type JWK, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { createHash, createPublicKey, timingSafeEqual } from 'node:crypto';
+import { SignJWT, createRemoteJWKSet, customFetch, importPKCS8, jwtVerify, type JWK, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { DomainError } from '@rip/core';
 
 /** A Sign in with Apple / Google account, after its ID token has been checked. */
@@ -86,31 +86,20 @@ function sameHex(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** Apple's or Google's signing keys couldn't be read, so no token can be checked: the API answers 503 and tells ops. */
+/** Apple's or Google's signing keys can't be had, so no token can be checked. `why` is our own words, never theirs. */
 export class SigninUnavailable extends Error {
   readonly code = 'SIGNIN_UNAVAILABLE';
   constructor(
     readonly provider: 'Apple' | 'Google',
-    cause: unknown,
+    why: string,
   ) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    super(why);
   }
 }
 
-/** The key set was read and has no key for this token: the token's fault, and anyone can send one. */
-const isTokensFault = (err: unknown) =>
-  err instanceof errors.JWKSNoMatchingKey || err instanceof errors.JWKSMultipleMatchingKeys || err instanceof errors.JOSENotSupported;
-
-async function verify(provider: 'Apple' | 'Google', token: string, keys: JWTVerifyGetKey, issuer: string | string[], audience: string | string[]): Promise<JWTPayload> {
-  const getKey: JWTVerifyGetKey = async (header, jws) => {
-    try {
-      return await keys(header, jws);
-    } catch (err) {
-      throw isTokensFault(err) ? err : new SigninUnavailable(provider, err);
-    }
-  };
+async function verify(token: string, keys: JWTVerifyGetKey, issuer: string | string[], audience: string | string[]): Promise<JWTPayload> {
   try {
-    const { payload } = await jwtVerify(token, getKey, { issuer, audience, clockTolerance: 30 });
+    const { payload } = await jwtVerify(token, keys, { issuer, audience, clockTolerance: 30 });
     return payload;
   } catch (err) {
     if (err instanceof SigninUnavailable) throw err;
@@ -135,40 +124,46 @@ function checkNonce(p: JWTPayload, rawNonce: string): void {
 /** Addresses Apple runs: Sign in with Apple's say over these is current. */
 const APPLE_DOMAINS = new Set(['privaterelay.appleid.com', 'icloud.com', 'me.com', 'mac.com']);
 
-/** Whether this key could check a signature (Apple and Google both sign with RS256). */
-async function signs(key: JWK | null): Promise<boolean> {
-  if (!key || key.kty !== 'RSA' || (key.use ?? 'sig') !== 'sig' || (key.alg ?? 'RS256') !== 'RS256') return false;
-  return importJWK(key, 'RS256').then(
-    () => true,
-    () => false,
-  );
+/** The key as Apple and Google publish one to check RS256 signatures with, or null when it is anything less. */
+function signingKey(key: JWK | null): JWK | null {
+  const { kty, kid, n, e, use = 'sig', alg = 'RS256', key_ops = ['verify'] } = key ?? {};
+  if (kty !== 'RSA' || !kid || typeof kid !== 'string' || use !== 'sig' || alg !== 'RS256' || !Array.isArray(key_ops) || !key_ops.includes('verify')) return null;
+  try {
+    const { modulusLength = 0, publicExponent = 0n } = createPublicKey({ key: { kty, n, e }, format: 'jwk' }).asymmetricKeyDetails ?? {};
+    return modulusLength >= 2048 && publicExponent > 1n ? { kty, kid, n, e, use, alg } : null;
+  } catch {
+    return null;
+  }
 }
 
-/**
- * A provider's published keys. An answer with no key that can check a signature is an outage, not a
- * key set: it is refused before it is kept, or every sign-in would read as the player's fault until it aged out.
- */
-export function publishedKeys(url: string, doFetch: typeof fetch = fetch): JWTVerifyGetKey {
+/** A provider's published signing keys, checked before they are kept: an answer without good ones is an outage. */
+export function publishedKeys(provider: 'Apple' | 'Google', url: string, doFetch: typeof fetch = fetch): JWTVerifyGetKey {
+  const down = (why: string) => new SigninUnavailable(provider, why);
   return createRemoteJWKSet(new URL(url), {
     [customFetch]: async (href, init) => {
-      const res = await doFetch(href, init);
-      if (res.status !== 200) return res;
-      const set = (await res.clone().json()) as { keys?: unknown } | null;
-      const usable = Array.isArray(set?.keys) ? await Promise.all((set.keys as (JWK | null)[]).map(signs)) : [];
-      if (!usable.includes(true)) throw new Error('the answer has no usable signing key');
-      return res;
+      const res = await doFetch(href, init).catch(() => {
+        throw down('no answer');
+      });
+      if (res.status !== 200) throw down(`answered ${res.status}`);
+      const set = (await res.json().catch(() => {
+        throw down('an answer that could not be read');
+      })) as { keys?: unknown } | null;
+      const keys = (Array.isArray(set?.keys) ? (set.keys as (JWK | null)[]) : []).map(signingKey).filter((k) => k !== null);
+      if (keys.length === 0) throw down('no usable signing key');
+      if (new Set(keys.map((k) => k.kid)).size < keys.length) throw down('two signing keys with one id');
+      return Response.json({ keys });
     },
   });
 }
 
 /** Checks ID tokens against Apple's and Google's signing keys. */
 export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier {
-  const appleKeys = opts.appleKeys ?? publishedKeys('https://appleid.apple.com/auth/keys');
-  const googleKeys = opts.googleKeys ?? publishedKeys('https://www.googleapis.com/oauth2/v3/certs');
+  const appleKeys = opts.appleKeys ?? publishedKeys('Apple', 'https://appleid.apple.com/auth/keys');
+  const googleKeys = opts.googleKeys ?? publishedKeys('Google', 'https://www.googleapis.com/oauth2/v3/certs');
 
   return {
     async verifyApple(identityToken, rawNonce) {
-      const p = await verify('Apple', identityToken, appleKeys, APPLE_ISSUER, [...opts.appleAudiences]);
+      const p = await verify(identityToken, appleKeys, APPLE_ISSUER, [...opts.appleAudiences]);
       checkNonce(p, rawNonce);
       if (!p.sub) throw rejected();
       const aud = Array.isArray(p.aud) ? p.aud[0] : p.aud;
@@ -188,7 +183,7 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
     },
 
     async verifyAppleNotification(payload) {
-      const p = await verify('Apple', payload, appleKeys, APPLE_ISSUER, [...opts.appleAudiences]);
+      const p = await verify(payload, appleKeys, APPLE_ISSUER, [...opts.appleAudiences]);
       let event: unknown = p.events;
       // Apple sends `events` as a JSON string.
       if (typeof event === 'string') {
@@ -207,7 +202,7 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
 
     async verifyGoogle(idToken, rawNonce) {
       if (opts.googleAudiences.length === 0) throw new DomainError('INVALID_STATE', 'Google sign-in isn’t set up.');
-      const p = await verify('Google', idToken, googleKeys, GOOGLE_ISSUERS, [...opts.googleAudiences]);
+      const p = await verify(idToken, googleKeys, GOOGLE_ISSUERS, [...opts.googleAudiences]);
       checkNonce(p, rawNonce);
       if (!p.sub) throw rejected();
       const email = str(p.email)?.toLowerCase() ?? null;

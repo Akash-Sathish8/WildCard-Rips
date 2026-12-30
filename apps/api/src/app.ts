@@ -11,7 +11,6 @@ import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, rateLimitIp, type EmailSender, type GeoProvider } from './providers';
 import { recordLaneCompletion } from './jobs';
-import { sendAlertSafely } from './reminders';
 import { registerRoutes, type RouteHooks } from './routes';
 import { WhopError } from './whop';
 
@@ -215,10 +214,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const kind = `${code} ${provider} ${reason ?? ''}`;
     if (t - (signinToldAt.get(kind) ?? Number.NEGATIVE_INFINITY) < everyMs) return;
     signinToldAt.set(kind, t);
-    void sendAlertSafely(deps.ctx.alerts, { severity: 'warning', code, message, data: { provider, reason } }, () => undefined).then((sent) => {
-      // One that never went is told at the next failure instead of being counted as told.
-      if (!sent && signinToldAt.get(kind) === t) signinToldAt.delete(kind);
-    });
+    void (async () => deps.ctx.alerts.send({ severity: 'warning', code, message, data: { provider, reason } }))().catch(() => undefined);
   };
   app.setErrorHandler((err, req, reply) => {
     if (isDomainError(err)) return reply.status(err.httpStatus).send(errorBody(err.code, err.message, err.details));
@@ -254,7 +250,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       signinProblem({
         code: err.code,
         provider: err.provider,
-        message: `${err.provider}'s signing keys couldn't be read: ${err.message.slice(0, 200)}. Players can't sign in with ${err.provider} until they can.`,
+        message: `${err.provider}'s signing keys couldn't be read: ${err.message}. Players can't sign in with ${err.provider} until they can.`,
         everyMs: 15 * 60_000,
       });
       return reply.status(503).send(errorBody(err.code, `${err.provider} sign-in isn't answering. Try again in a minute, or use your email.`));

@@ -118,31 +118,3 @@ test('Sign in to verify, through Google: on to past pulls', async ({ page, conte
   await throughGoogle(page, context, createUser({ tag: 'g-verify' }));
   await expect(page).toHaveURL(/\/profile\/fairness$/);
 });
-
-test('an email typed before Google took the whole tab is still there after backing out, the password nowhere', async ({ page }) => {
-  // This server has no Google client: give the page one, and a Google that says the visitor backed out.
-  await page.route('**/src/features/auth/google.ts*', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, body: (await res.text()).replace(/"VITE_GOOGLE_CLIENT_ID":\s*""/, '"VITE_GOOGLE_CLIENT_ID":"e2e"') });
-  });
-  await page.route('https://accounts.google.com/**', async (route) => {
-    const q = new URL(route.request().url()).searchParams;
-    const back = `${q.get('redirect_uri')}#error=access_denied&state=${q.get('state')}`;
-    await route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(back)})</script>` });
-  });
-  await page.addInitScript(() => (window.open = () => null));
-  await tapRip(page);
-  await gate(page).getByRole('button', { name: 'Continue with email' }).click();
-  await gate(page).getByRole('textbox', { name: 'Email' }).fill('typed@example.com');
-  await gate(page).getByLabel('Password', { exact: true }).fill('a long password');
-  await gate(page).getByRole('button', { name: 'Other options' }).click();
-  await gate(page).getByRole('button', { name: 'Continue with Google' }).click();
-  await expect(page.getByRole('button', { name: 'Rip pack' })).toBeVisible();
-  await expect(gate(page)).toBeHidden();
-  const kept = await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }));
-  expect(kept).toContain('typed@example.com');
-  expect(kept).not.toContain('a long password');
-  await page.getByRole('button', { name: 'Rip pack' }).click();
-  await gate(page).getByRole('button', { name: 'Continue with email' }).click();
-  await expect(gate(page).getByRole('textbox', { name: 'Email' })).toHaveValue('typed@example.com');
-});

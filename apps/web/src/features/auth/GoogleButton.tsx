@@ -45,14 +45,11 @@ export function GoogleButton({
   disabled,
   onCredential,
   onError,
-  onLeave,
 }: {
   loading: boolean;
   disabled: boolean;
   onCredential: (idToken: string, rawNonce: string) => void;
   onError: (message: string) => void;
-  /** The whole tab is about to go to Google: keep what the page would lose. */
-  onLeave: () => void;
 }) {
   /** A popup is open (or the tab is on its way to Google). */
   const [waiting, setWaiting] = useState(false);
@@ -125,10 +122,7 @@ export function GoogleButton({
       if (store) savePending(store, r);
       setWaiting(true);
       googleAuthUrlFor(r, clientId, location.origin)
-        .then((url) => {
-          onLeave();
-          location.assign(url);
-        })
+        .then((url) => location.assign(url))
         .catch(() => {
           setWaiting(false);
           onError(GOOGLE_FAILED);

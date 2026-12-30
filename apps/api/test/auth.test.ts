@@ -24,7 +24,6 @@ const clock = { now: START };
 const alerts: Alert[] = [];
 let noticesFail = false;
 let codesFail = false;
-let alertsFail = false;
 const emailUnavailable = () => Object.assign(new Error('Resend is not answering'), { code: 'EMAIL_UNAVAILABLE' });
 const ctx: CoreContext = {
   db: handle.db,
@@ -32,7 +31,6 @@ const ctx: CoreContext = {
   seedKey: randomBytes(32),
   alerts: {
     send(a) {
-      if (alertsFail) throw new Error('Resend 500');
       alerts.push(a);
     },
   },
@@ -795,6 +793,7 @@ describe("Apple's or Google's signing keys can't be read", () => {
     it(`${provider}: the player hears it isn't them, ops hear once per 15 minutes, and the same token works after`, async () => {
       alerts.length = 0;
       const body = await ids[provider]({ sub: `${provider}-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: true });
+      const key = ids.keySet.keys[0]!;
       const failures = [
         () => Promise.reject(new TypeError('fetch failed')),
         () => Promise.resolve(new Response('down', { status: 503 })),
@@ -802,10 +801,9 @@ describe("Apple's or Google's signing keys can't be read", () => {
         () => Promise.resolve(Response.json({ nothing: true })),
         () => Promise.resolve(Response.json(null)),
         // Read fine, and nothing in it can check a signature.
-        () => Promise.resolve(Response.json({ keys: [] })),
-        () => Promise.resolve(Response.json({ keys: [{}] })),
-        () => Promise.resolve(Response.json({ keys: [null, { ...ids.keySet.keys[0]!, n: undefined }] })),
-        () => Promise.resolve(Response.json({ keys: [{ ...ids.keySet.keys[0]!, use: 'enc' }] })),
+        ...[[], [{}], [null], [{ ...key, n: '' }], [{ ...key, e: '' }], [{ ...key, use: 'enc' }], [{ ...key, key_ops: [] }], [{ ...key, kid: undefined }], [key, key]].map(
+          (keys) => () => Promise.resolve(Response.json({ keys })),
+        ),
       ];
       for (const fail of failures) {
         ids.answerKeysWith(fail);
@@ -814,9 +812,14 @@ describe("Apple's or Google's signing keys can't be read", () => {
         expect(res.json().error).toMatchObject({ code: 'SIGNIN_UNAVAILABLE', message: `${name} sign-in isn't answering. Try again in a minute, or use your email.` });
       }
       expect(told(name)).toHaveLength(1);
+      expect(told(name)[0]!.message).toContain('no answer');
       clock.now = new Date(START.getTime() + 15 * 60_000);
+      // What the parser says about this one quotes it.
+      ids.answerKeysWith(() => Promise.resolve(new Response('someone@example.com')));
       await post(`/auth/${provider}`, body);
       expect(told(name)).toHaveLength(2);
+      expect(told(name)[1]!.message).toContain('an answer that could not be read');
+      expect(JSON.stringify(alerts)).not.toContain('someone@');
 
       // None of those was kept: the first good answer counts at once, and that one is kept.
       ids.answerKeysWith(() => Promise.resolve(Response.json(ids.keySet)));
@@ -826,21 +829,6 @@ describe("Apple's or Google's signing keys can't be read", () => {
       expect(ids.timesAsked() - before).toBe(1);
     });
   }
-
-  it('an alert that could not be sent is tried again at the next failure', async () => {
-    alerts.length = 0;
-    clock.now = new Date(START.getTime() + 2 * 60 * 60_000);
-    ids.answerKeysWith(() => Promise.reject(new TypeError('fetch failed')));
-    const body = await ids.google({ sub: 'g-1', email: 'g@gmail.com', email_verified: true });
-    alertsFail = true;
-    try {
-      expect((await post('/auth/google', body)).statusCode).toBe(503);
-    } finally {
-      alertsFail = false;
-    }
-    await post('/auth/google', body);
-    await expect.poll(() => told('Google').length).toBe(1);
-  });
 
   it('a token signed with a key they never had is still just refused, and tells nobody', async () => {
     alerts.length = 0;

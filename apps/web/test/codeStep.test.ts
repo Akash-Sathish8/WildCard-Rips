@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearCodeStep, readCodeStep, readTypedEmail, saveCodeStep, saveTypedEmail } from '../src/features/auth/codeStep';
+import { clearCodeStep, readCodeStep, saveCodeStep } from '../src/features/auth/codeStep';
 
 const store = (): Storage => {
   const m = new Map<string, string>();
@@ -21,12 +21,4 @@ describe('the code step survives a reload', () => {
     s.setItem('rip.codeStep', '{nope');
     expect(readCodeStep(s)).toBeNull();
   });
-});
-
-it('an email kept while Google has the tab is apart from the code step', () => {
-  const s = store();
-  saveTypedEmail(s, 'a@b.co', 1_000);
-  expect(readCodeStep(s, 1_000)).toBeNull();
-  expect(readTypedEmail(s, 1_000)).toBe('a@b.co');
-  expect(readTypedEmail(s, 1_000 + 11 * 60_000)).toBeNull();
 });

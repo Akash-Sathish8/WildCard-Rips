@@ -15,13 +15,17 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
   /** Set to answer for Apple's and Google's key addresses, read (and kept) the way production does. */
   let answer: (() => Promise<Response>) | null = null;
   let asked = 0;
-  let published = local as JWTVerifyGetKey;
-  const keys: JWTVerifyGetKey = (header, jws) => (answer ? published : local)(header, jws);
+  const read = (provider: 'Apple' | 'Google') => publishedKeys(provider, 'https://keys.test/', () => (asked++, answer!()));
+  let published = { Apple: read('Apple'), Google: read('Google') };
+  const keysOf =
+    (provider: 'Apple' | 'Google'): JWTVerifyGetKey =>
+    (header, jws) =>
+      (answer ? published[provider] : local)(header, jws);
   const verifier: IdentityVerifier = jwtIdentityVerifier({
     appleAudiences: [APPLE_AUD, APPLE_WEB_AUD],
     googleAudiences: opts.google === false ? [] : [GOOGLE_AUD, GOOGLE_WEB_AUD],
-    appleKeys: keys,
-    googleKeys: keys,
+    appleKeys: keysOf('Apple'),
+    googleKeys: keysOf('Google'),
   });
 
   async function sign(claims: JWTPayload, { iss, aud, expiresIn = '10m' }: { iss: string; aud: string; expiresIn?: string | number }) {
@@ -39,7 +43,7 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
     keySet: { keys: [jwk] },
     /** Null: the local key set again. After null, the next answer starts with nothing kept. */
     answerKeysWith(next: typeof answer) {
-      if (!answer) published = publishedKeys('https://keys.test/', () => (asked++, answer!()));
+      if (!answer) published = { Apple: read('Apple'), Google: read('Google') };
       answer = next;
     },
     timesAsked: () => asked,

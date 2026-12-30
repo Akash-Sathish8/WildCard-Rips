@@ -213,7 +213,7 @@ const id = (k) => `g-centralcomputer-${k}`;
 const BLACK = '2b2d31';
 export default {
   [id('ep2-69808')]: nano(), [id('80ej')]: controllers['g-microcenter-703058'], [id('plxpm101')]: xpad(),
-  [id('qat-00007')]: xboxPad({ c: '34363d', dpad: '565a65', dish: '1d1e22', bumper: '43464f', back: '2d2f35' }),
+  'g-colamco-ep2-29929': xboxPad({ c: '34363d', dpad: '565a65', dish: '1d1e22', bumper: '43464f', back: '2d2f35' }),
   [id('ep2-29935')]: xboxPad({ c: 'dc1c1c', dpad: '3a3c43', dish: '15161a', bumper: '2d2f35', back: 'eef0f2', thumb: 'b01418', letters: Array(4).fill('ff4a44'), key: 'b81a1a' }),
   [id('ep2-29911')]: xboxPad({ c: 'e8318a', dpad: '3a3c43', dish: '15161a', bumper: '2d2f35', back: 'eef0f2', thumb: 'c42472', letters: Array(4).fill('ff6cb0'), key: 'c42472' }),
   [id('910-005790')]: g203(), [id('910-005851')]: g203({ c: '8f94cc', line: '4d4580', slot: '3a2460', tyre: '5a3f8c', key: '5a3f8c', side: '7d82bc', cable: 'eceaf4', tip: 'dcd8ec' }),

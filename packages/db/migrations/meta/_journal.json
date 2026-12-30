@@ -148,6 +148,13 @@
       "when": 1798665691707,
       "tag": "0020_bank_name_check",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798671465005,
+      "tag": "0022_payout_send",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,7 @@ import {
   date as pgDate,
   index,
   integer,
+  json as pgJson,
   jsonb,
   pgEnum,
   pgTable,
@@ -993,6 +994,19 @@ export const shipments = pgTable(
 /** returned: paid, then the payout bounced or failed and the money went back to the balance. */
 export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected', 'returned']);
 
+/**
+ * One request to move a withdrawal's money, kept exactly as sent (its Idempotency-Key and body), so
+ * a try whose answer was unclear is repeated and never replaced.
+ */
+export interface PayoutSend {
+  key: string;
+  body: Record<string, unknown>;
+  /** When it was sent (ISO). Null: made ready, not sent. */
+  sentAt: string | null;
+  /** When its quote runs out (ISO), as the provider said. Null: it has none, or didn't say. */
+  expiresAt: string | null;
+}
+
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
 export const withdrawals = pgTable(
   'withdrawals',
@@ -1004,7 +1018,10 @@ export const withdrawals = pgTable(
     amountCents: money('amount_cents').notNull(),
     status: withdrawalStatus('status').notNull().default('requested'),
     idempotencyKey: text('idempotency_key').notNull(),
-    /** The payout's reference: Whop's payout id (`po_…`), or a bank trace recorded by ops. */
+    /**
+     * The payout's reference: Whop's payout id (`wdrl_…`), or a bank trace recorded by ops. On a
+     * `requested` one: the payout Whop's webhook named, which the next try settles.
+     */
     reference: text('reference'),
     /**
      * Where it goes, fixed when requested: whop_bank (payout_address = the player's bank saved as our
@@ -1068,6 +1085,14 @@ export const withdrawals = pgTable(
      * Null: not checked (a page or app that can't show the question, and older rows).
      */
     payoutNameCheck: text('payout_name_check').$type<'ask' | 'confirmed' | 'unconfirmed' | 'answered'>(),
+    /**
+     * The payout, and whop_own's transfer to the sub-account, as last sent: written before each is
+     * sent, emptied once the provider's answer is certain. While payout_send is set it isn't known
+     * whether a payout was made: the next try sends the same one, and nothing is refunded.
+     * json, not jsonb, which reorders the keys: a repeat must be the same bytes.
+     */
+    payoutSend: pgJson('payout_send').$type<PayoutSend>(),
+    payoutTransferSend: pgJson('payout_transfer_send').$type<PayoutSend>(),
     decidedAt: ts('decided_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
   },

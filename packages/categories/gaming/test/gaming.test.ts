@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { categoryEnabled, categoryManifest } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
-import { createGamingPlugin, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
+import { createGamingPlugin, gamingSellable, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
 
 const item = { brand: 'Nintendo', product: 'Nintendo Switch 2 System', type: 'Console' as const, platform: 'Nintendo Switch 2', condition: 'new' as const, retailer: 'nintendo' as const, retailerSku: '123669', serial: 'g-1', valueCents: '49999' };
 const catalog = parseGamingCatalog(catalogJson);
@@ -36,6 +36,19 @@ describe('gaming', () => {
     expect(categoryManifest(plugin).rippable).toBe(false);
     expect(categoryEnabled(plugin, [], 'US-NY')).toBe(false);
     expect(categoryEnabled(plugin, [], null)).toBe(false);
+  });
+
+  it('stays unopenable when switched on, until a console supplier is confirmed', () => {
+    const on = [{ flag: 'category:gaming', region: '*', enabled: true }];
+    const supplier = { product: 'Nintendo Switch', store: 'gamestop', priceCents: 33999 };
+    for (const consoleSupplier of [undefined, null, { ...supplier, confirmed: false }, { ...supplier, confirmed: true }]) {
+      const plugin = createGamingPlugin({ consoleSupplier });
+      expect(categoryEnabled(plugin, on, 'US-NY')).toBe(true);
+      expect(categoryManifest(plugin).rippable).toBe(false);
+    }
+    expect(gamingSellable(undefined)).toBe(false);
+    expect(gamingSellable({ ...supplier, confirmed: false })).toBe(false);
+    expect(gamingSellable({ ...supplier, confirmed: true })).toBe(true);
   });
 
   it('names consoles next to their odds', () => {

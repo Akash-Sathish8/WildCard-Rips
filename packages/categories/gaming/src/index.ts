@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 
 /** Where a unit is bought new. Only these count as authorized. */
-export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'powera', 'stoneagegamer', 'glorious', '8bitdo', 'keychron', 'steelseries', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee'] as const;
+export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'powera', 'stoneagegamer', 'glorious', '8bitdo', 'keychron', 'steelseries', 'hori', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee'] as const;
 
 export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Accessory', 'Collectible', 'Merch', 'Tabletop'] as const;
 
@@ -24,7 +24,7 @@ export const gamingAttributesSchema = z
     platform: z.string().min(1).max(40).nullable(),
     condition: z.literal('new'),
     retailer: z.enum(GAMING_SOURCES),
-    retailerSku: z.string().min(1).max(60),
+    retailerSku: z.string().min(1).max(160),
     /** Unique per physical unit. */
     serial: z.string().min(1).max(140),
     /** Regular retail price at intake, integer cents as a string. */
@@ -34,9 +34,24 @@ export const gamingAttributesSchema = z
 
 export type GamingAttributes = z.infer<typeof gamingAttributesSchema>;
 
+/** Where the chase console is bought. Confirmed only once a store that allows resale and automated price checks, and ships to winners, has it New in stock. */
+export interface ConsoleSupplier {
+  product: string;
+  store: string;
+  priceCents: number;
+  confirmed: boolean;
+}
+
+/** No Gaming pack can be sold without a confirmed console supplier, whatever the category flag says. */
+export const gamingSellable = (supplier: ConsoleSupplier | null | undefined) => supplier?.confirmed === true;
+
+/** Even with a confirmed supplier, opening stays off until this changes in code. */
+const OPEN_WITH_SUPPLIER: boolean = false;
+
 export interface GamingPluginDeps {
   /** Retailer SKUs we won't take in (recalled, or a counterfeit wave reported for that listing). */
   blockedSkus?: readonly string[];
+  consoleSupplier?: ConsoleSupplier | null;
 }
 
 export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<GamingAttributes> {
@@ -47,7 +62,7 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
     itemSchema: gamingAttributesSchema,
     // Hidden until category:gaming is on for a player, and unopenable even then.
     defaultEnabled: false,
-    rippable: false,
+    rippable: OPEN_WITH_SUPPLIER && gamingSellable(deps.consoleSupplier),
 
     manifest: { noun: { one: 'prize', many: 'prizes' }, chaseNoun: { one: 'console', many: 'consoles' }, shelves: [], art: 'object' },
 
@@ -102,7 +117,7 @@ const productSchema = z.object({
   type: z.enum(GAMING_TYPES),
   platform: z.string().min(1).max(40).nullable(),
   retailer: z.enum(GAMING_SOURCES),
-  retailerSku: z.string().min(1).max(60),
+  retailerSku: z.string().min(1).max(160),
   /** Regular price, cents: the value shown and paid back. */
   valueCents: z.number().int().positive(),
   /** Modeled purchase price, cents, before tax and delivery. */
@@ -131,6 +146,8 @@ const catalogFileSchema = z.object({
   ),
   products: z.record(z.string(), productSchema),
   pools: z.record(z.string(), z.array(z.string())),
+  /** The chase console as a named input (tools/catalog/gaming-packs.ts); unconfirmed until a supplier is. */
+  console: z.object({ product: z.string(), store: z.string(), priceCents: z.number().int().positive(), confirmed: z.boolean() }).optional(),
 });
 
 const MARKS = /[™®©]/;

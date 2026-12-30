@@ -49,6 +49,8 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   powera: { name: 'PowerA', url: (path) => `https://www.powera.com/${pathOf(path)}` },
   glorious: { name: 'Glorious', url: (path) => `https://www.gloriousgaming.com/${pathOf(path)}` },
   keychron: { name: 'Keychron', url: (path) => `https://www.keychron.com/${pathOf(path)}` },
+  // HORI cancels orders whose billing and shipping addresses differ, so it can't ship to winners: checked by hand only.
+  hori: { name: 'HORI', url: (path) => `https://stores.horiusa.com/${pathOf(path)}` },
   steelseries: { name: 'SteelSeries', url: (path) => `https://steelseries.com/${pathOf(path)}` },
   ultrapro: { name: 'Ultra PRO', url: (sku) => `https://ultrapro.com/search?q=${q(sku)}` },
   // Miniature Market's own search form (its search answered only a maintenance page on 2026-12-30).

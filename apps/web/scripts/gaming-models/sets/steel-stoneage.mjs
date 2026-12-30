@@ -153,20 +153,20 @@ const recolour = (parts, map) => parts.map((q) => ({ ...q, c: map[q.c] ?? q.c })
 
 /* ---------- SteelSeries mice. ---------- */
 /** The Rival 3 Gen 2: a peaked nose, two ridges down its buttons, a thin line of light all round its foot. */
-function rival3(black) {
+function rival3(black, { colours, wire: led = true, lamp = '7a4fc8', foot = ['ff9ad0', 'ee6be6', 'b86cf5', '7a7cf5', '53a4f2', '4fd9e6'], ridges = true } = {}) {
   const G = { L: 1.206, w: [[-1, 0.29], [-0.5, 0.334], [0.1, 0.298], [0.6, 0.306], [1, 0.3]], n: [[-1, 2.4], [0, 2.7], [1, 3]], tail: 2.3, nose: 2.7 };
   const B = form({ ...G, t: [[-1, 0.2], [-0.4, 0.378], [0, 0.368], [0.55, 0.268], [1, 0.15]], foot: 0.04, end: [0.072, 0.085] }), F = form({ ...G, t: 0.085, n: 4.5, end: [0.045, 0.045] }).map(([z, a, f, t, n, m]) => [z * 0.985, a * 0.965, f, t, n, m]);
-  const [c, line, key, tyre, wire, sleeve, ridge] = black ? ['2b2d32', '08080a', '4d5058', '565a62', '2a2b30', '3a3d44', '3a3d44'] : ['f4f5f7', 'a3a8b0', '9a9fa8', '80858e', 'eef0f3', 'dfe2e7', 'ffffff'];
+  const [c, line, key, tyre, wire, sleeve, ridge] = colours ?? (black ? ['2b2d32', '08080a', '4d5058', '565a62', '2a2b30', '3a3d44', '3a3d44'] : ['f4f5f7', 'a3a8b0', '9a9fa8', '80858e', 'eef0f3', 'dfe2e7', 'ffffff']);
   return {
     parts: [
-      hull(B, c, { f: 'satin' }), ...['ff9ad0', 'ee6be6', 'b86cf5', '7a7cf5', '53a4f2', '4fd9e6'].map((q, i) => hull(range(4, (k) => sect(F, mix(F.at(-1)[0], F[0][0], (i + k / 3) / 6))).reverse(), q, { f: 'glow' })),
-      ...[-1, 1].map((s) => tube([[0.075, 0.53], [0.088, 0.4], [0.1, 0.26], [0.115, 0.1]].map(([x, z]) => [s * x, topAt(B, s * x, z) - 0.006, z]), [0.016, 0.008], ridge, { f: 'satin' })),
-      strip(B, { z: [0.3, 0.52], w: 0.05, up: 0.005, e: 4 }, '7a4fc8', { f: 'glow' }), wheel(0.2, 0.405, 0.108, 0.06, tyre, { j: 0 }),
+      hull(B, c, { f: 'satin' }), ...foot.map((q, i) => hull(range(4, (k) => sect(F, mix(F.at(-1)[0], F[0][0], (i + k / 3) / foot.length))).reverse(), q, { f: led ? 'glow' : 'satin' })),
+      ...(ridges ? [-1, 1] : []).map((s) => tube([[0.075, 0.53], [0.088, 0.4], [0.1, 0.26], [0.115, 0.1]].map(([x, z]) => [s * x, topAt(B, s * x, z) - 0.006, z]), [0.016, 0.008], ridge, { f: 'satin' })),
+      strip(B, { z: [0.3, 0.52], w: 0.05, up: 0.005, e: 4 }, lamp, { f: lamp === '08080a' ? 'matte' : 'glow' }), wheel(0.2, 0.405, 0.108, 0.06, tyre, { j: 0 }),
       strip(B, { z: [0.09, 0.3], w: 0.013, up: 0.003, e: 9 }, line, { f: 'gloss' }), strip(B, { z: [0.1, 0.205], w: 0.024, up: 0.014, e: 6 }, key, { f: 'gloss' }),
       over(B, 1, [[0, 0.076], [0.1, 0.09], [0.235, 0.1]], [[0.27, 0.12], [0.225, 0.3], [0.19, 0.45]], line, 0.0065, { m: 1 }),
       flank(B, 1, { z: [0.02, 0.2], y: [0.228, 0.205], h: 0.017, out: 0.011, e: 6 }, key, { f: 'satin', j: 1 }), flank(B, 1, { z: [-0.16, 0.012], y: [0.24, 0.229], h: 0.021, out: 0.011, e: 6 }, key, { f: 'satin', j: 2 }),
       // The braided cable's collar has three steps.
-      ...cord(wire, sleeve, { y: 0.11, z: 0.58 }), ...[0.63, 0.665, 0.7].map((z) => cyl([0.034, 0.034, 0.018, 0.005], sleeve, [0, 0.107, z], { r: FACE, f: 'rubber' })), ...skates(black ? 'd9dbe0' : 'ffffff', 0.36, -0.36),
+      ...(led ? [...cord(wire, sleeve, { y: 0.11, z: 0.58 }), ...[0.63, 0.665, 0.7].map((z) => cyl([0.034, 0.034, 0.018, 0.005], sleeve, [0, 0.107, z], { r: FACE, f: 'rubber' }))] : []), ...skates(black ? 'd9dbe0' : 'ffffff', 0.36, -0.36),
     ],
     joints: [roll(0.2, 0.405), press(1), press(1)], view: [-0.75, 0.62],
   };
@@ -200,8 +200,14 @@ function rival5() {
 }
 const lightsAt = (points, hues, t, o) => { const q = dense(points, 2), n = hues.length; return hues.map((c, i) => tube(q.slice(Math.floor((i * (q.length - 1)) / n), Math.floor(((i + 1) * (q.length - 1)) / n) + 1), [t, t], c, { f: 'glow', ...o })); };
 
+/** Aerox 5: a rubber rest for the thumb with a sharp brow over it, two long keys, a third below, and a silver key to flick. */
+const thumb = (B) => [
+  flank(B, 1, { z: [-0.24, 0.4], y: [0.155, 0.15], h: 0.1, out: 0.016, e: 6 }, '2f3137', { f: 'rubber' }), flank(B, 1, { z: [-0.3, 0.42], y: [0.268, 0.208], h: 0.012, out: 0.034, e: 7 }, '3a3d44', { f: 'satin' }),
+  flank(B, 1, { z: [0.035, 0.215], y: [0.242, 0.222], h: 0.02, out: 0.034, e: 5 }, '4a4d55', { f: 'gloss', j: 1 }), flank(B, 1, { z: [-0.16, 0.022], y: [0.254, 0.244], h: 0.021, out: 0.034, e: 5 }, '4a4d55', { f: 'gloss', j: 2 }),
+  flank(B, 1, { z: [0.235, 0.385], y: [0.176, 0.164], h: 0.036, out: 0.03, e: 8 }, 'c3c7ce', { f: 'metal' }),
+];
 /** White and open: the shell sinks under its back and under both buttons, and a net of ribs crosses the hollow at the shell's own height, so that one looks through real openings to the board and the light inside. */
-function aerox3() {
+function aerox3({ five = false } = {}) {
   const B = form({ L: 1.206, w: [[-1, 0.31], [-0.5, 0.337], [0.1, 0.292], [0.6, 0.297], [1, 0.26]], t: [[-1, 0.2], [-0.4, 0.378], [0, 0.366], [0.55, 0.268], [1, 0.16]], n: [[-1, 2.5], [0, 3], [1, 3.2]], foot: 0.035, tail: 2.25, nose: 4.6, end: [0.075, 0.09] });
   const F = form({ L: 1.17, w: [[-1, 0.29], [-0.5, 0.318], [0.1, 0.275], [0.6, 0.28], [1, 0.245]], t: 0.058, n: 4.5, tail: 2.25, nose: 4.6, end: [0.034, 0.034] }), c = 'f3f4f6', line = 'a3a8b0', dark = '34363c';
   // How far each opening reaches from the middle, by its place along the mouse: the back, then the two buttons.
@@ -245,7 +251,7 @@ function aerox3() {
       light(over(B, 1, [[0, 0.072], [0.12, 0.066], [0.21, 0.07], [0.262, 0.1]], [[0.24, 0.24], [0.19, 0.4], [0.14, 0.52]], line, 0.0065, { m: 1 })),
       light(strip(B, { z: [0.075, 0.56], w: 0.026, up: 0.004, e: 14 }, line, { f: 'satin' })), light(strip(B, { z: [0.2, 0.44], w: 0.05, up: 0.007, e: 5 }, '17181b', { f: 'matte' })), wheel(0.235, 0.315, 0.112, 0.062, '4a4d54', { j: 0 }),
       light(strip(B, { z: [0.075, 0.18], w: 0.024, up: 0.014, e: 6 }, dark, { f: 'gloss' })),
-      light(flank(B, 1, { z: [0.045, 0.2], y: [0.232, 0.204], h: 0.018, out: 0.012, e: 3 }, dark, { f: 'satin', j: 1 })), light(flank(B, 1, { z: [-0.14, 0.04], y: [0.245, 0.233], h: 0.022, out: 0.012, e: 4 }, dark, { f: 'satin', j: 2 })),
+      ...(five ? thumb(B) : [light(flank(B, 1, { z: [0.045, 0.2], y: [0.232, 0.204], h: 0.018, out: 0.012, e: 3 }, dark, { f: 'satin', j: 1 })), light(flank(B, 1, { z: [-0.14, 0.04], y: [0.245, 0.233], h: 0.022, out: 0.012, e: 4 }, dark, { f: 'satin', j: 2 }))]),
       // A flat plug at the nose, then the steps of its collar.
       box([0.12, 0.06, 0.13, 0.024], dark, [0, 0.108, 0.63], { f: 'rubber' }), ...[0.71, 0.745, 0.78].map((z) => cut(range(20, (i) => [0.034 * cos((i * PI) / 10), 0.034 * sin((i * PI) / 10)]), 0.018, '4a4d55', [0, 0.1, z], { e: 0.005, f: 'rubber' })), ...cord('3a3d44', dark, { y: 0.105, z: 0.66 }), ...skates('ffffff', 0.4, -0.4),
     ],
@@ -537,3 +543,4 @@ export default {
     ['sag0031664-zz-1a', ranger()], ['sag034642-ub-2', boyStand()], ['sag035017', slotCover()], ['sag035029', portCover()], ['sagatri26usb-zz-1f', trooper()], ['sagrfrmorpvs-mm-4g', morphStand()], ['sagrfrswitch-ccc-1b', switchStand()], ['sagrfrtvstd-hb-k6', tinkStand()],
   ]),
 };
+export { aerox3, novaWhite, recolour, rival3, rolled };

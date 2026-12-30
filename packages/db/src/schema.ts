@@ -1143,6 +1143,22 @@ export const featureFlagUsers = pgTable(
 );
 
 /**
+ * A player's want list (core accounts/wants.ts): products they marked to find again. `product_key`
+ * names the product, not a stock unit or a price. A bookmark only: nothing about odds reads it.
+ */
+export const wantedProducts = pgTable(
+  'wanted_products',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    productKey: text('product_key').notNull(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.productKey] })],
+);
+
+/**
  * When ops were last emailed about something that lasts (a late payout): kept here, not in memory,
  * so a deploy or restart doesn't email it again, and every container sees the same (apps/api/src/reminders.ts).
  */

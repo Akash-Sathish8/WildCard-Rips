@@ -11,37 +11,16 @@ import { groupOdds, productKey } from './pool';
 import { BottleThumb } from './shared';
 import { ItemStage } from '../../art/ItemStage';
 import { stillOf } from '../../art/items3d';
+import { BookmarkIcon } from '../../design/icons';
+import { useWants } from './wants';
 
-type Filter = 'All' | 'Near price' | 'Saved';
-const SAVED_KEY = 'wildcard.savedProducts.v1';
-
-function readSaved(): Set<string> {
-  try {
-    const keys: unknown = JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]');
-    if (Array.isArray(keys)) return new Set(keys.filter((k): k is string => typeof k === 'string'));
-  } catch {
-    // Storage may be unavailable. Browsing still works.
-  }
-  return new Set();
-}
-
+const FILTERS = ['All', 'Near price', 'Want list'] as const;
+type Filter = (typeof FILTERS)[number];
 export function PackExplorer({ detail }: { detail: PackDetail }) {
   const [filter, setFilter] = useState<Filter>('All');
   const [search, setSearch] = useState('');
-  const [saved, setSaved] = useState(readSaved);
-  const [temporary, setTemporary] = useState(false);
+  const wants = useWants();
   const [open, setOpen] = useState<string | null>(null);
-  const toggle = (key: string) => {
-    const next = new Set(saved);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    setSaved(next);
-    try {
-      localStorage.setItem(SAVED_KEY, JSON.stringify([...next]));
-    } catch {
-      setTemporary(true);
-    }
-  };
   // Kept with this history entry, so Back to the page finds the list as it was left (desktop-13).
   const { key: entry } = useLocation();
   const [showAll, setShowAllState] = useState(() => {
@@ -81,9 +60,10 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
   const matching = groups.filter(({ row }) => {
     const value = cents(row.item.fmvCents);
     if (filter === 'Near price' && (value < low || value > high)) return false;
-    if (filter === 'Saved' && !saved.has(productKey(row))) return false;
+    if (filter === 'Want list' && !wants.has(productKey(row))) return false;
     return [row.item.title, row.item.subtitle, ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(search.trim().toLowerCase());
   });
+  const wanted = new Set(groups.map(({ row }) => productKey(row)).filter(wants.has)).size;
   const rows = showAll ? matching : matching.slice(0, POOL_PREVIEW);
   const total = Number(detail.totalWeight);
   const chance = (weight: number) => percentFromPpm(weight > 0 && total > 0 ? Math.max(1, Math.floor(weight * 1e6 / total)) : 0);
@@ -93,15 +73,15 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
       <input type="search" className="pk-search" placeholder="Search products and brands" aria-label="Search products and brands"
         value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="pk-filters" role="group" aria-label="Browse products">
-        {(['All', 'Near price', 'Saved'] as const).map((name) => (
-          <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>
+        {FILTERS.map((name) => (
+          <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}{name === 'Want list' && wanted > 0 ? ` (${wanted})` : ''}</button>
         ))}
       </div>
       <div className="pk-match t-footnote" role="status">
         {filter === 'Near price' && `${formatMoneyCompact(low)}–${formatMoneyCompact(high)} · `}
         {matching.length > 0
           ? `${matching.length} ${matching.length === 1 ? 'product' : 'products'} · ${chance(matching.reduce((sum, g) => sum + g.weight, 0))} of all pulls`
-          : filter === 'Saved' && !search ? 'Open an item and save it here to revisit it.' : 'No matching products in this pack.'}
+          : filter === 'Want list' && !search ? 'Open an item to add it to your want list.' : 'No matching products in this pack.'}
       </div>
       {rows.length > 0 && (
         <ul className="card pk-pool-list">
@@ -112,7 +92,7 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
             return (
               <li key={id}>
                 <button type="button" className="pk-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : id)}>
-                  <OddsRowView row={row} count={count} chance={chance(weight)} />
+                  <OddsRowView row={row} count={count} chance={chance(weight)} want={wants.has(key)} />
                 </button>
                 {expanded && (
                   <div className="pk-product">
@@ -121,8 +101,8 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
                       <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
                     ))}</dl>
                     <span className="t-footnote">Exact odds · {weight.toLocaleString('en-US')} in {total.toLocaleString('en-US')}</span>
-                    <SecondaryButton compact onClick={() => toggle(key)}>{saved.has(key) ? 'Remove from saved' : 'Save item'}</SecondaryButton>
-                    <span className="t-footnote">{temporary ? 'Saved for this visit only.' : 'Saves stay in this browser and never affect the odds.'}</span>
+                    <SecondaryButton compact disabled={!wants.ready} onClick={() => wants.toggle(key)}>{wants.has(key) ? 'Remove from want list' : 'Add to want list'}</SecondaryButton>
+                    <span className="t-footnote" role={wants.problem ? 'alert' : undefined}>{wants.problem ?? WANT_NOTE[wants.kept]}</span>
                   </div>
                 )}
                 {i < rows.length - 1 && <div className="pk-pool-rule"><Hairline /></div>}
@@ -140,12 +120,18 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
   );
 }
 
+const WANT_NOTE = {
+  account: 'Never affects the odds.',
+  browser: 'Kept in this browser. Never affects the odds.',
+  visit: 'Kept for this visit only.',
+};
+
 /** Rows of the pool shown before "Show all", and how many more have their photos fetched ahead (its first screen). */
 const POOL_PREVIEW = 6;
 const POOL_AHEAD = 12;
 
 /** OddsRowView: the bottle, its house and name, the details (and how many), and its value. */
-function OddsRowView({ row, count, chance }: { row: OddsRow; count: number; chance: string }) {
+function OddsRowView({ row, count, chance, want }: { row: OddsRow; count: number; chance: string; want: boolean }) {
   const d = row.item.display;
   const title = itemLabel(row.item);
   const sub = keepUnits([d.detail ?? row.item.subtitle, d.highlight, count > 1 ? `${count} in pool` : null].filter(Boolean).join(' · '));
@@ -157,6 +143,7 @@ function OddsRowView({ row, count, chance }: { row: OddsRow; count: number; chan
           <span className="pk-row-title">{title}</span>
           <span className="pk-row-sub">
             <span className="pk-dot" style={{ background: rarityColor(row.rarity) }} aria-hidden="true" />
+            {want && <><BookmarkIcon className="pk-want" size={12} /><span className="visually-hidden">On your want list. </span></>}
             {sub}
           </span>
         </div>

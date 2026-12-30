@@ -77,6 +77,16 @@ export function oneIn(ppm: number): string {
   return `1 in ${n.toLocaleString('en-US')}`;
 }
 
+/** The N of "1 in N", short enough for a small label: "1 in 48", "1 in 1,204", "1 in 29K", "1 in 2.9M". */
+export function oneInShort(n: number): string {
+  const short = (v: number, unit: string) => `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)}${unit}`;
+  // 999,500 and up would round to "1000K".
+  if (n >= 999_500_000) return `1 in ${short(n / 1e9, 'B')}`;
+  if (n >= 999_500) return `1 in ${short(n / 1e6, 'M')}`;
+  if (n >= 10_000) return `1 in ${Math.round(n / 1000)}K`;
+  return `1 in ${n.toLocaleString('en-US')}`;
+}
+
 /** "Pay" says what the card is charged: tax is added on top, so the total once known, else "+ tax" (Whop's checkout adds it). */
 export function payLabel(amount: Cents, tax: Cents | null): string {
   return tax === null ? `Pay ${formatMoney(amount)} + tax` : `Pay ${formatMoney((amount + tax) as Cents)}`;

@@ -41,8 +41,10 @@ import { HowItWorksSheet, preloadHowItWorks } from '../onboarding/HowItWorksShee
 import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
 import { lazyRetry } from '../../app/recovery';
-import { ChevronLeft, ChevronRight } from '../../design/icons';
-import { cents, formatMoney } from '../../lib/money';
+import { BookmarkIcon, ChevronLeft, ChevronRight } from '../../design/icons';
+import { cents, formatMoney, oneInShort } from '../../lib/money';
+import { productKey } from './pool';
+import { useWants } from './wants';
 import { BottleThumb, ErrorState, NoPacks, loadMessage, rememberPackFocus, rememberedPackFocus } from './shared';
 import { packColors, tierClass } from './theme';
 import { loadImage, useReducedMotion } from '../../art/images';
@@ -902,20 +904,28 @@ function PageDots({ count, index }: { count: number; index: number }) {
   );
 }
 
-/** The pack's three most valuable bottles. */
+/** The pack's three most valuable bottles, each with its chance, and how much of the player's want list is in here. */
 function TopPulls({ pack }: { pack: PackSummary }) {
+  const wants = useWants();
+  const wanted = wants.packs[pack.id] ?? 0;
   return (
     <section className="pk-top">
-      <h2 className="eyebrow">Top pulls</h2>
+      <div className="pk-top-head">
+        <h2 className="eyebrow">Top pulls</h2>
+        {wanted > 0 && <span className="pk-top-wants"><BookmarkIcon size={12} />{wanted} on your want list</span>}
+      </div>
       <ul>
         {pack.topItems.slice(0, 3).map((item) => {
           const value = cents(item.fmvCents);
+          // Missing from an API older than this page.
+          const n = item.oneIn ?? null;
+          const want = wants.has(productKey({ item }));
           return (
-            <li key={item.id} aria-label={`${item.title}, ${formatMoney(value)}`}>
+            <li key={item.id} aria-label={[item.title, formatMoney(value), n && `1 in ${n.toLocaleString('en-US')}`, want && 'on your want list'].filter(Boolean).join(', ')}>
               <BottleThumb item={item} />
               <span className="pk-top-text" aria-hidden="true">
-                <span className="pk-top-name">{item.display.name}</span>
-                <span className="pk-top-value">{formatMoney(value)}</span>
+                <span className="pk-top-name">{want && <BookmarkIcon className="pk-want" size={12} />}{item.display.name}</span>
+                <span className="pk-top-value">{formatMoney(value)}{n !== null && <small>{oneInShort(n)}</small>}</span>
               </span>
             </li>
           );

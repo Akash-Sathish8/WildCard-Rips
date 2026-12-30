@@ -56,6 +56,13 @@ export const ClockIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** bookmark.fill: on the want list */
+export const BookmarkIcon = (p: IconProps) => (
+  <Svg {...p} fill="currentColor">
+    <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4.5L6 20V5a1 1 0 0 1 1-1Z" />
+  </Svg>
+);
+
 /** wifi.exclamationmark */
 export const OfflineIcon = (p: IconProps) => (
   <Svg {...p}>

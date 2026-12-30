@@ -3,7 +3,8 @@ import { percentFromPpm } from '../../lib/money';
 import { RARITIES } from '../../lib/rarity';
 
 // Independent of price and stock unit, so a reprice or a second pack can find the same item.
-export const productKey = ({ item }: OddsRow) => JSON.stringify([item.categoryId, item.title, item.subtitle, item.badges]);
+// Want lists are kept by it, and the API builds the same string (core views.ts productKeyOf): change one, change both.
+export const productKey = ({ item }: { item: Pick<ItemCard, 'categoryId' | 'title' | 'subtitle' | 'badges'> }) => JSON.stringify([item.categoryId, item.title, item.subtitle, item.badges]);
 
 /** The odds with the same product at the same value as one row. */
 export function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number; weight: number }[] {

@@ -19,6 +19,7 @@ import { formatUsd, reopenDeposit, writeAudit, type Actor, type Alert, type Cent
 import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts } from './deposit-credit';
 import type { DeliverableAlertSink } from './providers';
 import { forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { recordedReason } from './provider-said';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -261,8 +262,8 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
         message: p.refunded && dep.failureReason === REFUNDED_BEFORE_CREDIT && dep.providerRef === p.paymentId
           ? `A player paid ${formatUsd(dep.amountCents)} ${minutes} minutes ago for a deposit that was closed as refunded, but ${payments.name} shows only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment refunded: the rest is theirs and is not credited. Run \`ops deposit:credit ${p.paymentId}\` to credit what is left, or refund the rest in the ${payments.name} dashboard.`
           : p.refunded
-            ? `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment has been refunded. Refund the rest of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`
-            : `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
+            ? `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${recordedReason(dep.failureReason)})` : ''}, and only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment has been refunded. Refund the rest of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`
+            : `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${recordedReason(dep.failureReason)})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
         data,
       },
       (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send closed-deposit alert'),
@@ -311,12 +312,12 @@ export async function creditPaymentByHand(
       .from(schema.depositRefunds)
       .where(and(eq(schema.depositRefunds.provider, payments.name), eq(schema.depositRefunds.paymentRef, paymentId)))
       .limit(1);
-    if (ours) throw new Error(`We already refunded ${paymentId} (deposit ${dep.id} was closed${dep.failureReason ? `: ${dep.failureReason}` : ''}): not credited`);
+    if (ours) throw new Error(`We already refunded ${paymentId} (deposit ${dep.id} was closed${dep.failureReason ? `: ${recordedReason(dep.failureReason)}` : ''}): not credited`);
     await reopenDeposit(ctx, actor, dep.id, paymentId, `ops deposit:credit ${paymentId}`);
   }
   const settled = await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
   if (settled?.status !== 'succeeded' || settled.providerRef !== paymentId) {
-    throw new Error(`Not credited: deposit ${dep.id} is ${settled?.status ?? 'missing'}${settled?.failureReason ? ` (${settled.failureReason})` : ''}. See the alert emails.`);
+    throw new Error(`Not credited: deposit ${dep.id} is ${settled?.status ?? 'missing'}${settled?.failureReason ? ` (${recordedReason(settled.failureReason)})` : ''}. See the alert emails.`);
   }
   await writeAudit(ctx.db, { actor, action: 'deposit.credited_by_hand', entityType: 'deposit', entityId: dep.id, after: { paymentId } });
   return { outcome: 'credited', ...done, refundedCents: before.kind === 'partial' ? before.refundedCents : 0n };

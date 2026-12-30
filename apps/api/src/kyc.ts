@@ -17,8 +17,8 @@ import { schema } from '@rip/db';
 import { setKycStatus, type AlertSink, type ClientKind, type CoreContext } from '@rip/core';
 import type { KycProviderName } from './env';
 import type { EmailSender } from './providers';
+import { statusSaid } from './provider-said';
 import { reminderDue } from './reminders';
-import { shellWord } from './shell';
 import { WhopError, whopClient, type WhopConfig } from './whop';
 
 export type { KycProviderName } from './env';
@@ -88,8 +88,8 @@ export function manualKyc(opts: { alerts: AlertSink; now?: () => number }): KycP
         await opts.alerts.send({
           severity: 'warning',
           code: 'KYC_REVIEW_REQUESTED',
-          message: `ID check requested by ${info.email}. Ask for a photo ID, compare it with \`ops user:identity ${shellWord(info.email)}\`, then \`ops user:kyc ${shellWord(info.email)} verified\` (or rejected).`,
-          data: { userId: info.userId, email: info.email },
+          message: `ID check requested by player ${info.userId}. Ask for a photo ID, compare it with \`ops user:identity ${info.userId}\` (their email is there too), then \`ops user:kyc ${info.userId} verified\` (or rejected).`,
+          data: { userId: info.userId },
         });
       }
       return { status: 'pending', url: null };
@@ -103,8 +103,7 @@ export function manualKyc(opts: { alerts: AlertSink; now?: () => number }): KycP
 
 /** Where a player's Whop sub-account and check are recorded (the users row). */
 export interface WhopKycStore {
-  /** `email`: who the player is, for ops' alerts. */
-  get(userId: string): Promise<{ accountId: string | null; reference: string | null; email?: string | null }>;
+  get(userId: string): Promise<{ accountId: string | null; reference: string | null }>;
   setAccount(userId: string, accountId: string): Promise<void>;
   setReference(userId: string, reference: string): Promise<void>;
   userForReference(reference: string): Promise<string | null>;
@@ -116,8 +115,8 @@ export function dbWhopKycStore(ctx: CoreContext): WhopKycStore {
   const u = schema.users;
   return {
     async get(userId) {
-      const [r] = await ctx.db.select({ accountId: u.whopAccountId, reference: u.kycReference, email: u.email }).from(u).where(eq(u.id, userId));
-      return { accountId: r?.accountId ?? null, reference: r?.reference ?? null, email: r?.email ?? null };
+      const [r] = await ctx.db.select({ accountId: u.whopAccountId, reference: u.kycReference }).from(u).where(eq(u.id, userId));
+      return { accountId: r?.accountId ?? null, reference: r?.reference ?? null };
     },
     async setAccount(userId, accountId) {
       await ctx.db.update(u).set({ whopAccountId: accountId }).where(eq(u.id, userId));
@@ -174,21 +173,20 @@ export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: Al
     if (v.status !== 'action_required' && v.status !== 'rejected') return;
     const rejected = v.status === 'rejected';
     if (!(await store.remind(`${rejected ? 'kyc_rejected' : 'kyc_action_required'}:${v.id}`, rejected ? REJECTED_EVERY_MS : ACTION_REQUIRED_EVERY_MS))) return;
-    const who = (await store.get(userId)).email ?? userId;
-    const wanted = (v.requested_information ?? []).map((r) => r.requirement).filter((r): r is string => !!r);
+    const wanted = (v.requested_information ?? []).map((r) => r.requirement).filter((r) => !!r).map(statusSaid);
     await opts.alerts.send(
       rejected
         ? {
             severity: 'warning',
             code: 'KYC_REJECTED',
-            message: `Whop rejected ${who}'s ID check (verification ${v.id}). They can't withdraw; the app tells them to contact support. See it in the Whop dashboard.`,
-            data: { userId, email: who, verificationId: v.id },
+            message: `Whop rejected the ID check of player ${userId} (verification ${v.id}). They can't withdraw; the app tells them to contact support. See it in the Whop dashboard.`,
+            data: { userId, verificationId: v.id },
           }
         : {
             severity: 'warning',
             code: 'KYC_ACTION_REQUIRED',
-            message: `Whop needs more from ${who} to finish their ID check (verification ${v.id})${wanted.length ? `: ${wanted.join(', ')}` : ''}. ${v.session_url ? "The app sends them to Whop's page for it." : 'Whop gave no page for it: see it in the Whop dashboard.'}`,
-            data: { userId, email: who, verificationId: v.id, requested: wanted, hasPage: !!v.session_url },
+            message: `Whop needs more from player ${userId} to finish their ID check (verification ${v.id})${wanted.length ? `: ${wanted.join(', ')}` : ''}. ${v.session_url ? "The app sends them to Whop's page for it." : 'Whop gave no page for it: see it in the Whop dashboard.'}`,
+            data: { userId, verificationId: v.id, requested: wanted, hasPage: !!v.session_url },
           },
     );
   }

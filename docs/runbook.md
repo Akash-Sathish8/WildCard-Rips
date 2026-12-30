@@ -541,7 +541,8 @@ items in the audit log before making any further changes. A dry run will count u
 
 ### 5.3 Sign-in
 - **Codes not arriving** (`EMAIL_UNAVAILABLE`, players see "We couldn't send the email just now"): almost
-  always Resend's limit (10 a second) or an outage: dashboard → Emails, and status.resend.com. Meanwhile, Apple and Google
+  always Resend's limit (10 a second) or an outage: dashboard → Emails, and status.resend.com. The alert has Resend's status
+  and code (401 or 403: the API key or the sending domain). Meanwhile, Apple and Google
   sign-in still work: tell players to use them. The alert itself goes through Resend, so in an outage
   you may not get it: see 5.7.
 - `SIGNIN_UNAVAILABLE`: we couldn't read Apple's or Google's signing keys. Keys read in the last 10 minutes still
@@ -554,7 +555,7 @@ items in the audit log before making any further changes. A dry run will count u
 - `APPLE_TOKEN_NOT_SAVED`: the same, but Apple took the code and our database didn't save the token: 3.4.
 - `WEB_SIGNIN_NOT_KEPT`: a browser dropped the session. If more follow from one browser, sign in on it and
   look at the cookie. In Instagram or TikTok: "Open in Safari".
-- `AUTH_CODE_GUESSING`: repeated wrong codes on one email. Look for a pattern; block an IP with a WAF rule (3.5).
+- `AUTH_CODE_GUESSING`: repeated wrong codes on one email (its account's id, or the email cut short when it has no account). Look for a pattern; block an IP with a WAF rule (3.5).
 - `SIGNIN_NETWORK_LIMITED`: sign-ins were refused for many different emails on one network (its address is in the
   alert). Usually a real crowd on shared wifi or a phone carrier: they are told when to try again; Apple, Google
   and mobile data are worth trying meanwhile. Don't block a network on this alert alone. Look
@@ -565,6 +566,8 @@ items in the audit log before making any further changes. A dry run will count u
   it off for the site.
 
 ### 5.4 ID checks
+Alerts name a player by id, never by email. Every `ops user:` command takes that id, whole; `ops user:identity <id>` shows their email.
+If a command says a username is also the start of another player's id, give the whole id, or `@name` for the username.
 - `KYC_REJECTED`: Whop rejected the player's ID check, so they can't withdraw. A rejection is final at Whop
   (the app tells them to contact support). Look at it in Whop's dashboard (the `idpf_` id is in the alert)
   and answer the player; their balance stays theirs.
@@ -573,7 +576,7 @@ items in the audit log before making any further changes. A dry run will count u
 - `ops user:kyc <email> verified` overrides Whop. Only after you've seen the ID yourself (`ops user:identity <email>`), never by email.
 
 ### 5.5 Reported players, crashes
-- `USER_REPORTED`: `ops reports`, then `ops user:rename`, `ops user:clear-username` or `ops user:block`.
+- `USER_REPORTED`: the alert has the report's id and its note's length; `ops reports` shows the note. Then `ops user:rename`, `ops user:clear-username` or `ops user:block`.
 - `WEB_CRASH`: one screen crashed in a browser. If many come in, it's a web bug: roll back the web (3.3).
 - `WEB_BLOCKED` is emailed only when a pay sheet was open or the host is a payment one (Whop, Apple, Google).
   On a host we don't use it's usually a browser extension: ignore it.
@@ -629,7 +632,11 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 ### 5.8 Every other alert
 
 - `WHOP_REFUSED`, `WHOP_ERROR`, `WHOP_NO_ANSWER`: Whop refused a call, failed, or didn't answer. One email
-  per kind every 6 hours, naming the call. A 401 or 403 is critical: the key or the account (5.6). Otherwise
+  per kind every 6 hours, naming the call, the status, Whop's code and type, and the fields or permission it names.
+  A code or a message is there only when it is one we list (`apps/api/src/provider-said.ts`), since it can repeat a
+  player's details; otherwise the alert says "a code we don't list" and how many characters aren't shown. Two emails that
+  read the same are two different answers. To read all of it, find the payment, payout or transfer in Whop's dashboard
+  by the alert's time, call and ids. One that keeps coming up and names nobody can be added to the list. A 401 or 403 is critical: the key or the account (5.6). Otherwise
   read the call it names; a deposit or a payout it stopped has its own alert in section 4.
 - `JOBS_FAILING` (critical): one step of the 5-minute jobs has failed 3 times in a row. The message names the step.
   Deposit or payout steps: section 4. Ledger: 4.8. Pricing: 5.1. Look in `pnpm exec wrangler tail` for "job tick step failed".

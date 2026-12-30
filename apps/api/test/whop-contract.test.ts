@@ -97,7 +97,7 @@ function makeContractFake() {
         const cents = Math.round(Number(body.amount) * 100);
         const acct = String(body.account_id);
         if ((balances.get(acct) ?? 0) < cents) {
-          return json({ error: { type: 'invalid_request', message: 'Insufficient balance' } }, 400);
+          return json({ error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: 'The amount is over your available balance' } }, 400);
         }
         balances.set(acct, (balances.get(acct) ?? 0) - cents);
         const row = { id, status: 'requested', amount: body.amount, metadata: body.metadata ?? {}, notes: body.notes ?? null };

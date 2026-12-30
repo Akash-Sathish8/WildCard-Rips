@@ -55,7 +55,8 @@ const key = () => `k-${randomUUID()}`;
 
 const OURS = 'biz_ours';
 /** A real payout quote token is this long (634 characters, 2026-12-11). */
-const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
+const quoteToken = () => `qt_${randomBytes(8).toString('hex')}${'k'.repeat(615)}`;
+const quotes = new Set<string>();
 /** As Whop lists them on a sub-account, 2026-12-15 (trimmed to the ones that matter, same fields). */
 const SUB_METHODS = [
   { id: 'podst_std', name: 'Bank Transfer - Standard', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (_a: number) => 2.5 },
@@ -100,6 +101,8 @@ const whop = {
   returnsProcessing: false,
   /** The next payout from a sub-account is refused for good (400). */
   refusePayout: false,
+  /** How Whop's refusal of the payout is written; null: as its docs say. */
+  refusalBody: null as unknown,
   /** The next POST /payouts never answers (a timeout after Whop took it). */
   payoutHangsUp: false,
   /** The next POST /transfers creates the transfer, then the answer is lost. */
@@ -223,8 +226,8 @@ const answerWhop = (async (url: string, init: RequestInit) => {
     if (body.type !== 'balance' || body.currency !== 'usd' || typeof body.idempotence_key !== 'string') return err(400, 'bad_request', 'Invalid transfer');
     const existing = [...whop.transfers.values()].find((t) => t.idem === body.idempotence_key);
     if (existing) return json(existing);
-    // Whop documents no error code for a balance short of a transfer or payout (a 400, "for example
-    // insufficient balance"), so this fake sends none: only the words say why.
+    // Whop documents no error code for a balance short of a transfer (a 400), so this fake sends
+    // none: only the words say why. A payout has one (below).
     if (whop.refuseTransfersOut && body.destination_id !== OURS) return err(400, 'invalid_request', 'Insufficient balance');
     if (whop.spendBeforeTransfer && body.origin_id === OURS) {
       whop.spendBeforeTransfer = false;
@@ -272,11 +275,13 @@ const answerWhop = (async (url: string, init: RequestInit) => {
     if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
     if (body.speed !== 'standard') return err(400, 'bad_request', 'This payout method does not support the requested speed.', 'payout_method_speed_unsupported');
     if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must be sent for this account');
-    return json({ quote_token: QUOTE_TOKEN, fee: { amount: '2.50', currency: 'usd' } });
+    const quote_token = quoteToken();
+    quotes.add(quote_token);
+    return json({ quote_token, fee: { amount: '2.50', currency: 'usd' } });
   }
   if (method === 'POST' && path === '/payouts') {
     const m = whop.methods.get(body.payout_method_id);
-    if (body.quote_token !== QUOTE_TOKEN) return err(400, 'invalid_request', 'Invalid payout quote', 'invalid_payout_quote');
+    if (!quotes.has(body.quote_token)) return err(400, 'invalid_request', 'Invalid payout quote', 'invalid_payout_quote');
     if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
     if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must match the quote');
     // Real Whop: metadata on a payout from a sub-account is a
@@ -287,9 +292,10 @@ const answerWhop = (async (url: string, init: RequestInit) => {
     if (c < 1000) return err(400, 'invalid_request', 'Amount is below the minimum of $10.00 for this payout method', 'amount_below_minimum');
     if (whop.refusePayout) {
       whop.refusePayout = false;
+      if (whop.refusalBody !== null) return new Response(JSON.stringify(whop.refusalBody), { status: 400 });
       return err(400, 'invalid_request', 'This payout method is no longer valid', 'payout_method_invalid');
     }
-    if (bal(body.account_id) < c) return err(400, 'invalid_request', 'Insufficient balance');
+    if (bal(body.account_id) < c) return err(400, 'bad_request', `The amount is over your available balance of $${(bal(body.account_id) / 100).toFixed(2)}`, 'withdrawal_amount_over_available');
     whop.balances.set(body.account_id, bal(body.account_id) - c);
     const fee = SUB_METHODS.find((s) => s.id === m.supported)?.fee?.(c / 100) ?? 2.5;
     const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', status_detail: 'awaiting_provider_acceptance', amount: c / 100, net_amount: Math.round((c / 100 - fee) * 100) / 100, metadata: body.metadata ?? {}, notes: body.notes ?? null, source: 'api', created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
@@ -376,9 +382,11 @@ afterAll(async () => {
 
 beforeEach(async () => {
   whop.balances.set(OURS, 1_000_000);
-  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false, beforeMethodSaved: null });
+  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, refusalBody: null, payoutHangsUp: false, transferHangsUp: false, beforeMethodSaved: null });
   alerts.length = 0;
   await resetPayoutWatch(handle.db);
+  // What an earlier test left unpaid is not this one's to send.
+  await handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: new Date(Date.now() + 365 * 86_400_000) }).where(eq(schema.withdrawals.status, 'requested'));
 });
 
 async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
@@ -1014,6 +1022,28 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
+  it('an answer to the payout that isn\'t shaped as Whop documents, or says the sub-account is short, is never a refusal: nothing comes back, ops hear, and the next try pays', async () => {
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    for (const [n, body] of [{ error: { code: ['idempotency_key_mismatch'] } }, { error: { code: ['insufficient_balance'] } }, { error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: 'x' } }, { error: { code: { a: 1 } } }, { error: [{ code: 'x' }] }, { error: {} }, { error: { type: 42 } }, { error: { code: null } }, { error: { code: '' } }].entries()) {
+      const { token, sub } = await verifiedPlayer();
+      await linkPlaid(token, sub);
+      const before = await balanceOf(token);
+      whop.refusePayout = true;
+      whop.refusalBody = body;
+      const id = (await withdraw(token, '1000')).json().withdrawal.id;
+      expect(await rowOf(id), JSON.stringify(body)).toMatchObject({ status: 'requested', payoutReturnTransferId: null });
+      expect(await balanceOf(token)).toBe(before - 1000n);
+      expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out']);
+      // Short of funds is a wait; the rest are told.
+      if (n !== 1 && n !== 2) expect(alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_ERROR' && JSON.stringify(a).includes(id))).toBeDefined();
+      await unclaim(id);
+      expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
+      expect(payoutsOf(id)).toHaveLength(1);
+      expect(bal(sub)).toBe(0);
+    }
+    await ledgerOk();
+  });
+
   it('when the money can\'t come back yet, the player is not refunded (it would be paid twice): ops hear, and the next try finishes it', async () => {
     const { token, sub } = await verifiedPlayer();
     await linkPlaid(token, sub);
@@ -1220,7 +1250,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
-  it('a refusal whose money comes back slowly keeps Whop\'s own words, not "refused earlier"', async () => {
+  it('a refusal whose money comes back slowly keeps Whop\'s own code, not "refused earlier"', async () => {
     const { token, sub } = await verifiedPlayer();
     await linkPlaid(token, sub);
     const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
@@ -1236,7 +1266,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(back).toMatchObject({ status: 'processing' });
     expect(Object.keys(back.metadata).sort()).toEqual(['leg', 'user_id', 'withdrawal_id']);
 
-    // Whop settles it; the next tick finds the transfer back and rejects in Whop's words.
+    // Whop settles it; the next tick finds the transfer back and rejects with Whop's code.
     settleTransfer(back);
     whop.returnsProcessing = false;
     alerts.length = 0;
@@ -1245,11 +1275,35 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(await balanceOf(token)).toBe(before);
     expect(bal(sub)).toBe(0);
     const refused = alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_REFUSED') as { data?: { reason?: string } } | undefined;
-    expect(refused?.data?.reason).toContain('This payout method is no longer valid');
+    expect(refused?.data?.reason).toContain('payout_method_invalid');
     const audit = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id));
-    expect(audit.find((a) => a.action === 'withdrawal.rejected')?.reason).toContain('This payout method is no longer valid');
+    expect(audit.find((a) => a.action === 'withdrawal.rejected')?.reason).toContain('payout_method_invalid');
     expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out', 'back']);
     expect(payoutsOf(id)).toEqual([]);
+    await ledgerOk();
+  });
+
+  it('a refusal recorded in the old way, in Whop\'s words, is told and rejected without them; the record stays', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const before = await balanceOf(token);
+    whop.refusePayout = true;
+    whop.returnsProcessing = true;
+    const id = (await withdraw(token, '1100')).json().withdrawal.id;
+    const old = 'Whop error 400: No account 604418827193 for Zephyrine';
+    const [kept] = await handle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, id), eq(schema.auditLog.action, 'withdrawal.payout_refused')));
+    await handle.db.insert(schema.auditLog).values({ actorType: kept!.actorType, action: kept!.action, entityType: kept!.entityType, entityId: id, reason: old });
+    settleTransfer(transfersOf(id).find((t) => t.metadata.leg === 'back')!);
+    whop.returnsProcessing = false;
+    alerts.length = 0;
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, whopPayouts(cfg, dbPayoutMethodStore(ctx)), id, quiet)).toBe('rejected');
+    expect(await balanceOf(token)).toBe(before);
+    expect(alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_REFUSED')).toMatchObject({ data: { withdrawalId: id, reason: "Whop error 400 (a reason we don't list: see Whop's dashboard)" } });
+    expect(JSON.stringify(alerts)).not.toMatch(/604418827193|Zephyrine/);
+    const audit = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id));
+    expect(audit.filter((a) => a.action === 'withdrawal.payout_refused').map((a) => a.reason)).toContain(old);
+    expect(audit.find((a) => a.action === 'withdrawal.rejected')?.reason).not.toContain('Zephyrine');
     await ledgerOk();
   });
 
@@ -1262,7 +1316,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     releasePending(sub);
     const before = await balanceOf(token);
     const stray = (source: 'api' | 'dashboard') => {
-      const po = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: sub, status: 'processing', status_detail: null, amount: 10, net_amount: 7.5, metadata: {}, notes: null, source, created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
+      const po = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: sub, status: 'processing', status_detail: null, amount: 10, net_amount: 7.5, metadata: {}, notes: 'for Zephyrine, acct 604418827193' as string | null, source, created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
       whop.payouts.set(po.id, po);
       return po.id;
     };
@@ -1275,7 +1329,11 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(payoutsOf(id)).toEqual([]);
     expect(await balanceOf(token)).toBe(before);
     expect(bal(sub)).toBe(1000);
-    expect(alerts.map((a) => a.code)).toContain('WITHDRAWAL_PAYOUT_ERROR');
+    // Both ids to find it by, and not what its notes say.
+    const told = JSON.stringify(alerts.filter((a) => a.code === 'WITHDRAWAL_PAYOUT_ERROR'));
+    expect(told).toContain(unknown);
+    expect(told).toContain(id);
+    expect(told).not.toMatch(/Zephyrine|604418827193/);
 
     // Ops find it was the player's own (moved by hand on Whop): it goes once that payout is no longer in the way.
     whop.payouts.delete(unknown);

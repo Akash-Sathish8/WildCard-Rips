@@ -24,7 +24,7 @@ export const gamingAttributesSchema = z
     platform: z.string().min(1).max(40).nullable(),
     condition: z.literal('new'),
     retailer: z.enum(GAMING_SOURCES),
-    retailerSku: z.string().min(1).max(160),
+    retailerSku: z.string().min(1).max(240),
     /** Unique per physical unit. */
     serial: z.string().min(1).max(140),
     /** Regular retail price at intake, integer cents as a string. */
@@ -130,7 +130,7 @@ const productSchema = z.object({
   type: z.enum(GAMING_TYPES),
   platform: z.string().min(1).max(40).nullable(),
   retailer: z.enum(GAMING_SOURCES),
-  retailerSku: z.string().min(1).max(160),
+  retailerSku: z.string().min(1).max(240),
   /** Regular price, cents: the value shown and paid back. */
   valueCents: z.number().int().positive(),
   /** Modeled purchase price, cents, before tax and delivery. */

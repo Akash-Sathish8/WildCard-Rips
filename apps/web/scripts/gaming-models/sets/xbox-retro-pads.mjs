@@ -135,7 +135,7 @@ function standard(c, { more = () => [] } = {}) {
       ...parts, hill(L, 0.158, 0.13, c.shell, 0.046), hill(R, 0.158, 0.13, c.shell, 0.046), ...stick(L, z + 0.01, { ...st, j: 0 }), ...stick(R, z + 0.01, { ...st, j: 1 }), ...[L, R].flatMap((at, j) => joined([ring([0.083, 0.008], c.grip, [...at, z + 0.146], { f: 'rubber' })], j)),
       ...cross(P(379, 584), z, 0.235, 0.084, c.cross, { well: c.crossRim, rim: c.crossMid ?? c.cross }), ...centre(P, [500, 358], [500, 417], [[432, 435], [565, 435], [498, 470]], 0.05, c),
       ...[[738, 384], [800, 446], [738, 508], [676, 446]].flatMap((q, i) => [...gem(P(...q), 0.05, c.face, c.rim), ...(c.tint ? [cyl([0.017, 0.017, 0.008, 0.003], c.tint[i % c.tint.length], [...P(...q), z + 0.0605], { r: FACE, f: 'gloss' })] : [])]),
-      ...lead(top, c.cable), ...plug(c.cable), ...more({ P, o }),
+      ...(c.cable ? [...lead(top, c.cable), ...plug(c.cable)] : []), ...more({ P, o }),
     ],
     joints: leans([L, z], [R, z]), view: [-0.35, 0.16],
   };
@@ -148,7 +148,7 @@ const advantage = (c) => () => {
   });
   const five = rounded([[-0.05, 0.09, 0.012], [-0.05, -0.02, 0.02], [0.0, -0.09, 0.02], [0.055, -0.05, 0.014], [0.05, 0.06, 0.02]]), grip = pose(studs, [0, 0, 12], [0.575, 0.46, -0.16]);
   const slot = [tube(range(7, (i) => { const a = ((48 + i * 14) * PI) / 180; return [r4(0.245 + 0.1 * cos(a)), r4(0.68 + 0.1 * sin(a)), -0.19]; }), [0.021, 0.021], '0e0f12', { f: 'matte' }), blob([0.017, 0.017, 0.026], c.lock, [0.309, 0.757, -0.198], { f: 'gloss' })];
-  const button = [cut(five, 0.05, c.crown, [0.375, 0.47, -0.225], { e: 0.014, f: 'gloss' }), cut(five.map(([x, y]) => [x * 0.72, y * 0.72]), 0.012, c.crownHi, [0.375, 0.47, -0.248], { e: 0.004, f: 'gloss' }), cut(five.map(([x, y]) => [x * 1.12, y * 1.1]), 0.06, c.back, [0.375, 0.47, -0.2], { e: 0.01, f: 'satin' })];
+  const button = [cut(five, 0.05, c.paddle ?? c.crown, [0.375, 0.47, -0.225], { e: 0.014, f: 'gloss' }), cut(five.map(([x, y]) => [x * 0.72, y * 0.72]), 0.012, c.paddle ?? c.crownHi, [0.375, 0.47, -0.248], { e: 0.004, f: 'gloss' }), cut(five.map(([x, y]) => [x * 1.12, y * 1.1]), 0.06, c.back, [0.375, 0.47, -0.2], { e: 0.01, f: 'satin' })];
   return [...grip, ...grip.map(twin), ...slot, ...slot.map(twin), ...button, ...button.map(twin), cut(oblong(0.1, 0.075, 0.034), 0.03, c.crownHi, [0, 0.785, -0.192], { e: 0.01, f: 'gloss' })];
 };
 /** Celestial Purple: a dusky band across the right side, running over the rounded edge in one piece, with stars in it and dust along its sides. */
@@ -391,3 +391,4 @@ const MODELS = {
   [G('sag0031637')]: saturn(), [G('sag013500')]: warden(), [G('sag035054')]: striker(), [G('sag0dutchess-bxshlf')]: duchess(), [G('sagxenon-zz-1b')]: recolour(xenon(), { f0f1f4: '2f3137', dcdfe4: '26282d', e6e8ec: '26282d', f6f7f9: '3a3c43', c3c7ce: '5b5e67', c9ccd4: '43464e', d5d8df: '3a3c43', cfd3d9: '34363c', '7b7f86': '3a3c43', '6d7178': '26282d', '70747b': '34363c', '868a92': '4a4d55', a5a9b0: '5b5e67', '6d717b': '15161a' }),
 };
 export default Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, { ...m, parts: m.parts.map(lighter) }]));
+export { standard, advantage, dense, inset, within, lighter, LETTERS, BLACK, gem, hill };

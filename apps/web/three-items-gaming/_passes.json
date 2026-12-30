@@ -656,10 +656,6 @@
   "title": "Symmetric Wired Controller for XBOX Series X|S - Blue"
  },
  {
-  "id": "g-powera-xbgp0519-01",
-  "title": "Advantage Wired Controller for Xbox Series X|S - Arctic Ice"
- },
- {
   "id": "g-powera-xbgp0520-01",
   "title": "Advantage Wired Controller for XBOX Series X|S - Blue Wave"
  },
@@ -748,6 +744,10 @@
   "title": "Arctis Nova 1 - White"
  },
  {
+  "id": "g-steelseries-5707119057035",
+  "title": "QcK Performance XL - Speed"
+ },
+ {
   "id": "g-steelseries-5707119065559",
   "title": "Rival 3 Gen 2 - Black US"
  },
@@ -804,6 +804,10 @@
   "title": "QcK Performance L - Speed"
  },
  {
+  "id": "g-steelseries-63432",
+  "title": "QcK Performance L - Balance"
+ },
+ {
   "id": "g-steelseries-63433",
   "title": "QcK Performance XL - Balance"
  },
@@ -812,8 +816,16 @@
   "title": "QcK Performance L - Control"
  },
  {
+  "id": "g-steelseries-63435",
+  "title": "QcK Performance XL - Control"
+ },
+ {
   "id": "g-steelseries-63462",
   "title": "QcK Large - Aqua"
+ },
+ {
+  "id": "g-steelseries-63836",
+  "title": "QcK Heavy Medium"
  },
  {
   "id": "g-steelseries-63843",
@@ -824,8 +836,16 @@
   "title": "QcK Heavy Large - Magenta"
  },
  {
+  "id": "g-steelseries-67503",
+  "title": "QcK Heavy Large - White"
+ },
+ {
   "id": "g-steelseries-67504",
   "title": "QcK Heavy XXL - White"
+ },
+ {
+  "id": "g-steelseries-67505",
+  "title": "QcK Heavy XXL - Magenta"
  },
  {
   "id": "g-stoneagegamer-brawler64pro-red",

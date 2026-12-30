@@ -1,8 +1,8 @@
 /** The rest of PowerA's shop: pads, headsets, earbuds, light strips, cases and a car charger. Outlines and places measured on the maker's photos; no picture is used, no lettering, no logos. */
 import { blob, box, cut, cyl, FACE, hull, ring, rounded, tube, turn } from '../kit.mjs';
 import { bent, cloth, coil, ear, even, front, joined, leans, ls10, oblong, oval, plan, pose, rise, round, shells, spectra, stick, strap, usbA } from './powera-b.mjs';
-import { caseTwo, lights, NIGHT, plain, portalCase, wiredTwo } from './powera-c.mjs';
-import { advantage, dense, gem, hill, inset, lighter, pill, roundPad, standard, trigger, within } from './xbox-retro-pads.mjs';
+import { caseTwo, lights, NIGHT, portalCase, wiredTwo } from './powera-c.mjs';
+import { advantage, dense, gem, hill, inset, lighter, pill, roundPad, standard, trigger } from './xbox-retro-pads.mjs';
 
 const { cos, sin, PI } = Math;
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
@@ -16,25 +16,6 @@ const moved = (parts, [x, y, z]) => pose(parts, [0, 0, 0], [x, y, z]);
 /* ---------- Pads. ---------- */
 /** Switch 2 pad of the white one with lights, in black. */
 const twoBlack = () => dyed(wiredTwo(), { eef0f4: '33353a', b3b7bf: '15161a', f7f8fa: '3f4249', e2e5ea: '2c2e33', '6d717b': '0d0e10', c3c7ce: '5b5e67', d9dce2: '26282c', dfe2e7: '2b2d32', eceef1: '3c3f46', dfe1e6: '4a4d55', '8b8f98': '15161a', f4f5f7: '43464d', e6e8ec: '34363c' });
-/** Arctic Ice: white, with pale blue lightning branching over its right side. */
-const ICE = plain('eff1f4', 'e6e8ec', 'c9cdd4', 'e0e3e8', 'f8f9fb', { cable: 'eceef1', crown: 'eceef1', crownHi: 'f8f9fb', rim: 'c3c7ce', collar: 'dcdfe4', well: 'b3b7bf', post: 'dfe2e7', crossRim: 'aeb3bc', guide: '26282c', guideRim: 'b3b7bf', cap: 'e2e5ea', face: 'f4f5f7', lamp: 'c9cdd4', lock: 'c9cdd4', paddle: 'f4f5f7' });
-const bolts = ({ P, o }) => {
-  const flat = inset(dense(o), F * 0.5 + 0.004), at = (x, y) => P(500 + (x - 397) * 0.7234, 358 + (y - 237) * 0.733);
-  // Each crack: how wide it is at its middle, whether it thins at its ends, and its corners.
-  const way = [
-    [46, 0.5, [[896, 292], [860, 268], [806, 266], [778, 300], [740, 336], [690, 368], [650, 404], [612, 446]]], [30, 0.5, [[610, 600], [560, 606], [500, 612], [450, 634], [404, 662], [380, 704]]],
-    [9, 1, [[640, 380], [592, 368], [548, 398], [500, 400], [452, 388]]], [10, 1, [[684, 246], [642, 254], [612, 240], [574, 244]]], [8, 1, [[628, 210], [630, 236], [644, 262], [640, 300]]], [10, 1, [[784, 190], [786, 208], [800, 224], [792, 262]]], [8, 1, [[846, 226], [838, 262]]],
-    [12, 0.8, [[826, 384], [856, 418], [884, 430], [922, 418]]], [16, 0.8, [[888, 424], [902, 452], [906, 494], [944, 520], [954, 486]]], [8, 1, [[884, 432], [864, 462], [858, 494], [816, 498], [778, 530], [740, 516], [706, 520], [662, 524]]], [10, 1, [[706, 494], [708, 520], [684, 550], [644, 560], [634, 596], [640, 636]]], [7, 1, [[684, 550], [680, 606], [644, 622]]],
-    [12, 0.8, [[462, 512], [430, 516], [398, 520], [380, 492], [356, 486]]], [9, 0.8, [[398, 520], [386, 574], [394, 604], [424, 640]]], [9, 1, [[318, 602], [330, 640], [350, 656], [398, 662]]], [9, 0.8, [[380, 690], [330, 684], [276, 706], [206, 706], [192, 664], [166, 656]]],
-    [22, 0.6, [[566, 604], [584, 636], [606, 652]]], [10, 0.8, [[600, 648], [646, 646], [690, 670], [710, 690], [716, 740]]], [8, 1, [[584, 640], [574, 680], [584, 706]]], [8, 1, [[710, 688], [672, 706], [640, 714]]], [7, 1, [[440, 656], [462, 676], [440, 704], [404, 700]]],
-  ];
-  return way.flatMap(([w, thin, l], k) => {
-    const pts = l.slice(1).reduce((a, q, i) => { const [x, y] = l[i]; return [...a, ...range(6, (n) => [x + ((q[0] - x) * (n + 1)) / 6, y + ((q[1] - y) * (n + 1)) / 6])]; }, [l[0]]).map((q) => at(...q)).filter((q) => within(flat, q)), n = pts.length, wide = w * 0.7234 * 0.0017 * 0.5;
-    if (n < 4) return [];
-    const off = (s) => pts.map(([x, y], i) => { const [a, b] = [pts[Math.max(0, i - 2)], pts[Math.min(n - 1, i + 2)]], u = b[0] - a[0], v = b[1] - a[1], d = Math.hypot(u, v), t = wide * (0.25 + 0.75 * sin((PI * (i + 0.5)) / n) ** thin) * (1 + 0.16 * sin(i * 2.3 + s)); return [r4(x - (v / d) * t * s), r4(y + (u / d) * t * s)]; });
-    return [cut([...off(1), ...off(-1).reverse()], 0.008, w > 20 ? '7fd6dc' : '8adbe0', [0, 0, F + 0.0005 + k * 0.0002], { e: 0.002, f: 'satin' })];
-  });
-};
 /** XP-ULTRA: a small pad that sits in a pair of long grips; the phone clip and the lead stand by it. */
 function ultra() {
   const P = front(270, 443, 0.0033), z = 0.2, K = '15161a', c = '36383e', g = '484a53', hi = '5b5e67', o = (l) => even(l.map(([x, y]) => P(x, y)));
@@ -185,7 +166,7 @@ const P = (id) => `g-powera-${id}`;
 const VOLT = { c: 'b4dc1e', hi: 'a0c818', pad: '3a3c42', inner: '26272c', under: 'dfe2e7', wire: 'b4dc1e', tag: 'dfe2e7', disc: 'bce428', knurl: 'a8d01a', tip: '7f9f12', band: 'b4dc1e', seam: '8fb014', fork: 'c4ea38', slots: '5b7010', mark: '26282c' };
 const COAL = { c: '313338', hi: '4a4d55', pad: '2f3136', inner: '5b5e67', under: '2b2d32', wire: '3f4249', tag: '34363c', disc: '3a3c42', knurl: '43464d', tip: 'c8303a', band: '2f3136', seam: '4a4d55', fork: '4a4d55', slots: '17181b', mark: '8b8f98' };
 const MODELS = {
-  [P('nsgp0523-01')]: twoBlack(), [P('1522807-01')]: spectra({ glow: ['ff3a3a', 'a04bff', 'd04bff', 'ff4a3a', '5b6cff'], lead: false }), [P('xbgp0519-01')]: standard(ICE, { more: (at) => [...bolts(at), ...advantage(ICE)()] }), [P('xbgp0076-01')]: padAndStrip(), [P('1526788-01')]: ultra(),
+  [P('nsgp0523-01')]: twoBlack(), [P('1522807-01')]: spectra({ glow: ['ff3a3a', 'a04bff', 'd04bff', 'ff4a3a', '5b6cff'], lead: false }), [P('xbgp0076-01')]: padAndStrip(), [P('1526788-01')]: ultra(),
   [P('1519628-03')]: first(COAL, '6d717b'), [P('1525658-01')]: first(VOLT, 'c4ea38'),
   [P('xbhs0505-01')]: ls500({ c: 'eceef1', pad: 'c4c1bd', inner: 'b0b3b7', band: 'e2e4e8', under: 'b9b6b2', disc: 'f1f3f6', mark: 'b09a3e', clasp: 'e4e6ea', wire: 'a5a9b0', edge: 'cfd3d9' }),
   [P('xbhs0506-01')]: ls500({ c: '34449a', pad: '4a6490', inner: '26365e', band: '43608f', under: '3a5480', disc: '4d6a98', mark: '1d2c50', clasp: '4a6694', wire: '7a4fc0', arm: '45629a', edge: '5b3fa8' }),

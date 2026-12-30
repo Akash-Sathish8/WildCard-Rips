@@ -53,6 +53,12 @@ describe('redirects', () => {
     expect(followed).toEqual([]);
   }, 60_000);
 
+  it('ops.ts follows none', async () => {
+    await run('ops', ['launch'], { OPS_URL: base, OPS_ACTOR_EMAIL: 'admin@rip.local' });
+    expect(asked).toEqual(['/ops/run']);
+    expect(followed).toEqual([]);
+  }, 60_000);
+
   it('every request in both goes through fetchDirect', () => {
     for (const name of ['load', 'soak']) expect(readFileSync(script(name), 'utf8')).not.toMatch(/(?<![\w.])fetch\(/);
   });

@@ -83,7 +83,7 @@ function proto64({ shell, core, deep, edge, pale }) {
 
 /** Captain: three grips again, but rounder and shorter in the middle, a broad ribbed stick in a round collar, a lip round the edge. */
 const CAPTAIN = [[0, 1.8], [0.26, 1.795], [0.5, 1.78], [0.74, 1.74], [0.93, 1.6], [1.05, 1.33], [1.1, 0.98], [1.09, 0.62], [1.0, 0.4], [0.86, 0.36], [0.75, 0.5], [0.68, 0.72], [0.57, 0.85], [0.44, 0.84], [0.35, 0.7], [0.29, 0.44], [0.23, 0.18], [0.13, 0.03], [0, 0]];
-function captain({ shell, core, deep, edge, pale, clear, dpad = '474a54' }) {
+function captain({ shell, core, deep, edge, pale, clear, dpad = '474a54', keys: [start, b, a, c] = [START, B, A, C] }) {
   const F = 0.18, z = F, [sx, sy, dx, dy, cx, cy] = [0, 0.8, -0.67, 1.3, 0.72, 1.36], skin = clear ? { f: 'clear' } : { f: 'satin' };
   return {
     parts: [
@@ -95,7 +95,7 @@ function captain({ shell, core, deep, edge, pale, clear, dpad = '474a54' }) {
       { ...cyl([0.065, 0.08, 0.12, 0.01], '8b9099', [sx, sy, z + 0.08], { r: FACE }), j: 0 }, { ...turn([[0, 0], [0.13, 0, 0.012], [0.15, 0.025, 0.014], [0.14, 0.05, 0.012], [0.1, 0.042], [0, 0.038]], 'aeb3be', [sx, sy, z + 0.135], { r: FACE, f: 'rubber' }), j: 0 }, ...[0.1, 0.062, 0.026].map((r) => ({ ...ring([r, 0.009], 'c9ccd4', [sx, sy, z + 0.178], { f: 'rubber' }), j: 0 })),
       // The pad sits in a square-shouldered dish; the yellow four stand free on the shell.
       cut(oblong(0.46, 0.46, 0.16), 0.024, edge, [dx, dy, z + 0.002], { e: 0.008, f: 'satin' }), ...cross(dx, dy, z + 0.038, 0.35, 0.12, 0.06, dpad), disc(dx, dy, z + 0.069, 0.036, 0.006, '2b2d33'),
-      disc(0, 1.27, z + 0.01, 0.07, 0.05, START), ring([0.078, 0.009], pale, [0, 1.27, z + 0.004]), disc(0.36, 1.23, z + 0.014, 0.086, 0.065, B), disc(0.53, 1.05, z + 0.014, 0.086, 0.065, A), ...four(cx, cy, z + 0.02, 0.068, 0.142, C, 0.07),
+      disc(0, 1.27, z + 0.01, 0.07, 0.05, start), ring([0.078, 0.009], pale, [0, 1.27, z + 0.004]), disc(0.36, 1.23, z + 0.014, 0.086, 0.065, b), disc(0.53, 1.05, z + 0.014, 0.086, 0.065, a), ...four(cx, cy, z + 0.02, 0.068, 0.142, c, 0.07),
       tube([[0.34, 1.79, -0.03], [0.58, 1.77, -0.03], [0.82, 1.69, -0.035], [0.97, 1.53, -0.04]], [0.065, 0.045], pale, { m: 1, f: 'gloss', w: 1.4 }), box([0.36, 0.06, 0.2, 0.024], pale, [0, 1.8, -0.02], { f: 'satin' }),
       // Behind: a bay for a pack with a ribbed door, and the broad trigger.
       cut(oblong(0.62, 0.5, 0.06), 0.11, pale, [0, 1.42, -0.2], { e: 0.03, f: 'satin' }), ...range(4, (i) => box([0.4, 0.024, 0.014, 0.005], edge, [0, 1.3 + i * 0.08, -0.257])), blob([0.14, 0.19, 0.1, 2.6], pale, [0, 0.93, -0.3], { f: 'gloss' }), ...[[0.74, 1.46, -F], [0.93, 0.7, -0.29]].map(([x, y, d]) => disc(x, y, d - 0.002, 0.024, 0.016, '9ba0a8', { m: 1, f: 'metal' })),
@@ -481,3 +481,5 @@ export default {
   [g(84183)]: supaboy({ clear: 1, shell: 'ff5a5f', deep: 'a3141f', core: '7d0d17', rim: '26282e', face: '5b5f6a', dish: '26282e', channel: '3d4049', keys: 'd6303a', dpad: '4d505a', pills: '26282e', accent: 'e0b95a', top: '34363d' }),
   [g(84227)]: supaboy({ shell: 'c3c5cc', rim: '7b7f8b', face: '34363d', dish: 'aaadb8', channel: '8f929d', keys: ['6f9fe0', 'e8757a', 'f0d07a', '7cc49a'], dpad: '4d505a', pills: '5b5f6a', accent: '9a9daa', top: 'a5a8b3' }),
 };
+
+export { captain, cross, disc, even, lead, oblong, plug, pose, range, skins };

@@ -72,6 +72,9 @@ async function reloadMidCharge(page: Page, s: Server) {
   await addFunds(page);
   await payButton(page).click();
   await expect.poll(() => s.sent.length).toBe(1);
+  // Already kept: a tab that is killed gets no chance to on its way out (one that reloads may).
+  expect(new Set(await kept(page))).toEqual(new Set([s.sent[0]]));
+  expect(s.sent[0]).toBeTruthy();
   await page.reload();
   await addFunds(page);
 }

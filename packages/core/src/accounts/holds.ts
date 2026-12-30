@@ -4,7 +4,8 @@
  * A refund or chargeback of a credited deposit, repeated card declines, `ops user:hold` and
  * `ops user:block` set it; only `ops user:release` lifts it.
  */
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
@@ -48,30 +49,64 @@ export async function assertNoHold(db: DbOrTx, userId: string, who: 'self' | 'op
   if (s.paymentsHoldAt) {
     throw new DomainError(
       'PAYMENTS_HOLD',
-      who === 'self' ? 'Your account is on hold. Contact support.' : `The owner is on hold (${s.holdReason ?? 'no reason given'}). Run ops user:release first.`,
+      who === 'self' ? 'Your account is on hold. Contact support@ripwildcard.com.' : `The owner is on hold (${s.holdReason ?? 'no reason given'}). Run ops user:release first.`,
       { userId, ...(who === 'ops' ? { holdReason: s.holdReason } : {}) },
     );
   }
 }
 
-/** Put a user on hold inside the caller's transaction. Keeps an earlier hold (and its reason). Returns true if newly held. */
+export interface OpenHold {
+  /** Every reason since the last release, oldest first. Empty when the user isn't on hold. */
+  reasons: { at: Date; reason: string }[];
+  /** Names exactly these reasons: another one, or a later hold, has another code. Null when not on hold. */
+  code: string | null;
+}
+
+/** The current hold, with every reason it stands for (`users.hold_reason` keeps only the first). */
+export async function openHold(db: DbOrTx, userId: string): Promise<OpenHold> {
+  const s = await holdStateOf(db, userId);
+  if (!s?.paymentsHoldAt) return { reasons: [], code: null };
+  const all = await db
+    .select({ id: schema.auditLog.id, action: schema.auditLog.action, reason: schema.auditLog.reason, after: schema.auditLog.after, at: schema.auditLog.createdAt })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.entityType, 'user'), eq(schema.auditLog.entityId, userId), inArray(schema.auditLog.action, ['user.payments_hold', 'user.payments_released'])))
+    .orderBy(asc(schema.auditLog.id));
+  const rows = all.slice(all.map((r) => r.action).lastIndexOf('user.payments_released') + 1);
+  const reasons = rows.map((r) => ({ id: String(r.id), at: r.at, reason: r.reason ?? 'no reason given' }));
+  // The hold itself has no audit row (the first row only added to it, or there is none): the user's row has its reason.
+  if (!rows[0] || (rows[0].after as { added?: boolean } | null)?.added) {
+    reasons.unshift({ id: `held:${s.paymentsHoldAt.getTime()}`, at: s.paymentsHoldAt, reason: s.holdReason ?? 'no reason given' });
+  }
+  const code = createHash('sha256').update(reasons.map((r) => r.id).join(',')).digest('hex').slice(0, 8);
+  return { reasons: reasons.map(({ at, reason }) => ({ at, reason })), code };
+}
+
+/**
+ * Put a user on hold inside the caller's transaction. Keeps an earlier hold (and its reason), and
+ * records this reason too (`openHold`). Returns true if newly held.
+ */
 export async function placeHold(tx: Tx, actor: Actor, userId: string, reason: string, now: Date): Promise<boolean> {
+  // The row's lock, held already or not: a release running now either sees this reason or comes before it.
+  await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, userId)).for('no key update');
   const held = await tx
     .update(schema.users)
     .set({ paymentsHoldAt: now, holdReason: reason.slice(0, 500) })
     .where(and(eq(schema.users.id, userId), isNull(schema.users.paymentsHoldAt)))
     .returning({ id: schema.users.id });
-  if (held.length === 0) return false;
-  await writeAudit(tx, { actor, action: 'user.payments_hold', entityType: 'user', entityId: userId, reason });
-  return true;
+  await writeAudit(tx, { actor, action: 'user.payments_hold', entityType: 'user', entityId: userId, reason, ...(held.length ? {} : { after: { added: true } }) });
+  return held.length > 0;
 }
 
 export async function holdUser(ctx: CoreContext, actor: Actor, userId: string, reason: string): Promise<boolean> {
   return inTransaction(ctx.db, (tx) => placeHold(tx, actor, userId, reason, ctx.now()));
 }
 
-/** Lift a hold. A blocked user stays blocked. Returns false if there was no hold. */
-export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string): Promise<boolean> {
+/**
+ * Lift a hold, for every reason it was placed. A blocked user stays blocked. Returns false if there
+ * was no hold. `code`: the hold the caller checked (`openHold`); refused, listing the reasons, when
+ * it isn't the one there now, or when it is null (none given).
+ */
+export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string, opts: { code: string | null }): Promise<boolean> {
   return inTransaction(ctx.db, async (tx) => {
     const [before] = await tx
       .select({ at: schema.users.paymentsHoldAt, reason: schema.users.holdReason })
@@ -79,8 +114,13 @@ export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string
       .where(eq(schema.users.id, userId))
       .for('update');
     if (!before?.at) return false;
+    const open = await openHold(tx, userId);
+    if (open.code !== opts.code) {
+      const list = open.reasons.map((r) => `  ${r.at.toISOString().slice(0, 10)}  ${r.reason}`).join('\n');
+      throw new DomainError('INVALID_STATE', `${opts.code ? `Code ${opts.code} is for another hold: this one changed since. ` : ''}Releasing lifts every reason, ${open.reasons.length} now:\n${list}\nCheck each one, then release with this hold's code: ${open.code}`);
+    }
     await tx.update(schema.users).set({ paymentsHoldAt: null, holdReason: null }).where(eq(schema.users.id, userId));
-    await writeAudit(tx, { actor, action: 'user.payments_released', entityType: 'user', entityId: userId, before: { holdReason: before.reason } });
+    await writeAudit(tx, { actor, action: 'user.payments_released', entityType: 'user', entityId: userId, before: { holdReason: before.reason, reasons: open.reasons.map((r) => r.reason) } });
     return true;
   });
 }

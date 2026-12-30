@@ -12,7 +12,7 @@ describe('how a withdrawal reads', () => {
   });
 
   it('says in how many days, as a range counted from today, only while it is on its way', () => {
-    // Robby's payout: sent Friday Dec 11, Whop's window Dec 15 to Dec 19.
+    // Sent Friday Dec 11, Whop's window Dec 15 to Dec 19.
     const sent = w({ expectedAt: '2026-12-15T17:00:00.000Z', expectedBy: '2026-12-19T17:00:00.000Z', arrivedAt: null });
     const on = (day: string, of = sent) => withdrawalExpected(of, Date.parse(`${day}T18:00:00.000Z`));
     expect(on('2026-12-12')).toBe('in 3–7 days');
@@ -78,6 +78,9 @@ describe('what a withdrawal says to do', () => {
     expect(withdrawalDates(sent)?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
     expect(withdrawalDates({ ...sent, expectedBy: null })).toBe('Dec 15');
     expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null })).toBe('1–5 business days');
+    // Late: the days Whop gave stay; with none, not the wait that has already passed.
+    expect(withdrawalDates({ ...sent, late: true })?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
+    expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null, late: true })).toBeNull();
     expect(withdrawalDates(w({ state: 'waiting', status: 'requested' }))).toBe('1–5 business days after sending');
     expect(withdrawalDates(w({ state: 'held', status: 'requested' }))).toBeNull();
     expect(withdrawalRef(sent)).toBe('1A2B3C4D');

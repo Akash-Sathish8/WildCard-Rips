@@ -1,7 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { isIPv6 } from 'node:net';
 import type { FastifyRequest } from 'fastify';
-import { DomainError, consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
+import { DomainError, consoleAlerts, formatUsd, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 import { INVITE_ONLY_MESSAGE } from './auth';
 
 // ---------------------------------------------------------------------------
@@ -60,44 +59,6 @@ export function cloudflareClientIp(req: FastifyRequest): string {
   return header(req, 'cf-connecting-ip') ?? req.ip;
 }
 
-/**
- * The address a rate limit counts against. IPv4 as is; IPv6 cut to its /64, since one
- * subscriber (any VPS or home line) holds a whole /64 and can use a new address per request.
- * IPv4-mapped IPv6 (::ffff:1.2.3.4) counts as the IPv4 address.
- */
-export function rateLimitIp(ip: string): string {
-  const addr = ip.trim().replace(/^\[(.*)\]$/, '$1').split('%')[0]!;
-  if (!isIPv6(addr)) return addr;
-  const groups = ipv6Groups(addr);
-  if (!groups) return addr;
-  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
-    const [hi, lo] = [groups[6]!, groups[7]!];
-    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
-  }
-  return `${groups
-    .slice(0, 4)
-    .map((g) => g.toString(16))
-    .join(':')}::/64`;
-}
-
-/** The eight 16-bit groups of a valid IPv6 address (`::` expanded, a dotted IPv4 tail split in two). */
-function ipv6Groups(addr: string): number[] | null {
-  let s = addr.toLowerCase();
-  const tail = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(s);
-  if (tail) {
-    const [a, b, c, d] = tail[2]!.split('.').map(Number) as [number, number, number, number];
-    s = `${tail[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const halves = s.split('::');
-  if (halves.length > 2) return null;
-  const head = halves[0] ? halves[0].split(':') : [];
-  const rest = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
-  const missing = 8 - head.length - rest.length;
-  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
-  const groups = [...head, ...Array<string>(missing).fill('0'), ...rest].map((h) => parseInt(h, 16));
-  return groups.some((g) => Number.isNaN(g)) ? null : groups;
-}
-
 // ---------------------------------------------------------------------------
 // Email
 // ---------------------------------------------------------------------------
@@ -112,6 +73,11 @@ export type AccountNotice =
   | { kind: 'payout_destination_changed'; destination: string; /** A replaced destination: when withdrawals can first go there. */ readyAt?: Date }
   /** A won item left, or its tracking was corrected. */
   | { kind: 'shipped'; title: string; carrier: string; trackingNumber: string }
+  /** A parcel lost, damaged or wrong was credited to the balance (ops ship:credit). */
+  | { kind: 'parcel_credited'; title: string; valueCents: bigint; feeCents: bigint }
+  /** Support moved the account to another address: told to the one it left and the one it uses now. */
+  | { kind: 'email_moved_from' }
+  | { kind: 'email_moved_to' }
   /** The password was reset with an emailed code. */
   | { kind: 'password_changed' }
   /** The ID check (KYC_PROVIDER=whop) finished after the player left the app. */
@@ -178,6 +144,21 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
         text: `${notice.title} is on its way.\n\n${notice.carrier} ${notice.trackingNumber}${url ? `\n${url}` : ''}`,
       };
     }
+    case 'parcel_credited':
+      return {
+        subject: 'We credited your balance',
+        text: `We're sorry about your order: ${notice.title}.\n\nWe added ${formatUsd(notice.valueCents + notice.feeCents)} to your Wildcard balance: ${formatUsd(notice.valueCents)} for the item, its value when you pulled it${notice.feeCents > 0n ? `, and ${formatUsd(notice.feeCents)} for shipping` : ''}.`,
+      };
+    case 'email_moved_from':
+      return {
+        subject: 'Your Wildcard account has a new email',
+        text: "Support moved your Wildcard account to another email address, so this one can't sign in to it any more. The account is locked for now.\n\nIf you didn't ask for this, write to support@ripwildcard.com right away.",
+      };
+    case 'email_moved_to':
+      return {
+        subject: 'Your Wildcard account has a new email',
+        text: "Support moved your Wildcard account to this email address. It's locked while we finish checking the change, so you can't sign in yet.\n\nWe'll write when it's open. Then sign in with this address and choose a new password.\n\nIf you didn't ask for this, write to support@ripwildcard.com.",
+      };
     case 'password_changed':
       return {
         subject: 'Your password was changed',
@@ -469,9 +450,10 @@ const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
  * player withdrawing (KYC_), and a shipment canceled by an account deletion (the team must not buy or
  * send it; like SHIPMENT_REQUESTED, which is never held back either). Whop's are already one per kind per six hours (`whopErrorAlerts`),
  * browsers' a few an hour (`client-problems.ts`), and ID checks' one per check (kyc.ts). A missed
- * store check gets one email a day.
+ * store check gets one email a day. Apple or Google sign-in failing is already one per kind per 15
+ * minutes or 6 hours (app.ts `signinProblem`).
  */
-const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_|SOLD_OUT_WIN$|store_check_stale$|SHIPMENT_CANCELLED_BY_DELETION$)/;
+const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_|SOLD_OUT_WIN$|store_check_stale$|SHIPMENT_CANCELLED_BY_DELETION$|SIGNIN_UNAVAILABLE$|APPLE_CODE_NOT_EXCHANGED$|APPLE_TOKEN_NOT_SAVED$)/;
 
 /** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
 const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);

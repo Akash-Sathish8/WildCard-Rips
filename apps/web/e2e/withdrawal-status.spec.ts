@@ -253,6 +253,95 @@ test.describe('signed in as someone else in another tab', () => {
   }
 });
 
+/**
+ * An unanswered withdrawal across versions of the page. The page before 2026-12-30 (and after a
+ * rollback) keeps it under `attempt.withdraw`, one name for everyone; this one under that and the player's own.
+ */
+test.describe('unanswered, and the page changes version', () => {
+  const HOUR = 3_600_000;
+  const saved = (user: TestUser, id: string, since = Date.now()) => JSON.stringify({ key: sql(`select idempotency_key from withdrawals where id = '${id}'`), userId: user.id, request: '2000', since });
+  const keep = (page: Page, name: string, raw: string) => page.evaluate(([n, r]) => sessionStorage.setItem(n!, r!), [`attempt.${name}`, raw]);
+  const names = (page: Page) => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('attempt.withdraw')).sort());
+  async function withdraw(page: Page) {
+    const form = await openForm(page);
+    await form.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await form.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    // Its words: the button's spinner is a status too.
+    await expect(form.getByRole('status').filter({ hasText: 'Withdrawal in progress' })).toBeVisible();
+  }
+
+  for (const between of ['nothing', 'someone else withdraws the same'] as const) {
+    test(`saved by the page before: goes once, and another one still goes (${between} in between)`, async ({ page, context }) => {
+      const [a, b] = [await player('wdolda'), await player('wdoldb')];
+      const id = await ask(a);
+      await signIn(context, a);
+      await page.goto('/wallet');
+      await keep(page, 'withdraw', saved(a, id));
+      if (between !== 'nothing') {
+        await signIn(context, b);
+        await withdraw(page);
+        // Theirs is answered and gone; the first one's is untouched.
+        expect(await names(page)).toEqual(['attempt.withdraw']);
+        await signIn(context, a);
+      }
+      await withdraw(page);
+      expect([made(a), made(b)]).toEqual(['2000', between === 'nothing' ? '' : '2000']);
+      expect(await names(page)).toEqual([]);
+      // Answered: the next one is meant.
+      await withdraw(page);
+      expect(made(a)).toBe('2000,2000');
+    });
+  }
+
+  test('saved by this page: the page before finds it too', async ({ page, context }) => {
+    const a = await player('wdback');
+    await signIn(context, a);
+    const form = await openForm(page);
+    await page.route('**/wallet/withdrawals', async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await form.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await form.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    await expect(form.getByRole('alert')).toBeVisible({ timeout: 20_000 });
+    // Exactly what that page reads: its one name, this player, the same amount, the key the server has.
+    const found = await page.evaluate(() => JSON.parse(sessionStorage.getItem('attempt.withdraw') ?? 'null') as { key: string; userId: string; request: string; since: number } | null);
+    expect(found).toEqual({ key: sql(`select idempotency_key from withdrawals where user_id = '${a.id}'`), userId: a.id, request: '2000', since: expect.any(Number) });
+  });
+
+  test('rolled back and deployed again, a stale one under the new name: the fresh one is sent again, once', async ({ page, context }) => {
+    const a = await player('wdredeploy');
+    const id = await ask(a);
+    await signIn(context, a);
+    await page.goto('/wallet');
+    await keep(page, `withdraw.${a.id}`, JSON.stringify({ key: 'withdraw-stale-0001', userId: a.id, request: '2000', since: Date.now() - 2 * HOUR }));
+    await keep(page, 'withdraw', saved(a, id));
+    await withdraw(page);
+    expect(made(a)).toBe('2000');
+    await withdraw(page);
+    expect(made(a)).toBe('2000,2000');
+  });
+
+  test('storage full: goes once, and another one still goes', async ({ page, context }) => {
+    const a = await player('wdfull');
+    const id = await ask(a);
+    await signIn(context, a);
+    await page.goto('/wallet');
+    await keep(page, 'withdraw', saved(a, id));
+    await page.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k: string, v: string) {
+        if (k.startsWith('attempt.')) throw new DOMException('full', 'QuotaExceededError');
+        set.call(this, k, v);
+      };
+    });
+    await withdraw(page);
+    expect(made(a)).toBe('2000');
+    await withdraw(page);
+    expect(made(a)).toBe('2000,2000');
+  });
+});
+
 test('slow to open: a click beside the button meanwhile, and Escape still goes back to it', async ({ page, context }) => {
   const user = await player('wdslow');
   await signIn(context, user);

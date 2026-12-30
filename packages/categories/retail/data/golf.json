@@ -59,7 +59,8 @@
    "tint": "#383839",
    "product": "Air + Smart Sensors Bundle",
    "type": "Golf sensors",
-   "spec": null
+   "spec": "Gen 4 · 15 smart sensors · 1 putter sensor",
+   "specSource": "https://www.arccosgolf.com/products/air-smart-sensors-bundle"
   },
   "golf-arccos-smart-laser-air-bundle": {
    "brand": "Arccos",
@@ -98,7 +99,8 @@
    "tint": "#b0b3b9",
    "product": "Smart Sensors Gen 4",
    "type": "GPS",
-   "spec": null
+   "spec": "15 smart sensors · 1 putter sensor",
+   "specSource": "https://www.arccosgolf.com/products/smart-sensors"
   },
   "golf-bag-boy-superlite-ii-hybrid-golf-bag": {
    "brand": "Bag Boy",
@@ -267,7 +269,8 @@
    "tint": "#0c0e0f",
    "product": "e12 HiLaunch 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bridgestonegolf.com/en-us/press-releases/2025/bridgestone-golf-releases-three-new-e12-models-with-optimal-flight-system-and-mindset-technology"
   },
   "golf-bridgestone-e12-speed-2025-golf-balls": {
    "brand": "Bridgestone",
@@ -280,7 +283,8 @@
    "tint": "#0251c9",
    "product": "e12 Speed 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bridgestonegolf.com/en-us/press-releases/2025/bridgestone-golf-releases-three-new-e12-models-with-optimal-flight-system-and-mindset-technology"
   },
   "golf-bridgestone-e12-straight-2025-golf-balls": {
    "brand": "Bridgestone",
@@ -293,7 +297,8 @@
    "tint": "#e1b23d",
    "product": "e12 Straight 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bridgestonegolf.com/en-us/press-releases/2025/bridgestone-golf-releases-three-new-e12-models-with-optimal-flight-system-and-mindset-technology"
   },
   "golf-bridgestone-tour-b-rx-2026-golf-balls": {
    "brand": "Bridgestone",
@@ -306,7 +311,8 @@
    "tint": "#9a070e",
    "product": "Tour B RX 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bridgestonegolf.com/en-us/press-releases/2025/bridgestone-and-tiger-woods-push-teh-limits-of-distance-with-new-tour-b-material-discovery"
   },
   "golf-bridgestone-tour-b-rxs-2026-golf-balls": {
    "brand": "Bridgestone",
@@ -319,7 +325,8 @@
    "tint": "#045224",
    "product": "Tour B RXS 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bridgestonegolf.com/en-us/press-releases/2025/bridgestone-and-tiger-woods-push-teh-limits-of-distance-with-new-tour-b-material-discovery"
   },
   "golf-bridgestone-tour-b-x-2026-golf-balls": {
    "brand": "Bridgestone",
@@ -332,7 +339,8 @@
    "tint": "#0a0a0a",
    "product": "Tour B X 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bridgestonegolf.com/en-us/press-releases/2025/bridgestone-and-tiger-woods-push-teh-limits-of-distance-with-new-tour-b-material-discovery"
   },
   "golf-bridgestone-tour-b-x-tiger-woods-2026-golf-balls": {
    "brand": "Bridgestone",
@@ -345,7 +353,8 @@
    "tint": "#0b0a0b",
    "product": "Tour B X Tiger Woods 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bsnsports.com/p/bridgestone-golf-2026-tour-b-x-tiger-woods-edition-dozen/"
   },
   "golf-bridgestone-tour-b-xs-2026-golf-balls": {
    "brand": "Bridgestone",
@@ -358,7 +367,8 @@
    "tint": "#08249b",
    "product": "Tour B XS 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bridgestonegolf.com/en-us/press-releases/2025/bridgestone-and-tiger-woods-push-teh-limits-of-distance-with-new-tour-b-material-discovery"
   },
   "golf-bushnell-a1-slope-laser-rangefinder": {
    "brand": "Bushnell",
@@ -553,7 +563,8 @@
    "tint": "#830e0e",
    "product": "Chrome Soft 360 Triple Track 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://eu.callawaygolf.com/en/ie/callaway-golf/balls/chrome-soft/balls-2026-chrome-soft-360-triple-track.html"
   },
   "golf-callaway-chrome-soft-white-2026-golf-balls": {
    "brand": "Callaway",
@@ -566,7 +577,8 @@
    "tint": "#830e0e",
    "product": "Chrome Soft White 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://eu.callawaygolf.com/en/ie/callaway-golf/balls/chrome-soft/balls-2026-chrome-soft.html"
   },
   "golf-callaway-chrome-tour-2026-white-golf-balls": {
    "brand": "Callaway",
@@ -579,7 +591,8 @@
    "tint": "#e5b44d",
    "product": "Chrome Tour 2026 White Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://eu.callawaygolf.com/en/gb/callaway-golf/balls/chrome-tour/balls-2026-chrome-tour.html"
   },
   "golf-callaway-chrome-tour-x-360-triple-track-2026-white-golf-balls": {
    "brand": "Callaway",
@@ -709,7 +722,8 @@
    "tint": "#073a3f",
    "product": "REVA 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://eu.callawaygolf.com/en/ie/callaway-golf/balls/reva/balls-2025-reva.html"
   },
   "golf-callaway-square-2-square-trtl-max-putter": {
    "brand": "Callaway",
@@ -735,7 +749,8 @@
    "tint": "#e3e3e4",
    "product": "Supersoft 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://eu.callawaygolf.com/en/gb/callaway-golf/balls/supersoft/balls-2025-supersoft.html"
   },
   "golf-callaway-supersoft-splatter-2025-golf-balls": {
    "brand": "Callaway",
@@ -748,7 +763,8 @@
    "tint": "#e3e2e2",
    "product": "Supersoft Splatter 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "apps/web/three-items-golf/golf-callaway-supersoft-splatter-2025-golf-balls.skin.webp"
   },
   "golf-callaway-trtl-double-bend-putter": {
    "brand": "Callaway",
@@ -1008,7 +1024,8 @@
    "tint": "#252525",
    "product": "Approach S12 Golf GPS Watch",
    "type": "GPS",
-   "spec": null
+   "spec": "43.7 mm case",
+   "specSource": "https://www.garmin.com/en-US/compare/?compareProduct=721216"
   },
   "golf-garmin-approach-s44-golf-gps-watch": {
    "brand": "Garmin",
@@ -1021,7 +1038,8 @@
    "tint": "#040404",
    "product": "Approach S44 Golf GPS Watch",
    "type": "GPS",
-   "spec": null
+   "spec": "43 mm case",
+   "specSource": "https://www.garmin.com/en-US/compare/?compareProduct=1604358"
   },
   "golf-garmin-approach-s50-golf-gps-watch": {
    "brand": "Garmin",
@@ -1034,7 +1052,8 @@
    "tint": "#0a0a0a",
    "product": "Approach S50 Golf GPS Watch",
    "type": "GPS",
-   "spec": null
+   "spec": "43 mm case",
+   "specSource": "https://www.garmin.com/en-US/compare/?compareProduct=1604377"
   },
   "golf-garmin-approach-s70-47mm-golf-gps-watch": {
    "brand": "Garmin",
@@ -1151,7 +1170,8 @@
    "tint": "#cdcdcd",
    "product": "Titan Hitting Net",
    "type": "Training aid",
-   "spec": null
+   "spec": "7 × 7 ft",
+   "specSource": "https://www.rockbottomgolf.com/accessories/training-aids/nets-mats/izzo-golf-titan-hitting-net/"
   },
   "golf-l-a-b-golf-df3-putter": {
    "brand": "L.A.B. Golf",
@@ -1268,7 +1288,8 @@
    "tint": "#c9c9ca",
    "product": "RB MAX Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://mizunousa.com/golf-rb-max"
   },
   "golf-nikon-coolshot-20i-giii-rangefinder": {
    "brand": "Nikon",
@@ -1515,7 +1536,8 @@
    "tint": "#276839",
    "product": "Large Putting Mat",
    "type": "Training aid",
-   "spec": null
+   "spec": "367 × 67 cm",
+   "specSource": "https://puttout.golf/products/large-putting-mat"
   },
   "golf-puttout-medium-putting-mat": {
    "brand": "PuttOut",
@@ -1528,7 +1550,8 @@
    "tint": "#286838",
    "product": "Medium Putting Mat",
    "type": "Training aid",
-   "spec": null
+   "spec": "240 × 50 cm",
+   "specSource": "https://puttout.golf/products/medium-putting-mat"
   },
   "golf-pxg-secret-weapon-mini-driver": {
    "brand": "PXG",
@@ -1554,7 +1577,8 @@
    "tint": "#090909",
    "product": "MLM2PRO Launch Monitor + Pro V1 RPT Balls Bundle",
    "type": "Launch monitor",
-   "spec": null
+   "spec": "3 Pro V1 RPT balls",
+   "specSource": "https://rapsodo.com/products/mlm2pro-mobile-launch-monitor-golf-simulator"
   },
   "golf-rapsodo-mlm2x-pro-launch-monitor-with-titleist-rpt": {
    "brand": "Rapsodo",
@@ -1567,7 +1591,8 @@
    "tint": "#242423",
    "product": "MLM2X Pro Launch Monitor with Titleist RPT",
    "type": "Launch monitor",
-   "spec": null
+   "spec": "12 Pro V1 balls",
+   "specSource": "https://rapsodo.com/products/mlm2xpro-golf-launch-monitor-simulator"
   },
   "golf-rapsodo-mobile-launch-monitor": {
    "brand": "Rapsodo",
@@ -1736,7 +1761,8 @@
    "tint": "#032856",
    "product": "Q-Star Tour 6 Divide Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "apps/web/three-items-golf/golf-srixon-q-star-tour-6-divide-golf-balls.skin.webp"
   },
   "golf-srixon-q-star-tour-6-golf-balls": {
    "brand": "Srixon",
@@ -1749,7 +1775,8 @@
    "tint": "#061e3e",
    "product": "Q-Star Tour 6 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "apps/web/three-items-golf/golf-srixon-q-star-tour-6-golf-balls.skin.webp"
   },
   "golf-srixon-q-star-ultispeed-golf-balls": {
    "brand": "Srixon",
@@ -1762,7 +1789,8 @@
    "tint": "#cccccc",
    "product": "Q-Star Ultispeed Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "apps/web/three-items-golf/golf-srixon-q-star-ultispeed-golf-balls.skin.webp"
   },
   "golf-srixon-soft-feel-golf-balls": {
    "brand": "Srixon",
@@ -1801,7 +1829,8 @@
    "tint": "#686868",
    "product": "Z-Star Diamond 3 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.academy.com/p/srixon-z-star-diamond-3-golf-balls-12-pack"
   },
   "golf-srixon-z-star-xv9-2025-golf-balls": {
    "brand": "Srixon",
@@ -1931,7 +1960,8 @@
    "tint": "#c31220",
    "product": "SpeedSoft 2024 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/SpeedSoft-Golf-Balls/N2747001.html"
   },
   "golf-taylormade-spider-tour-x-torched-pvd-putter": {
    "brand": "TaylorMade",
@@ -1957,7 +1987,8 @@
    "tint": "#818183",
    "product": "Tour Response 2025 Stripe Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/clubhouse/923367-taylormade-tour-response-stripe-news-release.html"
   },
   "golf-taylormade-tour-response-2026-golf-balls": {
    "brand": "TaylorMade",
@@ -1970,7 +2001,8 @@
    "tint": "#023a28",
    "product": "Tour Response 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/clubhouse/1401671-taylormade-introduces-2026-tour-response-and-tour-response-stripe-golf-balls-featuring-revolutionary-microcoating-technology.html"
   },
   "golf-taylormade-tour-response-stripe-2026-golf-balls": {
    "brand": "TaylorMade",
@@ -1983,7 +2015,8 @@
    "tint": "#c6c5c4",
    "product": "Tour Response Stripe 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/clubhouse/1401671-taylormade-introduces-2026-tour-response-and-tour-response-stripe-golf-balls-featuring-revolutionary-microcoating-technology.html"
   },
   "golf-taylormade-tp5-2026-golf-balls": {
    "brand": "TaylorMade",
@@ -1996,7 +2029,8 @@
    "tint": "#01264d",
    "product": "TP5 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/clubhouse/1264489-tp5-tp5x-press-release.html"
   },
   "golf-taylormade-tp5-stripe-golf-balls": {
    "brand": "TaylorMade",
@@ -2009,7 +2043,8 @@
    "tint": "#3a4256",
    "product": "TP5 Stripe Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/2024-TP5-Golf-Balls/DW-TA541.html?dwvar_DW-TA541_color=V99020&lang=en_US"
   },
   "golf-taylormade-tp5x-2026-golf-balls": {
    "brand": "TaylorMade",
@@ -2022,7 +2057,8 @@
    "tint": "#535455",
    "product": "TP5x 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/clubhouse/1264489-tp5-tp5x-press-release.html"
   },
   "golf-team-effort-baltimore-ravens-cvx-ball-repair-tool": {
    "brand": "Team Effort",
@@ -2074,7 +2110,8 @@
    "tint": "#0b584f",
    "product": "AVX 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.titleist.com/product/avx/26AVX.html"
   },
   "golf-titleist-gt2-driver": {
    "brand": "Titleist",
@@ -2191,7 +2228,8 @@
    "tint": "#0b0b0b",
    "product": "Pro V1 2025 Enhanced Alignment Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "apps/web/three-items-golf/golf-titleist-pro-v1-2025-enhanced-alignment-golf-balls.skin.webp"
   },
   "golf-titleist-pro-v1-2025-golf-balls": {
    "brand": "Titleist",
@@ -2204,7 +2242,8 @@
    "tint": "#0c0c0c",
    "product": "Pro V1 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.titleist.com/product/pro-v1/005PV1T.html"
   },
   "golf-titleist-pro-v1-rct-2025-golf-balls": {
    "brand": "Titleist",
@@ -2217,7 +2256,8 @@
    "tint": "#808384",
    "product": "Pro V1 RCT 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.titleist.com/product/pro-v1-rct/005PVRCT.html"
   },
   "golf-titleist-pro-v1x-2025-golf-balls": {
    "brand": "Titleist",
@@ -2230,7 +2270,8 @@
    "tint": "#b3b2b7",
    "product": "Pro V1x 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.titleist.com/product/pro-v1x/T2049S.html"
   },
   "golf-titleist-pro-v1x-left-dash-2026-golf-balls": {
    "brand": "Titleist",
@@ -2243,7 +2284,8 @@
    "tint": "#cbcbcb",
    "product": "Pro V1x Left Dash 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.titleist.com/product/pro-v1x-left-dash/26PVLD.html"
   },
   "golf-titleist-scotty-cameron-2026-phantom-12-putter": {
    "brand": "Titleist",
@@ -2373,7 +2415,8 @@
    "tint": "#11267e",
    "product": "Tour Soft 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://production-na.titleist.com/product/tour-soft/26TSOFT.html"
   },
   "golf-titleist-tour-soft-2026-golf-balls-15-pack": {
    "brand": "Titleist",
@@ -2399,7 +2442,8 @@
    "tint": "#b5070d",
    "product": "TruFeel 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.titleist.com/product/trufeel/T6036S-2.html"
   },
   "golf-titleist-velocity-2026-golf-balls": {
    "brand": "Titleist",
@@ -2412,7 +2456,8 @@
    "tint": "#1f6e24",
    "product": "Velocity 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://production-na.titleist.com/product/velocity/26VEL.html"
   },
   "golf-titleist-vokey-sm10-tour-chrome-wedge": {
    "brand": "Titleist",
@@ -2529,7 +2574,8 @@
    "tint": "#dddddd",
    "product": "Pro 2024 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.vicegolf.com/golf-balls/vice-golf-pro-white"
   },
   "golf-vice-golf-pro-plus-2024-golf-balls": {
    "brand": "Vice Golf",
@@ -2542,7 +2588,8 @@
    "tint": "#c7c8c7",
    "product": "Pro Plus 2024 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.vicegolf.com/golf-balls/vice-golf-pro-plus-white"
   },
   "golf-vice-golf-tour-2024-golf-balls": {
    "brand": "Vice Golf",
@@ -2555,7 +2602,8 @@
    "tint": "#cfcfcc",
    "product": "Tour 2024 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.vicegolf.com/golf-balls/vice-golf-tour-white"
   },
   "golf-voice-caddie-laser-fit-laser-rangefinder": {
    "brand": "Voice Caddie",
@@ -2659,7 +2707,8 @@
    "tint": "#cccccc",
    "product": "Duo Soft 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://au.wilson.com/products/2025-duo-soft-golf-balls-yellow"
   },
   "golf-wilson-staff-model-2026-track-360-golf-balls": {
    "brand": "Wilson",
@@ -2672,7 +2721,8 @@
    "tint": "#272222",
    "product": "Staff Model 2026 Track 360 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://au.wilson.com/products/staff-model-r-x-white-12-ball"
   },
   "golf-wilson-staff-model-x-2026-track-360-golf-balls": {
    "brand": "Wilson",
@@ -2685,7 +2735,8 @@
    "tint": "#a0967f",
    "product": "Staff Model X 2026 Track 360 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://au.wilson.com/products/wilson-staff-model-r-x-trk"
   },
   "golf-wilson-triad-2025-golf-balls": {
    "brand": "Wilson",
@@ -2698,7 +2749,8 @@
    "tint": "#e9696b",
    "product": "Triad 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://au.wilson.com/products/2025-triad-golf-balls-yellow"
   }
  },
  "pools": {

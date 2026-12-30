@@ -36,8 +36,7 @@ import Foundation
 ///                     the seed; a larger number = that many bottles, for a full wall of shelves
 ///   DEMO_CUE_LOG      1 = log every sound played, with its time, to tmp/cues.log in the app's
 ///                     container (tools/promo lays them back under screen recordings)
-///   DEMO_WITHDRAWALS  1 = the mock server has withdrawals switched on (they're off by default,
-///                     as on the real server until legal and payments sign off)
+///   DEMO_WITHDRAWALS  1 = the mock server has withdrawals switched on (they're off by default)
 ///   DEMO_TIME_SCALE   e.g. 5 = the rip runs five times slower (animations, effects, pauses, the
 ///                     sell timer), so the simulator can draw every frame of a recording;
 ///                     tools/promo speeds the footage back up

@@ -1,4 +1,4 @@
-// pnpm exec tsx tools/catalog/pack-scorecard.ts > docs/designs/pack-scorecard.csv
+// pnpm exec tsx tools/catalog/pack-scorecard.ts > pack-scorecard.csv
 // Frozen public Classic weights, projected available stock and full seed. No DB or network.
 import { existsSync, readFileSync } from 'node:fs';
 import { INSTALLED_CATEGORIES } from '../../apps/api/src/registry';

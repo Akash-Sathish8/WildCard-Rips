@@ -196,14 +196,21 @@
 
 .acct-footer {
   margin: 0;
-  /* 16 and 8 around two lines of 15.5 with 2.5 between, as SwiftUI lays them out. */
-  padding: 14.17px 0 7.33px;
+  /* 16 above, as SwiftUI lays it out. Below, room for the links' 44px touch area: less, and the sheet scrolls. */
+  padding: 14.17px 0 11px;
   text-align: center;
   font-size: var(--text-footnote);
   line-height: var(--lh-footnote);
   color: var(--text-tertiary);
 }
 .acct-footer a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  margin: -11px 0;
   color: var(--text-secondary);
 }
 @media (hover: hover) and (pointer: fine) {

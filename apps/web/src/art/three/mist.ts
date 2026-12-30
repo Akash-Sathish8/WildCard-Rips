@@ -4,6 +4,7 @@
  * drift down and fade. `spray` once per physics step, `step` once per physics step.
  */
 import * as THREE from 'three';
+import { feedbackEnabled } from '../../features/profile/settings';
 
 const MAX = 1400;
 /** Droplets a second while the nozzle is down. */
@@ -136,6 +137,7 @@ export class SprayBreath {
 
   /** Call from a tap: browsers only start sound there. */
   start(): void {
+    if (!feedbackEnabled('rip.sound')) return;
     try {
       if (!this.ctx) {
         const session = (navigator as { audioSession?: { type: string } }).audioSession;

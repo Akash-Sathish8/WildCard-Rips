@@ -59,7 +59,7 @@ final class MockAPIClient: APIClient {
     private var shipped: [String: ShipResponse] = [:]
     private var withdrawalList: [Withdrawal] = []
     private var withdrawn: [String: WithdrawalResponse] = [:]
-    /// Off by default, like the real server until legal and payments sign off.
+    /// Off by default.
     var withdrawalsEnabled = Demo.withdrawalsOn
     private var now: () -> Date = { Demo.now }
 

@@ -6,12 +6,14 @@ import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompi
 import { DomainError, dbErrorCode, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
 import { assertSameOrigin, cookieToken, setSessionCookie, type WebSessionConfig } from './web-session';
-import type { AppleTokenClient, IdentityVerifier } from './identity';
+import { SigninUnavailable, type AppleTokenClient, type IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
-import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, rateLimitIp, type EmailSender, type GeoProvider } from './providers';
+import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
+import { rateLimitIp } from './network';
+import { LIMIT_KEYS } from './signin-limits';
 import { recordLaneCompletion } from './jobs';
-import { registerRoutes } from './routes';
+import { registerRoutes, type RouteHooks } from './routes';
 import { WhopError } from './whop';
 
 export interface AppDeps {
@@ -55,7 +57,7 @@ export interface AppDeps {
   originSecret?: string;
   /** The visitor's IP, for rate limits and session records. Defaults to the socket address. */
   clientIp?: (req: FastifyRequest) => string;
-  /** Email sign-in requests per IP per 15 minutes, across all addresses (start and verify each). */
+  /** Replaces every per-network sign-in limit (signin-limits.ts). For tests and load tests. */
   emailAuthPerIp?: number;
   /** How long GET /wallet waits for Whop before answering from our database (default 1,000 ms). */
   walletProviderWaitMs?: number;
@@ -207,7 +209,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       }),
     ).catch(() => undefined);
   };
+  // Apple or Google sign-in broken on their side or by our key: ops hear each kind at most every `everyMs`.
+  const signinToldAt = new Map<string, number>();
+  const signinProblem: RouteHooks['signinProblem'] = ({ code, provider, reason, message, everyMs }) => {
+    const t = deps.ctx.now().getTime();
+    const kind = `${code} ${provider} ${reason ?? ''}`;
+    if (t - (signinToldAt.get(kind) ?? Number.NEGATIVE_INFINITY) < everyMs) return;
+    signinToldAt.set(kind, t);
+    void (async () => deps.ctx.alerts.send({ severity: 'warning', code, message, data: { provider, reason } }))().catch(() => undefined);
+  };
   app.setErrorHandler((err, req, reply) => {
+    // A refusal that says how long says the same in the header.
+    if (isDomainError(err, 'RATE_LIMITED') && err.details?.retryAfterSeconds) reply.header('retry-after', String(err.details.retryAfterSeconds));
     if (isDomainError(err)) return reply.status(err.httpStatus).send(errorBody(err.code, err.message, err.details));
     if (hasZodFastifySchemaValidationErrors(err)) {
       return reply.status(400).send(
@@ -236,6 +249,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       emailDown(err, req.routeOptions.url ?? null);
       return reply.status(503).send(errorBody('EMAIL_UNAVAILABLE', "We couldn't send the email just now. Try again in a minute."));
     }
+    if (err instanceof SigninUnavailable) {
+      req.log.error({ provider: err.provider, message: err.message }, 'sign-in provider unavailable');
+      signinProblem({
+        code: err.code,
+        provider: err.provider,
+        message: `${err.provider}'s signing keys couldn't be read: ${err.message}. Players can't sign in with ${err.provider} until they can.`,
+        everyMs: 15 * 60_000,
+      });
+      return reply.status(503).send(errorBody(err.code, `${err.provider} sign-in isn't answering. Try again in a minute, or use your email.`));
+    }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
       const code = status === 401 ? 'UNAUTHENTICATED' : status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMITED' : 'VALIDATION';
@@ -250,9 +273,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Per-route limits only (routes opt in with `config.rateLimit`), answered in the contract's envelope.
   await app.register(rateLimit, {
     global: false,
-    // Keys kept per limit (an LRU): past this, the oldest are forgotten and their counts reset.
-    // The default 5,000 is under one busy launch hour of distinct IPs and emails.
-    cache: 100_000,
     errorResponseBuilder: () => new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.'),
   });
 
@@ -311,7 +331,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // minute lock ops out, kill switches included.
     const opsCaller = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
     // Files come in the body: the store check's price feed passed the app's 64 KB on 2026-12-24 and was refused.
-    app.post('/ops/run', { bodyLimit: 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: (req: FastifyRequest) => `ops|${rateLimitIp(opsCaller(req))}` } } }, async (req, reply) => {
+    app.post('/ops/run', { bodyLimit: 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute', cache: LIMIT_KEYS, keyGenerator: (req: FastifyRequest) => `ops|${rateLimitIp(opsCaller(req))}` } } }, async (req, reply) => {
       const given = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));
@@ -348,7 +368,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
-  await registerRoutes(app, deps, { emailDown });
+  await registerRoutes(app, deps, { emailDown, signinProblem });
   return app;
 }
 

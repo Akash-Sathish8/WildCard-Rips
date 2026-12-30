@@ -1,4 +1,4 @@
-/** Someone outside the US hears it's US only before they sign up, not after (docs/gaps.md). Only told: nothing is blocked. */
+/** Someone outside the US hears it's US only before they sign up, not after. */
 import { expect, test } from '@playwright/test';
 import { gate } from './support/ui';
 

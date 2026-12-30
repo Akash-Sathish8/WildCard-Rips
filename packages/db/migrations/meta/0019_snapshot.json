@@ -1,5 +1,5 @@
 {
-  "id": "ded2e865-7c30-4502-ba02-60786d33b48d",
+  "id": "487d9272-2407-4029-8871-a02fa8b00d2a",
   "prevId": "e575204a-9a7d-4847-b741-6f2db0686a2c",
   "version": "7",
   "dialect": "postgresql",
@@ -76,15 +76,15 @@
         "addresses_user_id_users_id_fk": {
           "name": "addresses_user_id_users_id_fk",
           "tableFrom": "addresses",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -202,24 +202,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "audit_log_actor_user_id_users_id_fk": {
           "name": "audit_log_actor_user_id_users_id_fk",
           "tableFrom": "audit_log",
-          "tableTo": "users",
           "columnsFrom": [
             "actor_user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -296,9 +296,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "auth_identities_user_idx": {
           "name": "auth_identities_user_idx",
@@ -311,24 +311,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "auth_identities_user_id_users_id_fk": {
           "name": "auth_identities_user_id_users_id_fk",
           "tableFrom": "auth_identities",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -559,9 +559,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "chain_transfers_deposit_uq": {
           "name": "chain_transfers_deposit_uq",
@@ -574,10 +574,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"chain_transfers\".\"deposit_id\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"chain_transfers\".\"deposit_id\" IS NOT NULL",
+          "concurrently": false
         },
         "chain_transfers_withdrawal_uq": {
           "name": "chain_transfers_withdrawal_uq",
@@ -590,48 +590,48 @@
             }
           ],
           "isUnique": true,
-          "where": "\"chain_transfers\".\"withdrawal_id\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"chain_transfers\".\"withdrawal_id\" IS NOT NULL",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "chain_transfers_deposit_id_deposits_id_fk": {
           "name": "chain_transfers_deposit_id_deposits_id_fk",
           "tableFrom": "chain_transfers",
-          "tableTo": "deposits",
           "columnsFrom": [
             "deposit_id"
           ],
+          "tableTo": "deposits",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "chain_transfers_withdrawal_id_withdrawals_id_fk": {
           "name": "chain_transfers_withdrawal_id_withdrawals_id_fk",
           "tableFrom": "chain_transfers",
-          "tableTo": "withdrawals",
           "columnsFrom": [
             "withdrawal_id"
           ],
+          "tableTo": "withdrawals",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "chain_transfers_signature_unique": {
           "name": "chain_transfers_signature_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "signature"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -724,9 +724,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "deposit_refunds_payment_idx": {
           "name": "deposit_refunds_payment_idx",
@@ -745,24 +745,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "deposit_refunds_deposit_id_deposits_id_fk": {
           "name": "deposit_refunds_deposit_id_deposits_id_fk",
           "tableFrom": "deposit_refunds",
-          "tableTo": "deposits",
           "columnsFrom": [
             "deposit_id"
           ],
+          "tableTo": "deposits",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -886,9 +886,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "deposits_usdc_pending_amount_uq": {
           "name": "deposits_usdc_pending_amount_uq",
@@ -901,48 +901,48 @@
             }
           ],
           "isUnique": true,
-          "where": "\"deposits\".\"provider\" = 'usdc' AND \"deposits\".\"status\" = 'pending' AND \"deposits\".\"provider_ref\" IS NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"deposits\".\"provider\" = 'usdc' AND \"deposits\".\"status\" = 'pending' AND \"deposits\".\"provider_ref\" IS NULL",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "deposits_user_id_users_id_fk": {
           "name": "deposits_user_id_users_id_fk",
           "tableFrom": "deposits",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "deposits_ledger_transaction_id_ledger_transactions_id_fk": {
           "name": "deposits_ledger_transaction_id_ledger_transactions_id_fk",
           "tableFrom": "deposits",
-          "tableTo": "ledger_transactions",
           "columnsFrom": [
             "ledger_transaction_id"
           ],
+          "tableTo": "ledger_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "deposits_provider_ref_unique": {
           "name": "deposits_provider_ref_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "provider_ref"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1036,9 +1036,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1130,25 +1130,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"fairness_seeds\".\"status\" = 'active'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"fairness_seeds\".\"status\" = 'active'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fairness_seeds_user_id_users_id_fk": {
           "name": "fairness_seeds_user_id_users_id_fk",
           "tableFrom": "fairness_seeds",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1199,24 +1199,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "feature_flag_users_user_id_users_id_fk": {
           "name": "feature_flag_users_user_id_users_id_fk",
           "tableFrom": "feature_flag_users",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -1358,9 +1358,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1511,8 +1511,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "as": "COALESCE(fmv_override_cents, oracle_fmv_cents)",
-            "type": "stored"
+            "type": "stored",
+            "as": "COALESCE(fmv_override_cents, oracle_fmv_cents)"
           }
         },
         "auth_result": {
@@ -1586,9 +1586,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "items_owner_idx": {
           "name": "items_owner_idx",
@@ -1601,9 +1601,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "items_product_key_idx": {
           "name": "items_product_key_idx",
@@ -1616,24 +1616,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "items_owner_user_id_users_id_fk": {
           "name": "items_owner_user_id_users_id_fk",
           "tableFrom": "items",
-          "tableTo": "users",
           "columnsFrom": [
             "owner_user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1731,9 +1731,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1819,35 +1819,35 @@
             }
           ],
           "isUnique": true,
-          "where": "\"ledger_accounts\".\"user_id\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"ledger_accounts\".\"user_id\" IS NOT NULL",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "ledger_accounts_user_id_users_id_fk": {
           "name": "ledger_accounts_user_id_users_id_fk",
           "tableFrom": "ledger_accounts",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "ledger_accounts_code_unique": {
           "name": "ledger_accounts_code_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "code"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1911,9 +1911,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "ledger_entries_account_idx": {
           "name": "ledger_entries_account_idx",
@@ -1932,37 +1932,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "ledger_entries_transaction_id_ledger_transactions_id_fk": {
           "name": "ledger_entries_transaction_id_ledger_transactions_id_fk",
           "tableFrom": "ledger_entries",
-          "tableTo": "ledger_transactions",
           "columnsFrom": [
             "transaction_id"
           ],
+          "tableTo": "ledger_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "ledger_entries_account_id_ledger_accounts_id_fk": {
           "name": "ledger_entries_account_id_ledger_accounts_id_fk",
           "tableFrom": "ledger_entries",
-          "tableTo": "ledger_accounts",
           "columnsFrom": [
             "account_id"
           ],
+          "tableTo": "ledger_accounts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2026,16 +2026,16 @@
           "columns": [
             {
               "expression": "(\"metadata\"->>'depositId')",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"ledger_transactions\".\"kind\" IN ('deposit_reversed', 'deposit_restored')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"ledger_transactions\".\"kind\" IN ('deposit_reversed', 'deposit_restored')",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -2043,10 +2043,10 @@
       "uniqueConstraints": {
         "ledger_transactions_idempotency_key_unique": {
           "name": "ledger_transactions_idempotency_key_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "idempotency_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2108,34 +2108,34 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "linked_wallets_user_id_users_id_fk": {
           "name": "linked_wallets_user_id_users_id_fk",
           "tableFrom": "linked_wallets",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "linked_wallets_address_unique": {
           "name": "linked_wallets_address_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "address"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2252,24 +2252,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "pack_odds_revisions_pack_id_packs_id_fk": {
           "name": "pack_odds_revisions_pack_id_packs_id_fk",
           "tableFrom": "pack_odds_revisions",
-          "tableTo": "packs",
           "columnsFrom": [
             "pack_id"
           ],
+          "tableTo": "packs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2410,10 +2410,10 @@
       "uniqueConstraints": {
         "packs_slug_unique": {
           "name": "packs_slug_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "slug"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2494,9 +2494,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "payment_declines_deposit_idx": {
           "name": "payment_declines_deposit_idx",
@@ -2509,37 +2509,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "payment_declines_user_id_users_id_fk": {
           "name": "payment_declines_user_id_users_id_fk",
           "tableFrom": "payment_declines",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "payment_declines_deposit_id_deposits_id_fk": {
           "name": "payment_declines_deposit_id_deposits_id_fk",
           "tableFrom": "payment_declines",
-          "tableTo": "deposits",
           "columnsFrom": [
             "deposit_id"
           ],
+          "tableTo": "deposits",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2583,15 +2583,15 @@
         "payout_destinations_user_id_users_id_fk": {
           "name": "payout_destinations_user_id_users_id_fk",
           "tableFrom": "payout_destinations",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2702,9 +2702,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "pool_entries_item_active_uq": {
           "name": "pool_entries_item_active_uq",
@@ -2717,38 +2717,38 @@
             }
           ],
           "isUnique": true,
-          "where": "\"pool_entries\".\"status\" = 'active'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"pool_entries\".\"status\" = 'active'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "pool_entries_pack_id_packs_id_fk": {
           "name": "pool_entries_pack_id_packs_id_fk",
           "tableFrom": "pool_entries",
-          "tableTo": "packs",
           "columnsFrom": [
             "pack_id"
           ],
+          "tableTo": "packs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "pool_entries_item_id_items_id_fk": {
           "name": "pool_entries_item_id_items_id_fk",
           "tableFrom": "pool_entries",
-          "tableTo": "items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2895,37 +2895,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "price_quotes_item_id_items_id_fk": {
           "name": "price_quotes_item_id_items_id_fk",
           "tableFrom": "price_quotes",
-          "tableTo": "items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "price_quotes_created_by_users_id_fk": {
           "name": "price_quotes_created_by_users_id_fk",
           "tableFrom": "price_quotes",
-          "tableTo": "users",
           "columnsFrom": [
             "created_by"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3185,9 +3185,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "pulls_item_live_uq": {
           "name": "pulls_item_live_uq",
@@ -3200,10 +3200,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"pulls\".\"status\" <> 'sold'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"pulls\".\"status\" <> 'sold'",
+          "concurrently": false
         },
         "pulls_user_idx": {
           "name": "pulls_user_idx",
@@ -3222,102 +3222,102 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "pulls_user_id_users_id_fk": {
           "name": "pulls_user_id_users_id_fk",
           "tableFrom": "pulls",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "pulls_pack_id_packs_id_fk": {
           "name": "pulls_pack_id_packs_id_fk",
           "tableFrom": "pulls",
-          "tableTo": "packs",
           "columnsFrom": [
             "pack_id"
           ],
+          "tableTo": "packs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "pulls_item_id_items_id_fk": {
           "name": "pulls_item_id_items_id_fk",
           "tableFrom": "pulls",
-          "tableTo": "items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "pulls_seed_id_fairness_seeds_id_fk": {
           "name": "pulls_seed_id_fairness_seeds_id_fk",
           "tableFrom": "pulls",
-          "tableTo": "fairness_seeds",
           "columnsFrom": [
             "seed_id"
           ],
+          "tableTo": "fairness_seeds",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "pulls_pool_snapshot_hash_pool_snapshots_hash_fk": {
           "name": "pulls_pool_snapshot_hash_pool_snapshots_hash_fk",
           "tableFrom": "pulls",
-          "tableTo": "pool_snapshots",
           "columnsFrom": [
             "pool_snapshot_hash"
           ],
+          "tableTo": "pool_snapshots",
           "columnsTo": [
             "hash"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "pulls_odds_revision_id_pack_odds_revisions_id_fk": {
           "name": "pulls_odds_revision_id_pack_odds_revisions_id_fk",
           "tableFrom": "pulls",
-          "tableTo": "pack_odds_revisions",
           "columnsFrom": [
             "odds_revision_id"
           ],
+          "tableTo": "pack_odds_revisions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "pulls_purchase_transaction_id_ledger_transactions_id_fk": {
           "name": "pulls_purchase_transaction_id_ledger_transactions_id_fk",
           "tableFrom": "pulls",
-          "tableTo": "ledger_transactions",
           "columnsFrom": [
             "purchase_transaction_id"
           ],
+          "tableTo": "ledger_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3405,34 +3405,34 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "sessions_user_id_users_id_fk": {
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "sessions_token_hash_unique": {
           "name": "sessions_token_hash_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3613,10 +3613,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"shipments\".\"status\" <> 'canceled'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"shipments\".\"status\" <> 'canceled'",
+          "concurrently": false
         },
         "shipments_user_idx": {
           "name": "shipments_user_idx",
@@ -3635,9 +3635,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "shipments_status_idx": {
           "name": "shipments_status_idx",
@@ -3656,63 +3656,63 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "shipments_user_id_users_id_fk": {
           "name": "shipments_user_id_users_id_fk",
           "tableFrom": "shipments",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "shipments_pull_id_pulls_id_fk": {
           "name": "shipments_pull_id_pulls_id_fk",
           "tableFrom": "shipments",
-          "tableTo": "pulls",
           "columnsFrom": [
             "pull_id"
           ],
+          "tableTo": "pulls",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "shipments_item_id_items_id_fk": {
           "name": "shipments_item_id_items_id_fk",
           "tableFrom": "shipments",
-          "tableTo": "items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "shipments_fee_transaction_id_ledger_transactions_id_fk": {
           "name": "shipments_fee_transaction_id_ledger_transactions_id_fk",
           "tableFrom": "shipments",
-          "tableTo": "ledger_transactions",
           "columnsFrom": [
             "fee_transaction_id"
           ],
+          "tableTo": "ledger_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3769,9 +3769,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -4012,15 +4012,15 @@
           "columns": [
             {
               "expression": "lower(\"username\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -4028,38 +4028,38 @@
       "uniqueConstraints": {
         "users_email_unique": {
           "name": "users_email_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "email"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "users_payout_provider_account_id_unique": {
           "name": "users_payout_provider_account_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "payout_provider_account_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "users_whop_account_id_unique": {
           "name": "users_whop_account_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "whop_account_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "users_payout_own_method_id_unique": {
           "name": "users_payout_own_method_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "payout_own_method_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "users_kyc_reference_unique": {
           "name": "users_kyc_reference_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "kyc_reference"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4126,25 +4126,25 @@
         "wallet_link_requests_user_id_users_id_fk": {
           "name": "wallet_link_requests_user_id_users_id_fk",
           "tableFrom": "wallet_link_requests",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "wallet_link_requests_token_hash_unique": {
           "name": "wallet_link_requests_token_hash_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4180,15 +4180,15 @@
         "wanted_products_user_id_users_id_fk": {
           "name": "wanted_products_user_id_users_id_fk",
           "tableFrom": "wanted_products",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -4369,12 +4369,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "payout_name_check": {
-          "name": "payout_name_check",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "decided_at": {
           "name": "decided_at",
           "type": "timestamp with time zone",
@@ -4407,9 +4401,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "withdrawals_payout_open_idx": {
           "name": "withdrawals_payout_open_idx",
@@ -4422,10 +4416,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"withdrawals\".\"status\" = 'paid' AND \"withdrawals\".\"payout_method\" IN ('whop_bank', 'whop_own') AND \"withdrawals\".\"payout_arrived_at\" IS NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"withdrawals\".\"status\" = 'paid' AND \"withdrawals\".\"payout_method\" IN ('whop_bank', 'whop_own') AND \"withdrawals\".\"payout_arrived_at\" IS NULL",
+          "concurrently": false
         },
         "withdrawals_payout_arrived_idx": {
           "name": "withdrawals_payout_arrived_idx",
@@ -4438,10 +4432,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"withdrawals\".\"status\" = 'paid' AND \"withdrawals\".\"payout_method\" IN ('whop_bank', 'whop_own') AND \"withdrawals\".\"payout_arrived_at\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"withdrawals\".\"status\" = 'paid' AND \"withdrawals\".\"payout_method\" IN ('whop_bank', 'whop_own') AND \"withdrawals\".\"payout_arrived_at\" IS NOT NULL",
+          "concurrently": false
         },
         "withdrawals_usdc_reference_uq": {
           "name": "withdrawals_usdc_reference_uq",
@@ -4454,10 +4448,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"withdrawals\".\"payout_method\" = 'usdc_solana' AND \"withdrawals\".\"reference\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"withdrawals\".\"payout_method\" = 'usdc_solana' AND \"withdrawals\".\"reference\" IS NOT NULL",
+          "concurrently": false
         },
         "withdrawals_status_idx": {
           "name": "withdrawals_status_idx",
@@ -4476,50 +4470,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "withdrawals_user_id_users_id_fk": {
           "name": "withdrawals_user_id_users_id_fk",
           "tableFrom": "withdrawals",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "withdrawals_request_transaction_id_ledger_transactions_id_fk": {
           "name": "withdrawals_request_transaction_id_ledger_transactions_id_fk",
           "tableFrom": "withdrawals",
-          "tableTo": "ledger_transactions",
           "columnsFrom": [
             "request_transaction_id"
           ],
+          "tableTo": "ledger_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "withdrawals_settle_transaction_id_ledger_transactions_id_fk": {
           "name": "withdrawals_settle_transaction_id_ledger_transactions_id_fk",
           "tableFrom": "withdrawals",
-          "tableTo": "ledger_transactions",
           "columnsFrom": [
             "settle_transaction_id"
           ],
+          "tableTo": "ledger_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4662,10 +4656,10 @@
     }
   },
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

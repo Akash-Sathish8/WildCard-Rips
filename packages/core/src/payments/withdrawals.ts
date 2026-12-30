@@ -1,6 +1,5 @@
 /**
- * Cash withdrawals. Built but switched off (the API gates them on WITHDRAWALS_ENABLED)
- * until counsel and the processor sign off.
+ * Cash withdrawals. The API gates them on WITHDRAWALS_ENABLED.
  *
  * Rules:
  *  - Deposited money has to be played first: withdrawable = balance - unplayed deposits.
@@ -60,8 +59,7 @@ export function clearingQuery(db: DbOrTx, userId: string, now: Date) {
 
 /**
  * Card deposits still clearing: the processor can pull that money back until it settles, so it can
- * be played but not withdrawn (a stolen card ripped, sold back and cashed out is the case this
- * closes). A refund or dispute meanwhile reverses the deposit and holds the account anyway.
+ * be played but not withdrawn. A refund or dispute meanwhile reverses the deposit and holds the account anyway.
  */
 export async function clearingOf(db: DbOrTx, userId: string, now: Date): Promise<{ cents: Cents; until: Date | null }> {
   const [row] = await clearingQuery(db, userId, now);
@@ -144,7 +142,8 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         principal: `user:${input.userId}`,
         scope: 'wallet.withdraw',
         key: input.idempotencyKey,
-        request: { amountCents: input.amountCents, ...(nameConfirmed ? { nameConfirmed } : {}) },
+        // Not the confirmation: one key is one withdrawal, so a retry without it gets the first answer, never a second payout.
+        request: { amountCents: input.amountCents },
       },
       async () => {
         const cash = await lockUserCash(tx, input.userId);

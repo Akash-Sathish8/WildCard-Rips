@@ -28,9 +28,12 @@ test('signed out: every screen has one main region and one heading', async ({ pa
   }
 });
 
-test('signed in: so do the pushed screens', async ({ page, context }) => {
+test('signed in: so do the tabs and pushed screens', async ({ page, context }) => {
   await signIn(context, createUser({ tag: 'landmarks' }));
   for (const [path, heading] of [
+    ['/collection', 'Collection'],
+    ['/wallet', 'Wallet'],
+    ['/profile', 'Profile'],
     ['/profile/fairness', 'Provable Odds'],
     ['/profile/shipments', 'Shipments'],
     ['/profile/address', 'Shipping address'],

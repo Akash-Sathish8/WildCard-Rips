@@ -1,6 +1,7 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { SignJWT, createRemoteJWKSet, importPKCS8, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { createHash, createPublicKey, timingSafeEqual } from 'node:crypto';
+import { SignJWT, createRemoteJWKSet, customFetch, importPKCS8, jwtVerify, type JWK, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { DomainError } from '@rip/core';
+import type { Env } from './env';
 
 /** A Sign in with Apple / Google account, after its ID token has been checked. */
 export interface VerifiedIdentity {
@@ -86,11 +87,23 @@ function sameHex(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** Apple's or Google's signing keys can't be had, so no token can be checked. `why` is our own words, never theirs. */
+export class SigninUnavailable extends Error {
+  readonly code = 'SIGNIN_UNAVAILABLE';
+  constructor(
+    readonly provider: 'Apple' | 'Google',
+    why: string,
+  ) {
+    super(why);
+  }
+}
+
 async function verify(token: string, keys: JWTVerifyGetKey, issuer: string | string[], audience: string | string[]): Promise<JWTPayload> {
   try {
     const { payload } = await jwtVerify(token, keys, { issuer, audience, clockTolerance: 30 });
     return payload;
-  } catch {
+  } catch (err) {
+    if (err instanceof SigninUnavailable) throw err;
     throw rejected();
   }
 }
@@ -112,10 +125,56 @@ function checkNonce(p: JWTPayload, rawNonce: string): void {
 /** Addresses Apple runs: Sign in with Apple's say over these is current. */
 const APPLE_DOMAINS = new Set(['privaterelay.appleid.com', 'icloud.com', 'me.com', 'mac.com']);
 
+/** A key that says it is for something other than checking RS256 signatures. */
+function forSomethingElse(key: JWK | null): boolean {
+  const { kty, use, alg, key_ops } = key ?? {};
+  return (
+    (typeof kty === 'string' && kty !== 'RSA') ||
+    (typeof use === 'string' && use !== 'sig') ||
+    (typeof alg === 'string' && alg !== 'RS256') ||
+    (Array.isArray(key_ops) && !key_ops.includes('verify'))
+  );
+}
+
+/** The key as Apple and Google publish one to check RS256 signatures with, or null when it is anything less. */
+function signingKey(key: JWK | null): JWK | null {
+  const { kty, kid, n, e, use = 'sig', alg = 'RS256', key_ops = ['verify'] } = key ?? {};
+  if (kty !== 'RSA' || !kid || typeof kid !== 'string' || use !== 'sig' || alg !== 'RS256' || !Array.isArray(key_ops) || !key_ops.includes('verify')) return null;
+  try {
+    const { modulusLength = 0, publicExponent = 0n } = createPublicKey({ key: { kty, n, e }, format: 'jwk' }).asymmetricKeyDetails ?? {};
+    return modulusLength >= 2048 && publicExponent > 1n ? { kty, kid, n, e, use, alg } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A provider's published signing keys, checked before they are kept: an answer without good ones, or
+ *  with a broken one, is an outage, and the keys we already have stay in use. */
+export function publishedKeys(provider: 'Apple' | 'Google', url: string, doFetch: typeof fetch = fetch): JWTVerifyGetKey {
+  const down = (why: string) => new SigninUnavailable(provider, why);
+  return createRemoteJWKSet(new URL(url), {
+    [customFetch]: async (href, init) => {
+      const res = await doFetch(href, init).catch(() => {
+        throw down('no answer');
+      });
+      if (res.status !== 200) throw down(`answered ${res.status}`);
+      const set = (await res.json().catch(() => {
+        throw down('an answer that could not be read');
+      })) as { keys?: unknown } | null;
+      const theirs = (Array.isArray(set?.keys) ? (set.keys as (JWK | null)[]) : []).filter((k) => !forSomethingElse(k));
+      if (theirs.length === 0) throw down('no usable signing key');
+      const keys = theirs.map(signingKey).filter((k) => k !== null);
+      if (keys.length < theirs.length) throw down('a broken signing key');
+      if (new Set(keys.map((k) => k.kid)).size < keys.length) throw down('two signing keys with one id');
+      return Response.json({ keys });
+    },
+  });
+}
+
 /** Checks ID tokens against Apple's and Google's signing keys. */
 export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier {
-  const appleKeys = opts.appleKeys ?? createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
-  const googleKeys = opts.googleKeys ?? createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+  const appleKeys = opts.appleKeys ?? publishedKeys('Apple', 'https://appleid.apple.com/auth/keys');
+  const googleKeys = opts.googleKeys ?? publishedKeys('Google', 'https://www.googleapis.com/oauth2/v3/certs');
 
   return {
     async verifyApple(identityToken, rawNonce) {
@@ -197,6 +256,16 @@ export interface AppleTokenClient {
   revoke(refreshToken: string, clientId?: string): Promise<void>;
 }
 
+/** The OAuth errors Apple names, kept as they are; anything else it says could carry a player's details. */
+const APPLE_REFUSALS = ['invalid_client', 'invalid_grant', 'invalid_request', 'invalid_scope', 'unauthorized_client', 'unsupported_grant_type'] as const;
+
+/** Why Apple's token endpoints didn't do what we asked, in our own fixed words: safe to log and to email. */
+export class AppleTokenError extends Error {
+  constructor(readonly reason: (typeof APPLE_REFUSALS)[number] | 'bad_key' | 'no_answer' | 'server_error' | 'refused' | 'no_token') {
+    super(`Apple token call failed: ${reason}`);
+  }
+}
+
 export interface AppleTokenOptions {
   /** The app's bundle id: the default client. */
   clientId: string;
@@ -212,9 +281,18 @@ export interface AppleTokenOptions {
 const APPLE_TOKEN_URL = 'https://appleid.apple.com/auth/token';
 const APPLE_REVOKE_URL = 'https://appleid.apple.com/auth/revoke';
 
+/** The client this process's Sign in with Apple key makes, or null without one. */
+export function appleTokensFromEnv(env: Pick<Env, 'APPLE_TEAM_ID' | 'APPLE_KEY_ID' | 'APPLE_PRIVATE_KEY' | 'APPLE_BUNDLE_ID'>): AppleTokenClient | null {
+  return env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
+    ? appleTokenClient({ clientId: env.APPLE_BUNDLE_ID, teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_KEY_ID, privateKey: env.APPLE_PRIVATE_KEY })
+    : null;
+}
+
 export function appleTokenClient(opts: AppleTokenOptions): AppleTokenClient {
   const doFetch = opts.fetch ?? fetch;
   const key = importPKCS8(opts.privateKey.replace(/\\n/g, '\n').trim(), 'ES256');
+  // Reported by each call that needs it (bad_key), not as an unhandled rejection.
+  key.catch(() => undefined);
 
   /** Apple's "client secret" is a short-lived JWT signed with the team's key. */
   async function clientSecret(clientId: string): Promise<string> {
@@ -230,9 +308,14 @@ export function appleTokenClient(opts: AppleTokenOptions): AppleTokenClient {
   }
 
   async function post(url: string, clientId: string, fields: Record<string, string>): Promise<Response> {
-    const body = new URLSearchParams({ client_id: clientId, client_secret: await clientSecret(clientId), ...fields });
+    const secret = await clientSecret(clientId).catch(() => {
+      throw new AppleTokenError('bad_key');
+    });
+    const body = new URLSearchParams({ client_id: clientId, client_secret: secret, ...fields });
     // Apple's token endpoint can hang; a sign-in waits at most 10 s for it.
-    return doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(10_000) });
+    return doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(10_000) }).catch(() => {
+      throw new AppleTokenError('no_answer');
+    });
   }
 
   return {
@@ -240,8 +323,9 @@ export function appleTokenClient(opts: AppleTokenOptions): AppleTokenClient {
       const fields: Record<string, string> = { grant_type: 'authorization_code', code: authorizationCode };
       if (client?.redirectUri) fields.redirect_uri = client.redirectUri;
       const res = await post(APPLE_TOKEN_URL, client?.clientId ?? opts.clientId, fields);
-      const json = (await res.json().catch(() => ({}))) as { refresh_token?: string; error?: string };
-      if (!res.ok || !json.refresh_token) throw new Error(`Apple token exchange failed: ${json.error ?? res.status}`);
+      const json = (await res.json().catch(() => null)) as { refresh_token?: unknown; error?: unknown } | null;
+      if (!res.ok) throw new AppleTokenError(APPLE_REFUSALS.find((r) => r === json?.error) ?? (res.status >= 500 ? 'server_error' : 'refused'));
+      if (typeof json?.refresh_token !== 'string' || !json.refresh_token) throw new AppleTokenError('no_token');
       return json.refresh_token;
     },
     async revoke(refreshToken, clientId) {

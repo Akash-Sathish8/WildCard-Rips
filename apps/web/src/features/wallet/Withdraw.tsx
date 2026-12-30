@@ -166,15 +166,10 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
       const before = readAttempt<string>(what, app.user?.id);
-      // One they confirmed the name on is asked for again as confirmed: the same request.
-      const asConfirmed = `${amount}:name-confirmed`;
-      const recent = before && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before : null;
-      const confirmed = nameConfirmed || recent?.request === asConfirmed;
-      const request = confirmed ? asConfirmed : amount.toString();
-      const use = recent?.request === request ? recent.key : key;
-      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request, since: Date.now() });
-      const res = await api.withdraw(amount.toString(), use, app.user?.id, confirmed);
-      settleAttempt(what);
+      const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
+      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
+      const res = await api.withdraw(amount.toString(), use, app.user?.id, nameConfirmed);
+      settleAttempt(what, app.user?.id);
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
@@ -208,7 +203,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       }
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
       if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
-      if (e instanceof ApiError && neverHappened(e)) settleAttempt(what);
+      if (e instanceof ApiError && neverHappened(e)) settleAttempt(what, app.user?.id);
       setError(message(e));
     } finally {
       // Every way out, including back from the bank form: never a spinner that stays.

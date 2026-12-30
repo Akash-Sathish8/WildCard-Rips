@@ -42,6 +42,7 @@ export const makeupAttributesSchema = z.object({
   size: z.string().max(40).nullable(),
   /** Gift sets, minis and limited editions get a badge on the art. */
   kind: z.enum(['full', 'mini', 'set', 'limited']),
+  confirmed: z.object({ size: z.string().min(1).max(40).optional(), shade: z.string().min(1).max(80).optional() }).optional(),
   condition: z.literal('sealed'),
   retailer: z.enum(MAKEUP_RETAILERS),
   /** The retailer's SKU (the photo and price source). */
@@ -149,22 +150,25 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
 
     presentItem(a) {
       const shape = SHAPE[a.type];
-      const detail = [a.shade, a.kind === 'set' ? null : TYPE_LABEL[a.type], a.size].filter(Boolean).join(' · ') || null;
+      const shade = a.shade === 'Single shade' ? null : a.shade ?? a.confirmed?.shade;
+      const size = a.size ?? a.confirmed?.size;
+      const version = (colour: string | null | undefined, amount: string | null | undefined) =>
+        [colour, a.kind === 'set' ? null : TYPE_LABEL[a.type], amount && !a.product.toLowerCase().includes(amount.toLowerCase()) ? amount : null].filter(Boolean).join(' · ');
       return {
-        subtitle: detail ?? TYPE_LABEL[a.type],
+        subtitle: version(a.shade, a.size) || TYPE_LABEL[a.type],
         badges: KIND_BADGE[a.kind] ? [KIND_BADGE[a.kind]!] : [],
         facts: [
           { label: 'Brand', value: a.brand },
           { label: 'Product', value: a.product },
-          ...(a.shade ? [{ label: 'Shade', value: a.shade }] : []),
+          ...(shade ? [{ label: 'Shade', value: shade }] : []),
           { label: 'Type', value: TYPE_LABEL[a.type] },
-          ...(a.size ? [{ label: 'Size', value: a.size }] : []),
+          ...(size ? [{ label: 'Size', value: size }] : []),
           { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,
           name: a.product,
-          detail,
+          detail: version(shade, size) || null,
           highlight: KIND_BADGE[a.kind],
           scale: a.kind === 'mini' ? shape.scale * 0.75 : shape.scale,
           heightCm: shape.heightCm,
@@ -182,7 +186,7 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
 /** data/catalog.json, written by tools/catalog/build_category.py from a retailer harvest. */
 const productSchema = makeupAttributesSchema
   .omit({ serial: true, condition: true, valueCents: true })
-  .extend({ valueCents: z.number().int().positive(), costCents: z.number().int().positive().optional(), units: z.number().int().positive() });
+  .extend({ sizeSource: z.string().optional(), shadeSource: z.string().optional(), valueCents: z.number().int().positive(), costCents: z.number().int().positive().optional(), units: z.number().int().positive() });
 
 const catalogFileSchema = z.object({
   version: z.literal(1),
@@ -217,7 +221,16 @@ export function parseMakeupCatalog(json: unknown): CategoryCatalog<MakeupAttribu
       Object.entries(file.pools).map(([name, keys]) => [
         name,
         keys.map((key) => {
-          const { valueCents, costCents, units, ...attrs } = file.products[key] ?? (() => { throw new Error(`pool ${name}: no product ${key}`); })();
+          const { valueCents, costCents, units, sizeSource, shadeSource, ...attrs } = file.products[key] ?? (() => { throw new Error(`pool ${name}: no product ${key}`); })();
+          // Keep the original title and subtitle for saved-item keys.
+          if (sizeSource && attrs.size) {
+            attrs.confirmed = { size: attrs.size };
+            attrs.size = null;
+          }
+          if (shadeSource && attrs.shade) {
+            attrs.confirmed = { ...attrs.confirmed, shade: attrs.shade };
+            attrs.shade = null;
+          }
           return {
             key,
             title: makeupTitle(attrs),

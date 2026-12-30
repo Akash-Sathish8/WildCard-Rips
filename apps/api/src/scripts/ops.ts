@@ -13,6 +13,7 @@ import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { openDatabase } from '../database';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
+import { saveFactIds } from '../ops/catalog-facts';
 import { makeOps, OPS_FILE_SLOTS, resolveOpsFileArgs } from '../ops/commands';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -21,6 +22,22 @@ const url = process.env.OPS_URL;
 if (url) {
   const secret = process.env.OPS_SECRET;
   if (!secret) throw new Error('OPS_URL needs OPS_SECRET');
+  const run = async (args: string[], files: Record<string, string>) => {
+    const res = await fetch(`${url.replace(/\/$/, '')}/ops/run`, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'content-type': 'application/json', 'x-ops-secret': secret },
+      body: JSON.stringify({ command: cmd ?? '', args, files }),
+    });
+    if (res.status === 404) throw new Error(`${url} has no ops route (OPS_SECRET wrong, or not set on the API)`);
+    const body = (await res.json()) as { ok: boolean; output: string; error?: string };
+    return { ...body, error: body.error ?? `HTTP ${res.status}` };
+  };
+  if (cmd === 'catalog:facts' && !rest.length) {
+    const plan = await run(['--dry-run', '--ids'], {});
+    if (!plan.ok) throw new Error(plan.error);
+    rest.push('--apply', await saveFactIds(plan.output, console.log));
+  }
   const files: Record<string, string> = {};
   if (cmd && OPS_FILE_SLOTS[cmd]) {
     for (const slot of resolveOpsFileArgs(cmd, rest)) {
@@ -30,16 +47,10 @@ if (url) {
       files[slot.name] = readFileSync(slot.name, 'utf8');
     }
   }
-  const res = await fetch(`${url.replace(/\/$/, '')}/ops/run`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-ops-secret': secret },
-    body: JSON.stringify({ command: cmd ?? '', args: rest, files }),
-  });
-  if (res.status === 404) throw new Error(`${url} has no ops route (OPS_SECRET wrong, or not set on the API)`);
-  const body = (await res.json()) as { ok: boolean; output: string; error?: string };
+  const body = await run(rest, files);
   if (body.output) console.log(body.output);
   if (!body.ok) {
-    console.error(body.error ?? `HTTP ${res.status}`);
+    console.error(body.error);
     process.exitCode = 1;
   }
 } else {

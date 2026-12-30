@@ -18,6 +18,7 @@ import { setKycStatus, type AlertSink, type ClientKind, type CoreContext } from 
 import type { KycProviderName } from './env';
 import type { EmailSender } from './providers';
 import { reminderDue } from './reminders';
+import { shellWord } from './shell';
 import { WhopError, whopClient, type WhopConfig } from './whop';
 
 export type { KycProviderName } from './env';
@@ -87,7 +88,7 @@ export function manualKyc(opts: { alerts: AlertSink; now?: () => number }): KycP
         await opts.alerts.send({
           severity: 'warning',
           code: 'KYC_REVIEW_REQUESTED',
-          message: `ID check requested by ${info.email}. Ask for a photo ID, compare it with \`ops user:identity ${info.email}\`, then \`ops user:kyc ${info.email} verified\` (or rejected).`,
+          message: `ID check requested by ${info.email}. Ask for a photo ID, compare it with \`ops user:identity ${shellWord(info.email)}\`, then \`ops user:kyc ${shellWord(info.email)} verified\` (or rejected).`,
           data: { userId: info.userId, email: info.email },
         });
       }
@@ -273,7 +274,7 @@ export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: Al
 /**
  * Record a check's result read from the provider (webhook, the player coming back, ops). A verified
  * player is never sent back to pending (setKycStatus). With `notify`, a finished check that changed
- * anything is also emailed, since the player may have left the app.
+ * anything is also emailed, since the player may have left the app (a blocked account isn't: support writes to them).
  */
 export async function recordKycResult(
   ctx: CoreContext,
@@ -284,8 +285,8 @@ export async function recordKycResult(
 ): Promise<boolean> {
   const changed = await setKycStatus(ctx, userId, result.status, `identity:${kyc.name}`);
   if (changed && notify?.sendNotice && (result.status === 'verified' || result.status === 'rejected')) {
-    const [u] = await ctx.db.select({ email: schema.users.email, deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, userId));
-    if (u && !u.deletedAt) await notify.sendNotice(u.email, { kind: result.status === 'verified' ? 'identity_verified' : 'identity_rejected' });
+    const [u] = await ctx.db.select({ email: schema.users.email, deletedAt: schema.users.deletedAt, blockedAt: schema.users.blockedAt }).from(schema.users).where(eq(schema.users.id, userId));
+    if (u && !u.deletedAt && !u.blockedAt) await notify.sendNotice(u.email, { kind: result.status === 'verified' ? 'identity_verified' : 'identity_rejected' });
   }
   return changed;
 }

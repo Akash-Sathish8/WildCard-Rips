@@ -66,8 +66,6 @@ export interface BuyFrom {
   /** The store's own number for exactly this item. */
   itemNumber: string | null;
   url: string | null;
-  /** The version to order, when the title doesn't say ("Right-handed · 34 in"). */
-  spec: string | null;
 }
 
 export type { Db, DbOrTx, Tx };
@@ -100,8 +98,7 @@ export function dbErrorCode(err: unknown): string | undefined {
 /** A UNIQUE or PRIMARY KEY violation; with `constraint`, only of that constraint or index. */
 export function isUniqueViolation(err: unknown, constraint?: string): boolean {
   if (dbErrorCode(err) !== '23505') return false;
-  if (!constraint) return true;
-  return errorChain(err).some((e) => (e as { constraint_name?: unknown }).constraint_name === constraint || String((e as Error).message ?? '').includes(constraint));
+  return !constraint || errorChain(err).some((e) => (e as { constraint_name?: unknown }).constraint_name === constraint);
 }
 
 /**
@@ -110,4 +107,23 @@ export function isUniqueViolation(err: unknown, constraint?: string): boolean {
  */
 export function inTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return dbInTransaction(db, fn);
+}
+
+/**
+ * `inTransaction`, or with `dryRun` the same work undone at the end: every check and lock runs, so the
+ * answer is what a real run would do now, and nothing is saved.
+ */
+export async function inTransactionOrDryRun<T>(db: Db, dryRun: boolean, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  if (!dryRun) return inTransaction(db, fn);
+  const undo = new Error('dry run: rolled back');
+  let result: { value: T } | undefined;
+  try {
+    await inTransaction(db, async (tx) => {
+      result = { value: await fn(tx) };
+      throw undo;
+    });
+  } catch (err) {
+    if (err !== undo) throw err;
+  }
+  return result!.value;
 }

@@ -6,6 +6,8 @@
  * (unisex): the apps show them in the Vault tab. See packages/categories/README.md.
  */
 import { z } from 'zod';
+import tech from '../data/tech.json' with { type: 'json' };
+import golf from '../data/golf.json' with { type: 'json' };
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin, type ItemArtKind } from '@rip/core';
 
 /** Where a unit is bought new. Only these count as authorized. */
@@ -58,6 +60,13 @@ export interface RetailPluginDeps {
   blockedSkus?: readonly string[];
 }
 
+// Earlier pulls have no spec for these SKUs. Their original subtitle is part of the saved-item key.
+const addedSpecs = new Map(
+  [...Object.values(tech.products), ...Object.values(golf.products)]
+    .filter((p) => 'specSource' in p)
+    .map((p) => [`${p.retailer}:${p.retailerSku}`, p.spec]),
+);
+
 export function createRetailPlugin(category: RetailCategory, deps: RetailPluginDeps = {}): CategoryPlugin<RetailAttributes> {
   const blocked = new Set(deps.blockedSkus ?? []);
   return {
@@ -87,27 +96,24 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
     restrictedRegions: [],
 
     presentItem(a) {
-      const detail = [a.type, a.spec].filter(Boolean).join(' · ') || null;
-      // Some Apple references identify a product family, not an orderable part.
-      const family = a.retailer === 'apple' && !a.retailerSku.endsWith('/A');
-      const missingCount = a.type === 'Golf balls' && !a.spec && !/\d+[- ]pack/i.test(a.product);
-      const sku = `SKU ${a.retailerSku}`;
-      const variant = family ? 'Configuration unspecified' : category.id === 'tech' ? sku : null;
+      const added = addedSpecs.get(`${a.retailer}:${a.retailerSku}`);
+      const spec = a.spec ?? added;
+      const detail = [a.type, spec].filter(Boolean).join(' · ');
       return {
-        subtitle: detail ?? category.displayName,
+        subtitle: added && spec === added ? a.type : detail,
         badges: [],
         facts: [
           { label: 'Brand', value: a.brand },
           { label: 'Product', value: a.product },
           { label: 'Type', value: a.type },
-          ...(a.spec ? [{ label: 'Ships as', value: a.spec }] : []),
-          ...(family ? [] : [{ label: 'SKU', value: a.retailerSku }]),
+          ...(spec ? [{ label: 'Ships as', value: spec }] : []),
+          { label: 'SKU', value: a.retailerSku },
           { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,
           name: a.product,
-          detail: missingCount ? `Count unspecified · ${sku}` : variant ? `${detail} · ${variant}` : detail,
+          detail,
           highlight: null,
           scale: category.scale,
           heightCm: null,

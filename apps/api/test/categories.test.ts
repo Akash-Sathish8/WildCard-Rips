@@ -118,6 +118,11 @@ afterAll(async () => {
 describe('plug-and-play categories', () => {
   it('keeps catalog variants distinct on receipts and their stored keys unchanged', async () => {
     const labels = new Map<string, string>();
+    const earlier = new Map([
+      ['mac-mini', 'Desktop'],
+      ['2000000058252', 'Golf balls'],
+      ['2580296', 'Single shade · Lip gloss'],
+    ]);
     for (const { categoryId, pools } of await lookupCatalogs(registry)) {
       for (const p of Object.values(pools).flat()) {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
@@ -129,13 +134,27 @@ describe('plug-and-play categories', () => {
         for (const value of [attributes.shade, attributes.size, attributes.spec, attributes.vialSize, attributes.sizeMl && `${attributes.sizeMl} ml`]) {
           if (value) expect(fullLabel.toLowerCase(), p.key).toContain(String(value).toLowerCase());
         }
-        if (categoryId === 'tech' && !fullLabel.includes('Configuration unspecified')) expect(fullLabel).toContain(attributes.retailerSku);
+        expect(fullLabel, p.key).not.toMatch(/\b(SKU|unspecified)\b/i);
+        if (['tech', 'golf', 'makeup'].includes(categoryId)) {
+          expect(card.facts).toContainEqual({ label: 'SKU', value: attributes.retailerSku });
+        }
+        const sku = String(attributes.retailerSku);
+        if (earlier.has(sku)) {
+          const field = categoryId === 'makeup' ? 'size' : 'spec';
+          expect(attributes[field]).toBeTruthy();
+          const old = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes: { ...attributes, [field]: null }, photos: [], photoCredit: null, fmvCents: p.valueCents });
+          expect(old.subtitle).toBe(earlier.get(sku));
+          expect(productKeyOf(old)).toBe(productKeyOf(card));
+          expect(old.display.fullLabel).toBe(fullLabel);
+          earlier.delete(sku);
+        }
         if (attributes.retailerSku === 'vision-pro') {
           expect(label).toBe('Apple Vision Pro');
           expect(productKeyOf(card)).toBe('["tech","Apple Vision Pro","Headset",[]]');
         }
       }
     }
+    expect(earlier.size).toBe(0);
   });
 
   it('serves every category manifest, with defaults for what a category leaves out', async () => {

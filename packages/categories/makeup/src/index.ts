@@ -4,6 +4,7 @@
  * (`ops flag:set category:makeup '*' on`). See packages/categories/README.md.
  */
 import { z } from 'zod';
+import catalog from '../data/catalog.json' with { type: 'json' };
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 
 export const MAKEUP_TYPES = [
@@ -108,6 +109,13 @@ export interface MakeupPluginDeps {
   blockedSkus?: readonly string[];
 }
 
+// Earlier pulls have no size for these SKUs. Their original subtitle is part of the saved-item key.
+const addedSizes = new Map(
+  Object.values(catalog.products)
+    .filter((p) => 'sizeSource' in p)
+    .map((p) => [`${p.retailer}:${p.retailerSku}`, p.size]),
+);
+
 export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<MakeupAttributes> {
   const blocked = new Set(deps.blockedSkus ?? []);
   return {
@@ -149,23 +157,26 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
 
     presentItem(a) {
       const shape = SHAPE[a.type];
-      const detail = [a.shade, a.kind === 'set' ? null : TYPE_LABEL[a.type], a.size].filter(Boolean).join(' · ') || null;
+      const added = addedSizes.get(`${a.retailer}:${a.retailerSku}`);
+      const size = a.size ?? added;
+      const version = [a.shade, a.kind === 'set' ? null : TYPE_LABEL[a.type]].filter(Boolean).join(' · ');
+      const detail = [version, size && !a.product.toLowerCase().includes(size.toLowerCase()) ? size : null].filter(Boolean).join(' · ') || null;
       return {
-        subtitle: detail ?? TYPE_LABEL[a.type],
+        subtitle: (added && size === added ? version : detail) || TYPE_LABEL[a.type],
         badges: KIND_BADGE[a.kind] ? [KIND_BADGE[a.kind]!] : [],
         facts: [
           { label: 'Brand', value: a.brand },
           { label: 'Product', value: a.product },
           ...(a.shade ? [{ label: 'Shade', value: a.shade }] : []),
           { label: 'Type', value: TYPE_LABEL[a.type] },
-          ...(a.size ? [{ label: 'Size', value: a.size }] : []),
+          ...(size ? [{ label: 'Size', value: size }] : []),
           { label: 'SKU', value: a.retailerSku },
           { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,
           name: a.product,
-          detail: !a.size && a.kind !== 'set' ? `${detail} · SKU ${a.retailerSku}` : detail,
+          detail,
           highlight: KIND_BADGE[a.kind],
           scale: a.kind === 'mini' ? shape.scale * 0.75 : shape.scale,
           heightCm: shape.heightCm,

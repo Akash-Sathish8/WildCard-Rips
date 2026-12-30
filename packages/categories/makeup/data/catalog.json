@@ -75,7 +75,8 @@
    "product": "Genesis Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12 shades",
+   "sizeSource": "https://www.anastasiabeverlyhills.com/products/genesis-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-anastasia-beverly-hills-glow-seeker-champagne-gold-powder-highlighter": {
@@ -105,7 +106,8 @@
    "product": "Haze Mini Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "9 × 0.9 g",
+   "sizeSource": "https://www.anastasiabeverlyhills.com/products/haze-mini-eye-shadow-palette",
    "kind": "mini"
   },
   "makeup-anastasia-beverly-hills-iced-out-illuminating-powder-highlighter": {
@@ -225,7 +227,8 @@
    "product": "Luminous Silk Glow-Extending Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://www.giorgioarmanibeauty-usa.com/makeup/face/face-primer/",
    "kind": "full"
   },
   "makeup-bareminerals-original-mineral-veil-loose-setting-powder": {
@@ -255,7 +258,8 @@
    "product": "PRIME TIME Hydrate & Glow Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://www.bareminerals.com/products/prime-time-hydrate-glow-primer",
    "kind": "full"
   },
   "makeup-benefit-cosmetics-badgal-bang-volumizing-mascara-mini": {
@@ -390,7 +394,8 @@
    "product": "Mighty Fine Brow Pen",
    "shade": "3",
    "type": "brow",
-   "size": null,
+   "size": "Full size",
+   "sizeSource": "https://www.benefitcosmetics.com/en-us/product/mighty-fine-brow-pen-BM289.html",
    "kind": "full"
   },
   "makeup-benefit-cosmetics-precisely-my-brow-pencil-waterproof-eyebrow-definer": {
@@ -435,7 +440,8 @@
    "product": "The POREfessional Matte Pore Minimizing Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "22 ml",
+   "sizeSource": "https://www.benefitcosmetics.com/en-us/product/the-porefessional-matte-primer-FM415.html",
    "kind": "full"
   },
   "makeup-bobbi-brown-extra-blushing-ph-tinted-lip-oil": {
@@ -450,7 +456,8 @@
    "product": "Extra Blushing pH Tinted Lip Oil",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": null,
+   "size": "6 ml",
+   "sizeSource": "https://m.bobbibrowncosmetics.com/product/2339/139809/makeup/lips/extra-blushing-ph-tinted-lip-oil",
    "kind": "full"
   },
   "makeup-byoma-liptide-lip-oil-with-peptides": {
@@ -480,7 +487,8 @@
    "product": "Liptide pH Color-Changing Lip Oil",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": null,
+   "size": "5 ml",
+   "sizeSource": "https://byoma.com/products/liptide-ph-lip-oil",
    "kind": "full"
   },
   "makeup-chanel-color-and-care-lip-set": {
@@ -570,7 +578,8 @@
    "product": "Bigger Brighter Eyes",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "5.2 g",
+   "sizeSource": "https://www.charlottetilbury.com/eu/product/bigger-brighter-eye-tricks",
    "kind": "full"
   },
   "makeup-charlotte-tilbury-charlotte-s-palette-of-beautifying-eye-trends": {
@@ -585,7 +594,8 @@
    "product": "Charlotte's Palette of Beautifying Eye Trends",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "9 shades",
+   "sizeSource": "https://www.charlottetilbury.com/us/product/beautifying-eye-trends-palette-denim-dimension",
    "kind": "full"
   },
   "makeup-charlotte-tilbury-hollywood-instant-look-in-a-palette": {
@@ -600,7 +610,8 @@
    "product": "Hollywood Instant Look In a Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "7 shades",
+   "sizeSource": "https://www.charlottetilbury.com/us/product/instant-look-in-a-palette-pretty-glowing-beauty",
    "kind": "full"
   },
   "makeup-charlotte-tilbury-mini-iconic-lip-cheat-lip-liner-trio": {
@@ -705,7 +716,8 @@
    "product": "Cryo-Plumping Lip Oil",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": null,
+   "size": "0.2 oz",
+   "sizeSource": "https://www.clarinsusa.com/en/cryo-plumping-lip-oil/80116359.html",
    "kind": "full"
   },
   "makeup-clinique-a-nude-honey-mood-all-about-shadow-palette": {
@@ -720,7 +732,8 @@
    "product": "A Nude Honey Mood All About Shadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "8 shades",
+   "sizeSource": "https://www.clinique.com/products/all-about-shadow-octet-eye-shadow-palette",
    "kind": "full"
   },
   "makeup-clinique-all-about-shadow-quad-in-black-honey": {
@@ -735,7 +748,8 @@
    "product": "All About Shadow Quad in Black Honey",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "5.4 g",
+   "sizeSource": "https://www.clinique.com/products/all-about-shadow-limited-edition-quad",
    "kind": "full"
   },
   "makeup-clinique-even-better-light-reflecting-primer": {
@@ -750,7 +764,8 @@
    "product": "Even Better Light Reflecting Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "1 fl oz",
+   "sizeSource": "https://www.clinique.com/products/even-better-light-reflecting-primer",
    "kind": "full"
   },
   "makeup-clinique-even-better-pore-defying-primer": {
@@ -765,7 +780,8 @@
    "product": "Even Better Pore Defying Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "1 fl oz",
+   "sizeSource": "https://www.clinique.com/products/even-better-pore-defying-primer",
    "kind": "full"
   },
   "makeup-clinique-high-impact-gel-tech-eyeliner": {
@@ -810,7 +826,8 @@
    "product": "High Impact Waterproof Volumizing Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "8 ml",
+   "sizeSource": "https://www.clinique.com/products/high-impact-waterproof-mascara",
    "kind": "full"
   },
   "makeup-clinique-pink-honey-affair-all-about-shadow-palette": {
@@ -825,7 +842,8 @@
    "product": "Pink Honey Affair All About Shadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "8 shades",
+   "sizeSource": "https://www.clinique.com/products/all-about-shadow-octet-eye-shadow-palette",
    "kind": "full"
   },
   "makeup-clinique-the-best-of-black-honey-all-about-shadow-palette": {
@@ -840,7 +858,8 @@
    "product": "The Best Of Black Honey All About Shadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "8.9 g",
+   "sizeSource": "https://www.clinique.com/products/all-about-shadow-octet-eye-shadow-palette",
    "kind": "full"
   },
   "makeup-colourpop-nude-mood-pressed-powder-palette": {
@@ -855,7 +874,8 @@
    "product": "Nude Mood Pressed Powder Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "9 pans",
+   "sizeSource": "https://colourpop.com/products/nude-mood-neutral-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-colourpop-stone-cold-fox-eyeshadow-palette": {
@@ -870,7 +890,8 @@
    "product": "Stone Cold Fox Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "30 shades",
+   "sizeSource": "https://colourpop.com/products/stone-cold-fox-cool-tone-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-colourpop-that-s-taupe-pressed-powder-palette": {
@@ -885,7 +906,8 @@
    "product": "That's Taupe Pressed Powder Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "9 pans",
+   "sizeSource": "apps/web/three-items-crafted/makeup-colourpop-that-s-taupe-pressed-powder-palette.skin.webp",
    "kind": "full"
   },
   "makeup-cote-beauty-the-sirens-lip-trio": {
@@ -1155,7 +1177,8 @@
    "product": "Liquid Poreless Putty Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "28 ml",
+   "sizeSource": "https://www.elfcosmetics.com/en-us/products/liquid-poreless-putty-primer",
    "kind": "full"
   },
   "makeup-e-l-f-cosmetics-micro-fine-brow-pencil": {
@@ -1200,7 +1223,8 @@
    "product": "Power Grip Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "24 ml",
+   "sizeSource": "https://www.elfcosmetics.com/products/power-grip-primer",
    "kind": "full"
   },
   "makeup-e-l-f-cosmetics-power-grip-primer-4-niacinamide": {
@@ -1215,7 +1239,8 @@
    "product": "Power Grip Primer + 4% Niacinamide",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "24 ml",
+   "sizeSource": "https://www.elfcosmetics.com/products/power-grip-primer-4-niacinamide",
    "kind": "full"
   },
   "makeup-estee-lauder-the-essential-eyeshadow-quad": {
@@ -1230,7 +1255,8 @@
    "product": "The Essential Eyeshadow Quad",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "0.21 oz",
+   "sizeSource": "https://www.esteelauder.com/product/636/140642/product-catalog/makeup/eyes/eyeshadow/the-essential/eyeshadow-quad",
    "kind": "full"
   },
   "makeup-fara-homidi-essential-cruise-box-blush-and-shine-baume-stick-duo-gift-set": {
@@ -1305,7 +1331,8 @@
    "product": "Grip Trip Hydrating + Plumping Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://fentybeauty.com/products/grip-trip-hydrating-plumping-primer",
    "kind": "full"
   },
   "makeup-fenty-beauty-grip-trip-mattifying-blurring-primer": {
@@ -1320,7 +1347,8 @@
    "product": "Grip Trip Mattifying + Blurring Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://fentybeauty.com/products/grip-trip-mattifying-blurring-primer",
    "kind": "full"
   },
   "makeup-fenty-beauty-match-stix-matte-contour-skinstick": {
@@ -1350,7 +1378,8 @@
    "product": "Mini Grip Trip Mattifying Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "15 ml",
+   "sizeSource": "https://fentybeauty.com/products/grip-trip-mattifying-blurring-primer",
    "kind": "mini"
   },
   "makeup-fenty-beauty-set-it-down-superfine-blurring-setting-powder": {
@@ -1605,7 +1634,8 @@
    "product": "Ambient Lighting Palette",
    "shade": "Volume III",
    "type": "palette",
-   "size": null,
+   "size": "3 × 3 g",
+   "sizeSource": "https://www.hourglasscosmetics.com/products/ambient-lighting-palette",
    "kind": "full"
   },
   "makeup-hourglass-n-28-lip-treatment-oil": {
@@ -1770,7 +1800,8 @@
    "product": "Underglow Blurring Subtle Glow Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "27 ml",
+   "sizeSource": "https://us.iconiclondoninc.com/products/underglow-blurring-primer",
    "kind": "full"
   },
   "makeup-ilia-soft-focus-blurring-blush": {
@@ -1830,7 +1861,8 @@
    "product": "Your Skin But Better Makeup Primer+ Oil-Free",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://www.itcosmetics.com/skincare/primer-and-serum/your-skin-but-better-makeup-primer-oil-free/3605972154842.html",
    "kind": "full"
   },
   "makeup-jane-iredale-storm-chaser-purepressed-eye-shadow-palette": {
@@ -1845,7 +1877,8 @@
    "product": "Storm Chaser PurePressed Eye Shadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "6 pans",
+   "sizeSource": "apps/web/three-items-cases/makeup-jane-iredale-storm-chaser-purepressed-eye-shadow-palette.json",
    "kind": "full"
   },
   "makeup-juvia-s-place-culture-palette": {
@@ -1860,7 +1893,8 @@
    "product": "Culture Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "30 shades",
+   "sizeSource": "https://www.juviasplace.com/products/culture-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-juvia-s-place-the-coffee-shop-palette": {
@@ -1875,7 +1909,8 @@
    "product": "The Coffee Shop Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "16 shades",
+   "sizeSource": "https://www.juviasplace.com/products/the-coffee-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-juvia-s-place-the-nubian-earth-palette": {
@@ -1890,7 +1925,8 @@
    "product": "The Nubian Earth Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12 pans",
+   "sizeSource": "https://www.juviasplace.com/collections/the-nubian-collection/products/nubian-earth-palette",
    "kind": "full"
   },
   "makeup-juvia-s-place-the-nubian-palette": {
@@ -1905,7 +1941,8 @@
    "product": "The Nubian Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12 shades",
+   "sizeSource": "https://www.juviasplace.com/collections/the-nubian-collection/products/nubian-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-juvia-s-place-the-warrior-ii-palette": {
@@ -1920,7 +1957,8 @@
    "product": "The Warrior II Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "9 shades",
+   "sizeSource": "https://www.juviasplace.com/collections/warrior-collection/products/the-warrior-ll-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-juvia-s-place-the-warrior-palette": {
@@ -1935,7 +1973,8 @@
    "product": "The Warrior Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "9 shades",
+   "sizeSource": "https://www.juviasplace.com/products/the-warrior-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-kaja-cheeky-stamp-blendable-blush": {
@@ -1965,7 +2004,8 @@
    "product": "Lip Oil",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": null,
+   "size": "0.2 fl oz",
+   "sizeSource": "https://kyliecosmetics.com/collections/kylie-skin-lip-oils/products/lip-oil",
    "kind": "full"
   },
   "makeup-kylie-cosmetics-matte-lip-kit": {
@@ -2115,7 +2155,8 @@
    "product": "La Base Pro Oil-Free Longwear Makeup Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "0.8 fl oz",
+   "sizeSource": "https://www.lancome-usa.com/makeup/face-makeup/face-primers/la-base-pro-face-and-makeup-primer/1000205.html",
    "kind": "full"
   },
   "makeup-lancome-lash-idole-lash-lifting-waterproof-volumizing-mascara": {
@@ -2175,7 +2216,8 @@
    "product": "The Best of the Best Essential Full Face Baked Powder Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "7 pans",
+   "sizeSource": "https://www.laurageller.com/products/the-best-of-the-best-baked-face-palette",
    "kind": "full"
   },
   "makeup-laura-mercier-mini-ultra-blurring-setting-powder": {
@@ -2295,7 +2337,8 @@
    "product": "Underpainting Face Highlight & Contour Palette",
    "shade": "Tan",
    "type": "palette",
-   "size": null,
+   "size": "5 pans",
+   "sizeSource": "apps/web/three-items-crafted/makeup-m-ph-by-mary-phillips-underpainting-face-highlight-contour-palette.skin.webp",
    "kind": "full"
   },
   "makeup-mac-celebrity-nudes-lip-vault": {
@@ -2325,7 +2368,8 @@
    "product": "Connect In Colour Eyeshadow Palette Embedded In Burgundy",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "6.25 g",
+   "sizeSource": "https://www.maccosmetics.com/products/connect-in-colour-eye-shadow-palette-embedded-in-burgundy",
    "kind": "full"
   },
   "makeup-mac-connect-in-colour-eyeshadow-palette-encrypted-kryptonite": {
@@ -2340,7 +2384,8 @@
    "product": "Connect In Colour Eyeshadow Palette Encrypted Kryptonite",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "6.25 g",
+   "sizeSource": "https://www.maccosmetics.com/products/connect-in-colour-eye-shadow-palette-encrypted-kryptonite",
    "kind": "full"
   },
   "makeup-mac-connect-in-colour-eyeshadow-palette-future-flame": {
@@ -2355,7 +2400,8 @@
    "product": "Connect In Colour Eyeshadow Palette Future Flame",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12.2 g",
+   "sizeSource": "https://www.maccosmetics.com/products/connect-in-colour-eye-shadow-palette-future-flame",
    "kind": "full"
   },
   "makeup-mac-connect-in-colour-eyeshadow-palette-rose-lens": {
@@ -2385,7 +2431,8 @@
    "product": "Connect In Colour Eyeshadow Palette Unfiltered Nudes",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12.2 g",
+   "sizeSource": "https://www.maccosmetics.com/products/connect-in-colour-eye-shadow-palette-unfiltered-nudes",
    "kind": "full"
   },
   "makeup-mac-line-shine-hydrating-glossy-lip-trio": {
@@ -2415,7 +2462,8 @@
    "product": "Lipglass Blow Plumping Lip Oil",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": null,
+   "size": "5 ml",
+   "sizeSource": "https://www.maccosmetics.com/products/lipglass-blow-plumping-oil",
    "kind": "full"
   },
   "makeup-mac-lustreglass-stainglass-glossy-lip-tint": {
@@ -2445,7 +2493,8 @@
    "product": "Macstack Mascara Superstack",
    "shade": "Black, Mega Brush",
    "type": "mascara",
-   "size": null,
+   "size": "12 ml",
+   "sizeSource": "https://www.maccosmetics.com/products/m-a-cstack-mascara",
    "kind": "full"
   },
   "makeup-mac-pro-brow-definer-1mm-tip-brow-pencil": {
@@ -2505,7 +2554,8 @@
    "product": "Studio Fix Mattifine 12hr Shine Control Matte Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://www.maccosmetics.com/products/studio-fix-mattifine-12hr-shine-control-primer",
    "kind": "full"
   },
   "makeup-mac-studio-radiance-moisturizing-illuminating-primer": {
@@ -2520,7 +2570,8 @@
    "product": "Studio Radiance Moisturizing + Illuminating Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://www.maccosmetics.com/collections/face/products/studio-radiance-moisturizing-illuminating-silky-primer",
    "kind": "full"
   },
   "makeup-mac-teddy-love-sleek-satin-nude-lip-combo": {
@@ -2610,7 +2661,8 @@
    "product": "Facestudio Poreless Jelly 24HR Hydrating Blurring Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "1 fl oz",
+   "sizeSource": "https://www.maybelline.com/face-makeup/primer/poreless-jelly-blur-primer",
    "kind": "full"
   },
   "makeup-maybelline-grippy-serum-hydrating-grip-primer-makeup": {
@@ -2625,7 +2677,8 @@
    "product": "Grippy Serum Hydrating Grip Primer Makeup",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "1 fl oz",
+   "sizeSource": "https://www.maybelline.com/face-makeup/primer/grippy-serum-primer",
    "kind": "full"
   },
   "makeup-maybelline-lash-sensational-sky-tubes-tubing-mascara": {
@@ -2640,7 +2693,8 @@
    "product": "Lash Sensational Sky Tubes Tubing Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "0.23 fl oz",
+   "sizeSource": "https://www.maybelline.com/eye-makeup/mascara/lash-sensational-sky-tubes-tubing-mascara",
    "kind": "full"
   },
   "makeup-merit-bronze-balm-sheer-sculpting-bronzer": {
@@ -2715,7 +2769,8 @@
    "product": "Ultimate Blush Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "6 × 3.5 g",
+   "sizeSource": "https://www.narscosmetics.com/USA/ultimate-blush-palette/999NAC0000262.html",
    "kind": "full"
   },
   "makeup-natasha-denona-gloom-eyeshadow-palette": {
@@ -2730,7 +2785,8 @@
    "product": "Gloom Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "15 pans",
+   "sizeSource": "apps/web/three-items-crafted/makeup-natasha-denona-gloom-eyeshadow-palette.skin.webp",
    "kind": "full"
   },
   "makeup-natasha-denona-hy-blush-cloudy-cream-cheek-duo": {
@@ -2775,7 +2831,8 @@
    "product": "Hy-per Natural Face Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "7 pans",
+   "sizeSource": "apps/web/three-items-crafted/makeup-natasha-denona-hy-per-natural-face-palette.skin.webp",
    "kind": "full"
   },
   "makeup-natasha-denona-i-need-a-cool-eyeshadow-palette": {
@@ -2790,7 +2847,8 @@
    "product": "I Need a Cool Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "18.15 g",
+   "sizeSource": "https://natashadenona.com/collections/all-products-without-samples/products/i-need-a-cool-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-natasha-denona-i-need-a-nude-eyeshadow-palette": {
@@ -2805,7 +2863,8 @@
    "product": "I Need a Nude Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "16.7 g",
+   "sizeSource": "https://natashadenona.com/products/i-need-a-nude-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-natasha-denona-i-need-a-warm-eyeshadow-palette": {
@@ -2835,7 +2894,8 @@
    "product": "Mini Bloom Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "5 × 0.8 g",
+   "sizeSource": "https://natashadenona.com/products/mini-bloom-eyeshadow-palette",
    "kind": "mini"
   },
   "makeup-natasha-denona-mini-starlette-eyeshadow-palette": {
@@ -2850,7 +2910,8 @@
    "product": "Mini Starlette Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "5 × 0.8 g",
+   "sizeSource": "https://natashadenona.com/products/mini-starlette",
    "kind": "mini"
   },
   "makeup-natasha-denona-my-mini-dream-palette": {
@@ -2865,7 +2926,8 @@
    "product": "My Mini Dream Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "5 × 0.8 g",
+   "sizeSource": "https://natashadenona.com/collections/eyes/products/my-mini-dream-eyeshadow-palette",
    "kind": "mini"
   },
   "makeup-natasha-denona-roxa-eyeshadow-palette": {
@@ -2895,7 +2957,8 @@
    "product": "Tan Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "17.75 g",
+   "sizeSource": "https://natashadenona.com/products/tan-eyeshadow-palette",
    "kind": "full"
   },
   "makeup-nudestix-nude-beach-6-piece-eye-pencil-kit": {
@@ -3030,7 +3093,8 @@
    "product": "Ultimate Color Shadow Palette I Know That's Bright",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "16 pans",
+   "sizeSource": "https://www.nyxcosmetics.com/eye/color-palettes-eyeshadow/ultimate-shadow-palette/800897245481.html",
    "kind": "full"
   },
   "makeup-nyx-professional-makeup-ultimate-color-shadow-palette-vintage-jean-baby": {
@@ -3045,7 +3109,8 @@
    "product": "Ultimate Color Shadow Palette Vintage Jean Baby",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "16 pans",
+   "sizeSource": "https://www.nyxcosmetics.com/eye/color-palettes-eyeshadow/ultimate-shadow-palette/NYX_1073.html",
    "kind": "full"
   },
   "makeup-nyx-professional-makeup-ultimate-color-shadow-palette-warm-neutrals": {
@@ -3090,7 +3155,8 @@
    "product": "Mini Secure The Sweat Mattifying Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "10 ml",
+   "sizeSource": "https://www.onesizebeauty.com/collections/minimalist-makeup/products/secure-the-sweat-dry-til-dawn-primer-travel",
    "kind": "mini"
   },
   "makeup-one-size-mini-ultimate-blurring-setting-powder": {
@@ -3675,7 +3741,8 @@
    "product": "Flushed Lip Stain 12HR Lip Tint",
    "shade": "Slipper - soft warm pink",
    "type": "lipstick",
-   "size": null,
+   "size": "1.1 ml",
+   "sizeSource": "https://summerfridays.com/products/flushed-lip-stain-almond",
    "kind": "full"
   },
   "makeup-tarte-glow-wardrobe-highlighting-eye-cheek-palette": {
@@ -3690,7 +3757,8 @@
    "product": "Glow Wardrobe Highlighting Eye & Cheek Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "4 shades",
+   "sizeSource": "https://tartecosmetics.com/products/glow-wardrobe-highlighting-eye-cheek-palette",
    "kind": "full"
   },
   "makeup-tarte-maneater-volumizing-mascara": {
@@ -3735,7 +3803,8 @@
    "product": "tartelette Amazonian Clay Matte Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12 shades",
+   "sizeSource": "https://tartecosmetics.com/en-gb/products/tartelette-amazonian-clay-matte-palette",
    "kind": "full"
   },
   "makeup-tarte-travel-size-maneater-volumizing-mascara": {
@@ -3780,7 +3849,8 @@
    "product": "The Liquid Silk Canvas Featherweight Protective Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 g",
+   "sizeSource": "https://tatcha.com/products/the-liquid-silk-canvas-protective-primer",
    "kind": "full"
   },
   "makeup-tatcha-the-silk-canvas-filter-finish-protective-primer": {
@@ -3795,7 +3865,8 @@
    "product": "The Silk Canvas Filter Finish Protective Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "20 g",
+   "sizeSource": "https://tatcha.com/products/the-silk-canvas-filter-finish-protective-primer",
    "kind": "full"
   },
   "makeup-tom-ford-architecture-soft-matte-contour-duo": {
@@ -3930,7 +4001,8 @@
    "product": "Born This Way The Natural Nudes Eye Shadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "0.48 oz",
+   "sizeSource": "https://www.toofaced.com/product/23483/73023/eye-makeup/eye-shadow/born-this-way-the-natural-nudes-eye-shadow-palette",
    "kind": "full"
   },
   "makeup-too-faced-chocolate-soleil-melting-bronzing-sculpting-stick": {
@@ -3975,7 +4047,8 @@
    "product": "Naturally Better Than Sex Lengthening and Volumizing Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "7.7 ml",
+   "sizeSource": "https://www.toofaced.com/product/23484/119262/eye-makeup/mascara/naturally-better-than-sex-mascara",
    "kind": "full"
   },
   "makeup-too-faced-primed-peachy-hydrating-face-primer": {
@@ -3990,7 +4063,8 @@
    "product": "Primed & Peachy Hydrating Face Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://www.toofaced.com/product/23476/142274/face-makeup/primer/primed-peachy-hydrating-face-primer",
    "kind": "full"
   },
   "makeup-too-faced-sweet-peach-eye-shadow-palette": {
@@ -4005,7 +4079,8 @@
    "product": "Sweet Peach Eye Shadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "9 g",
+   "sizeSource": "https://www.toofaced.com/product/23483/142275/eye-makeup/eye-shadow/sweet-peach-eye-shadow-palette",
    "kind": "full"
   },
   "makeup-too-faced-travel-size-better-than-sex-volumizing-lengthening-mascara": {
@@ -4035,7 +4110,8 @@
    "product": "Travel Size Lip Injection Maximum Plump Extra Strength Hydrating Lip Plumper",
    "shade": "Single shade",
    "type": "gloss",
-   "size": null,
+   "size": "2.8 g",
+   "sizeSource": "https://www.toofaced.com/product/23787/86332/lip-makeup/lip-plumper/travel-size-lip-injection-maximum-plump-extra-strength-lip-plumper-gloss",
    "kind": "mini"
   },
   "makeup-tower-28-beauty-beachplease-lip-cheek-dewy-cream-blush": {
@@ -4095,7 +4171,8 @@
    "product": "12 Pan Eye Shadow Palette Blushing Blooms",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12 Pan",
+   "sizeSource": "Catalog product title",
    "kind": "full"
   },
   "makeup-ulta-beauty-collection-12-pan-eye-shadow-palette-everyday-faves": {
@@ -4110,7 +4187,8 @@
    "product": "12 Pan Eye Shadow Palette Everyday Faves",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12 Pan",
+   "sizeSource": "Catalog product title",
    "kind": "full"
   },
   "makeup-ulta-beauty-collection-matte-veil-matte-face-primer": {
@@ -4155,7 +4233,8 @@
    "product": "Naked2 Basics Matte Neutral Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "6 shades",
+   "sizeSource": "https://www.urbandecay.com/naked-2-basics-palette-by-urban-decay/283.html?dwvar_283_color=Naked+2+Basics",
    "kind": "full"
   },
   "makeup-urban-decay-naked3-mini-soft-pink-eyeshadow-palette": {
@@ -4170,7 +4249,8 @@
    "product": "Naked3 Mini Soft Pink Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "6 shades",
+   "sizeSource": "https://www.urbandecay.com/naked3-mini-eyeshadow-palette/ud1064.html",
    "kind": "mini"
   },
   "makeup-urban-decay-naked3-soft-pink-eyeshadow-palette": {
@@ -4185,7 +4265,8 @@
    "product": "Naked3 Soft Pink Eyeshadow Palette",
    "shade": null,
    "type": "palette",
-   "size": null,
+   "size": "12 shades",
+   "sizeSource": "https://www.urbandecay.com/naked-3-palette-by-urban-decay/409.html",
    "kind": "full"
   },
   "makeup-urban-decay-vegan-perversion-volumizing-mascara": {
@@ -4200,7 +4281,8 @@
    "product": "Vegan Perversion Volumizing Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "12 ml",
+   "sizeSource": "https://www.urbandecay.com/s/urbandecay-us/perversion-by-urban-decay/604214922600.html",
    "kind": "full"
   },
   "makeup-urban-decay-vice-hydrating-lipstick": {

@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { ApiError } from '../src/api/client';
-import { adoptAttempt, neverHappened, readAttempt, saveAttempt, settleAttempt } from '../src/lib/attempts';
+import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../src/lib/attempts';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -32,23 +32,45 @@ describe('a request whose answer never came', () => {
   });
 });
 
-describe('one saved under an older name', () => {
-  const old = { key: 'k-old', userId: 'u1', request: '2000', since: Date.now() };
-  it('moves to the new one, once, for its own player', () => {
-    saveAttempt('withdraw', old);
-    expect(adoptAttempt('withdraw', 'withdraw.u2', 'u2')).toBeNull();
-    expect(readAttempt('withdraw', 'u1')).toEqual(old);
-    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toEqual(old);
-    expect([...store.keys()]).toEqual(['attempt.withdraw.u1']);
-    settleAttempt('withdraw.u1');
-    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toBeNull();
+describe('a withdrawal, kept under two names', () => {
+  const mine = { key: 'k1', userId: 'u1', request: '2000', since: Date.now() - 1_000 };
+  const newer = { ...mine, key: 'k2', since: mine.since + 500 };
+  const theirs = { ...mine, key: 'k-u2', userId: 'u2' };
+  const what = withdrawalAttempt('u1');
+
+  it('is where the page before and the page after both look, and gone from both once answered', () => {
+    saveAttempt(what, mine);
+    expect([...store.keys()].sort()).toEqual(['attempt.withdraw', 'attempt.withdraw.u1']);
+    for (const name of [what, 'withdraw', 'withdraw.u1']) expect(readAttempt(name, 'u1')).toEqual(mine);
+    settleAttempt(what, 'u1');
+    expect(store.size).toBe(0);
   });
-  it('never replaces one already there', () => {
-    const now = { ...old, key: 'k-new' };
-    saveAttempt('withdraw', old);
-    saveAttempt('withdraw.u1', now);
-    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toEqual(now);
-    expect([...store.keys()]).toEqual(['attempt.withdraw.u1']);
+  it('two of them: the later one, whichever name it is under', () => {
+    saveAttempt('withdraw.u1', mine);
+    saveAttempt('withdraw', newer);
+    expect(readAttempt(what, 'u1')).toEqual(newer);
+    saveAttempt('withdraw.u1', { ...newer, key: 'k3', since: newer.since + 1 });
+    expect(readAttempt<string>(what, 'u1')?.key).toBe('k3');
+  });
+  it('someone else’s under the old name is never read, replaced or removed', () => {
+    saveAttempt('withdraw', theirs);
+    expect(readAttempt(what, 'u1')).toBeNull();
+    saveAttempt(what, mine);
+    settleAttempt(what, 'u1');
+    expect([...store.keys()]).toEqual(['attempt.withdraw']);
+    expect(readAttempt('withdraw', 'u2')).toEqual(theirs);
+    // Too old to matter: it no longer holds the name.
+    store.set('attempt.withdraw', JSON.stringify({ ...theirs, since: Date.now() - 25 * 3_600_000 }));
+    saveAttempt(what, mine);
+    expect(readAttempt('withdraw', 'u1')).toEqual(mine);
+  });
+  it('storage full: the old one is found, and gone once answered', () => {
+    saveAttempt('withdraw', mine);
+    vi.stubGlobal('sessionStorage', { ...sessionStorage, setItem: () => { throw new Error('QuotaExceededError'); } });
+    saveAttempt(what, mine);
+    expect(readAttempt(what, 'u1')).toEqual(mine);
+    settleAttempt(what, 'u1');
+    expect(readAttempt(what, 'u1')).toBeNull();
   });
 });
 

@@ -1,15 +1,43 @@
 /*
- * Loaded before the app (index.html). In the seconds a new deploy takes to reach every edge, a
- * page from one version can ask for the other version's scripts and get 404s: the app never
- * starts and the page stays blank (2026-12-16, seen in Cloudflare's logs during two deploys).
- * Then reload once: a moment later the page and its scripts come from the same version. Only
- * before the app has drawn anything (after that, app/recovery.ts handles a missing chunk), and at
- * most once every 10 minutes, so a real outage is never a reload loop. Not a module, no imports:
- * it must work when the app's own scripts don't.
+ * Loaded before the app. If its own scripts can't load, try a fresh page. Share the first
+ * reload with app/recovery.ts (a missing lazy chunk). Only the next document can try once
+ * more, a few seconds later, if the edge is still behind.
  */
 /* global addEventListener, document, location */
 (function () {
-  var KEY = 'rip:boot-retry';
+  var KEY = 'wc.chunkReload';
+  var FINAL = 'wc.chunkReload.final';
+  var first;
+  var again;
+  try {
+    first = sessionStorage.getItem(KEY);
+    again = first !== null && Date.now() - Number(first) < 600000;
+    if (again && (Date.now() - Number(first) > 30000 || sessionStorage.getItem(FINAL) === first)) return;
+  } catch {
+    return;
+  }
+  var pending = false;
+  var leaving = false;
+  addEventListener('beforeunload', function () { leaving = true; });
+  function retry() {
+    if (pending || leaving) return;
+    try {
+      if (sessionStorage.getItem(KEY) !== first) return;
+      if (again) {
+        if (Date.now() - Number(first) > 30000) return;
+        sessionStorage.setItem(FINAL, first);
+      } else {
+        sessionStorage.setItem(KEY, String(Date.now()));
+      }
+    } catch {
+      return;
+    }
+    pending = true;
+    setTimeout(function () {
+      if (!leaving) location.reload();
+    }, again ? 6000 : 1500);
+  }
+  if (again) addEventListener('vite:preloadError', retry);
   addEventListener(
     'error',
     function (e) {
@@ -19,16 +47,7 @@
       var src = el.src || el.href || '';
       if (src.indexOf(location.origin + '/') !== 0) return;
       var root = document.getElementById('root');
-      if (root && root.hasChildNodes()) return;
-      try {
-        if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 600000) return;
-        sessionStorage.setItem(KEY, String(Date.now()));
-      } catch {
-        return;
-      }
-      setTimeout(function () {
-        location.reload();
-      }, 1500);
+      if (!root || !root.hasChildNodes()) retry();
     },
     true,
   );

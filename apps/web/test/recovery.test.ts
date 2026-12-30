@@ -1,4 +1,6 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
+import { inlineText } from '../scripts/inline.mjs';
 import { installPreloadRecovery, reloadOnce, retryOnce } from '../src/app/recovery';
 
 function memoryStore() {
@@ -84,4 +86,36 @@ describe('installPreloadRecovery', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
+});
+
+it('the reloaded page gives a missing lazy chunk one later attempt, shared with boot failures', () => {
+  vi.useFakeTimers();
+  try {
+    const store = memoryStore();
+    const reload = vi.fn();
+    const page = () => {
+      const target = Object.assign(new EventTarget(), { setTimeout });
+      runInNewContext(inlineText('boot-retry.js'), {
+        addEventListener: target.addEventListener.bind(target), sessionStorage: store, location: { reload }, setTimeout, Date,
+      });
+      installPreloadRecovery(target as unknown as Window, reload, store);
+      return target;
+    };
+    const fail = (target: EventTarget) => target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    fail(page());
+    vi.advanceTimersByTime(1000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    const second = page();
+    fail(second);
+    fail(second);
+    vi.advanceTimersByTime(5000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    expect(reload).toHaveBeenCalledTimes(2);
+    fail(page());
+    vi.advanceTimersByTime(30_000);
+    expect(reload).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

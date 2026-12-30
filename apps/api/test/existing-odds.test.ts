@@ -2,7 +2,7 @@
  * Fixed chase odds (packages/core/src/packs/chase.ts) must not move a single weight in the packs
  * already on sale. This solves every pack of every category that existed before it, through the
  * same path as the seed and the price job (solveLevel with the catalog's chase settings), and pins
- * the result to the digest solveVolatility gives on main without fixed chase (ef7e6d5c, after #101 widened seven packs).
+ * the result to the digest solveVolatility gives on main without fixed chase (06941f16, after #102 moved the iPhone 17 to $929).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { INSTALLED_CATEGORIES } from '../src/registry';
 import { jokerCatalogs } from '../src/joker';
 
 const EXISTING = ['fragrances', 'makeup', 'bags', 'wallets', 'tech', 'golf', 'lego', 'gold'];
-const DIGEST_ON_MAIN = '3023c742c0faf64cc05be0625e40b653b8c9a063f021f344ecdaa1e7407a3a9c';
+const DIGEST_ON_MAIN = '559d055b14ca662ccfe7b3c2122b7fbcce52b2e3bd0194e4e8a9aee7d17f83da';
 /** The $5 Joker packs as main's stock.ts solves them (solveWeights for Classic, solveVolatility for Steady and Wild) at af591a8d. */
 const JOKER_DIGEST_ON_MAIN = '0d0ca65d73f4a2c1edd964c12be117cdb144eb6d0551bbe04cd442885a74dd44';
 

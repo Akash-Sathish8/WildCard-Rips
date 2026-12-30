@@ -867,3 +867,5 @@ const silver = (r, t, c = 'c3c7cf') => [
     grp(tray_, [0.32, 0, 0.62], [0, -8, 0]), realm('26282e', ['e6c637', 'b9bec8', '3c9a50'], [-0.46, 0, 0.42], 22), realm('f1efe9', ['3c9a50', 'e0903a', 'c98ad0'], [-0.68, 0, 0.6], -18), realm('c8352c', ['f1efe9', 'e6c637', 'b9bec8'], [-0.42, 0, 0.74], 48), realm('9da2ad', ['c98ad0', '3c9a50', 'e0903a'], [-0.72, 0, 0.9], 10), ...many(7, (i) => grain([-0.86 + (i % 3) * 0.1, 0.24 + Math.floor(i / 3) * 0.08], i * 37)), ...many(5, (i) => hex(0.055, 0.018, i % 2 ? '7f9a3e' : 'a3b85a', [-0.42 + (i % 3) * 0.1 + (i > 2 ? 0.05 : 0), 0, 0.98 + (i > 2 ? 0.09 : 0)], { a: 30 })), cyl([0.05, 0.05, 0.03, 0.005], '6a3fa0', [-0.52, 0.015, 0.22]),
   ], { at: [0, 0, -0.34], view: [-0.36, 0.36] });
 }
+
+export { arcOf, at2, band, boxed, card, chance, cog, cube, d6, deck, die, disc, four, grp, hex, lay, lean, light, many, mix, ngon, pips, plate, polar, r4, roundOf, rr };

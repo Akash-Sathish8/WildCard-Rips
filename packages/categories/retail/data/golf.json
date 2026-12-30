@@ -59,7 +59,8 @@
    "tint": "#383839",
    "product": "Air + Smart Sensors Bundle",
    "type": "Golf sensors",
-   "spec": null
+   "spec": "Gen 4 · 15 smart sensors · 1 putter sensor",
+   "specSource": "https://www.arccosgolf.com/products/air-smart-sensors-bundle"
   },
   "golf-arccos-smart-laser-air-bundle": {
    "brand": "Arccos",
@@ -98,7 +99,8 @@
    "tint": "#b0b3b9",
    "product": "Smart Sensors Gen 4",
    "type": "GPS",
-   "spec": null
+   "spec": "15 smart sensors · 1 putter sensor",
+   "specSource": "https://www.arccosgolf.com/products/smart-sensors"
   },
   "golf-bag-boy-superlite-ii-hybrid-golf-bag": {
    "brand": "Bag Boy",
@@ -574,7 +576,8 @@
    "tint": "#830e0e",
    "product": "Chrome Soft White 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://eu.callawaygolf.com/en/ie/callaway-golf/balls/chrome-soft/balls-2026-chrome-soft.html"
   },
   "golf-callaway-chrome-tour-2026-white-golf-balls": {
    "brand": "Callaway",
@@ -745,7 +748,8 @@
    "tint": "#e3e3e4",
    "product": "Supersoft 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://eu.callawaygolf.com/en/gb/callaway-golf/balls/supersoft/balls-2025-supersoft.html"
   },
   "golf-callaway-supersoft-splatter-2025-golf-balls": {
    "brand": "Callaway",
@@ -1019,7 +1023,8 @@
    "tint": "#252525",
    "product": "Approach S12 Golf GPS Watch",
    "type": "GPS",
-   "spec": null
+   "spec": "43.7 mm case",
+   "specSource": "https://www.garmin.com/en-US/compare/?compareProduct=721216"
   },
   "golf-garmin-approach-s44-golf-gps-watch": {
    "brand": "Garmin",
@@ -1032,7 +1037,8 @@
    "tint": "#040404",
    "product": "Approach S44 Golf GPS Watch",
    "type": "GPS",
-   "spec": null
+   "spec": "43 mm case",
+   "specSource": "https://www.garmin.com/en-US/compare/?compareProduct=1604358"
   },
   "golf-garmin-approach-s50-golf-gps-watch": {
    "brand": "Garmin",
@@ -1045,7 +1051,8 @@
    "tint": "#0a0a0a",
    "product": "Approach S50 Golf GPS Watch",
    "type": "GPS",
-   "spec": null
+   "spec": "43 mm case",
+   "specSource": "https://www.garmin.com/en-US/compare/?compareProduct=1604377"
   },
   "golf-garmin-approach-s70-47mm-golf-gps-watch": {
    "brand": "Garmin",
@@ -1279,7 +1286,8 @@
    "tint": "#c9c9ca",
    "product": "RB MAX Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://b2b.mizunousa.com/musdownloads/maps/Mizuno%20Golf%20Division%20Policy%20Regarding%20New%20Products%2011-11-24.pdf#page=4"
   },
   "golf-nikon-coolshot-20i-giii-rangefinder": {
    "brand": "Nikon",
@@ -1526,7 +1534,8 @@
    "tint": "#276839",
    "product": "Large Putting Mat",
    "type": "Training aid",
-   "spec": null
+   "spec": "367 × 67 cm",
+   "specSource": "https://puttout.golf/products/large-putting-mat"
   },
   "golf-puttout-medium-putting-mat": {
    "brand": "PuttOut",
@@ -1539,7 +1548,8 @@
    "tint": "#286838",
    "product": "Medium Putting Mat",
    "type": "Training aid",
-   "spec": null
+   "spec": "240 × 50 cm",
+   "specSource": "https://puttout.golf/products/medium-putting-mat"
   },
   "golf-pxg-secret-weapon-mini-driver": {
    "brand": "PXG",
@@ -1565,7 +1575,8 @@
    "tint": "#090909",
    "product": "MLM2PRO Launch Monitor + Pro V1 RPT Balls Bundle",
    "type": "Launch monitor",
-   "spec": null
+   "spec": "3 balls",
+   "specSource": "https://rapsodo.com/products/mlm2pro-mobile-launch-monitor-golf-simulator"
   },
   "golf-rapsodo-mlm2x-pro-launch-monitor-with-titleist-rpt": {
    "brand": "Rapsodo",
@@ -1578,7 +1589,8 @@
    "tint": "#242423",
    "product": "MLM2X Pro Launch Monitor with Titleist RPT",
    "type": "Launch monitor",
-   "spec": null
+   "spec": "12 Pro V1 balls",
+   "specSource": "https://rapsodo.com/products/mlm2xpro-golf-launch-monitor-simulator"
   },
   "golf-rapsodo-mobile-launch-monitor": {
    "brand": "Rapsodo",
@@ -1986,7 +1998,8 @@
    "tint": "#023a28",
    "product": "Tour Response 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/clubhouse/1401671-taylormade-introduces-2026-tour-response-and-tour-response-stripe-golf-balls-featuring-revolutionary-microcoating-technology.html"
   },
   "golf-taylormade-tour-response-stripe-2026-golf-balls": {
    "brand": "TaylorMade",
@@ -1999,7 +2012,8 @@
    "tint": "#c6c5c4",
    "product": "Tour Response Stripe 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.taylormadegolf.com/clubhouse/1401671-taylormade-introduces-2026-tour-response-and-tour-response-stripe-golf-balls-featuring-revolutionary-microcoating-technology.html"
   },
   "golf-taylormade-tp5-2026-golf-balls": {
    "brand": "TaylorMade",
@@ -2239,7 +2253,8 @@
    "tint": "#808384",
    "product": "Pro V1 RCT 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.titleist.com/product/pro-v1-rct/005PVRCT.html"
   },
   "golf-titleist-pro-v1x-2025-golf-balls": {
    "brand": "Titleist",
@@ -2556,7 +2571,8 @@
    "tint": "#dddddd",
    "product": "Pro 2024 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.vicegolf.com/golf-balls/vice-golf-pro-white"
   },
   "golf-vice-golf-pro-plus-2024-golf-balls": {
    "brand": "Vice Golf",
@@ -2569,7 +2585,8 @@
    "tint": "#c7c8c7",
    "product": "Pro Plus 2024 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.vicegolf.com/golf-balls/vice-golf-pro-plus-white"
   },
   "golf-vice-golf-tour-2024-golf-balls": {
    "brand": "Vice Golf",
@@ -2582,7 +2599,8 @@
    "tint": "#cfcfcc",
    "product": "Tour 2024 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.vicegolf.com/golf-balls/vice-golf-tour-white"
   },
   "golf-voice-caddie-laser-fit-laser-rangefinder": {
    "brand": "Voice Caddie",

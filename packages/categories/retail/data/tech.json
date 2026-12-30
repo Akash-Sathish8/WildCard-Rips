@@ -72,7 +72,8 @@
    "tint": "#212224",
    "product": "Echo Show 5 (3rd Gen)",
    "type": "Smart home",
-   "spec": null
+   "spec": "5.5-inch display",
+   "specSource": "https://www.target.com/p/-/A-89231676"
   },
   "tech-amazon-echo-spot-2024": {
    "brand": "Amazon",
@@ -124,7 +125,8 @@
    "tint": "#28837d",
    "product": "Kindle Paperwhite (2024)",
    "type": "Tablet",
-   "spec": null
+   "spec": "7-inch · 16 GB",
+   "specSource": "https://www.target.com/p/-/A-94165655"
   },
   "tech-anker-10-000-mah-power-bank-22-5w": {
    "brand": "Anker",
@@ -137,7 +139,8 @@
    "tint": "#3c3c3c",
    "product": "10,000 mAh Power Bank (22.5W)",
    "type": "Charger",
-   "spec": null
+   "spec": "Black",
+   "specSource": "https://www.target.com/p/-/A-91803760"
   },
   "tech-apple-airpods-5": {
    "brand": "Apple",
@@ -150,7 +153,8 @@
    "tint": "#e4e6e9",
    "product": "AirPods 5",
    "type": "Earbuds",
-   "spec": null
+   "spec": "USB-C charging case (wired only)",
+   "specSource": "https://www.apple.com/shop/product/mkfw4ll/a/without-wireless-charging-case"
   },
   "tech-apple-airpods-max-2": {
    "brand": "Apple",
@@ -202,7 +206,8 @@
    "tint": "#3b3b3b",
    "product": "AirTag (2nd Generation)",
    "type": "Tracker",
-   "spec": null
+   "spec": "1 tag",
+   "specSource": "https://www.target.com/p/-/A-95228359"
   },
   "tech-apple-apple-vision-pro": {
    "brand": "Apple",
@@ -215,7 +220,8 @@
    "tint": "#848482",
    "product": "Apple Vision Pro",
    "type": "Headset",
-   "spec": null
+   "spec": "M5 · 256 GB",
+   "specSource": "https://www.apple.com/shop/buy-vision/apple-vision-pro"
   },
   "tech-apple-apple-watch-ultra-4": {
    "brand": "Apple",
@@ -228,7 +234,8 @@
    "tint": "#080909",
    "product": "Apple Watch Ultra 4",
    "type": "Wearable",
-   "spec": null
+   "spec": "49 mm titanium · GPS + Cellular",
+   "specSource": "https://www.apple.com/shop/buy-watch/apple-watch-ultra"
   },
   "tech-apple-homepod-midnight": {
    "brand": "Apple",
@@ -241,7 +248,8 @@
    "tint": "#1f2123",
    "product": "HomePod - Midnight",
    "type": "Speaker",
-   "spec": null
+   "spec": "2nd generation",
+   "specSource": "https://www.apple.com/shop/product/mdew4ll/a/midnight"
   },
   "tech-apple-homepod-mini-2-red-red": {
    "brand": "Apple",
@@ -424,7 +432,8 @@
    "tint": "#030303",
    "product": "IPad Air (M4)",
    "type": "Tablet",
-   "spec": null
+   "spec": "11-inch · 128 GB · Wi-Fi",
+   "specSource": "https://www.target.com/p/-/A-95285678"
   },
   "tech-apple-ipad-mini-a20-pro": {
    "brand": "Apple",
@@ -437,7 +446,8 @@
    "tint": "#050507",
    "product": "IPad mini (A20 Pro)",
    "type": "Tablet",
-   "spec": null
+   "spec": "8.5-inch · 128 GB · Wi-Fi",
+   "specSource": "https://www.target.com/p/-/A-1014861580"
   },
   "tech-apple-ipad-pro-11-256gb-silver": {
    "brand": "Apple",
@@ -528,7 +538,8 @@
    "tint": "#e6dde9",
    "product": "IPhone 17",
    "type": "Phone",
-   "spec": null
+   "spec": "6.3-inch · 256 GB · Lavender · Unlocked",
+   "specSource": "https://www.apple.com/shop/product/mg494ll/a"
   },
   "tech-apple-iphone-air": {
    "brand": "Apple",
@@ -541,7 +552,8 @@
    "tint": "#e2e5e5",
    "product": "IPhone Air",
    "type": "Phone",
-   "spec": null
+   "spec": "6.5-inch · 256 GB · Unlocked",
+   "specSource": "https://www.apple.com/shop/buy-iphone/iphone-air"
   },
   "tech-apple-mac-mini": {
    "brand": "Apple",
@@ -582,7 +594,8 @@
    "tint": "#080a0b",
    "product": "MacBook Air",
    "type": "Laptop",
-   "spec": null
+   "spec": "13-inch M5 · 10-core CPU · 8-core GPU · 16 GB memory · 512 GB storage",
+   "specSource": "https://www.apple.com/shop/buy-mac/macbook-air"
   },
   "tech-apple-macbook-neo-512gb": {
    "brand": "Apple",
@@ -595,7 +608,8 @@
    "tint": "#dfe1e3",
    "product": "MacBook Neo 512GB",
    "type": "Laptop",
-   "spec": null
+   "spec": "13-inch A18 Pro · 8 GB memory · Touch ID",
+   "specSource": "https://www.target.com/p/-/A-91122075"
   },
   "tech-apple-macbook-pro": {
    "brand": "Apple",
@@ -661,7 +675,8 @@
    "tint": "#070707",
    "product": "G100 Indoor Camera",
    "type": "Smart home",
-   "spec": null
+   "spec": "Black",
+   "specSource": "https://www.apple.com/shop/product/hsbh2zm/a/aqara-g100-indoor-camera"
   },
   "tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation": {
    "brand": "Backbone",
@@ -713,7 +728,8 @@
    "tint": "#3b3b3b",
    "product": "Mini 2K+ Security Camera",
    "type": "Smart home",
-   "spec": null
+   "spec": "1 camera",
+   "specSource": "https://www.target.com/p/-/A-95033907"
   },
   "tech-blink-video-doorbell-system": {
    "brand": "Blink",
@@ -726,7 +742,8 @@
    "tint": "#242424",
    "product": "Video Doorbell System",
    "type": "Smart home",
-   "spec": null
+   "spec": "1 doorbell · Sync Module Core",
+   "specSource": "https://www.target.com/p/-/A-94779729"
   },
   "tech-bose-quietcomfort-noise-cancelling-headphones": {
    "brand": "Bose",
@@ -752,7 +769,8 @@
    "tint": "#e2e3e6",
    "product": "K65 Plus Wireless Mechanical Gaming Keyboard for Mac",
    "type": "Keyboard",
-   "spec": null
+   "spec": "Frost White",
+   "specSource": "https://www.apple.com/shop/product/hryz2zm/a/corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac"
   },
   "tech-corsair-m75-wireless-lightweight-rgb-gaming-mouse": {
    "brand": "Corsair",
@@ -765,7 +783,8 @@
    "tint": "#e3e3e1",
    "product": "M75 Wireless Lightweight RGB Gaming Mouse",
    "type": "Mouse",
-   "spec": null
+   "spec": "White",
+   "specSource": "https://www.apple.com/shop/product/hryt2zm/a/corsair-m75-wireless-lightweight-rgb-gaming-mouse"
   },
   "tech-elgato-stream-deck": {
    "brand": "Elgato",
@@ -778,7 +797,8 @@
    "tint": "#242424",
    "product": "Stream Deck",
    "type": "Stream Deck",
-   "spec": null
+   "spec": "15 LCD keys",
+   "specSource": "https://www.apple.com/shop/product/hsbm2zm/a/elgato-stream-deck"
   },
   "tech-elgato-stream-deck-pedal": {
    "brand": "Elgato",
@@ -804,7 +824,8 @@
    "tint": "#3c3c3c",
    "product": "Fitbit Air Pokémon Sleep Edition",
    "type": "Wearable",
-   "spec": null
+   "spec": "Sleepy Blue",
+   "specSource": "https://www.target.com/p/-/A-1012016148"
   },
   "tech-fitbit-fitbit-edge-fitness-tracker": {
    "brand": "Fitbit",
@@ -856,7 +877,8 @@
    "tint": "#e5e7e8",
    "product": "Cync Reveal Smart A19 Lights (4 Pack)",
    "type": "Smart home",
-   "spec": null
+   "spec": "800 lumens · 60 W equivalent",
+   "specSource": "https://www.apple.com/shop/product/hs8x2zm/a/ge-cync-reveal-smart-a19-lights-4-pack"
   },
   "tech-jbl-clip-5-portable-speaker": {
    "brand": "JBL",
@@ -960,7 +982,8 @@
    "tint": "#3b3b3b",
    "product": "MX Keys Mini Wireless Keyboard - US English",
    "type": "Keyboard",
-   "spec": null
+   "spec": "Gray",
+   "specSource": "https://www.apple.com/shop/product/hslu2zm/a/logitech-mx-keys-mini-wireless-keyboard-us-english"
   },
   "tech-logitech-wave-keys-wireless-ergonomic-keyboard": {
    "brand": "Logitech",
@@ -973,7 +996,8 @@
    "tint": "#c8caca",
    "product": "Wave Keys Wireless Ergonomic Keyboard",
    "type": "Keyboard",
-   "spec": null
+   "spec": "White",
+   "specSource": "https://www.apple.com/shop/product/hs9b2zm/a/logitech-wave-keys-wireless-ergonomic-keyboard"
   },
   "tech-meta-adventurer-smart-glasses": {
    "brand": "Meta",
@@ -986,7 +1010,8 @@
    "tint": "#232322",
    "product": "Adventurer Smart Glasses",
    "type": "Smart glasses",
-   "spec": null
+   "spec": "Classic Black · Transitions Gray lenses",
+   "specSource": "https://www.target.com/p/-/A-95007715"
   },
   "tech-microsoft-xbox-wireless-controller": {
    "brand": "Microsoft",
@@ -1012,7 +1037,8 @@
    "tint": "#e14243",
    "product": "Nintendo Switch Lite",
    "type": "Gaming",
-   "spec": null
+   "spec": "5.5-inch · 32 GB",
+   "specSource": "https://www.target.com/p/-/A-83031385"
   },
   "tech-nintendo-switch-pro-controller": {
    "brand": "Nintendo",
@@ -1064,7 +1090,8 @@
    "tint": "#1f2953",
    "product": "Portal Remote Player",
    "type": "Gaming",
-   "spec": null
+   "spec": "8-inch LCD",
+   "specSource": "https://www.target.com/p/-/A-1011375101"
   },
   "tech-ray-ban-meta-wayfarer-smart-glasses-gen-2": {
    "brand": "Ray-Ban Meta",
@@ -1090,7 +1117,8 @@
    "tint": "#3a3a3a",
    "product": "Wayfarer Smart Glasses (Gen 3)",
    "type": "Smart glasses",
-   "spec": null
+   "spec": "Matte Black · Clear lenses · Regular fit",
+   "specSource": "https://www.target.com/p/-/A-1012741570"
   },
   "tech-ring-indoor-cam-2nd-gen": {
    "brand": "Ring",
@@ -1103,7 +1131,8 @@
    "tint": "#3c3c3c",
    "product": "Indoor Cam (2nd Gen)",
    "type": "Smart home",
-   "spec": null
+   "spec": "1 camera",
+   "specSource": "https://www.target.com/p/-/A-89291990"
   },
   "tech-roku-streaming-stick-2025": {
    "brand": "Roku",
@@ -1168,7 +1197,8 @@
    "tint": "#e3e5e6",
    "product": "Airfly Pro 2 Bluetooth Transmitter",
    "type": "Audio",
-   "spec": null
+   "spec": "White",
+   "specSource": "https://www.apple.com/shop/product/hs4j2zm/a/twelve-south-airfly-pro-2-bluetooth-transmitter"
   }
  },
  "pools": {

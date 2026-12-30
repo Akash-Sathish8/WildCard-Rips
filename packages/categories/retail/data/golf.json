@@ -353,7 +353,8 @@
    "tint": "#0b0a0b",
    "product": "Tour B X Tiger Woods 2026 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.bsnsports.com/p/bridgestone-golf-2026-tour-b-x-tiger-woods-edition-dozen/"
   },
   "golf-bridgestone-tour-b-xs-2026-golf-balls": {
    "brand": "Bridgestone",
@@ -1169,7 +1170,8 @@
    "tint": "#cdcdcd",
    "product": "Titan Hitting Net",
    "type": "Training aid",
-   "spec": null
+   "spec": "7 × 7 ft",
+   "specSource": "https://www.rockbottomgolf.com/accessories/training-aids/nets-mats/izzo-golf-titan-hitting-net/"
   },
   "golf-l-a-b-golf-df3-putter": {
    "brand": "L.A.B. Golf",
@@ -1287,7 +1289,7 @@
    "product": "RB MAX Golf Balls",
    "type": "Golf balls",
    "spec": "12 balls",
-   "specSource": "https://b2b.mizunousa.com/musdownloads/maps/Mizuno%20Golf%20Division%20Policy%20Regarding%20New%20Products%2011-11-24.pdf#page=4"
+   "specSource": "https://mizunousa.com/golf-rb-max"
   },
   "golf-nikon-coolshot-20i-giii-rangefinder": {
    "brand": "Nikon",
@@ -1575,7 +1577,7 @@
    "tint": "#090909",
    "product": "MLM2PRO Launch Monitor + Pro V1 RPT Balls Bundle",
    "type": "Launch monitor",
-   "spec": "3 balls",
+   "spec": "3 Pro V1 RPT balls",
    "specSource": "https://rapsodo.com/products/mlm2pro-mobile-launch-monitor-golf-simulator"
   },
   "golf-rapsodo-mlm2x-pro-launch-monitor-with-titleist-rpt": {
@@ -1827,7 +1829,8 @@
    "tint": "#686868",
    "product": "Z-Star Diamond 3 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.academy.com/p/srixon-z-star-diamond-3-golf-balls-12-pack"
   },
   "golf-srixon-z-star-xv9-2025-golf-balls": {
    "brand": "Srixon",

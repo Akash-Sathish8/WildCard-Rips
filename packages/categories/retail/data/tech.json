@@ -153,7 +153,7 @@
    "tint": "#e4e6e9",
    "product": "AirPods 5",
    "type": "Earbuds",
-   "spec": "USB-C charging case (wired only)",
+   "spec": "USB-C case · No wireless charging",
    "specSource": "https://www.apple.com/shop/product/mkfw4ll/a/without-wireless-charging-case"
   },
   "tech-apple-airpods-max-2": {
@@ -689,7 +689,8 @@
    "tint": "#3a3c3f",
    "product": "One Mobile Gaming Controller (USB-C) - 2nd Generation",
    "type": "Controller",
-   "spec": null
+   "spec": "Black",
+   "specSource": "https://www.apple.com/shop/product/hrdg2zm/a/backbone-one-mobile-gaming-controller-usb-c-2nd-generation"
   },
   "tech-beats-360-over-ear-headphones": {
    "brand": "Beats",
@@ -864,7 +865,8 @@
    "tint": "#565656",
    "product": "Active Game Controller",
    "type": "Controller",
-   "spec": null
+   "spec": "Gray",
+   "specSource": "https://www.apple.com/shop/product/hspk2zm/a/gamr-active-game-controller"
   },
   "tech-ge-cync-reveal-smart-a19-lights-4-pack": {
    "brand": "GE",

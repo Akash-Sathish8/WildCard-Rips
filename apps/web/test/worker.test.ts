@@ -100,9 +100,38 @@ describe('an address the app doesn’t have', () => {
       expect([path, res.status]).toEqual([path, 404]);
       expect(await res.text()).toContain('<title>');
     }
-    const routes = [...readFileSync(join(__dirname, '../src/app/App.tsx'), 'utf8').matchAll(/path="(\/[^"]*)"/g)].map(([, p]) => p!.replace(/:\w+|\*/, 'x'));
+    const app = readFileSync(join(__dirname, '../src/app/App.tsx'), 'utf8');
+    const written = [...app.matchAll(/\bpath=\{?\s*["'`]([^"'`]+)["'`]/g)].map(([, p]) => p!);
+    // One this can't read (a variable) would go unchecked: write it out.
+    expect(written.length).toBe(app.match(/<Route\s+(?=[^>]*\bpath=)/g)!.length);
+    const routes = written.filter((p) => p !== '*').map((p) => p.replace(/:\w+|\*/, 'x'));
     expect(routes.length).toBeGreaterThan(8);
     for (const path of [...routes, '/profile', '/auth/google/callback', '/packs/minis/']) expect([path, (await get(path)).status]).toEqual([path, 200]);
+  });
+  it('says so to HEAD and to "changed since?" too, and a file still answers "not modified"', async () => {
+    const site = {
+      ASSETS: {
+        fetch: async (r: Request) => {
+          const file = new URL(r.url).pathname === '/icon.png';
+          if (r.headers.get('if-none-match')) return new Response(null, { status: 304, headers: { etag: '"a"' } });
+          const res = file ? new Response('png', { headers: { 'content-type': 'image/png' } }) : html();
+          res.headers.set('etag', '"a"');
+          return r.method === 'HEAD' ? new Response(null, res) : res;
+        },
+      },
+    };
+    const ask = (path: string, init: RequestInit) => worker.fetch(new Request(`https://ripwildcard.com${path}`, init), site);
+    const since = { 'if-none-match': '"a"' };
+    for (const init of [{ method: 'HEAD' }, { headers: since }, { method: 'HEAD', headers: since }]) {
+      const res = await ask('/nope', init);
+      expect([init, res.status, res.headers.get('etag')]).toEqual([init, 404, null]);
+      expect((await ask('/terms', init)).status).toBe('headers' in init ? 304 : 200);
+      expect((await ask('/icon.png', init)).status).toBe('headers' in init ? 304 : 200);
+    }
+    expect((await ask('/packs', { method: 'HEAD' })).status).toBe(200);
+  });
+  it('a pack link with escapes is left alone (the asset server would send it straight back)', async () => {
+    for (const path of ['/packs/caf%C3%A9', '/packs/Caf%c3%a9']) expect((await get(path)).status).toBe(200);
   });
   it('a pack link typed with capitals goes to the pack, creator and all', async () => {
     const res = await get('/packs/Daily-Wear?c=Maya');

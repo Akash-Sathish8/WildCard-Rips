@@ -723,7 +723,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // -------------------------------------------------------------------------
 
   app.put('/me/username', { schema: { body: z.object({ username: z.string().max(40) }) } }, async (req) => {
-    const user = await chooseUsername(ctx, requireUser(req), req.body.username);
+    const user = await chooseUsername(ctx, requireUser(req).id, req.body.username);
     return { user: await loadUserDto(ctx.db, user) };
   });
 

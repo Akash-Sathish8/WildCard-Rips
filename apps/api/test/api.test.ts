@@ -568,6 +568,38 @@ describe('A username ops took away', () => {
     // An appeal that was right: ops put it back, and saving it again is fine.
     await ops['user:rename']!([next, name]);
     expect(await choose(name)).toBe(200);
+    // A rename takes the name away just the same.
+    await ops['user:rename']!([name, next]);
+    expect(await choose(name)).toBe(422);
+  });
+
+  it('can’t be taken back while ops are still renaming', async () => {
+    const token = await signIn();
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const name = `held_${randomUUID().slice(0, 8)}`;
+    const choose = async () => (await app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username: name } })).statusCode;
+    expect(await choose()).toBe(200);
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    // The removal's record is held back, as if the database were slow: the name must not be free, or still theirs, meanwhile.
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let locked = () => {};
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const holding = inTransaction(handle.db, async (tx) => {
+      await tx.execute(sql`lock table audit_log in share mode`);
+      locked();
+      await held;
+    });
+    await isLocked;
+    const renaming = ops['user:rename']!([name, `moved_${name.slice(5)}`]);
+    await new Promise((r) => setTimeout(r, 300));
+    const again = choose();
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await holding;
+    await renaming;
+    expect(await again).toBe(422);
   });
 });
 

@@ -53,4 +53,11 @@ test('a reported name: another player reports it, ops clear it, and its link lea
   await expect(shelves.getByText('No public collection with that username.')).toBeVisible();
   await shelves.getByRole('button', { name: 'Find someone else' }).click();
   await expect(page.getByRole('dialog', { name: 'Find a collector' }).getByRole('textbox', { name: 'Username' })).toBeVisible();
+
+  // From there on it is an ordinary search: Back from someone's shelves returns to it.
+  const search = page.getByRole('dialog', { name: 'Find a collector' });
+  await search.getByRole('textbox', { name: 'Username' }).fill('nobody_here');
+  await search.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('dialog', { name: '@nobody_here' }).getByRole('button', { name: 'Back' }).click();
+  await expect(search.getByRole('textbox', { name: 'Username' })).toBeVisible();
 });

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
-import { DomainError, getVault, isDemoAccount, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
+import { schema, type Tx } from '@rip/db';
+import { DomainError, getVault, inTransaction, isDemoAccount, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
 import type { UserRow } from './auth';
 
 /** 3 to 20 of a-z, 0-9, "_" and ".", with no dot at either end and no two dots in a row. */
@@ -35,12 +35,20 @@ export function normalizeUsername(raw: string): string {
   return name;
 }
 
-export async function setUsername(ctx: CoreContext, user: UserRow, raw: string): Promise<UserRow> {
+/** The player's row as it is now, held until the transaction ends: a choice and a removal by ops wait for each other. */
+export async function lockUser(tx: Tx, id: string): Promise<UserRow> {
+  const [row] = await tx.select().from(schema.users).where(eq(schema.users.id, id)).for('update');
+  if (!row) throw new DomainError('NOT_FOUND', 'No such account.');
+  return row;
+}
+
+/** `user` is the row `lockUser` returned in this transaction. */
+export async function setUsername(tx: Tx, user: UserRow, raw: string): Promise<UserRow> {
   const username = normalizeUsername(raw);
   if (user.username === username) return user;
   try {
-    const [row] = await ctx.db.update(schema.users).set({ username }).where(eq(schema.users.id, user.id)).returning();
-    await writeAudit(ctx.db, {
+    const [row] = await tx.update(schema.users).set({ username }).where(eq(schema.users.id, user.id)).returning();
+    await writeAudit(tx, {
       actor: { type: 'user', userId: user.id },
       action: 'username.set',
       entityType: 'user',
@@ -56,10 +64,12 @@ export async function setUsername(ctx: CoreContext, user: UserRow, raw: string):
 }
 
 /** A player's own choice of name. One ops took from them (user:rename, user:clear-username) isn't theirs to take again; ops can give it back. */
-export async function chooseUsername(ctx: CoreContext, user: UserRow, raw: string): Promise<UserRow> {
+export async function chooseUsername(ctx: CoreContext, userId: string, raw: string): Promise<UserRow> {
   const username = normalizeUsername(raw);
-  if (user.username !== username) {
-    const [removed] = await ctx.db
+  return inTransaction(ctx.db, async (tx) => {
+    const user = await lockUser(tx, userId);
+    if (user.username === username) return user;
+    const [removed] = await tx
       .select({ id: schema.auditLog.id })
       .from(schema.auditLog)
       .where(
@@ -72,8 +82,8 @@ export async function chooseUsername(ctx: CoreContext, user: UserRow, raw: strin
       )
       .limit(1);
     if (removed) throw new DomainError('USERNAME_NOT_ALLOWED', 'That username isn’t available.', { field: 'username' });
-  }
-  return setUsername(ctx, user, username);
+    return setUsername(tx, user, username);
+  });
 }
 
 export async function setCollectionVisibility(ctx: CoreContext, user: UserRow, isPublic: boolean): Promise<UserRow> {

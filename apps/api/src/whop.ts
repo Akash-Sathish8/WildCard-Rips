@@ -20,6 +20,7 @@ import { inTransaction, schema } from '@rip/db';
 import type { Env } from './env';
 import { inWords, reasonSaid, statusSaid, whatWasSaid, whyNoAnswer, type Said } from './provider-said';
 import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount } from './payouts';
+import type { DeliverableAlertSink } from './providers';
 import { sendAlertSafely } from './reminders';
 
 export type WhopEnv = 'sandbox' | 'production';
@@ -269,105 +270,173 @@ export function sameAnswer(a: { code?: unknown; type?: unknown; about?: unknown[
   return { answer: digest([...kind, (a.about ?? []).map(exact), shape]), kind: digest(kind) };
 }
 
-/** The same refusal tells ops again this often. */
+/** The same refusal tells ops again this long after it was told. */
 const WHOP_ALERT_EVERY_MS = 6 * 60 * 60_000;
-/** Past this many alerts in that time, only a new kind of refusal (another call, status, code or type) has its own; the rest are counted in one summary. */
+/** Past this many warnings in that time, only a new kind of refusal (another call, status, code or type) has its own; the rest are counted in one summary. */
 export const WHOP_ALERTS_AT_MOST = 50;
 /** Past this many, only a kind that is new by what we list (provider-said.ts), so codes made up as they go can't get past it. */
 export const WHOP_ALERT_KINDS_AT_MOST = 75;
-/** Never more than this, sent or waiting to be. */
+/** Never more warnings than this, sent or waiting to be. */
 export const WHOP_ALERTS_LIMIT = 100;
-/** After an alert didn't go out, how long until the next try (the last one repeats). */
+/** Critical ones have their own room, which warnings can't use up: never more than this... */
+export const WHOP_CRITICAL_LIMIT = 20;
+/** ...and past this many, only a new kind. */
+const WHOP_CRITICAL_SAME_KIND_AT_MOST = 10;
+/** After an alert didn't go out, how long until the next round (the last one repeats). */
 const WHOP_ALERT_RETRY_MS = [60_000, 5 * 60_000, 10 * 60_000];
+
+/** Our key refused, or missing a permission: money stops for everyone. */
+const isCritical = (f: WhopFailure): boolean => f.status === 401 || f.status === 403;
+
+/** An alert waiting to go out. `due`: it may be tried now; else in the next round. */
+interface Waiting {
+  group: 'critical' | 'summary' | 'warning';
+  alert: () => Alert;
+  due: boolean;
+  failed: boolean;
+  sent: () => void;
+}
+
+/** Refusals counted for the next summary: by call and status, and the critical ones by kind. */
+class Counted {
+  readonly calls = new Map<string, number>();
+  readonly critical = new Map<string, number>();
+  add(to: 'calls' | 'critical', name: string, n = 1): void {
+    this[to].set(name, (this[to].get(name) ?? 0) + n);
+  }
+  addAll(other: Counted): void {
+    for (const to of ['calls', 'critical'] as const) other[to].forEach((n, name) => this.add(to, name, n));
+  }
+}
 
 /**
  * `onError` for the running API: every kind of failed Whop call emails ops once, then at most every
  * six hours. The same refusal is the call, the status and what Whop's answer said (sameAnswer), shown
  * or not: a hundred declined cards are one email and a new way of failing is a new one.
  *
- * They go out one at a time from one outbox. When one doesn't, everything waits and the next is tried
- * later, one try at a time, until email works again: nothing is told until it went, and nothing is
- * dropped. The outbox is bounded: past the limits above, refusals are only counted, and the counts go
- * out in one summary every six hours.
+ * Each is logged and counted at once, then emailed from one outbox, one at a time, until it goes. In
+ * a round critical ones go first, then the summary, then warnings. One that fails goes behind the
+ * others and waits for the next round. Two different ones failing with none sent between means email
+ * is down: the rest of that sort wait too, and until the next round only a new critical one is tried.
+ * The outbox is bounded: past the limits above refusals are only counted, and the counts
+ * go out in one summary every six hours.
  *
  * Why: on 2026-12-11 Whop was answering 400 to every payout (our Idempotency-Key was too long) and
  * the code read it as "retry later". Whatever a caller makes of a refusal, a person sees it too.
  * A 401 or 403 means our key lost a permission, which stops money for everyone: critical.
  */
 export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now): (failure: WhopFailure, same?: SameAnswer) => void {
-  /** Told in the last six hours, or in the outbox (`alert`): when, and its kind as it came and as we list it. */
-  const told = new Map<string, { at: number; kind: string; listed: string; alert: Alert | null }>();
-  const outbox: string[] = [];
-  /** Refusals counted for the next summary, by call and status. */
-  let held = new Map<string, number>();
+  /** Told in the last six hours, or `waiting` in the outbox: when, and its kind as it came and as we list it. */
+  const told = new Map<string, { at: number; kind: string; listed: string; critical: boolean; waiting: boolean }>();
+  const outbox: Waiting[] = [];
+  let counted = new Counted();
   let summaryAt = Number.NEGATIVE_INFINITY;
-  let failures = 0;
-  let draining = false;
+  /** What failed since the last one that went. */
+  const failing = new Set<Waiting>();
+  let misses = 0;
+  let sending = false;
+  let retryAt: number | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const hold = (call: string, n: number) => {
-    const as = held.has(call) || held.size < WHOP_ALERTS_LIMIT ? call : 'other calls';
-    held.set(as, (held.get(as) ?? 0) + n);
-  };
-  /** True once it went out. Never throws: an alert that fails never reaches the Whop call that reported. */
-  const send = (alert: Alert) => sendAlertSafely(alerts, alert, () => undefined);
-  const drain = async (): Promise<void> => {
-    if (draining) return;
-    draining = true;
-    let ok = true;
-    while (ok) {
-      const key = outbox[0];
-      if (key !== undefined) {
-        const next = told.get(key)!;
-        ok = await send(next.alert!);
-        outbox.shift();
-        // One that can't be sent goes last, so it never holds up the others for good.
-        if (ok) next.alert = null;
-        else outbox.push(key);
-      } else if (held.size && now() - summaryAt >= WHOP_ALERT_EVERY_MS) {
-        const counted = held;
-        held = new Map();
-        ok = await send(summaryFor(counted));
-        if (ok) summaryAt = now();
-        else counted.forEach((n, call) => hold(call, n));
-      } else break;
+  const emailDown = () => failing.size >= 2;
+  const record = (alert: Alert) => {
+    try {
+      (alerts as Partial<DeliverableAlertSink>).record?.(alert);
+    } catch {
+      // The email still goes.
     }
-    draining = false;
-    failures = ok ? 0 : failures + 1;
+  };
+  const queue = (group: Waiting['group'], alert: () => Alert, sent: () => void) => {
+    record(alert());
+    outbox.push({ group, alert, due: group === 'critical' || !emailDown(), failed: false, sent });
+  };
+  const summaryDueAt = () => (counted.calls.size && !outbox.some((w) => w.group === 'summary') ? summaryAt + WHOP_ALERT_EVERY_MS : null);
+
+  const run = async (): Promise<void> => {
+    if (sending) return;
+    sending = true;
+    for (;;) {
+      const dueAt = summaryDueAt();
+      if (dueAt !== null && now() >= dueAt) queue('summary', () => summaryFor(counted), () => void (summaryAt = now()));
+      const next = (['critical', 'summary', 'warning'] as const).flatMap((g) => [false, true].map((failed) => outbox.find((w) => w.due && w.group === g && w.failed === failed))).find((w) => w);
+      if (!next) break;
+      const alert = next.alert();
+      // What is counted while the summary is on its way is for the next one.
+      const inIt = counted;
+      if (next.group === 'summary') counted = new Counted();
+      const ok = await sendAlertSafely(alerts, alert, () => undefined, true);
+      outbox.splice(outbox.indexOf(next), 1);
+      if (ok) {
+        next.sent();
+        failing.clear();
+        misses = 0;
+        continue;
+      }
+      if (next.group === 'summary') counted.addAll(inIt);
+      next.failed = true;
+      failing.add(next);
+      outbox.push(next);
+      next.due = false;
+      if (emailDown()) for (const w of outbox) if (w.group === next.group && (w.group === 'warning' || w.failed)) w.due = false;
+    }
+    sending = false;
+    if (!outbox.length) retryAt = null;
+    else retryAt ??= now() + WHOP_ALERT_RETRY_MS[Math.min(misses++, WHOP_ALERT_RETRY_MS.length - 1)]!;
     clearTimeout(timer);
-    if (ok && !held.size) return;
-    const wait = ok ? summaryAt + WHOP_ALERT_EVERY_MS - now() : WHOP_ALERT_RETRY_MS[Math.min(failures, WHOP_ALERT_RETRY_MS.length) - 1]!;
-    timer = setTimeout(() => void drain(), wait);
+    const wakeAt = Math.min(retryAt ?? Infinity, summaryDueAt() ?? Infinity);
+    if (wakeAt === Infinity) return;
+    timer = setTimeout(() => {
+      if (retryAt !== null && now() >= retryAt) {
+        retryAt = null;
+        for (const w of outbox) w.due = true;
+      }
+      void run();
+    }, Math.max(0, wakeAt - now()));
     timer.unref();
   };
 
   return (f, same = sameAnswer(f)) => {
     const t = now();
-    for (const [key, a] of told) if (!a.alert && t - a.at >= WHOP_ALERT_EVERY_MS) told.delete(key);
+    for (const [key, a] of told) if (!a.waiting && t - a.at >= WHOP_ALERT_EVERY_MS) told.delete(key);
     const call = `${f.method} ${f.path} ${f.status}`;
     const key = `${call} ${same.answer}`;
     if (told.has(key)) return;
+    const critical = isCritical(f);
     const kind = `${call} ${same.kind}`;
     const listed = `${call} ${f.code} ${f.type}`;
-    const others = [...told.values()];
-    const most = !others.some((a) => a.listed === listed) ? WHOP_ALERTS_LIMIT : !others.some((a) => a.kind === kind) ? WHOP_ALERT_KINDS_AT_MOST : WHOP_ALERTS_AT_MOST;
-    if (told.size < most) {
-      told.set(key, { at: t, kind, listed, alert: alertFor(f) });
-      outbox.push(key);
-    } else hold(call, 1);
-    // Email is failing: the timer tries again.
-    if (!failures) void drain();
+    const others = [...told.values()].filter((a) => a.critical === critical);
+    const newKind = !others.some((a) => a.kind === kind);
+    const most = critical
+      ? newKind ? WHOP_CRITICAL_LIMIT : WHOP_CRITICAL_SAME_KIND_AT_MOST
+      : !others.some((a) => a.listed === listed) ? WHOP_ALERTS_LIMIT : newKind ? WHOP_ALERT_KINDS_AT_MOST : WHOP_ALERTS_AT_MOST;
+    if (others.length < most) {
+      const mine = { at: t, kind, listed, critical, waiting: true };
+      told.set(key, mine);
+      queue(critical ? 'critical' : 'warning', () => alertFor(f), () => Object.assign(mine, { at: now(), waiting: false }));
+    } else {
+      counted.add('calls', counted.calls.has(call) || counted.calls.size < WHOP_ALERTS_LIMIT ? call : 'other calls');
+      if (critical) {
+        // By what we list of it; past that many names, by its call alone (those are few).
+        const name = `${call} (${[...new Set([f.code, f.type])].filter(Boolean).join(', ') || 'no code'})`;
+        if (!counted.critical.has(name) && counted.critical.size < WHOP_ALERTS_LIMIT) record(alertFor(f));
+        counted.add('critical', counted.critical.has(name) || counted.critical.size < WHOP_ALERTS_LIMIT ? name : call);
+      }
+    }
+    void run();
   };
 }
 
-function summaryFor(counted: Map<string, number>): Alert {
-  const calls = [...counted].sort((a, b) => b[1] - a[1]);
+function summaryFor(counted: Counted): Alert {
+  const most = (of: Map<string, number>) => [...of].sort((a, b) => b[1] - a[1]);
+  const list = (of: [string, number][]) => of.map(([name, n]) => `${name} (${n})`).join(', ');
+  const calls = most(counted.calls);
+  const critical = most(counted.critical);
   const total = calls.reduce((sum, [, n]) => sum + n, 0);
   return {
-    severity: calls.some(([call]) => / 40[13]$/.test(call)) ? 'critical' : 'warning',
+    severity: critical.length ? 'critical' : 'warning',
     code: 'WHOP_REFUSED_MANY',
-    message: `Whop is failing in more ways than are emailed one by one: ${total} more not emailed: ${calls.slice(0, 5).map(([call, n]) => `${call} (${n})`).join(', ')}${calls.length > 5 ? ', and others' : ''}. The next count is in 6 hours. Look at Whop's dashboard.`,
-    data: { total, calls: Object.fromEntries(calls.slice(0, 50)) },
+    message: `Whop is failing in more ways than are emailed one by one: ${total} more not emailed. ${critical.length ? `Our key refused: ${list(critical)}. In all: ` : ''}${list(calls.slice(0, 5))}${calls.length > 5 ? ', and others' : ''}. The next count is in 6 hours. Look at Whop's dashboard.`,
+    data: { total, calls: Object.fromEntries(calls.slice(0, 50)), ...(critical.length ? { critical: Object.fromEntries(critical) } : {}) },
   };
 }
 
@@ -375,7 +444,7 @@ function alertFor(f: WhopFailure): Alert {
   const call = `${f.method} ${f.path}`;
   if (f.status === 0) return { severity: 'warning', code: 'WHOP_NO_ANSWER', message: `Whop did not answer ${call} (${f.message.slice(0, 200)}).`, data: { ...f } };
   return {
-    severity: f.status === 401 || f.status === 403 ? 'critical' : 'warning',
+    severity: isCritical(f) ? 'critical' : 'warning',
     code: f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
     message: `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}`,
     data: { ...f },

@@ -69,11 +69,12 @@ export const SENDING_MS = 10 * 60_000;
 /**
  * Send an alert and report whether delivery succeeded or was intentionally skipped/throttled.
  * Uses `sendDelivered` when the sink implements `DeliverableAlertSink` (e.g. `emailAlerts`, which
- * logs and returns false on provider error instead of throwing).
+ * logs and returns false on provider error instead of throwing). `recorded`: the sink's `record` was
+ * called for it already.
  */
-export async function sendAlertDelivered(alerts: AlertSink, alert: Alert): Promise<boolean> {
+export async function sendAlertDelivered(alerts: AlertSink, alert: Alert, recorded = false): Promise<boolean> {
   if ('sendDelivered' in alerts && typeof (alerts as DeliverableAlertSink).sendDelivered === 'function') {
-    return (alerts as DeliverableAlertSink).sendDelivered(alert);
+    return (alerts as DeliverableAlertSink).sendDelivered(alert, recorded);
   }
   await alerts.send(alert);
   return true;
@@ -83,9 +84,9 @@ export async function sendAlertDelivered(alerts: AlertSink, alert: Alert): Promi
  * Send an alert without ever throwing (for money/ledger settlement and background loops where an
  * alert outage must never roll back or abort the work). Returns false on delivery failure or throw.
  */
-export async function sendAlertSafely(alerts: AlertSink, alert: Alert, onError: (err: unknown) => void): Promise<boolean> {
+export async function sendAlertSafely(alerts: AlertSink, alert: Alert, onError: (err: unknown) => void, recorded = false): Promise<boolean> {
   try {
-    return await sendAlertDelivered(alerts, alert);
+    return await sendAlertDelivered(alerts, alert, recorded);
   } catch (err) {
     onError(err);
     return false;

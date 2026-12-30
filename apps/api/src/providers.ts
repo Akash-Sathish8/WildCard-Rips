@@ -501,9 +501,12 @@ const ALERT_EMAIL_TIMEOUT_MS = 10_000;
 export interface DeliverableAlertSink extends AlertSink {
   /**
    * Send an alert and report whether delivery succeeded or was intentionally skipped/throttled
-   * (false only on provider refusal/error or send-pacer exhaustion).
+   * (false only on provider refusal/error or send-pacer exhaustion). `recorded`: `record` was
+   * called for it already.
    */
-  sendDelivered(alert: Parameters<AlertSink['send']>[0]): Promise<boolean>;
+  sendDelivered(alert: Parameters<AlertSink['send']>[0], recorded?: boolean): Promise<boolean>;
+  /** Log and count an alert now, for one whose email waits its turn: it is known even if the process ends first. */
+  record?(alert: Parameters<AlertSink['send']>[0]): void;
 }
 
 /**
@@ -589,10 +592,10 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   let sentAt: { at: number }[] = [];
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
-  const sendDelivered = async (given: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
+  const sendDelivered = async (given: Parameters<AlertSink['send']>[0], recorded = false): Promise<boolean> => {
     // Players are named by id. Words typed by a person or sent by a browser may hold an email.
     const alert = maskAlert(given);
-    logAlert(alert);
+    if (!recorded) logAlert(alert);
     await text(alert);
     if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return true;
     // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
@@ -640,6 +643,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   };
   return {
     sendDelivered,
+    record: (alert) => logAlert(maskAlert(alert)),
     async send(alert) {
       await sendDelivered(alert);
     },

@@ -129,7 +129,7 @@ describe('gaming', () => {
 
   // Charging, display, storage and vertical stands are whole products; a bare stand is a console part.
   // Whole display stands the owner allowed by name, though their titles don't say "display".
-  const allowedStands = new Set(['Retro Frog Analogue Pocket Stand - Retro Frog', 'Humble Bazooka Virtual Boy Cartridge and Box Stand - Humble Bazooka', 'Humble Bazooka Virtual Boy Cartridge Stand Yellow - Humble Bazooka']);
+  const allowedStands = new Set(['Retro Frog Analogue Pocket Stand - Retro Frog', 'Humble Bazooka Virtual Boy Cartridge and Box Stand - Humble Bazooka', 'Humble Bazooka Virtual Boy Cartridge Stand Yellow - Humble Bazooka', 'Retro Frog Neo Geo CD Control Pad Stand Black - Retro Frog']);
   const notAPrize = (title: string) =>
     !allowedStands.has(title) &&
     /replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|wrist strap/i.test(

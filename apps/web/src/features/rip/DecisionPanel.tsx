@@ -135,28 +135,39 @@ export function DecisionPanel(p: DecisionPanelProps) {
       onValueReadyRef.current?.();
     });
   };
-  // Reduce Motion, from the start or turned on mid-count-up: no count, the value at once.
-  useEffect(() => {
-    if (!reduced) return;
-    const first = !finished.current;
-    finished.current = true;
-    setShownCents(fmv);
-    setLanded(true);
-    if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+  /** The landing's tap and sound: once, whatever Reduce Motion does meanwhile. */
+  const felt = useRef(false);
+  const feelLanding = () => {
+    if (felt.current) return;
+    felt.current = true;
+    land(fmv > price);
+  };
+  /** The value is up without a count: feel it land, and tell. */
+  const settle = () => {
     const stop = tellOnceShown();
-    const id = first ? setTimeout(() => land(fmv > price), 200) : undefined;
+    const id = setTimeout(feelLanding, 200);
     return () => {
       stop?.();
       clearTimeout(id);
     };
+  };
+  // Reduce Motion, from the start or turned on mid-count-up: no count, the value at once.
+  useEffect(() => {
+    if (!reduced) return;
+    finished.current = true;
+    setShownCents(fmv);
+    setLanded(true);
+    if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+    return settle();
   }, [reduced, pull.id]);
   useEffect(() => {
     if (started.current || reduced) return;
     // Reduce Motion went off again after the value was up: it stays up.
-    if (finished.current) return tellOnceShown();
+    if (finished.current) return settle();
     started.current = true;
     let raf = 0;
     let cancelled = false;
+    let stopTelling: (() => void) | undefined;
     const run = 0.6 + 0.22 * rank;
     const curve = timing(0.2, 0.7, 0.2, 1, run);
     const timer = setTimeout(() => {
@@ -173,7 +184,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         if (!landedYet && k >= 0.9) {
           landedYet = true;
           setLanded(true);
-          land(fmv > price);
+          feelLanding();
         }
         if (k < 1) {
           if (runRef.current) runRef.current.textContent = formatMoney(BigInt(Math.round(Number(fmv) * k)));
@@ -182,8 +193,8 @@ export function DecisionPanel(p: DecisionPanelProps) {
           setShownCents(fmv);
           if (runRef.current) runRef.current.textContent = formatMoney(fmv);
           finished.current = true;
-          told.current = true;
-          onValueReadyRef.current?.();
+          // Turned sideways, the panel may be coming in again.
+          stopTelling = tellOnceShown();
         }
       };
       raf = requestAnimationFrame(tick);
@@ -192,6 +203,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
       cancelled = true;
       clearTimeout(timer);
       cancelAnimationFrame(raf);
+      stopTelling?.();
       started.current = false;
     };
   }, [fmv, price, rank, reduced]);

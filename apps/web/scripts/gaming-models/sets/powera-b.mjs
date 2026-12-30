@@ -89,22 +89,24 @@ function wired({ c, back, edge, cap: top, ring: rim, cross: dp, button, small, c
 }
 
 /** Spectra Enhanced: a flat black face with a thread of light round its edge, and lit rings round every control. */
-function spectra() {
-  const P = front(240, 881, 0.00355), F = 0.165, z = F, o = (l) => l.map(([x, y]) => P(x, y)), G = 'b45cff', K = '2f3437';
+function spectra({ glow = [], lead: led = true } = {}) {
+  const P = front(240, 881, 0.00355), F = 0.165, z = F, o = (l) => l.map(([x, y]) => P(x, y)), G = 'b45cff', K = '2f3437', [gl = G, gr = G, gd = G, gb = G, gs = G] = glow;
   const half = o([[240, 571], [300, 573], [346, 581], [379, 597], [401, 616], [420, 655], [441, 722], [453, 782], [455, 822], [448, 855], [432, 874], [412, 879], [395, 868], [378, 835], [364, 803], [352, 780], [338, 770], [305, 767], [240, 767]]);
   const face = even(half), L = P(122, 638), R = P(299, 699);
   return {
     parts: [
       ...shells(face, { F, c: K, back: '34383d', well: '0d0e10', grip: { p: [0.135, 0.43, 0.17, 2.3, 1.12, 1.2], at: [0.58, 0.45, -0.155], r: [0, 0, 11], edge: '5b606a' }, screws: [[0.63, 0.15, -0.296], [0, 0.48, -0.188]] }),
-      cut(face.map(([x, y]) => [x * 1.006, 0.55 + (y - 0.55) * 1.008]), 0.022, G, [0, 0, 0.012], { o: 1, e: 0.008, f: 'glow' }),
-      ...stick(L, z, { r: 0.098, collar: '1b1d21', well: '17131f', post: '26282d', c: '3c3f46', top: '4a4d55', glow: G, j: 0 }), ...stick(R, z, { r: 0.098, collar: '1b1d21', well: '17131f', post: '26282d', c: '3c3f46', top: '4a4d55', glow: G, j: 1 }),
-      ...cross(P(190, 703), z, 0.235, 0.08, '2c2f35', { well: '17181b', rim: '4a4d55', glow: G }),
-      ...four(P(362, 645), z + 0.02, 0.047, 0.105, '3d3547', 0.052), ...[[0, 1], [1, 0], [0, -1], [-1, 0]].map(([a, b]) => { const [x, y] = P(362, 645); return ring([0.054, 0.0115], G, [x + a * 0.105, y + b * 0.105, z + 0.008], { f: 'glow' }); }),
+      cut(face.map(([x, y]) => [x * 1.006, 0.55 + (y - 0.55) * 1.008]), 0.022, gs, [0, 0, 0.012], { o: 1, e: 0.008, f: 'glow' }),
+      ...stick(L, z, { r: 0.098, collar: '1b1d21', well: '17131f', post: '26282d', c: '3c3f46', top: '4a4d55', glow: gl, j: 0 }), ...stick(R, z, { r: 0.098, collar: '1b1d21', well: '17131f', post: '26282d', c: '3c3f46', top: '4a4d55', glow: gr, j: 1 }),
+      ...cross(P(190, 703), z, 0.235, 0.08, '2c2f35', { well: '17181b', rim: '4a4d55', glow: gd }),
+      ...four(P(362, 645), z + 0.02, 0.047, 0.105, '3d3547', 0.052), ...[[0, 1], [1, 0], [0, -1], [-1, 0]].map(([a, b]) => { const [x, y] = P(362, 645); return ring([0.054, 0.0115], gb, [x + a * 0.105, y + b * 0.105, z + 0.008], { f: 'glow' }); }),
       ...[[193, 608], [288, 608], [263, 641]].map(([x, y]) => disc(...P(x, y), z + 0.01, 0.031, 0.024, '464a52')), box([0.056, 0.056, 0.024, 0.008], '464a52', [...P(218, 641), z + 0.01], { f: 'gloss' }), blob([0.011, 0.011, 0.008], 'ffffff', [...P(240, 642), z + 0.004], { f: 'glow' }),
       ...shoulders([[0.27, 1.1, -0.04], [0.42, 1.075, -0.06], [0.54, 1.0, -0.08], [0.61, 0.91, -0.09]], [0.45, 0.95, -0.2], '34383d', '4a4e56'),
-      // A braided lead with a ribbed collar.
+      // A braided lead with a ribbed collar; without one, the charge socket.
+      ...(led ? [
       box([0.085, 0.07, 0.085, 0.018], '3a3d44', [0, 1.13, -0.02]), ...range(3, (i) => cyl([0.031 - i * 0.002, 0.033 - i * 0.002, 0.018, 0.005], '4a4d55', [0, 1.175 + i * 0.024, -0.02], { f: 'rubber' })),
       tube([[0, 1.18, -0.02], [0, 1.36, -0.03], [0.1, 1.45, -0.07], [0.24, 1.36, -0.14], [0.33, 1.14, -0.26], [0.34, 0.82, -0.36], [0.28, 0.46, -0.4], [0.1, 0.24, -0.36], [-0.04, 0.18, -0.3]], [0.024, 0.024], '4a4d55', { f: 'cloth' }), ...usbA(-0.14, 0.185, -0.28, [0, 20, 86], '3a3d44'),
+      ] : [box([0.12, 0.02, 0.05, 0.02], '08090b', [0, 1.1, -0.05])]),
     ],
     joints: leans([L, z], [R, z]), view: [-0.35, 0.16],
   };
@@ -685,4 +687,4 @@ export default {
   [P('xbhs0465-01')]: ls10({ c: '1a78e0', hi: '1565c4', pad: '1668d0', inner: '0d4aa4', under: '1460c0', wire: '0f55b4', disc: '1f80ea', knurl: '1668cc', tip: '0d3f8a', seam: '0d4aa4', fork: '3f97f2', slots: '0a326e' }),
   [P('xbhs0466-01')]: ls10({ c: 'f0f1f3', hi: 'd8dbe0', pad: 'b9bbbe', inner: 'a2a7aa', under: 'b0b3b7', wire: '9b9ea4', disc: 'f8f9fa', knurl: 'e2e4e8', tip: '8b8f96', seam: 'c4c7cc', fork: 'e6e8ec', slots: '9b9ea4' }),
 };
-export { ls10, zipped, shells, stick, cross, disc, leans, shoulders, plus, oblong, even, front, side, pose, joined, hoop, frond, usbA, dice };
+export { ls10, zipped, shells, stick, cross, disc, leans, shoulders, plus, oblong, even, front, side, pose, joined, hoop, frond, usbA, dice, spectra, bent, oval, ear, strap, coil, rise, plan, round, cloth };

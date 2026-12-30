@@ -391,4 +391,4 @@ const MODELS = {
   [G('sag0031637')]: saturn(), [G('sag013500')]: warden(), [G('sag035054')]: striker(), [G('sag0dutchess-bxshlf')]: duchess(), [G('sagxenon-zz-1b')]: recolour(xenon(), { f0f1f4: '2f3137', dcdfe4: '26282d', e6e8ec: '26282d', f6f7f9: '3a3c43', c3c7ce: '5b5e67', c9ccd4: '43464e', d5d8df: '3a3c43', cfd3d9: '34363c', '7b7f86': '3a3c43', '6d7178': '26282d', '70747b': '34363c', '868a92': '4a4d55', a5a9b0: '5b5e67', '6d717b': '15161a' }),
 };
 export default Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, { ...m, parts: m.parts.map(lighter) }]));
-export { standard, advantage, dense, inset, within, lighter, LETTERS, BLACK, gem, hill };
+export { standard, advantage, dense, inset, within, lighter, LETTERS, BLACK, gem, hill, pill, roundPad, trigger };

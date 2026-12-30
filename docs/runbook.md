@@ -534,7 +534,7 @@ items in the audit log before making any further changes. A dry run will count u
 - `APPLE_TOKEN_NOT_SAVED`: the same, but Apple took the code and our database didn't save the token: 3.4.
 - `WEB_SIGNIN_NOT_KEPT`: a browser dropped the session. If more follow from one browser, sign in on it and
   look at the cookie. In Instagram or TikTok: "Open in Safari".
-- `AUTH_CODE_GUESSING`: repeated wrong codes on one email. Look for a pattern; block an IP with a WAF rule (3.5).
+- `AUTH_CODE_GUESSING`: repeated wrong codes on one email (its account's id, or the email cut short when it has no account). Look for a pattern; block an IP with a WAF rule (3.5).
 - `SIGNIN_NETWORK_LIMITED`: sign-ins were refused for many different emails on one network (its address is in the
   alert). Usually a real crowd on shared wifi or a phone carrier: they are told when to try again; Apple, Google
   and mobile data are worth trying meanwhile. Don't block a network on this alert alone. Look
@@ -545,6 +545,7 @@ items in the audit log before making any further changes. A dry run will count u
   it off for the site.
 
 ### 5.4 ID checks
+Alerts name a player by id, never by email. Every `ops user:` command takes that id; `ops user:identity <id>` shows their email.
 - `KYC_REJECTED`: Whop rejected the player's ID check, so they can't withdraw. A rejection is final at Whop
   (the app tells them to contact support). Look at it in Whop's dashboard (the `idpf_` id is in the alert)
   and answer the player; their balance stays theirs.

@@ -355,9 +355,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     return label ? `  ${label}` : '';
   };
 
+  /** By email, username or id (alerts name players by id; a username is too short to be one). */
   async function findUser(handle: string) {
     const h = handle.replace(/^@/, '').toLowerCase();
-    const where = h.includes('@') ? eq(schema.users.email, h) : sql`lower(${schema.users.username}) = ${h}`;
+    const where = h.includes('@') ? eq(schema.users.email, h) : /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(h) ? eq(schema.users.id, h) : sql`lower(${schema.users.username}) = ${h}`;
     const [u] = await db.select().from(schema.users).where(and(where, isNull(schema.users.deletedAt)));
     if (!u) throw new Error(`No user ${handle}`);
     return u;

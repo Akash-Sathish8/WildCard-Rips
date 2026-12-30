@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { DomainError, consoleAlerts, formatUsd, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
+import { DomainError, consoleAlerts, formatUsd, mapStrings, maskEmails, normalizeRegion, withoutValues, type AlertSink, type PaymentsProvider } from '@rip/core';
 import { INVITE_ONLY_MESSAGE } from './auth';
 
 // ---------------------------------------------------------------------------
@@ -372,7 +372,8 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
       await new Promise((done) => setTimeout(done, wait));
       r = await attempt(to, subject, text, maxWaitMs);
     }
-    if (!r.ok) throw new EmailUnavailable(r.why, r.turnInMs === undefined ? 'provider' : 'pace', r.turnInMs ?? null);
+    // Resend's words may repeat what we sent: the address, or the subject with the code in it.
+    if (!r.ok) throw new EmailUnavailable(maskEmails(withoutValues(r.why, [to, text, subject, ...(subject.match(/\d{6,}/g) ?? [])])), r.turnInMs === undefined ? 'provider' : 'pace', r.turnInMs ?? null);
   };
   return {
     name: 'resend',
@@ -575,7 +576,9 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   let sentAt: { at: number }[] = [];
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
-  const sendDelivered = async (alert: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
+  const sendDelivered = async (given: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
+    // Players are named by id. Words typed by a person or sent by a browser or a provider may hold an email.
+    const alert = mapStrings(given, maskEmails);
     consoleAlerts.send(alert);
     await text(alert);
     if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return true;

@@ -14,7 +14,7 @@
  * account API key as a Bearer token.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
+import { DomainError, mapStrings, maskEmails, withoutValues, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { inTransaction, schema } from '@rip/db';
 import type { Env } from './env';
@@ -107,6 +107,19 @@ export function idempotencyHeader(key: string): string {
   return `${key.slice(0, 120).replace(/[^\x21-\x7e]/g, '_')}:sha256:${sha256(key)}`;
 }
 
+/** What we send Whop that is about the player, or opens something of theirs (a card, a bank, a payout). */
+const PRIVATE_FIELDS = new Set([
+  'email', 'name', 'title', 'first_name', 'last_name', 'date_of_birth', 'line1', 'line2', 'city', 'postal_code',
+  'fields', 'confirmation_token', 'plaid_public_token', 'payout_method_id', 'quote_token',
+]);
+
+/** Every string under a private field of a request's body (`fields`: the bank's own form, all of it). */
+function privateValues(body: unknown, inside = false): string[] {
+  if (typeof body === 'string') return inside ? [body] : [];
+  if (!body || typeof body !== 'object') return [];
+  return Object.entries(body).flatMap(([k, v]) => privateValues(v, inside || PRIVATE_FIELDS.has(k)));
+}
+
 /** Per withdrawal and leg: how many transfers Whop refused outright (whopPayouts' moveMoney). One per process, whichever provider object asked. */
 const refusedTransfers = new Map<string, number>();
 
@@ -148,6 +161,9 @@ export function whopClient(cfg: WhopConfig) {
       json = { message: text.slice(0, 200) };
     }
     if (!res.ok) {
+      // Whop's words may repeat what we sent. They go to alerts, the log and the audit trail: only the words.
+      const sent = privateValues(opts.body);
+      json = mapStrings(json, (text) => maskEmails(withoutValues(text, sent)));
       const err = new WhopError(res.status, json);
       const e = (json as { error?: { type?: unknown; code?: unknown } } | null)?.error;
       report({ status: res.status, type: typeof e?.type === 'string' ? e.type : null, code: typeof e?.code === 'string' ? e.code : null, message: err.message });

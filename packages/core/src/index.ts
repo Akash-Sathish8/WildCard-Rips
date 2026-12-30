@@ -46,3 +46,4 @@ export * from './compliance/regions';
 export * from './views/views';
 export * from './packs/restore';
 export * from './maintenance';
+export * from './private-text';

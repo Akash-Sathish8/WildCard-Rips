@@ -3,7 +3,7 @@
  * write to support with) names them by id. A made-up account with values found nowhere else goes
  * through every money and account step, some of them failing, and none of those values may appear.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -13,8 +13,10 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, createPack, ensureSystemAccounts, intakeItem, reverseDeposit, setKycStatus, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
 import { createJobStepRunner } from '../src/jobs';
+import { dbWhopKycStore, manualKyc, whopKyc } from '../src/kyc';
 import { manualPayouts, type PayoutsProvider } from '../src/payouts';
-import { emailAlerts, fakePayments, headerGeoProvider } from '../src/providers';
+import { emailAlerts, fakePayments, headerGeoProvider, resendEmailSender } from '../src/providers';
+import { dbPayoutMethodStore, whopErrorAlerts, whopPayments, whopPayouts, type WhopConfig } from '../src/whop';
 import { opsRunner } from '../src/ops/run';
 import { buildRegistry } from '../src/registry';
 import type { Env } from '../src/env';
@@ -246,4 +248,170 @@ describe('alerts, logs and support text about one player', () => {
       expectNothingPersonal(everything());
     });
   }
+});
+
+describe('alerts about who a player is, or in a provider\'s own words', () => {
+  const ADMIN = 'privacy-admin@rip.local';
+  const run = async (command: string, ...args: string[]) => {
+    const r = await opsRunner({ NODE_ENV: 'test' } as Env, ctx, undefined, { actor: ADMIN })(command, args, {});
+    expect(r, r.error).toMatchObject({ ok: true });
+    return r.output;
+  };
+  const toldOf = (...codes: string[]) =>
+    vi.waitFor(() => {
+      for (const code of codes) expect(subjects.join('\n')).toContain(code);
+    });
+
+  /** Signed in, onboarded, with every detail on file and a verified ID. */
+  async function onboarded() {
+    // Codes other tests asked for: only a few are sent in a while.
+    await handle.db.delete(schema.emailLoginCodes);
+    await signIn();
+    await call('PUT', '/me/eligibility', { region: 'NC', acceptTerms: true });
+    await call('PUT', '/me/profile', { legalFirstName: PERSON.firstName, legalLastName: PERSON.lastName, dateOfBirth: PERSON.dateOfBirth });
+    await call('PUT', '/me/address', { line1: PERSON.line1, line2: PERSON.line2, city: PERSON.city, region: 'NC', postalCode: '27514' });
+    const userId: string = (await call('GET', '/me')).json().user.id;
+    // Not on the hold another test left.
+    await handle.db.update(schema.users).set({ paymentsHoldAt: null, holdReason: null }).where(eq(schema.users.id, userId));
+    return userId;
+  }
+
+  /** An API on Whop and Resend, both refusing everything and repeating back what they were sent. */
+  async function onRefusingProviders(status: number) {
+    const whop: WhopConfig = {
+      env: 'sandbox',
+      apiKey: (secrets.whopKey = 'whop_key_synthetic_51'),
+      accountId: 'biz_ours',
+      returnUrls: { app: 'a://r', web: 'https://w/r' },
+      onError: whopErrorAlerts(ctx.alerts),
+      fetch: (async (url: string, init: RequestInit) => {
+        // Listing the bank methods works, so the bank details themselves are sent.
+        if (url.includes('/payouts/supported_methods')) {
+          const required_fields = [{ id: 'fld_a', type: 'routing_number', required: true }, { id: 'fld_b', type: 'account_number', required: true }, { id: 'fld_c', type: 'account_type', required: true }];
+          return Response.json({ data: [{ id: 'spm_ach', category: 'bank_deposit', rail: 'ach', required_fields }] });
+        }
+        // The last fields first: an alert carries only the start of a long answer.
+        const words = (v: unknown): string => (v && typeof v === 'object' ? Object.values(v).reverse().map(words).join(', ') : String(v));
+        return Response.json({ error: { type: 'bad_request', message: `Not accepted: ${words(JSON.parse(String(init.body ?? '{}')))}` } }, { status });
+      }) as typeof fetch,
+    };
+    const resend = resendEmailSender('key', 'from@x', (async (_url: unknown, init: RequestInit) => {
+      const m = JSON.parse(String(init.body)) as { to: string[]; subject: string };
+      const unsent = /^\d{6,}/.exec(m.subject)?.[0];
+      if (unsent) secrets.unsentCode = unsent;
+      return new Response(`Not sent to ${m.to[0]}: "${m.subject}"`, { status: 422 });
+    }) as typeof fetch, 0);
+    return buildApp({
+      ctx,
+      geo: headerGeoProvider,
+      payments: whopPayments(whop),
+      payouts: whopPayouts(whop, dbPayoutMethodStore(ctx)),
+      kyc: whopKyc(whop, dbWhopKycStore(ctx), { alerts: ctx.alerts }),
+      withdrawalsEnabled: true,
+      email: resend,
+      identity: (await testIdentity()).verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: true,
+      logger: true,
+      logLevel: 'info',
+    });
+  }
+
+  beforeAll(async () => {
+    await handle.db.insert(schema.users).values({ email: ADMIN, role: 'admin' });
+  });
+
+  for (const status of [400, 500]) {
+    it(`Whop and Resend repeating what we sent them (${status}): none of it is in the alerts or the log`, async () => {
+      const userId = await onboarded();
+      const refusing = await onRefusingProviders(status);
+      const ask = (method: 'POST' | 'PUT', url: string, payload: object = {}) =>
+        refusing.inject({ method, url, headers: { authorization: `Bearer ${token}`, ...REGION, 'idempotency-key': `k-${randomUUID()}` }, payload });
+      try {
+        await setKycStatus(ctx, userId, 'pending', 'test', { manual: true });
+        await handle.db.update(schema.users).set({ whopAccountId: null, kycReference: null }).where(eq(schema.users.id, userId));
+        // The sub-account (email, name), then the check itself (name, birthday, address).
+        expect((await ask('POST', '/me/identity/session')).statusCode).toBeGreaterThanOrEqual(400);
+        await handle.db.update(schema.users).set({ whopAccountId: 'biz_player' }).where(eq(schema.users.id, userId));
+        expect((await ask('POST', '/me/identity/session')).statusCode).toBeGreaterThanOrEqual(400);
+
+        // The wallet's quote (name, address), then the charge (those, the email and the card's token).
+        expect((await ask('POST', '/wallet/deposit/quote', { amountCents: '1000' })).statusCode).toBeGreaterThanOrEqual(400);
+        secrets.cardToken = 'ctok_Synthetic4471Zq';
+        const [dep] = await handle.db.insert(schema.deposits).values({ userId, provider: 'whop', amountCents: 1000n, idempotencyKey: randomUUID() }).returning();
+        const quoteId = 'quote_1';
+        const sig = createHmac('sha256', 'x'.repeat(48)).update(`wallet-quote:${quoteId}:1000:${userId}`).digest('base64url');
+        expect((await ask('POST', `/wallet/deposits/${dep!.id}/apple-pay`, { quoteId: `${quoteId}~1000~${sig}`, confirmationToken: secrets.cardToken })).json().error.code).toMatch(/^PAYMENT_/);
+
+        // The bank.
+        await setKycStatus(ctx, userId, 'verified', 'test');
+        expect((await ask('PUT', '/me/payout-account/bank', { routingNumber: PERSON.routingNumber, accountNumber: PERSON.accountNumber, accountType: 'checking' })).statusCode).toBeGreaterThanOrEqual(400);
+
+        // A sign-in code Resend won't send: its subject starts with the code.
+        const start = await ask('POST', '/auth/email/start', { email: PERSON.email, password: PERSON.password });
+        expect(start.json().error.code).toBe('EMAIL_UNAVAILABLE');
+        // And a security email.
+        await handle.db.update(schema.sessions).set({ createdAt: new Date() }).where(eq(schema.sessions.userId, userId));
+        expect((await ask('PUT', '/me/address', { line1: PERSON.line1, city: PERSON.city, region: 'NC', postalCode: '27514' })).statusCode).toBe(200);
+      } finally {
+        await refusing.close();
+      }
+      await toldOf(status === 400 ? 'WHOP_REFUSED' : 'WHOP_ERROR', 'EMAIL_UNAVAILABLE', 'SECURITY_NOTICE_NOT_SENT');
+      for (const path of ['/accounts', '/verifications', '/payment_quotes', '/payments', '/payouts/methods']) expect(mail.join('\n')).toContain(`to POST ${path}:`);
+      // Still in Whop's words.
+      expect(mail.join('\n')).toContain('Not accepted:');
+      expect(secrets.unsentCode).toBeDefined();
+      expectNothingPersonal(everything());
+    });
+  }
+
+  it('ID checks name the player by an id the ops commands take', async () => {
+    const userId = await onboarded();
+    const info = { userId, email: PERSON.email, firstName: PERSON.firstName, lastName: PERSON.lastName, dateOfBirth: PERSON.dateOfBirth, address: { line1: PERSON.line1, city: PERSON.city, region: 'NC', postalCode: '27514', country: 'US' } };
+    await manualKyc({ alerts: ctx.alerts }).start(info);
+    for (const status of ['action_required', 'rejected']) {
+      const id = `idpf_${status.slice(0, 3)}1`;
+      const whop: WhopConfig = { env: 'sandbox', apiKey: 'k', accountId: 'biz_ours', returnUrls: { app: 'a://r', web: 'https://w/r' }, fetch: (async () => Response.json({ id, status })) as typeof fetch };
+      await handle.db.update(schema.users).set({ kycReference: id }).where(eq(schema.users.id, userId));
+      await whopKyc(whop, dbWhopKycStore(ctx), { alerts: ctx.alerts }).refresh!(userId);
+    }
+    await toldOf('KYC_REVIEW_REQUESTED', 'KYC_ACTION_REQUIRED', 'KYC_REJECTED');
+    for (const m of mail) expect(m).toContain(userId);
+    expectNothingPersonal(everything());
+
+    // The command the alert gives, as given, finds them.
+    const command = /`ops (user:identity [^`]+)`/.exec(mail.join('\n'))![1]!.split(' ');
+    expect(await run(command[0]!, ...command.slice(1))).toContain(PERSON.email);
+    await expect(run('user:identity', randomUUID())).rejects.toThrow(/No user/);
+  });
+
+  it('wrong codes, a moved account, a report and a browser problem: no email in full', async () => {
+    const userId = await onboarded();
+    // Fifteen wrong guesses earlier today, then five more.
+    const earlier = new Date(Date.now() - 3 * 60 * 60_000);
+    await handle.db.delete(schema.emailLoginCodes);
+    await handle.db.insert(schema.emailLoginCodes).values({ email: PERSON.email, codeHash: '0'.repeat(64), purpose: 'login', attempts: 15, createdAt: earlier, expiresAt: earlier });
+    const code: string = (await call('POST', '/auth/email/start', { email: PERSON.email, password: PERSON.password })).json().devCode;
+    const wrong = code.replace(/./g, (d) => String((Number(d) + 1) % 10));
+    for (let n = 0; n < 5; n++) expect((await call('POST', '/auth/email/verify', { email: PERSON.email, code: wrong })).statusCode).toBe(401);
+    await call('POST', '/client/problems', { kind: 'pay', step: 'wallet_sheet', message: `no card for ${PERSON.email}`, page: '/wallet' });
+
+    const [reported] = await handle.db.insert(schema.users).values({ email: `${randomUUID()}@test.local`, username: 'reported_one', collectionPublic: true }).returning();
+    expect((await call('POST', '/users/reported_one/report', { reason: 'other', note: `write to me at ${PERSON.email}` })).statusCode).toBe(200);
+    expect(mail.join('\n')).toContain(reported!.id);
+
+    secrets.newEmail = 'orsolya.vantongeren@synthetic.test';
+    const moveCode = /([0-9a-f]{8}) --checked/.exec(await run('user:move-email', PERSON.email, secrets.newEmail, '--dry-run'))![1]!;
+    await run('user:move-email', PERSON.email, secrets.newEmail, moveCode, '--checked', 'they', 'wrote', 'from', PERSON.email);
+    try {
+      await toldOf('AUTH_CODE_GUESSING', 'WEB_PAY_PROBLEM', 'USER_REPORTED', 'ACCOUNT_EMAIL_MOVED');
+      expect(mail.find((m) => m.includes('AUTH_CODE_GUESSING'))).toContain(userId);
+      expect(mail.find((m) => m.includes('ACCOUNT_EMAIL_MOVED'))).toContain(userId);
+      // Enough of each address to tell them apart.
+      expect(mail.find((m) => m.includes('ACCOUNT_EMAIL_MOVED'))).toMatch(/from z\*\*\*@synthetic\.test to o\*\*\*@synthetic\.test/);
+      expectNothingPersonal(everything());
+    } finally {
+      delete secrets.newEmail;
+    }
+  });
 });

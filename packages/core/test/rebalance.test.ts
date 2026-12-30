@@ -753,7 +753,7 @@ describe('repriceAndRebalance', () => {
   const evenFeed = () => feedOf(Object.fromEntries(evenPool.map((v, i) => [`k${i}`, v + 49n])));
 
   it('keeps admin pauses and earlier pull proofs through a missing feed, held price, sold-out quote and recovery', async () => {
-    const { packId } = await keyedPack(evenPool);
+    const { packId, ids } = await keyedPack(evenPool);
     const user = await createUser(env, 100_000n);
     const pullIds: string[] = [];
     for (let i = 0; i < 3; i++) pullIds.push((await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC })).pullId);
@@ -772,6 +772,10 @@ describe('repriceAndRebalance', () => {
     const live = (await reprice(feed)).packs.find((p) => p.packId === packId)!;
     expect(live.statusAfter).toBe('active');
     expect(live.pulled.map((p) => [p.productKey, p.reason]).sort()).toEqual([['k0', 'held'], ['k23', 'unpriced']]);
+    // Sold out at this store only. The item stays winnable at its updated price.
+    const soldOut = (await loadActivePool(env.ctx.db, packId)).find((p) => p.itemId === ids[1]);
+    expect(soldOut?.weight).toBeGreaterThan(0);
+    expect(soldOut?.fmvCents).toBe(700n);
     const recovered = (await reprice(evenFeed())).packs.find((p) => p.packId === packId);
     expect(recovered).toMatchObject({ statusAfter: 'active', poolSizeAfter: evenPool.length });
     await rotateSeed(env.ctx, user);

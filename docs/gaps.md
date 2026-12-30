@@ -31,7 +31,9 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [x] Bank linked with Plaid
 - [ ] A withdrawal once its deposit has cleared
 - [ ] A withdrawal that waits for funds
-- [ ] A payout whose answer from Whop was unclear
+- [ ] A payout whose answer from Whop was unclear: the same key and quote sent again return the first payout
+- [ ] What Whop's docs leave out: how long a payout quote lasts, the code for one that ran out, how soon a new payout
+  is on its list, and which account a sub-account payout's webhook names
 - [ ] A returned payout
 - [ ] A payout the bank sends back late, without a webhook
 - [ ] A replaced bank's wait

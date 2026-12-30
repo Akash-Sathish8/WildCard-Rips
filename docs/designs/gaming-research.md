@@ -112,6 +112,20 @@ tools or AI agents is not read again; its existing rows stay listed for the owne
 
 Recheck on 2026-12-30, before the last product batch: `www.gloriousgaming.com/robots.txt` and `www.keychron.com/robots.txt` both answered 403 with a "Verifying your connection…" challenge page, so Glorious and Keychron are not read again; their existing rows stay as evidence. SteelSeries, PowerA and Stone Age Gamer robots.txt answered 200 with no crawl-delay, and all 209 product pages read from them answered without a 403, 429 or challenge.
 
+Stores tried on 2026-12-30 for a $30-100 batch (one request every 13 s or slower; none read again):
+
+| Store | Result | Evidence |
+|---|---|---|
+| Turtle Beach / PDP (Victrix), HyperX, My Arcade, Limited Run Games, iam8bit | Not opened again | Already barred in the tables above (resale or automated reading). |
+| Thrustmaster | Stopped | https://www.thrustmaster.com/ answered 403 with a "Just a moment..." challenge (its robots.txt had answered 200). |
+| Retro-Bit | Stopped | https://www.retro-bit.com/robots.txt and the home page answered with a "One moment, please..." page that reloads itself, a challenge. |
+| Skull & Co | No store | https://skullandco.com/ only sends the browser to `/lander`, a parked-domain page. |
+| Evercade (Blaze) | No own store | https://evercade.co.uk/ sells nothing itself and links to retailers; its [legal page](https://evercade.co.uk/legal-information) lists copyrights only. |
+| Nacon / RIG | Not usable | https://www.nacongaming.com/ is a French store priced in euros. Its [terms of sale](https://www.nacongaming.com/terms-of-sale): "Les CGV ne sont pas applicables aux professionnels" (they do not cover buyers acting for a business). Its [terms of use](https://www.nacongaming.com/terms-of-use) limit MyNacon services to "une utilisation domestique et non-commerciale". |
+| Fangamer | Stopped | Its [terms of service](https://www.fangamer.com/policies/terms-of-service) have no clause on resale or automated reading, and robots.txt allows product pages but asks agents to identify themselves and use its UCP interfaces. The first collection page, https://www.fangamer.com/collections/physical-games, answered 429. |
+
+No product qualified, so no rows were added.
+
 ## Exclusions
 
 Banned by the brief and enforced by the build or its tests: used, refurbished, recertified and

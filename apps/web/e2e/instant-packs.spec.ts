@@ -1,7 +1,7 @@
 /**
  * The shelf's first packs inside the page itself (scripts/early-boxes.mjs, index.html, public/early.js), on
  * the site as it is built: up without the app, exactly where the app then puts them, with an intro that
- * plays once a visit and never stands in anyone's way.
+ * plays once a visit, smoothly (the app draws nothing meanwhile), and ends at a tap.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -94,7 +94,7 @@ test('are up with no script of the app in, and the live price joins them', async
   await expect(page.getByRole('button', { name: /^View pack, / })).toBeVisible();
 });
 
-test('the intro plays once a visit, over a page that already works, and leaves nothing', async ({ page }) => {
+test('the intro plays once a visit, and leaves nothing', async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { began: string[] };
     w.began = [];
@@ -106,23 +106,53 @@ test('the intro plays once a visit, over a page that already works, and leaves n
   // Once, not again when the page took over.
   expect(await began()).toBe(1);
   await expect(page.locator('#early')).toBeHidden();
-  for (const a of ['data-early', 'data-early-over', 'data-boxes', 'data-early-tap']) expect(await root(page, a), a).toBeNull();
+  for (const a of ['data-early', 'data-intro', 'data-boxes', 'data-early-tap']) expect(await root(page, a), a).toBeNull();
   await expect.poll(async () => (await boxes(page, '.pk-carousel .pk-box'))[0]!.o).toBeGreaterThan(0.95);
   await page.reload();
   await expect(page.getByRole('button', { name: /^View pack, / })).toBeVisible();
   expect(await began()).toBe(0);
 });
 
-test('a tap during the intro ends it and still does what it was for', async ({ page }) => {
-  // Slow enough to be caught in the act.
-  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend', '<style>[data-intro] .early-boxes *, [data-intro] .early-boxes *::after { animation-duration: 60s !important; animation-delay: 0s !important; }</style>')));
+/** Slow enough to be caught in the act. */
+const slowly = (page: Page) =>
+  page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend', '<style>[data-intro] .early-boxes *, [data-intro] .early-boxes *::after { animation-duration: 60s !important; animation-delay: 0s !important; }</style>')));
+
+test('nothing is built while the packs fall, and the page is there right after', async ({ page }) => {
+  // Everything the page got while the intro played, but for the empty first screen's own two notes.
+  await page.addInitScript(() => {
+    const w = window as unknown as { during: number };
+    w.during = 0;
+    const look = () => {
+      if (document.documentElement?.dataset.intro !== undefined) w.during = Math.max(w.during, document.querySelectorAll('#root *').length);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto(site.url);
+  await expect(page.getByRole('button', { name: /^View pack, / })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { during: number }).during)).toBeLessThanOrEqual(4);
+});
+
+test('an intro that never ends holds the page up for no more than a second', async ({ page }) => {
+  await slowly(page);
   await page.goto(site.url, { waitUntil: 'commit' });
-  const view = page.getByRole('button', { name: /^View pack, / });
-  await expect(view).toBeVisible();
-  // (The intro also ends by itself after four seconds.)
-  await view.click();
+  await expect(page.getByRole('button', { name: /^View pack, / })).toBeVisible({ timeout: 5_000 });
   expect(await root(page, 'data-intro')).toBeNull();
-  await expect(page).toHaveURL(/\/packs\/.+/);
+});
+
+test('a tap during the intro ends it, and opens the pack it was on', async ({ page }) => {
+  await slowly(page);
+  const release = await holdApp(page);
+  await page.goto(site.url, { waitUntil: 'commit' });
+  const box = page.locator('.early-box').first();
+  await expect(box).toBeAttached();
+  const slug = await box.getAttribute('data-slug');
+  expect(await root(page, 'data-intro')).toBe('');
+  await box.dispatchEvent('pointerdown');
+  expect(await root(page, 'data-intro')).toBeNull();
+  await box.click({ force: true });
+  release();
+  await expect(page).toHaveURL(new RegExp(`/packs/${slug}$`));
 });
 
 test('a pack tapped before the app is in opens as soon as it is', async ({ page }) => {

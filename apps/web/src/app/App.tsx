@@ -9,6 +9,7 @@ import { SlowNote } from '../design/SlowNote';
 import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
 import { EarlyPage, earlyKind } from './EarlyPage';
+import { useIntro } from './intro';
 import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
@@ -43,6 +44,7 @@ export function preloadScreen(path: string): void {
 /** RipApp.swift RootView: one screen per session phase. */
 export function App() {
   const { phase, user, retryLaunch } = useApp();
+  const intro = useIntro();
   // Google's sign-in popup returns here; it only talks to the window that opened it.
   if (location.pathname === '/auth/google/callback') {
     return (
@@ -51,6 +53,8 @@ export function App() {
       </Lazy>
     );
   }
+  // The packs' intro is playing: the page is put together once they have landed, not while they fall.
+  if (intro && earlyKind(location.pathname) === 'shelf') return <EarlyPage kind="shelf" />;
   switch (phase) {
     case 'launching': {
       const kind = earlyKind(location.pathname);

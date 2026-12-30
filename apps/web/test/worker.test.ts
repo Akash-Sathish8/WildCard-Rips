@@ -3,7 +3,7 @@
  * a Link preload of /me, sent by Safari without the session cookie and then handed to the app after
  * sign-in, signed everyone out on Safari).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import worker, { abroad, stateOf } from '../deploy/worker';
 import { likelyState } from '../src/lib/rules';
 
@@ -79,5 +79,45 @@ describe('scripts and stylesheets', () => {
     const res = await ask('/assets/gone-1.js', 'br');
     expect(res.status).toBe(404);
     expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('a page asked for again', () => {
+  // Cloudflare's own drops the file's tag as it rewrites; so does this one.
+  class Rewriter {
+    on() {
+      return this;
+    }
+    transform(res: Response) {
+      const headers = new Headers(res.headers);
+      headers.delete('etag');
+      return new Response(res.body, { status: res.status, headers });
+    }
+  }
+  const get = async (path: string, { file = 'W/"v1"', asked = null as string | null, cf = { country: 'US', regionCode: 'NC' } as object } = {}) => {
+    vi.stubGlobal('HTMLRewriter', Rewriter);
+    try {
+      const site = { ASSETS: { fetch: async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html', etag: file, 'content-security-policy': "default-src 'self'" } }) } };
+      return await worker.fetch(Object.assign(new Request(`https://ripwildcard.com${path}`, asked ? { headers: { 'if-none-match': asked } } : {}), { cf }), site);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+  it('is not sent again while it is the same, and is as soon as anything in it changes', async () => {
+    const first = await get('/packs');
+    const tag = first.headers.get('etag')!;
+    expect(first.status).toBe(200);
+    expect(tag).toMatch(/^W\/"[0-9a-f]{24}"$/);
+    const again = await get('/packs', { asked: `"other", ${tag}` });
+    expect(again.status).toBe(304);
+    expect(again.headers.get('etag')).toBe(tag);
+    expect(again.headers.get('content-security-policy')).toBe("default-src 'self'");
+    expect(await again.text()).toBe('');
+    expect((await get('/packs', { asked: tag.slice(2) })).status).toBe(304);
+    // A new build, another state, abroad, another page.
+    expect((await get('/packs', { asked: tag, file: 'W/"v2"' })).status).toBe(200);
+    expect((await get('/packs', { asked: tag, cf: { country: 'US', regionCode: 'CA' } })).status).toBe(200);
+    expect((await get('/packs', { asked: tag, cf: { country: 'GB' } })).status).toBe(200);
+    expect((await get('/packs/minis', { asked: tag })).status).toBe(200);
   });
 });

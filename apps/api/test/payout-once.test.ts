@@ -284,6 +284,56 @@ for (const kind of KINDS) {
       await sound(w);
     });
 
+    it('a repeated quote refused because it ran out: no refund, and a new quote once its life is over', async () => {
+      const w = await requested(kind);
+      whop.quoteLifeMs = 10 * MIN;
+      contract.fail('POST /payouts', 'lost_before');
+      await payWithdrawal(ctx, payouts, w.id, quiet);
+      alerts.length = 0;
+      const { payoutSend } = await rowOf(w);
+      expect(await nextTry(w)).toBe('retry');
+      expect(await rowOf(w)).toMatchObject({ status: 'requested', payoutSend });
+      expect(whop.payouts).toEqual([]);
+      await sound(w);
+      expect(await nextTry(w)).toBe('paid');
+      expect(payoutsOf(w)).toHaveLength(1);
+      await sound(w);
+    });
+
+    it('a repeated quote refused because the first send used it: no refund and no new quote, and the payout is recorded once listed', async () => {
+      const w = await requested(kind);
+      // Whop has forgotten the key, not yet the quote, and doesn't list the payout yet.
+      whop.quoteLifeMs = 30 * HOUR;
+      whop.listLagMs = 26 * HOUR;
+      contract.fail('POST /payouts', 'lost_after');
+      await payWithdrawal(ctx, payouts, w.id, quiet);
+      if (kind === 'linked bank') add(w.account, Number(AMOUNT));
+      pass(25 * HOUR);
+      alerts.length = 0;
+      expect(await payWithdrawal(ctx, payouts, w.id, quiet)).toBe('retry');
+      expect(alerts.map((a) => a.code)).toContain('WITHDRAWAL_PAYOUT_ERROR');
+      expect((await rowOf(w)).payoutSend).not.toBeNull();
+      expect(payoutsOf(w)).toHaveLength(1);
+      await sound(w);
+      pass(2 * HOUR);
+      expect(await payWithdrawal(ctx, payouts, w.id, quiet)).toBe('paid');
+      expect(payoutsOf(w)).toHaveLength(1);
+      await sound(w);
+    });
+
+    it('a repeated send refused with a code of its own waits too, then a new quote gets the bank\'s answer', async () => {
+      const w = await requested(kind);
+      contract.fail('POST /payouts', 'lost_before');
+      await payWithdrawal(ctx, payouts, w.id, quiet);
+      whop.refusals = 1;
+      expect(await nextTry(w)).toBe('retry');
+      await sound(w);
+      whop.refusals = 1;
+      expect(await nextTry(w)).toBe('rejected');
+      expect(payoutsOf(w)).toHaveLength(0);
+      await sound(w);
+    });
+
     it('a payout Whop is slow to list is not sent again', async () => {
       const w = await requested(kind);
       whop.listLagMs = 3 * HOUR;

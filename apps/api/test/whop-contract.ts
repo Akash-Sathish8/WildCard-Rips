@@ -202,7 +202,7 @@ export function withWhopContract(
   const idempotency = new Map<string, StoredIdempotent>();
   const quotedVariants = new Map<string, string>();
   const dropOncePaths = new Set<string>();
-  const now = opts.now ?? Date.now;
+  const now = opts.now ?? (() => Date.now()); // read each time: tests replace Date
   /** Quotes that carry an `expires_at`: held to it, to one payout, and to the payout they were made for. */
   const payoutQuotes = new Map<string, { ends: number; used: boolean; of: string }>();
   const quotedPart = (b: Record<string, unknown> | undefined) => stableStringify([b?.account_id, b?.payout_method_id, b?.amount, b?.currency, b?.speed, b?.platform_covers_fees]);

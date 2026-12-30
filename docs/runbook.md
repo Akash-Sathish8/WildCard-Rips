@@ -411,7 +411,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.
 - **Whop's answer was unclear** (a timeout, a 5xx, a page that isn't its API's, a list that can't be read): the withdrawal
   stays open and the next tick repeats the same request, same key and quote, which gets the same payout. Nothing to do
-  unless it lasts. Until the answer is known, `ops wd:reject`, `wd:pay` and `wd:reclaim` refuse and say from when they
+  unless it lasts. If Whop refuses the repeat, nothing is refunded: a new quote is asked for once the old one is over. Until the answer is known, `ops wd:reject`, `wd:pay` and `wd:reclaim` refuse and say from when they
   can: 5 minutes after the quote ends, or 24 hours after sending when Whop gave no end. `WHOP_REFUSED` with code
   `unreadable_list`: Whop answered 200 with something that isn't a whole list. If it goes on, ask Whop.
 - **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in

@@ -148,7 +148,7 @@ describe("a provider's answer in alerts and the log", () => {
     };
     const base = { type: 'bad_request', message: 'Invalid value for request 81' };
     let n = 0;
-    for (const over of [{ param: 'quote_token' }, { param: 'payout_method_id' }, { param: 'made_up_1' }, { param: 'made_up_2' }, { params: ['line1'] }, { params: ['line2'] }, { params: ['line1', 'line2'] }, { code: 'error_1001' }, { code: 'error_1002' }, { type: 'error_1001' }, { type: 'error_1002' }, { code: 1001 }, { code: 1002 }]) {
+    for (const over of [{ param: 'quote_token' }, { param: 'payout_method_id' }, { param: 'made_up_1' }, { param: 'made_up_2' }, { params: ['line1'] }, { params: ['line2'] }, { params: ['line1', 'line2'] }, { code: 'error_1001' }, { code: 'error_1002' }, { type: 'error_1001' }, { type: 'error_1002' }, { code: 1001 }, { code: 1002 }, { code: ['insufficient_balance'] }, { code: ['idempotency_request_in_progress'] }, { code: [] }, { code: [true] }, { code: [false] }, { code: [[1]] }, { type: ['a'] }, { type: ['b'] }, { param: ['a'] }, { param: ['b'] }]) {
       expect(await count({ ...base, ...over }), JSON.stringify(over)).toBe(++n);
       // Again, with another number in its words: the same one.
       expect(await count({ ...base, message: 'Invalid value for request 82', ...over }), JSON.stringify(over)).toBe(n);

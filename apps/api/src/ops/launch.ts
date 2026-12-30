@@ -358,7 +358,7 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
       lines.push(`  By code                 ${codes.map(([k, v]) => `${k}=${v}`).join(', ')}`);
     }
     for (const r of m.alerts.recent.slice(0, 5)) {
-      lines.push(`    - [${r.severity}] ${fmtTs(r.at)} ${r.code}: ${r.message}`);
+      lines.push(`    - [${r.severity}] ${fmtTs(r.at)} ${r.code}`);
     }
   }
 

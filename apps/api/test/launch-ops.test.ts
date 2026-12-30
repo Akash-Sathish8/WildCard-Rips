@@ -371,7 +371,9 @@ describe('ops launch (O6)', () => {
   });
 
   it('lists pending deposits oldest first with only the deposit ID, time and amount', async () => {
-    const run = opsRunner({ NODE_ENV: 'test' } as Env, ctx);
+    const alertHistory = new AlertHistory(() => clock.now.getTime());
+    alertHistory.record({ severity: 'warning', code: 'KYC_REVIEW_REQUESTED', message: 'ID check requested by pending@example.com' });
+    const run = opsRunner({ NODE_ENV: 'test' } as Env, ctx, undefined, { alertHistory });
     const launch = async (...args: string[]) => {
       const result = await run('launch', args, {});
       expect(result.ok, result.error).toBe(true);
@@ -394,9 +396,12 @@ describe('ops launch (O6)', () => {
     expect(list).toContain(oldest);
     expect(list).toContain(newer);
     expect(list.indexOf(oldest)).toBeLessThan(list.indexOf(newer));
+    expect(list).toContain('KYC_REVIEW_REQUESTED');
     expect(list).not.toContain(user.email);
     expect(list).not.toContain(user.id);
-    const data = JSON.parse(await launch('--pending-deposits', '--json')).deposits.pending;
+    const json = await launch('--pending-deposits', '--json');
+    expect(json).not.toContain(user.email);
+    const data = JSON.parse(json).deposits.pending;
     expect(data.items).toEqual([
       { id: oldest, createdAt: first.toISOString(), amountCents: '2000' },
       { id: newer, createdAt: clock.now.toISOString(), amountCents: '3000' },

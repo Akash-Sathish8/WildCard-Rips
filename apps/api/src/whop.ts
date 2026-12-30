@@ -14,12 +14,13 @@
  * account API key as a Bearer token.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
+import { DomainError, type Alert, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { inTransaction, schema } from '@rip/db';
 import type { Env } from './env';
 import { inWords, reasonSaid, statusSaid, whatWasSaid, whyNoAnswer, type Said } from './provider-said';
 import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount } from './payouts';
+import { sendAlertSafely } from './reminders';
 
 export type WhopEnv = 'sandbox' | 'production';
 
@@ -251,37 +252,55 @@ export function sameAnswer(a: { code?: unknown; type?: unknown; about?: unknown[
 const WHOP_ALERT_EVERY_MS = 6 * 60 * 60_000;
 /** Different refusals remembered at once (the oldest are forgotten past this). */
 const WHOP_ALERT_KINDS = 500;
+/** An alert that didn't go out is sent again after each of these; then the next refusal of its kind starts over. */
+const WHOP_ALERT_RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000];
+
+/** A wait that never keeps the process running. */
+const quietly = (ms: number) => new Promise<void>((done) => void setTimeout(done, ms).unref());
 
 /**
  * `onError` for the running API: every kind of failed Whop call emails ops once, then at most every
- * six hours. A kind is the call, the status and what Whop's answer said (sameAnswer), shown or not: a hundred declined cards are one email and a new way of failing is a new one.
+ * six hours. A kind is the call, the status and what Whop's answer said (sameAnswer), shown or not:
+ * a hundred declined cards are one email and a new way of failing is a new one. One whose email
+ * didn't go out hasn't been told: it is tried again, and then the next refusal like it is.
  *
  * Why: on 2026-12-11 Whop was answering 400 to every payout (our Idempotency-Key was too long) and
  * the code read it as "retry later". Whatever a caller makes of a refusal, a person sees it too.
  * A 401 or 403 means our key lost a permission, which stops money for everyone: critical.
  */
-export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now): (failure: WhopFailure, same?: string) => void {
-  const alertedAt = new Map<string, number>();
+export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now, sleep: (ms: number) => Promise<void> = quietly): (failure: WhopFailure, same?: string) => void {
+  /** Told, or being told now, and when. */
+  const told = new Map<string, { at: number }>();
+  /** True once it went out. Never throws: an alert that fails never reaches the Whop call that reported. */
+  const deliver = async (alert: Alert): Promise<boolean> => {
+    for (let attempt = 0; ; attempt++) {
+      if (await sendAlertSafely(alerts, alert, () => undefined)) return true;
+      if (attempt >= WHOP_ALERT_RETRY_MS.length) return false;
+      await sleep(WHOP_ALERT_RETRY_MS[attempt]!);
+    }
+  };
   return (f, same = sameAnswer(f)) => {
     const kind = `${f.method} ${f.path} ${f.status} ${same}`;
     const t = now();
-    if (t - (alertedAt.get(kind) ?? Number.NEGATIVE_INFINITY) < WHOP_ALERT_EVERY_MS) return;
-    alertedAt.delete(kind);
-    alertedAt.set(kind, t);
-    if (alertedAt.size > WHOP_ALERT_KINDS) alertedAt.delete(alertedAt.keys().next().value!);
-    const call = `${f.method} ${f.path}`;
-    // An alert that fails to send (now or later) never reaches the Whop call that reported.
-    void (async () =>
-      alerts.send(
-        f.status === 0
-          ? { severity: 'warning', code: 'WHOP_NO_ANSWER', message: `Whop did not answer ${call} (${f.message.slice(0, 200)}).`, data: { ...f } }
-          : {
-              severity: f.status === 401 || f.status === 403 ? 'critical' : 'warning',
-              code: f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
-              message: `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}`,
-              data: { ...f },
-            },
-      ))().catch(() => undefined);
+    if (t - (told.get(kind)?.at ?? Number.NEGATIVE_INFINITY) < WHOP_ALERT_EVERY_MS) return;
+    const mine = { at: t };
+    told.delete(kind);
+    told.set(kind, mine);
+    if (told.size > WHOP_ALERT_KINDS) told.delete(told.keys().next().value!);
+    void deliver(alertFor(f)).then((sent) => {
+      if (!sent && told.get(kind) === mine) told.delete(kind);
+    });
+  };
+}
+
+function alertFor(f: WhopFailure): Alert {
+  const call = `${f.method} ${f.path}`;
+  if (f.status === 0) return { severity: 'warning', code: 'WHOP_NO_ANSWER', message: `Whop did not answer ${call} (${f.message.slice(0, 200)}).`, data: { ...f } };
+  return {
+    severity: f.status === 401 || f.status === 403 ? 'critical' : 'warning',
+    code: f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
+    message: `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}`,
+    data: { ...f },
   };
 }
 

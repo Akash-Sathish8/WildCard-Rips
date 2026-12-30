@@ -1,7 +1,9 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Payer } from '@rip/core';
+import { AlertHistory, trackAlerts } from '../src/metrics';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
+import { emailAlerts } from '../src/providers';
 import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
@@ -617,6 +619,68 @@ describe('Whop refusals reach a person', () => {
       },
     });
     expect(() => tell({ method: 'GET', path: '/accounts/:id', status: 500, type: null, code: null, message: 'Whop error 500: x' })).not.toThrow();
+  });
+
+  it('an alert whose email did not go out is tried again a few times, once at a time, and has not been told until it goes', async () => {
+    const failure: WhopFailure = { method: 'POST', path: '/payouts', status: 400, type: 'bad_request', code: null, message: 'Whop error 400' };
+    const settled = () => new Promise((r) => setTimeout(r, 5));
+    const [err, log] = [console.error, console.log];
+    console.error = console.log = () => {};
+    try {
+      // Through the real email sink: Resend refuses (never retried inside it), then takes it.
+      let resendUp = false;
+      let emails = 0;
+      let asked = 0;
+      let held: (() => void) | null = null;
+      const waits: number[] = [];
+      let waiting: (() => void)[] = [];
+      const resend = (async () => {
+        asked++;
+        if (held === null && asked === 1) await new Promise<void>((r) => (held = r));
+        if (!resendUp) return new Response('{"name":"invalid_api_key"}', { status: 403 });
+        emails++;
+        return new Response('{}');
+      }) as unknown as typeof fetch;
+      let now = 0;
+      const tell = whopErrorAlerts(trackAlerts(emailAlerts('key', 'from@x', 'ops@x', resend), new AlertHistory()), () => now, (ms) => (waits.push(ms), new Promise<void>((r) => void waiting.push(r))));
+      const wake = async () => {
+        now += waits.at(-1)!;
+        const all = waiting;
+        waiting = [];
+        for (const go of all) go();
+        await settled();
+      };
+      tell(failure);
+      await settled();
+      // The first is still on its way: the same refusal doesn't start another.
+      tell(failure);
+      await settled();
+      expect(asked).toBe(1);
+      held!();
+      await settled();
+      // Not taken: waits, and the same refusal meanwhile still doesn't start another.
+      tell(failure);
+      await settled();
+      expect([asked, waiting.length]).toEqual([1, 1]);
+      // Never taken: three more tries, no more.
+      await wake();
+      await wake();
+      await wake();
+      expect([asked, waiting.length]).toEqual([4, 0]);
+      expect(waits).toEqual([60_000, 300_000, 1_800_000]);
+      // It was never told, so the next one is, well within the six hours; it goes on its second try.
+      tell(failure);
+      await settled();
+      resendUp = true;
+      await wake();
+      expect([asked, emails, waiting.length]).toEqual([6, 1, 0]);
+      // Told now.
+      tell(failure);
+      await settled();
+      expect(asked).toBe(6);
+    } finally {
+      [console.error, console.log] = [err, log];
+    }
   });
 });
 

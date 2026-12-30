@@ -21,6 +21,7 @@ Then run `python3 tools/catalog/build_gaming.py`. It refuses any row that breaks
 
 - A crossed-out price is never the selling price. On BigCommerce (Stone Age Gamer) "$5.99 $4.49 (You save $1.50)" by the product's title means on sale: the selling price is the last price before "(You save", and the row stays out of the packs.
 - Stock text further down a page ("in stock", "Add to Cart") belongs to related products. On BigCommerce only the page's own `"instock": true|false` flag counts, and `"purchasable": false` also means no; with no flag the row is not in stock, and `gaming-packs.ts` leaves out any Stone Age Gamer row whose stock isn't `InStock` from that flag.
+- Stone Age Gamer pre-orders: "Expected release date is <date>" means not in stock, although its own flag says "instock": true.
 - PowerA: "item(s) are backordered. Expected in stock <date>" means not in stock, whatever its JSON-LD says.
 
 ## GameStop rule

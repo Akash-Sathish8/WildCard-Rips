@@ -28,10 +28,13 @@ def selling_price(main: str):
 def own_stock(host: str, j: dict) -> str:
     """The product's own stock, never the related-products strip:
     - BigCommerce (Stone Age Gamer): only the page's "instock" flag; "purchasable": false also means no; no flag means no.
+      Its pre-orders carry "instock": true too: "Expected release date is <date>" or "PRE-ORDER DELAYED SHIPPING" means not in stock.
     - PowerA: "item(s) are backordered. Expected in stock <date>" means not in stock, whatever the JSON-LD says.
     Returns 'InStock', 'OutOfStock', 'BackOrder' or '' (use the page's other signals)."""
     flags = j.get('ownFlags') or {}
     if host == 'stoneagegamer.com':
+        if j.get('preorder'):
+            return 'PreOrder'
         return 'InStock' if flags.get('instock') == 'true' and flags.get('purchasable') != 'false' else 'OutOfStock'
     if host == 'www.powera.com' and re.search(r'backordered', j.get('backorder') or '', re.I):
         return 'BackOrder'

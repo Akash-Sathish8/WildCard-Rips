@@ -28,6 +28,9 @@ class PageRules(unittest.TestCase):
         self.assertEqual(own_stock('stoneagegamer.com', {'ownFlags': {'instock': 'true', 'purchasable': 'false'}}), 'OutOfStock')
         self.assertEqual(own_stock('stoneagegamer.com', {'stockText': ['in stock', 'Add to Cart']}), 'OutOfStock')
 
+    def test_stoneagegamer_preorder_is_not_in_stock(self):
+        self.assertEqual(own_stock('stoneagegamer.com', {'ownFlags': {'instock': 'true', 'purchasable': 'true'}, 'preorder': 'Expected release date is Dec 23rd 2026'}), 'PreOrder')
+
     def test_powera_backorder_is_not_in_stock(self):
         self.assertEqual(own_stock('www.powera.com', {'ldAvail': 'https://schema.org/InStock', 'backorder': 'item(s) are backordered. Expected in stock 02/05/2027'}), 'BackOrder')
         self.assertEqual(own_stock('www.powera.com', {'ldAvail': 'https://schema.org/InStock'}), '')

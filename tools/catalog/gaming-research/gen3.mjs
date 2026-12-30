@@ -52,6 +52,7 @@ for (const url of urls) {
           ogImage: document.querySelector('meta[property="og:image"]')?.content || null,
           desc: (document.querySelector('meta[name="description"]')?.content || '').slice(0, 300), box: box.slice(0, 280),
           ownFlags: { instock: (document.documentElement.innerHTML.match(/"instock"\s*:\s*(true|false)/i) || [])[1] ?? null, purchasable: (document.documentElement.innerHTML.match(/"purchasable"\s*:\s*(true|false)/i) || [])[1] ?? null },
+          preorder: (main.match(/expected release date is[^.]{0,40}|pre-order delayed shipping/i) || [null])[0],
           backorder: (main.match(/item\(s\) are backordered\.?\s*Expected in stock[^.]{0,40}/i) || [null])[0],
           blocked: /captcha|access denied|verify you are human|are you a robot/i.test(t.slice(0, 3000)), seen: main.slice(0, 600) };
       });

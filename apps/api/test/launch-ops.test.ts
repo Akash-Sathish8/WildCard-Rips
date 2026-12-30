@@ -275,6 +275,28 @@ describe('ops launch (O6)', () => {
     return pullId;
   }
 
+  it('reports one stale manual feed across packs and identifies the comparison revision and date', async () => {
+    const asOf = new Date('2026-11-01T00:00:00Z');
+    for (const name of ['A', 'B']) {
+      const user = await createUser(`${name}@example.com`);
+      await setupPackAndWin(user.id, `manual-${name}`, name, { inStock: true, source: 'fragrancenet', asOf }, clock.now);
+    }
+    const run = opsRunner({ NODE_ENV: 'test' } as Env, ctx);
+    const { output } = await run('launch', [], {});
+    expect(output.match(/REVIEW stale price/g)).toHaveLength(1);
+    expect(output).toContain('stale price feed: FragranceNet (manual refresh)');
+    const data = JSON.parse((await run('launch', ['--json'], {})).output);
+    expect(data.staleManualFeeds).toEqual(['FragranceNet']);
+    expect(data.packMix.length).toBeGreaterThanOrEqual(2);
+    for (const row of data.packMix) {
+      expect(row.mix.review).toEqual([]);
+      expect(row.mix.stalePpm).toBe(1_000_000);
+      expect(row.designRevision).toBeGreaterThan(0);
+      expect(row.designDate).toBe('2026-12-20');
+      expect(output).toContain(`baseline revision ${row.designRevision} (2026-12-20 UTC)`);
+    }
+  });
+
   it('reports deposits, first-time and repeat depositors, waiting withdrawals, and sold-out wins (excluding demo by default)', async () => {
     const today = new Date('2026-12-20T12:00:00.000Z');
     const yesterday = new Date('2026-12-19T18:00:00.000Z');

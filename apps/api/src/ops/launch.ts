@@ -7,7 +7,7 @@ import { and, eq, gte, isNotNull, like, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { DEMO_ACCOUNT_FLAG, type CoreContext } from '@rip/core';
 import { schema } from '@rip/db';
-import { collectPackMix, formatPackMix, type PackMixReport } from './pack-mix';
+import { collectPackMix, formatPackMix, staleManualFeeds, type PackMixReport } from './pack-mix';
 import { DEMO_EMAIL_DOMAIN } from '../demo';
 import { findSoldOutWins, LANE_PREFIX, lastStoreReads, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
 import type { AlertHistory, AlertSummary, LaunchRequestMetrics, RequestMetrics } from '../metrics';
@@ -51,6 +51,7 @@ export interface LaunchMetrics {
   /** Players by the creator's link they signed up from (`users.signup_creator`), most sign-ups first. */
   creators: CreatorMetrics[];
   packMix: PackMixReport;
+  staleManualFeeds: string[];
   jobLanes: Record<string, string | null>;
   storeReads: Record<string, string | null>;
   api: LaunchRequestMetrics | null;
@@ -268,6 +269,7 @@ export async function collectLaunchMetrics(
     },
     creators: creatorRows.map((r) => ({ ...r, creator: r.creator! })),
     packMix,
+    staleManualFeeds: staleManualFeeds(packMix),
     jobLanes,
     storeReads,
     api: opts.metrics ? opts.metrics.summary() : null,

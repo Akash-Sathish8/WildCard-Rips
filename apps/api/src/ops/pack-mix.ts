@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { bandFor, checkEvBand, expectedValue, itemCard, formatUsd, offerVersionOf, poolAt, STORE_CHECK_STALE_MS, VOLATILITIES, type CoreContext, type EvEntry } from '@rip/core';
 import { schema } from '@rip/db';
 
-type MixRow = EvEntry & { productKey: string | null; title: string; asOf: Date | null; costCents: bigint | null; pinned?: boolean };
+type MixRow = EvEntry & { productKey: string | null; title: string; asOf: Date | null; costCents: bigint | null; pinned?: boolean; manualFeed?: string | null };
 type Design = { repeatPpm: number; topPpm: number; belowPpm: number; medianShortfallCents: bigint | null };
 const ppm = (part: bigint, total: bigint) => Number(part * 1_000_000n / total);
 
@@ -17,6 +17,7 @@ export function packMix(price: bigint, rows: MixRow[], now: Date, design?: Desig
   let oldest: Date | null = null;
   let missing = 0;
   let stale = 0n;
+  const staleByFeed = new Map<string, bigint>();
   let pinned = 0n;
   for (const row of rows) {
     const weight = BigInt(row.weight);
@@ -28,13 +29,16 @@ export function packMix(price: bigint, rows: MixRow[], now: Date, design?: Desig
       below += weight;
       losses.push({ cents: price - row.fmvCents!, weight });
     }
-    if (row.pinned) pinned += weight;
-    else if (!row.asOf) {
-      missing++;
+    if (row.pinned) {
+      pinned += weight;
+      continue;
+    }
+    if (!row.asOf) missing++;
+    else if (!oldest || row.asOf < oldest) oldest = row.asOf;
+    if (!row.asOf || now.getTime() - row.asOf.getTime() >= STORE_CHECK_STALE_MS) {
       stale += weight;
-    } else {
-      if (!oldest || row.asOf < oldest) oldest = row.asOf;
-      if (now.getTime() - row.asOf.getTime() >= STORE_CHECK_STALE_MS) stale += weight;
+      const feed = row.manualFeed ?? '';
+      staleByFeed.set(feed, (staleByFeed.get(feed) ?? 0n) + weight);
     }
   }
   let squares = 0n;
@@ -63,13 +67,18 @@ export function packMix(price: bigint, rows: MixRow[], now: Date, design?: Desig
     if (belowPpm - design.belowPpm >= 100_000) review.push('below price');
     if (medianShortfallCents !== null && 5n * (medianShortfallCents - (design.medianShortfallCents ?? 0n)) >= price) review.push('shortfall');
   }
-  if (10n * stale >= total) review.push('stale price');
+  const staleManualFeeds: string[] = [];
+  for (const [feed, weight] of staleByFeed) {
+    if (10n * weight < total) continue;
+    if (feed) staleManualFeeds.push(feed);
+    else review.push('stale price');
+  }
   if (grossMarginPpm === null) review.push('missing cost');
   else if (grossMarginPpm < 50_000) review.push('margin');
   return {
     offerVersion: offerVersionOf(price, rows), evCents: ev.evCents, evPpm: ppm(weightedSum, ticket),
     repeatPpm, mostLikely: top.title, topPpm, belowPpm, medianShortfallCents,
-    stalePpm: ppm(stale, total), pinnedPpm: ppm(pinned, total), oldestPrice: oldest?.toISOString() ?? null, missingPriceDates: missing, grossMarginPpm, review,
+    staleManualFeeds, stalePpm: ppm(stale, total), pinnedPpm: ppm(pinned, total), oldestPrice: oldest?.toISOString() ?? null, missingPriceDates: missing, grossMarginPpm, review,
   };
 }
 
@@ -77,7 +86,7 @@ export async function collectPackMix(ctx: CoreContext, now: Date) {
   const { db } = ctx;
   const { packs: p, poolEntries: e, items: i, productPrices: q, packOddsRevisions: r } = schema;
   // Compare like offers, using the first active revision with today's pack terms.
-  const revisions = await db.selectDistinctOn([r.packId], { slug: p.slug, revision: r.revision, entries: r.entries })
+  const revisions = await db.selectDistinctOn([r.packId], { slug: p.slug, revision: r.revision, createdAt: r.createdAt, entries: r.entries })
     .from(r).innerJoin(p, eq(p.id, r.packId))
     .where(and(eq(p.status, 'active'), eq(r.status, 'active'), eq(r.priceCents, p.priceCents),
       eq(r.targetEvBps, p.targetEvBps), eq(r.classicShape, p.classicShape)))
@@ -94,11 +103,13 @@ export async function collectPackMix(ctx: CoreContext, now: Date) {
     .innerJoin(i, eq(i.id, e.itemId))
     .leftJoin(q, eq(q.productKey, i.productKey))
     .where(eq(p.status, 'active')).orderBy(p.slug, i.title);
-  const pools = new Map<string, (typeof entries[number] & { pinned: boolean })[]>();
+  const pools = new Map<string, (typeof entries[number] & { pinned: boolean; manualFeed: string | null })[]>();
   for (const row of entries) {
     const pool = pools.get(row.slug) ?? [];
     pool.push({
       ...row, title: itemCard(ctx, { ...row, id: row.itemId, photos: [], photoCredit: null }).display.fullLabel,
+      // The monthly FragranceNet file covers both shelves. A store check or automated supplier feed has its own source.
+      manualFeed: row.categoryId === 'fragrances' && (!row.source || row.source === 'fragrancenet') ? 'FragranceNet' : null,
       pinned: row.override !== null || !!row.source?.endsWith('-fixed'),
       asOf: row.asOf ?? row.intakeAt, costCents: row.source === null ? row.intakeCost : row.costCents,
     });
@@ -116,27 +127,35 @@ export async function collectPackMix(ctx: CoreContext, now: Date) {
     })), now);
     const mix = packMix(priceCents, rows, now, design);
     if (mix && !checkEvBand(bandFor(pack, level), rows).ok) mix.review.push('outside EV band');
-    return [{ slug, level, priceCents, designRevision: design ? revision!.revision : null, mix }];
+    return [{ slug, level, priceCents, mix,
+      designRevision: design ? revision!.revision : null, designDate: design ? revision!.createdAt.toISOString().slice(0, 10) : null,
+    }];
   }));
 }
 
 export type PackMixReport = Awaited<ReturnType<typeof collectPackMix>>;
 const pct = (value: number) => (value / 10_000).toFixed(4) + '%';
 
+export function staleManualFeeds(report: PackMixReport): string[] {
+  return [...new Set(report.flatMap((r) => r.mix?.staleManualFeeds ?? []))].sort();
+}
+
 export function formatPackMix(report: PackMixReport): string[] {
   return [
     'Pack mix by offer (gross margin before fees and delivery, median shortfall on below-price pulls)',
     '  Review increases from the first matching revision: repeat ≥5 points, top or below ≥10 points, median gap ≥20% of price.',
     '  Also review outside the EV band, missing cost, margin <5%, or ≥10% chance of an undated or ≥3-day-old price (excluding pinned prices).',
-    ...report.map(({ slug, level, priceCents, designRevision, mix: m }) => {
+    ...staleManualFeeds(report).map((feed) => `  REVIEW stale price feed: ${feed} (manual refresh)`),
+    ...report.map(({ slug, level, priceCents, designRevision, designDate, mix: m }) => {
       const pack = `  ${slug} ${level} ${formatUsd(priceCents)}`;
       if (!m) return pack + ' REVIEW unpriced';
+      const baseline = designRevision === null ? 'unavailable' : `revision ${designRevision} (${designDate} UTC)`;
       const gap = m.medianShortfallCents === null ? 'n/a' : formatUsd(m.medianShortfallCents);
       const margin = m.grossMarginPpm === null ? 'unknown' : pct(m.grossMarginPpm);
       const review = m.review.length ? ' REVIEW ' + m.review.join(', ') : '';
       return `${pack} [${m.offerVersion.slice(0, 10)}] EV ${pct(m.evPpm)}, repeat ${pct(m.repeatPpm)}, ` +
         `top ${m.mostLikely} ${pct(m.topPpm)}, below ${pct(m.belowPpm)}, median gap ${gap}, ` +
-        `stale ${pct(m.stalePpm)}, pinned ${pct(m.pinnedPpm)}, margin ${margin}, baseline ${designRevision ?? 'unavailable'}${review}`;
+        `stale ${pct(m.stalePpm)}, pinned ${pct(m.pinnedPpm)}, margin ${margin}, baseline ${baseline}${review}`;
     }),
   ];
 }

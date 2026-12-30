@@ -1,0 +1,165 @@
+/**
+ * Gaming: consoles, games, controllers, accessories, official merch and licensed collectibles,
+ * bought new (sealed) at the regular price from the platform's own store or an authorized
+ * retailer, and shipped to the winner. Consoles are the chase in every pack, at fixed published
+ * odds per level (CatalogPackSpec.chaseOneIn). Off by default and not rippable: hidden from
+ * players until the category:gaming flag is turned on for them, and unopenable until `rippable`
+ * changes in code. Research, prices and the weekly add/check/remove routine:
+ * docs/designs/gaming-research.md. See packages/categories/README.md.
+ */
+import { z } from 'zod';
+import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
+
+/** Where a unit is bought new. Only these count as authorized. */
+export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko'] as const;
+
+export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Accessory', 'Collectible', 'Merch'] as const;
+
+export const gamingAttributesSchema = z
+  .object({
+    brand: z.string().min(1).max(80),
+    product: z.string().min(1).max(160),
+    type: z.enum(GAMING_TYPES),
+    /** What it plays on or works with ("Nintendo Switch 2", "PlayStation 5", "PC"). Required for games and consoles. */
+    platform: z.string().min(1).max(40).nullable(),
+    condition: z.literal('new'),
+    retailer: z.enum(GAMING_SOURCES),
+    retailerSku: z.string().min(1).max(60),
+    /** Unique per physical unit. */
+    serial: z.string().min(1).max(140),
+    /** Regular retail price at intake, integer cents as a string. */
+    valueCents: z.string().regex(/^\d+$/),
+  })
+  .refine((a) => a.platform !== null || (a.type !== 'Game' && a.type !== 'Console'), { message: 'Games and consoles name their platform', path: ['platform'] });
+
+export type GamingAttributes = z.infer<typeof gamingAttributesSchema>;
+
+export interface GamingPluginDeps {
+  /** Retailer SKUs we won't take in (recalled, or a counterfeit wave reported for that listing). */
+  blockedSkus?: readonly string[];
+}
+
+export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<GamingAttributes> {
+  const blocked = new Set(deps.blockedSkus ?? []);
+  return {
+    id: 'gaming',
+    displayName: 'Gaming',
+    itemSchema: gamingAttributesSchema,
+    // Hidden until category:gaming is on for a player, and unopenable even then.
+    defaultEnabled: false,
+    rippable: false,
+
+    manifest: { noun: { one: 'prize', many: 'prizes' }, chaseNoun: { one: 'console', many: 'consoles' }, shelves: [], art: 'object' },
+
+    // Bought new from the platform's store or an authorized retailer; the order is the proof.
+    async authenticate({ attributes: a }) {
+      const reasons: string[] = [];
+      if (blocked.has(a.retailerSku)) reasons.push(`${a.retailer} ${a.retailerSku} is blocked from intake`);
+      if (!(GAMING_SOURCES as readonly string[]).includes(a.retailer)) reasons.push(`${a.retailer} is not an authorized retailer`);
+      return { ok: reasons.length === 0, method: 'authorized_retailer', reference: `${a.retailer}:${a.retailerSku}`, reasons, details: { retailer: a.retailer }, checkedAt: new Date() };
+    },
+
+    async priceOracle(item) {
+      return { cents: BigInt(item.attributes.valueCents), source: `retail:${item.attributes.retailer}`, asOf: new Date() };
+    },
+
+    buybackPolicy: DEFAULT_BUYBACK_POLICY,
+
+    shippingRules: { hazmat: false, blockedShipRegions: [] },
+
+    restrictedRegions: [],
+
+    presentItem(a) {
+      const detail = [a.platform, a.type].filter(Boolean).join(' · ');
+      return {
+        subtitle: detail,
+        badges: [],
+        facts: [
+          // GameStop game pages do not name the publisher, so games show platform instead of brand.
+          ...(a.type === 'Game' ? [] : [{ label: 'Brand', value: a.brand }]),
+          { label: 'Product', value: a.product },
+          ...(a.platform ? [{ label: 'Platform', value: a.platform }] : []),
+          { label: 'Type', value: a.type },
+          { label: 'Condition', value: 'New, sealed' },
+        ],
+        display: {
+          brand: a.type === 'Game' && a.platform ? a.platform : a.brand,
+          name: a.product,
+          detail,
+          highlight: null,
+          scale: a.type === 'Console' ? 0.8 : 0.6,
+          heightCm: null,
+          art: { kind: 'object', hints: { seed: a.retailerSku } },
+        },
+      };
+    },
+  };
+}
+
+const productSchema = z.object({
+  brand: z.string().min(1).max(80),
+  product: z.string().min(1).max(160),
+  type: z.enum(GAMING_TYPES),
+  platform: z.string().min(1).max(40).nullable(),
+  retailer: z.enum(GAMING_SOURCES),
+  retailerSku: z.string().min(1).max(60),
+  /** Regular price, cents: the value shown and paid back. */
+  valueCents: z.number().int().positive(),
+  /** Modeled purchase price, cents, before tax and delivery. */
+  costCents: z.number().int().positive(),
+  units: z.number().int().positive(),
+  chase: z.boolean().default(false),
+});
+
+const oneIn = z.number().int().min(2).max(1_000_000);
+
+/** data/catalog.json, built by tools/catalog/gaming-catalog.ts from docs/designs/gaming-prices.csv. */
+const catalogFileSchema = z.object({
+  version: z.literal(1),
+  packs: z.array(
+    z.object({
+      slug: z.string(),
+      name: z.string(),
+      tier: z.string(),
+      price: z.number().int().positive(),
+      pool: z.string(),
+      /** Payout target in percent, in tenths of a point. */
+      ev: z.number().multipleOf(0.1).min(50).max(99),
+      classicShape: z.enum(['standard', 'centered']).optional(),
+      chaseOneIn: z.object({ steady: oneIn, classic: oneIn, wild: oneIn }),
+    }),
+  ),
+  products: z.record(z.string(), productSchema),
+  pools: z.record(z.string(), z.array(z.string())),
+});
+
+export const gamingTitle = (p: { brand: string; product: string; platform: string | null; type: string }) => {
+  const name = p.product.toLowerCase().startsWith(p.brand.toLowerCase()) ? p.product : `${p.brand} ${p.product}`;
+  return p.type === 'Game' && p.platform && !name.includes(p.platform) ? `${name} (${p.platform})` : name;
+};
+
+export function parseGamingCatalog(json: unknown): CategoryCatalog<GamingAttributes> {
+  const file = catalogFileSchema.parse(json);
+  return {
+    categoryId: 'gaming',
+    packs: file.packs.map(({ ev, price, ...p }) => ({ ...p, shelf: '', description: '', priceCents: BigInt(price) * 100n, targetEvBps: Math.round(ev * 100) })),
+    pools: Object.fromEntries(
+      Object.entries(file.pools).map(([name, keys]) => [
+        name,
+        keys.map((key) => {
+          const { valueCents, costCents, units, chase, ...attrs } = file.products[key] ?? (() => { throw new Error(`pool ${name}: no product ${key}`); })();
+          return {
+            key,
+            title: gamingTitle(attrs),
+            valueCents: BigInt(valueCents),
+            costCents: BigInt(costCents),
+            supplierSku: attrs.retailerSku,
+            units,
+            ...(chase ? { chase: true } : {}),
+            unitAttributes: (unit: number) => ({ ...attrs, condition: 'new' as const, serial: `${key}-${unit + 1}`, valueCents: String(valueCents) }),
+          };
+        }),
+      ]),
+    ),
+  };
+}

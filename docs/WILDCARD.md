@@ -81,8 +81,8 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   (decision 2026-12-27). Manual pauses are never lifted by the job.
 - **Evening store check** (`tools/stock-check`, `docs/stock-check.md`): at 6:05 PM a launchd job on
   the Mac reads price and stock for Tech, Golf, LEGO, Makeup and Wallets from Target, PGA TOUR
-  Superstore, Ulta, Sephora, Nordstrom, LEGO and Apple, then `ops reprice` applies it. A sold-out item stays
-  in its packs; a win of it sends `SOLD_OUT_WIN`. The Mac must be awake. `store_check_stale` fires after two missed evenings.
+  Superstore, Ulta, Sephora, Nordstrom, Ekster, LEGO and Apple, then `ops reprice` applies it. A sold-out item stays
+  in its packs; a win of it sends `SOLD_OUT_WIN`. Check dates in `ops launch`. The morning job flags missed stores with `store_check_stale`.
 - **Fragrances** are not in the store check: FragranceNet blocks automated reads. Their prices come
   mostly from the 2026-11-09 FragranceNet harvest (`docs/catalog-prices.csv`). No supplier feed yet.
 - **Sold out when won or at ship time:** buy it from another store by hand (`SOLD_OUT_WIN`). If it can't be had anywhere,

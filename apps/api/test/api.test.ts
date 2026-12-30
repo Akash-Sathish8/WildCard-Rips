@@ -834,9 +834,13 @@ describe('ops', () => {
       const [invited] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, uploadedEmail));
       expect(invited?.invitedBy).toBe('import:invites.txt');
 
+      // A header alone cannot price the fixture pack. The uploader must see the abort.
+      const aborted = await post({ command: 'reprice', args: ['--feed', 'empty.csv'], files: { 'empty.csv': validFeedCsv } });
+      expect(aborted.json()).toMatchObject({ ok: false, output: expect.stringContaining('Aborted:') });
+
       const okReprice = await post({
         command: 'reprice',
-        args: ['--feed', 'feeds/today.csv', '--dry-run'],
+        args: ['--feed', 'feeds/today.csv', '--category', 'tech', '--dry-run'],
         files: { 'feeds/today.csv': validFeedCsv },
         actor: adminEmail,
       });

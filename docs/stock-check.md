@@ -21,33 +21,33 @@ days old (it drops out of the feed), and when the product is gone for good or it
 price is unreadable: the item keeps its last reading, and a feed row without a positive price is
 ignored, so a value is never set to zero.
 
-Fragrances aren't in it (FragranceNet asks every visitor to prove they're human; we asked them for
-a reseller file instead, 2026-12-19). Apple's exact parts (`MD4A4LL/A`) are read on their
-own page; the 8 listed by a page name (`imac`, `iphone-air`) aren't, so check those by hand when Apple
-changes prices (it raised iPad and Mac prices on 2026-06-25 with no new models). Bags and gold aren't on sale.
+Fragrances follow [their own refresh](fragrance-prices.md). Apple parts like `MD4A4LL/A` are read
+on their own pages. Check the eight page names like `imac` and `iphone-air` by hand when Apple
+changes prices. Bags and gold aren't on sale.
+
+For a confirmed permanent removal, get owner approval and run
+`ops pool:remove --keys <file> <reason>` (one product key per line). A temporary sellout stays in.
 
 ## Running it
 
-It runs by itself at 6:05 PM (`tools/stock-check/install.sh` set that up: a launchd job running
-`evening.sh` from its own checkout, `~/Code/wildcard/rip-platform-stockcheck`). The Mac only has to
-be open, plugged in and awake for about 20 minutes; if it's asleep at 6, the check runs when it wakes.
-A calendar reminder says so every day at 6 PM. To stop it: `tools/stock-check/install.sh remove`.
-While deploys are frozen (`tools/deploy/freeze.sh`) it skips its run and logs `skipped:`.
+Run `tools/stock-check/install.sh` on the stock Mac to install the 6:05 PM launchd job
+(`tools/stock-check/install.sh remove` stops it). Leave the Mac plugged in and signed in. Deploy freezes have
+no effect. `ops pack:pause <slug> <reason>` stops sales of a pack while prices keep updating.
 
-By hand:
+If the Mac sleeps, the backup operator should wake it and check today's run log. Let launchd
+catch up. If the job didn't start or setup failed, run it on that Mac.
 
 ```sh
-cd ~/Code/wildcard/rip-platform-stockcheck && git fetch -q && git checkout -q --detach origin/main
-caffeinate -d -i node tools/stock-check/check.mjs --upload apply
+~/Code/wildcard/rip-platform-stockcheck/tools/stock-check/evening.sh
 ```
 
-A Chrome window opens and goes through Ulta, Sephora, Nordstrom and LEGO pages by itself. Don't
-close it. Target and PGA TOUR Superstore are read without it. At the end it prints what it found,
-uploads it (`ops reprice`, which emails the summary), and shows a notification.
+It updates its own checkout, refuses overlap and skips a second upload that day. Leave Chrome
+open for Ekster, Ulta, Sephora, Nordstrom and LEGO. Target, PGA TOUR Superstore and Apple use HTTPS.
+Failures and skips show a Mac notification. Check each store's last stock date (UTC) in `ops launch`
+before retrying a failed upload.
 
-`--upload dry` shows what the upload would change without saving anything. With no `--upload` it
-only reads and writes the file. `--only lego --limit 5` tries one store on five products (never
-uploaded).
+For diagnostics, `node tools/stock-check/check.mjs` only writes local files. `--upload dry`
+previews the upload. `--only lego --limit 5` tries five products and cannot upload.
 
 To correct a few prices by hand without a full read, put them in a feed file and run `ops reprice --feed <csv>
 --category <id> --only-listed` (products not in the file stay as they are).
@@ -59,7 +59,7 @@ To correct a few prices by hand without a full read, put them in a feed file and
   `store_check_stale_products`, and any active win triggers `SOLD_OUT_WIN` for manual sourcing.
 - A store it read less than 70% of is treated as unread for the day (a changed or blocked site), and
   keeps all its readings, however old: emptying a category would be worse than old prices.
-- A store saying more than 40% is sold out isn't believed for stock that day (a misread page).
+- Above 40% sold out, prices can update but stock keeps its previous date.
 - Both are printed in capitals at the end and in the notification. If a store stays that way for
   two evenings, its pages changed: fix its reader in `tools/stock-check/lib.mjs` (tests:
   `apps/api/test/stock-check.test.ts`).
@@ -73,8 +73,8 @@ To correct a few prices by hand without a full read, put them in a feed file and
 - "Sold out" means we can't order it from that store today (we buy a win elsewhere). A LEGO back-order counts as in stock (LEGO takes the
   order and ships when it's back); a pre-order or in-store-only item doesn't.
 
-If the check doesn't run for two evenings, or one store goes unread that long, the API emails
-`store_check_stale` (naming the stores) every day until it's read again. Individual products whose
+Once uploads have started, the morning API job emails `store_check_stale` daily for stores
+with no verified stock dated yesterday or today (UTC). Individual products whose
 readings go stale in an otherwise-fresh store trigger `store_check_stale_products`, and any active
 win or shipment request for a sold-out, stale, or unverified product triggers `SOLD_OUT_WIN` on the
 5-minute tick.

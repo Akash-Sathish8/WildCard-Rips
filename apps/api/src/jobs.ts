@@ -29,7 +29,7 @@ import {
   type PriceFeed,
   type RebalanceReport,
 } from '@rip/core';
-import { ONCE_MS, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /**
  * One part of the jobs tick. Its failure doesn't stop the rest, and is logged; failing three ticks
@@ -205,7 +205,10 @@ export async function runTick(
   // 4. The daily reprice.
   const now = ctx.now();
   if (now.getUTCHours() < config.repriceHourUtc) return { resumed, drifted, soldOutWins, daily: { ran: false } };
-  const lease = await takeLease(ctx, 'reprice', now.toISOString().slice(0, 10));
+  // Check the evening upload independently of supplier feed retries.
+  const day = now.toISOString().slice(0, 10);
+  await checkStoreCheck(ctx, now, day);
+  const lease = await takeLease(ctx, 'reprice', day);
   if (!lease) return { resumed, drifted, soldOutWins, daily: { ran: false } };
   try {
     // Prices must move with the supplier every day: no feed is never silent.
@@ -222,7 +225,6 @@ export async function runTick(
     await finishLease(ctx, lease, report.aborted ? 'aborted' : 'succeeded', report, report.aborted);
     const summary = summarize(report);
     if (summary.changed) await sendAlertSafely(ctx.alerts, { severity: 'warning', code: 'daily_reprice', message: summary.text }, () => undefined);
-    await checkStoreCheck(ctx);
     return { resumed, drifted, soldOutWins, daily: { ran: true, report } };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -236,8 +238,7 @@ export async function runTick(
   }
 }
 
-/** The store check (tools/stock-check) runs on a Mac each evening: a store whose newest reading is
- * this old was missed two evenings running (the check stopped, or that store blocks it). */
+/** Age at which a product's stock needs manual verification, independent of missed runs. */
 export { STORE_CHECK_STALE_MS };
 
 const SOLD_OUT_WIN_LISTED = 20;
@@ -373,60 +374,65 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
   return flags.map(({ location: _loc, createdAt: _createdAt, ...rest }) => rest);
 }
 
-/**
- * Once the store check has run, a gap in it is never silent: prices would drift and wins of
- * sold-out/stale products rely on fresh stock readings. Each price carries the date it was read
- * (source "store-check:<store>"); a store the check couldn't read keeps its old readings, so its
- * date shows it. Individual stale products in an otherwise-fresh store are reported separately.
- */
-async function checkStoreCheck(ctx: CoreContext) {
-  const now = ctx.now();
-  const rows = await ctx.db
-    .select({ source: schema.productPrices.source, last: sql<Date | string>`max(${schema.productPrices.asOf})` })
-    .from(schema.productPrices)
-    .where(sql`${schema.productPrices.source} LIKE 'store-check:%'`)
-    .groupBy(schema.productPrices.source);
-  const stale = rows
-    .map((r) => ({ store: r.source.slice('store-check:'.length), last: new Date(r.last) }))
-    .filter((r) => now.getTime() - r.last.getTime() >= STORE_CHECK_STALE_MS)
-    .sort((a, b) => a.store.localeCompare(b.store));
-  const staleStores = new Set(stale.map((s) => `store-check:${s.store}`));
-  if (stale.length) {
-    const all = stale.length === rows.length;
-    await sendAlertSafely(
-      ctx.alerts,
-      {
-        severity: 'warning',
-        code: 'store_check_stale',
-        message: `${all ? "The store check hasn't run" : "The store check can't read " + stale.map((s) => s.store).join(', ')} for two evenings or more (last read: ${stale.map((s) => `${s.store} ${s.last.toISOString().slice(0, 10)}`).join(', ')}). Prices don't move and wins of their products are flagged for manual sourcing until it does. ${all ? 'Run it on the Mac' : 'Look at the run log on the Mac'}: docs/stock-check.md.`,
-      },
-      () => undefined,
-    );
+/** Feed dates survive carry-forward. Fixed Apple pages and unverified catalog defaults aren't stock reads. */
+export async function lastStoreReads(db: CoreContext['db']): Promise<Record<string, string | null>> {
+  const p = schema.productPrices;
+  const rows = await db
+    .select({ source: p.source, last: sql<Date | string | null>`max(${p.asOf}) filter (where ${p.inStock} is not null)` })
+    .from(p)
+    .where(sql`${p.source} LIKE 'store-check:%' AND ${p.source} NOT LIKE '%-fixed'`)
+    .groupBy(p.source)
+    .orderBy(p.source);
+  return Object.fromEntries(rows.map((r) => [r.source.slice('store-check:'.length), r.last ? new Date(r.last).toISOString().slice(0, 10) : null]));
+}
+
+async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
+  // Once a day. A failed delivery releases just that warning for the next tick.
+  const storesKey = `store_check_stale:${day}`;
+  const productsKey = `store_check_stale_products:${day}`;
+  const due = await remindersDue(ctx.db, [storesKey, productsKey], now, ONCE_MS, () => undefined);
+  if (!due.length) return;
+
+  const cutoff = new Date(now.getTime() - STORE_CHECK_STALE_MS);
+  const [storeReads, staleProductRows] = await Promise.all([
+    lastStoreReads(ctx.db),
+    ctx.db
+      .select({ productKey: schema.productPrices.productKey, source: schema.productPrices.source, asOf: schema.productPrices.asOf })
+      .from(schema.productPrices)
+      .where(and(sql`${schema.productPrices.source} LIKE 'store-check:%'`, lte(schema.productPrices.asOf, cutoff)))
+      .orderBy(asc(schema.productPrices.asOf), asc(schema.productPrices.productKey)),
+  ]).catch(async (err) => {
+    await forgetReminders(ctx.db, due, now);
+    throw err;
+  });
+  const reads = Object.entries(storeReads);
+  // At the morning tick, last evening's feed should be dated yesterday (or today if it ran late).
+  const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const stale = reads.filter(([, last]) => !last || last < yesterday);
+  const staleStores = new Set(stale.map(([store]) => `store-check:${store}`));
+  if (due.includes(storesKey) && stale.length) {
+    const all = stale.length === reads.length;
+    const dates = stale.map(([store, last]) => `${store} ${last ?? 'never'}`).join(', ');
+    await sendReminderAlert(ctx.db, ctx.alerts, [storesKey], now, {
+      severity: 'warning',
+      code: 'store_check_stale',
+      message: `${all ? "The store check hasn't run successfully" : "The store check can't read " + stale.map(([store]) => store).join(', ')} since yesterday (last read: ${dates}). Check the Mac and its run log (docs/stock-check.md).`,
+    }, () => undefined);
   }
 
   // Products whose individual reading went stale in a store that otherwise ran cleanly.
-  const cutoff = new Date(now.getTime() - STORE_CHECK_STALE_MS);
-  const staleProductRows = await ctx.db
-    .select({ productKey: schema.productPrices.productKey, source: schema.productPrices.source, asOf: schema.productPrices.asOf })
-    .from(schema.productPrices)
-    .where(and(sql`${schema.productPrices.source} LIKE 'store-check:%'`, lte(schema.productPrices.asOf, cutoff)))
-    .orderBy(asc(schema.productPrices.asOf), asc(schema.productPrices.productKey));
   const staleProducts = staleProductRows.filter((r) => !staleStores.has(r.source));
-  if (staleProducts.length) {
+  if (due.includes(productsKey) && staleProducts.length) {
     const listed = staleProducts
       .slice(0, 10)
       .map((r) => `${r.productKey} (${r.source.slice('store-check:'.length)} ${new Date(r.asOf).toISOString().slice(0, 10)})`)
       .join(', ');
-    await sendAlertSafely(
-      ctx.alerts,
-      {
-        severity: 'warning',
-        code: 'store_check_stale_products',
-        message: `${staleProducts.length} store-check ${staleProducts.length === 1 ? 'product has' : 'products have'} stale readings (3+ days old): ${listed}${staleProducts.length > 10 ? `, and ${staleProducts.length - 10} more` : ''}. They stay winnable and wins are flagged for manual sourcing: docs/stock-check.md.`,
-        data: { products: staleProducts.map((r) => ({ productKey: r.productKey, source: r.source, asOf: new Date(r.asOf).toISOString().slice(0, 10) })) },
-      },
-      () => undefined,
-    );
+    await sendReminderAlert(ctx.db, ctx.alerts, [productsKey], now, {
+      severity: 'warning',
+      code: 'store_check_stale_products',
+      message: `${staleProducts.length} store-check ${staleProducts.length === 1 ? 'product has' : 'products have'} stale readings (3+ days old): ${listed}${staleProducts.length > 10 ? `, and ${staleProducts.length - 10} more` : ''}. They stay winnable and wins are flagged for manual sourcing: docs/stock-check.md.`,
+      data: { products: staleProducts.map((r) => ({ productKey: r.productKey, source: r.source, asOf: new Date(r.asOf).toISOString().slice(0, 10) })) },
+    }, () => undefined);
   }
 }
 

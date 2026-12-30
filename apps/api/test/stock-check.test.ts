@@ -285,7 +285,7 @@ describe('the feed', () => {
 
   it('a store read too little keeps yesterday; one with too many sold out keeps yesterday’s stock', () => {
     const many = Array.from({ length: 10 }, (_, i): Product => ({ key: `p${i}`, retailer: 'ulta', valueCents: 1000 }));
-    const state = Object.fromEntries(many.map((p) => [p.key, { regularCents: 1000, currentCents: 1000, inStock: true, readAt: '2026-12-20T00:00:00Z' }]));
+    const state = Object.fromEntries(many.map((p) => [p.key, { regularCents: 1000, currentCents: 1000, inStock: true, readAt: '2026-12-19T23:00:00Z' }]));
     // 6 of 10 read: below 70%.
     const few = buildFeed({ products: many, reads: Object.fromEntries(many.slice(0, 6).map((p) => [p.key, ok(1500, false)])), state, today });
     expect(few.stores.ulta!.trusted).toBe(false);
@@ -295,6 +295,10 @@ describe('the feed', () => {
     expect(sold.stores.ulta).toMatchObject({ trusted: true, stockTrusted: false });
     expect(sold.rows.every((r) => r.retailCents === 1100 && r.inStock === true)).toBe(true);
     expect(sold.changes.soldOut).toEqual([]);
+    // Another day of usable prices alone still doesn't confirm stock.
+    const again = buildFeed({ products: many, reads: Object.fromEntries(many.map((p) => [p.key, ok(1200, false)])), state: sold.state, today: '2026-12-21T23:00:00Z' });
+    expect(again.rows[0]).toMatchObject({ retailCents: 1200, inStock: true, asOf: '2026-12-19' });
+    expect(again.state.p0!.readAt).toBe('2026-12-21T23:00:00.000Z');
   });
 
   it('notices an item coming back', () => {

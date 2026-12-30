@@ -37,6 +37,7 @@ export interface Reading {
   currentCents: number;
   inStock: boolean | null;
   readAt: string;
+  stockReadAt?: string;
 }
 export interface FeedRow {
   key: string;

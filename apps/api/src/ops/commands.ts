@@ -794,7 +794,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         onlyListed: args.includes('--only-listed'),
       });
       io.out(summarize(report).text);
-      if (report.aborted) process.exitCode = 1;
+      if (report.aborted) throw new Error(report.aborted);
     },
 
     async 'joker:draft'(args) {

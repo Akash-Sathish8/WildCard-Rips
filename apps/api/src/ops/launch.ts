@@ -8,7 +8,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { DEMO_ACCOUNT_FLAG, type CoreContext } from '@rip/core';
 import { schema } from '@rip/db';
 import { DEMO_EMAIL_DOMAIN } from '../demo';
-import { findSoldOutWins, LANE_PREFIX, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
+import { findSoldOutWins, LANE_PREFIX, lastStoreReads, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
 import type { AlertHistory, AlertSummary, LaunchRequestMetrics, RequestMetrics } from '../metrics';
 
 export interface LaunchMetrics {
@@ -50,6 +50,7 @@ export interface LaunchMetrics {
   /** Players by the creator's link they signed up from (`users.signup_creator`), most sign-ups first. */
   creators: CreatorMetrics[];
   jobLanes: Record<string, string | null>;
+  storeReads: Record<string, string | null>;
   api: LaunchRequestMetrics | null;
   alerts: AlertSummary | null;
 }
@@ -140,7 +141,7 @@ export async function collectLaunchMetrics(
     .as('rips_per_user');
 
   const pending = and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId));
-  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes] = await Promise.all([
+  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes, storeReads] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
@@ -210,6 +211,7 @@ export async function collectLaunchMetrics(
       .from(schema.jobRuns)
       .where(and(like(schema.jobRuns.job, LANE_PREFIX + '%'), isNotNull(schema.jobRuns.finishedAt)))
       .groupBy(schema.jobRuns.job),
+    lastStoreReads(db),
   ]);
 
   const jobLanes: LaunchMetrics['jobLanes'] = { tick: null, payouts: null };
@@ -262,6 +264,7 @@ export async function collectLaunchMetrics(
     },
     creators: creatorRows.map((r) => ({ ...r, creator: r.creator! })),
     jobLanes,
+    storeReads,
     api: opts.metrics ? opts.metrics.summary() : null,
     alerts: opts.alertHistory ? opts.alertHistory.summary() : null,
   };
@@ -331,6 +334,11 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
   lines.push('');
   lines.push('Jobs last completed (UTC)');
   for (const [lane, at] of Object.entries(m.jobLanes)) lines.push(`  ${lane.padEnd(23)} ${at ? fmtTs(at) : 'no completion recorded'}`);
+
+  lines.push('');
+  lines.push('Last stock read by store (UTC)');
+  for (const [store, day] of Object.entries(m.storeReads)) lines.push(`  ${store.padEnd(23)} ${day ?? 'no reading recorded'}`);
+  if (!Object.keys(m.storeReads).length) lines.push('  No store readings recorded.');
 
   lines.push('');
   lines.push('API traffic (today UTC)');

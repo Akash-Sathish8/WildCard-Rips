@@ -325,13 +325,16 @@ test.describe('someone else signs in meanwhile', () => {
   test('a rip saved before a new version of the page: still charged once', async ({ page }) => {
     const a = await ready('swap-old', 100, page);
     const net = await lostRip(page, a);
-    // As the page before 2026-12-31 kept it: one name per pack.
-    await page.evaluate(() => {
-      const name = Object.keys(sessionStorage).find((k) => k.startsWith('attempt.purchase.'))!;
-      const saved = sessionStorage.getItem(name)!;
-      sessionStorage.removeItem(name);
-      sessionStorage.setItem(`attempt.purchase.${(JSON.parse(saved) as { request: { packId: string } }).request.packId}`, saved);
-    });
+    // The page before 2026-12-31, and after a rollback, looks under one name per pack: it's there too.
+    const kept = await page.evaluate((id) => {
+      const own = Object.keys(sessionStorage).find((k) => k.startsWith('attempt.purchase.') && k.endsWith(`.${id}`))!;
+      const both = [own, own.slice(0, -id.length - 1)].map((k) => sessionStorage.getItem(k));
+      // As that page leaves it.
+      sessionStorage.removeItem(own);
+      return both;
+    }, a.id);
+    expect(kept[1]).toBe(kept[0]);
+    expect(JSON.parse(kept[1]!)).toMatchObject({ key: sql(`select key from idempotency_keys where principal = 'user:${a.id}' and scope like '%purchase%'`), userId: a.id });
     net.restore();
     await onceFor(page, a);
   });

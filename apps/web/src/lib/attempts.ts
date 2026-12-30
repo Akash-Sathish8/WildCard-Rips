@@ -24,54 +24,58 @@ const at = (what: string) => `attempt.${what}`;
 
 /**
  * This player's rip of this pack. One per pack: an unfinished rip of another pack is that pack's page to
- * say. One per player: someone else's in the same tab never takes its place.
+ * say. Two names, for the same reason as a withdrawal's: every page before 2026-12-31 used the second.
  */
-export const purchaseAttempt = (packId: string, userId: string) => `purchase.${packId}.${userId}`;
-/** Theirs, or one saved before 2026-12-31, when it was one per pack for everyone. */
-export const unansweredPurchase = <T>(packId: string, userId: string | null | undefined): Attempt<T> | null => (userId ? adoptAttempt<T>(`purchase.${packId}`, purchaseAttempt(packId, userId), userId) : null);
+export const purchaseAttempt = (packId: string, userId: string): readonly string[] => [`purchase.${packId}.${userId}`, `purchase.${packId}`];
 
-/** A withdrawal by this player. One each: someone else's in the same tab never takes its place. */
-export const withdrawalAttempt = (userId: string) => `withdraw.${userId}`;
+/**
+ * A withdrawal by this player: their own name, then the one every page before 2026-12-30 used for
+ * everyone. Kept under both, so a page from before a deploy, or after a rollback, still finds it.
+ */
+export const withdrawalAttempt = (userId: string): readonly string[] => [`withdraw.${userId}`, 'withdraw'];
 
-export function saveAttempt<T>(what: string, attempt: Attempt<T>): void {
+/** One name, or the names one attempt is kept under. */
+type What = string | readonly string[];
+const names = (what: What): readonly string[] => (typeof what === 'string' ? [what] : what);
+
+/** What is kept under this name, whoever's it is, unless it's too old to matter. */
+function kept<T>(name: string, now = Date.now()): Attempt<T> | null {
   try {
-    sessionStorage.setItem(at(what), JSON.stringify(attempt));
-  } catch {
-    // No storage: as before, the key lives as long as the screen.
-  }
-}
-
-/** The unsettled attempt at `what` by this player, if any. */
-export function readAttempt<T>(what: string, userId: string | null | undefined, now = Date.now()): Attempt<T> | null {
-  try {
-    const raw = sessionStorage.getItem(at(what));
-    if (!raw || !userId) return null;
-    const a = JSON.parse(raw) as Partial<Attempt<T>>;
-    if (typeof a.key !== 'string' || typeof a.since !== 'number' || a.request === undefined || a.userId !== userId || now - a.since > KEEP_MS) return null;
+    const a = JSON.parse(sessionStorage.getItem(at(name)) ?? 'null') as Partial<Attempt<T>> | null;
+    if (!a || typeof a.key !== 'string' || typeof a.userId !== 'string' || typeof a.since !== 'number' || a.request === undefined || now - a.since > KEEP_MS) return null;
     return a as Attempt<T>;
   } catch {
     return null;
   }
 }
 
-/**
- * The same, with one a page from before this name saved under its old one: moved here, so a reload onto
- * a new version still sends the same request. The old name is emptied, or a later request would find it.
- */
-export function adoptAttempt<T>(oldName: string, what: string, userId: string | null | undefined): Attempt<T> | null {
-  const kept = readAttempt<T>(what, userId);
-  const old = readAttempt<T>(oldName, userId);
-  if (!old) return kept;
-  if (!kept) saveAttempt(what, old);
-  if (readAttempt(what, userId)) settleAttempt(oldName);
-  return kept ?? old;
+/** Under every name, except one that holds someone else's: theirs is still unanswered. */
+export function saveAttempt<T>(what: What, attempt: Attempt<T>): void {
+  for (const name of names(what)) {
+    if ((kept(name)?.userId ?? attempt.userId) !== attempt.userId) continue;
+    try {
+      sessionStorage.setItem(at(name), JSON.stringify(attempt));
+    } catch {
+      // No storage: as before, the key lives as long as the screen.
+    }
+  }
 }
 
-export function settleAttempt(what: string): void {
-  try {
-    sessionStorage.removeItem(at(what));
-  } catch {
-    // Nothing kept.
+/** The unsettled attempt at `what` by this player, if any: the latest, when its names hold two. */
+export function readAttempt<T>(what: What, userId: string | null | undefined, now = Date.now()): Attempt<T> | null {
+  const theirs = names(what).flatMap((name) => kept<T>(name, now) ?? []).filter((a) => a.userId === userId);
+  return theirs.reduce<Attempt<T> | null>((last, a) => (last && last.since >= a.since ? last : a), null);
+}
+
+/** Answered: gone from every name, except one that holds someone else's. */
+export function settleAttempt(what: What, userId?: string): void {
+  for (const name of names(what)) {
+    if (userId && (kept(name)?.userId ?? userId) !== userId) continue;
+    try {
+      sessionStorage.removeItem(at(name));
+    } catch {
+      // Nothing kept.
+    }
   }
 }
 

@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, NETWORK_MESSAGE, api, newIdempotencyKey } from '../../api/client';
-import { neverHappened, purchaseAttempt, saveAttempt, settleAttempt, unansweredPurchase } from '../../lib/attempts';
+import { neverHappened, purchaseAttempt, readAttempt, saveAttempt, settleAttempt } from '../../lib/attempts';
 import type { PackSummary, PullView, Shipment, Volatility } from '../../api/types';
 import { cents, type Cents } from '../../lib/money';
 
@@ -100,14 +100,14 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
       if (userId) saveAttempt<PurchaseRequest>(what, { key, userId, request, since: Date.now() });
       try {
         const res = await api.purchase(request.packId, request.priceCents, key, request.volatility, request.oddsVersion, request.offerVersion, userId);
-        if (here.current) settleAttempt(what);
+        if (here.current) settleAttempt(what, userId ?? undefined);
         return res;
       } catch (e) {
         // Settled only when the server refused this very request: nothing was bought, and the next
         // try is new. A dropped connection, a 5xx or a session that ended may follow a completed
         // purchase, so asking again sends the same request and gets that same pull back.
         if (neverHappened(asApiError(e))) {
-          settleAttempt(what);
+          settleAttempt(what, userId ?? undefined);
           purchaseKey.current = newIdempotencyKey('purchase');
         }
         throw e;
@@ -117,7 +117,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
       // An earlier rip of this pack whose answer never got here (a refresh, Back, a lost signal):
       // that one first, as it was asked. Already kept, sold or shipped, or never bought: a new one.
       // (If players can pick the odds on the web again: an old request with other odds must not be sent.)
-      const before = unansweredPurchase<PurchaseRequest>(pack.id, userId);
+      const before = readAttempt<PurchaseRequest>(what, userId);
       let res: Awaited<ReturnType<typeof api.purchase>> | null = null;
       if (before && before.key !== purchaseKey.current) {
         res = await send(before.key, before.request).catch((e: unknown) => {

@@ -16,7 +16,7 @@ import { api } from '../../api/client';
 import type { FairnessState, PackDetail, PackSummary } from '../../api/types';
 import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
-import { purchaseAttempt, settleAttempt, unansweredPurchase } from '../../lib/attempts';
+import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
@@ -468,9 +468,10 @@ function WaitingPull() {
   // They can see it now: Rip pack is a new pack again, not that one's answer (useRipModel.ts).
   useEffect(() => {
     if (pull?.status !== 'revealed' || !user) return;
-    const tried = unansweredPurchase(pull.packId, user.id);
+    const what = purchaseAttempt(pull.packId, user.id);
+    const tried = readAttempt(what, user.id);
     // That very try, not an older pull still undecided (a minute's grace for the phone's clock).
-    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(purchaseAttempt(pull.packId, user.id));
+    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(what, user.id);
   }, [pull, user?.id]);
   const noun = useCategoryNoun(pull?.item.categoryId);
   if (!pull || pull.status !== 'revealed' || Date.now() - new Date(pull.createdAt).getTime() > WAITING_WINDOW_MS) return null;

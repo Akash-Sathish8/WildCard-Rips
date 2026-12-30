@@ -286,7 +286,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
 | POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion?, expectedOfferVersion?, userId? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and versions; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`, `details.offerVersion`) when the price, that level's odds, or an item value shown beside them moved since the app showed them, with nothing charged; each expected field is checked only when sent, so apps that send none still buy) | `{ pull: PullView, balanceCents, replayed: boolean }` |
-| GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
+| GET | `/pulls?limit=&include=pool` | none | `{ userId, pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
 | GET | `/pulls/:id` | none | `PullView` |
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |
 | POST | `/pulls/:id/vault` | none | `{ pull: PullView }` |

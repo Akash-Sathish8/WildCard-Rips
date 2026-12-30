@@ -11,6 +11,10 @@ the odds stay published and the same for everyone. Nothing looks at a player's h
 - **Want list** on the account: save a product from any pack, see it across devices, and see which packs hold it.
 - **Top pulls show their odds**, e.g. "1 in 2.9M", worked out exactly from the pack's weights.
 - **Apple's exact parts are read every evening** with the other stores (they were skipped before).
+- **`ops catalog:restock --keys <file>`** adds only the listed products, so nothing unchecked can come in with them.
+
+**3D:** every product in the 28 live packs and every new one (1,487) has a model. All were drawn again with this code with
+no fault or empty picture, every pack page was opened in the app, and the 18 new ones were opened live. No product photo is used.
 
 ## Classic odds, live today → with the additions
 
@@ -71,11 +75,12 @@ The draws went through the real provably-fair code. Whop's fees and shipping are
    (`apps/web/three-items-tech`), then `pnpm --filter @rip/web three:stills` (the model code changed, so every still is
    redrawn), `three:assets`, `tools/images/upload.sh`.
 2. Merge, then `tools/deploy/api.sh` (runs migration `0017_want_list`) and `tools/deploy/web.sh`.
-3. `ops catalog:restock --dry-run` must list exactly the 40 slots in the CSV. **If it lists anything else, stop:** the
-   golf and makeup catalogs name some products that aren't live in those packs.
-4. `ops catalog:restock --packs golf-king --images https://img.ripwildcard.com/bottles`, compare its live odds with
-   [pack-scorecard.csv](pack-scorecard.csv), then the other six.
-5. To undo: `ops pool:remove --keys <file> --packs <slug> <reason>`. It is permanent for those products in that pack.
+3. Golf King first: `ops catalog:restock --packs golf-king --keys docs/designs/pool-additions/golf-king.txt
+   --images https://img.ripwildcard.com/bottles` (add `--dry-run` first: it must say 1 product). Compare its live odds
+   with [pack-scorecard.csv](pack-scorecard.csv), then do the other six the same way, each with its own file.
+   **Always pass `--keys`:** the makeup and golf catalogs also list 51 entries that aren't live and have no 3D model.
+4. To undo: `ops pool:remove --keys docs/designs/pool-additions/<pack>.txt --packs <pack> <reason>`. It is permanent for
+   those products in that pack. Never use one pack's file on another: some were already there.
 
 Rehearsed on a throwaway database: exactly 40 slots added, the saved odds equal the solver's on all three levels, the
 other packs' odds didn't move, the ledger check passed, and the undo restored every pack's products and payout.

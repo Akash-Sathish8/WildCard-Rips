@@ -177,12 +177,19 @@ export interface RestockReport {
  * Bring packs on sale up to the catalog: their description, and catalog products a pack doesn't have yet (in any state: a product taken out by
  * hand or by the price job is never added back here). Each new product is taken in like
  * stockCatalogPacks does, added to the pool, and the pack's odds are re-solved; until then the EV
- * guard may pause it, which the re-solve lifts.
+ * guard may pause it, which the re-solve lifts. `keys`: only these products (the catalog also lists
+ * some with no 3D model yet, which no pack on sale should get).
  */
-export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions & { slugs?: readonly string[] }): Promise<RestockReport> {
+export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions & { slugs?: readonly string[]; keys?: readonly string[] }): Promise<RestockReport> {
   const costs = loadCosts();
   const photos = loadPhotos(opts.imageBaseUrl, opts.hidePlaceholderCredit);
   const catalogs = await loadCatalogs(ctx.registry);
+  const only = opts.keys && new Set(opts.keys);
+  if (only) {
+    const listed = new Set(catalogs.flatMap((c) => c.packs.flatMap((p) => c.pools[p.pool]!.map((i) => i.key))));
+    const unknown = [...only].filter((k) => !listed.has(k));
+    if (unknown.length) throw new Error(`No pack's catalog lists ${unknown.join(', ')}`);
+  }
   const report: RestockReport = { packs: [] };
   const touched: string[] = [];
   for (const catalog of catalogs) {
@@ -213,7 +220,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
             .where(eq(schema.poolEntries.packId, pack.id))
         ).map((r) => r.key),
       );
-      const missing = catalog.pools[spec.pool]!.filter((c) => !have.has(c.key));
+      const missing = catalog.pools[spec.pool]!.filter((c) => !have.has(c.key) && (!only || only.has(c.key)));
       if (missing.length === 0) continue;
       report.packs.push({ slug: spec.slug, added: missing.reduce((n, c) => n + c.units, 0), products: missing.map((c) => c.key) });
       opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);

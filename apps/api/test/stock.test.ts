@@ -165,6 +165,37 @@ describe('ops catalog:stock', () => {
     expect(out.at(-1)).toBe('0 pack(s) restocked with 0 units.');
   });
 
+  it('catalog:restock --keys adds only the listed products, and refuses a list with a typo', async () => {
+    const [pack] = await handle.db.select().from(schema.packs).limit(1);
+    const rows = () =>
+      handle.db
+        .select({ id: schema.poolEntries.id, key: schema.items.productKey })
+        .from(schema.poolEntries)
+        .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+        .where(and(eq(schema.poolEntries.packId, pack!.id), eq(schema.poolEntries.status, 'active')));
+    const before = await rows();
+    const [a, b] = [...new Set(before.map((e) => e.key!))];
+    await handle.db.delete(schema.poolEntries).where(inArray(schema.poolEntries.id, before.filter((e) => e.key === a || e.key === b).map((e) => e.id)));
+    const files: Record<string, string> = { one: `# checked\n${a}\n`, typo: `${a}\n${b}x\n`, none: '# nothing\n' };
+    const listed = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, 'admin@rip.local', undefined, { readTextFile: async (f) => files[f]! });
+    const restock = (...args: string[]) => listed['catalog:restock']!(['--packs', pack!.slug, '--images', 'https://img.example.com/bottles', ...args]);
+
+    await expect(restock('--keys', 'typo')).rejects.toThrow(`No pack's catalog lists ${b}x`);
+    await expect(restock('--keys', 'none')).rejects.toThrow(/no product keys/);
+    await expect(restock('--keys')).rejects.toThrow(/Usage/);
+    const missing = async () => {
+      const keys = new Set((await rows()).map((r) => r.key));
+      return [a, b].filter((k) => !keys.has(k!));
+    };
+    expect(await missing()).toEqual([a, b]);
+
+    await restock('--keys', 'one');
+    expect(await missing()).toEqual([b]);
+    // Without a list: everything the catalog has, as before.
+    await restock();
+    expect(await missing()).toEqual([]);
+  });
+
   it('catalog:prune takes out of a pack the products its catalog pool no longer lists, and only there', async () => {
     const packs = await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'lego'));
     const [one, other] = packs;

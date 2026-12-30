@@ -198,6 +198,16 @@ for o in out:
     o['seasonal']='yes' if re.search(r'ornament|winter collection|christmas|holiday|winter greeting',o['name'],re.I) else ''
     if not p: o['in_catalog']='no'; o['exclusion']='value below the $10 pack range ($5.99 minimum)'
 for o in out: o.setdefault('seasonal','')
+# Stores whose terms bar automated reading (gaming-research.md): never re-read; kept for a manual check or an approved feed.
+MANUAL_ONLY={'nintendo','gamestop','logitech'}
+CHARACTER=re.compile(r'amiibo|ornament|plush|\bpins?\b|badge|figure|figurine|statue|pok[eé]mon|espeon|umbreon',re.I)
+for o in out:
+    o['character']='yes' if o['retailer_id']=='funko' or CHARACTER.search(o['name']) or (o['type']=='Collectible' and o['retailer_id']!='razer') else ''
+    if o['in_catalog']!='yes': continue
+    if o['retailer_id'] in MANUAL_ONLY:
+        o['in_catalog']='no'; o['exclusion']='needs_manual_or_feed_check: store terms bar automated reading (last read '+o['checked_utc']+')'
+    elif o['character']:
+        o['in_catalog']='no'; o['exclusion']='character item (kept out of the default packs)'
 w=csv.DictWriter(open(REPO+'gaming-prices.csv','w',newline=''),fieldnames=list(out[0].keys()),lineterminator='\n'); w.writeheader(); w.writerows(out)
 w=csv.DictWriter(open(REPO+'gaming-recheck.csv','w',newline=''),fieldnames=list(recheck[0].keys()),lineterminator='\n'); w.writeheader(); w.writerows(recheck)
 inc=[o for o in out if o['in_catalog']=='yes']

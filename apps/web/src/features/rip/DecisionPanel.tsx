@@ -53,6 +53,8 @@ export interface DecisionPanelProps {
   packSlug?: string;
   /** The share sheet is up: S, K and P must not act on the pull under it. */
   onSharing?: (open: boolean) => void;
+  /** Fires once per pull when the visible retail value count-up has finished (immediately under Reduce Motion). */
+  onValueReady?: () => void;
   reduced: boolean;
   /** The stage's light: the kit's, or a For Her pack's (rose, then champagne). */
   light?: StageLight;
@@ -69,6 +71,35 @@ function land(win: boolean): void {
     Haptics.tap();
     Sounds.play('land-even', 0.7);
   }
+}
+
+/** How long the panel's entrance may hold back what is said about it. */
+const ENTRANCE_MS = 1000;
+
+/** Runs `then` once the element's own animations are over, or after ENTRANCE_MS whatever they do. Returns how to call it off. */
+function onceStill(el: Element | null | undefined, then: () => void): () => void {
+  let over = false;
+  const go = () => {
+    if (over) return;
+    over = true;
+    clearTimeout(limit);
+    then();
+  };
+  const limit = setTimeout(go, ENTRANCE_MS);
+  const look = () => {
+    // One that starts as another ends (Reduce Motion turned on mid-entrance) is waited for too.
+    const moving = (el?.getAnimations?.() ?? []).filter((a) => a.playState === 'running' || a.pending);
+    if (over) return;
+    if (moving.length === 0) return go();
+    void Promise.allSettled(moving.map((a) => a.finished)).then(look);
+  };
+  // From the next frame: the browser has started the entrance by then.
+  const frame = requestAnimationFrame(look);
+  return () => {
+    over = true;
+    clearTimeout(limit);
+    cancelAnimationFrame(frame);
+  };
 }
 
 /** The clock the sell timer reads: frozen with the vault in a parity frame. */
@@ -92,18 +123,51 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const [landed, setLanded] = useState(reduced);
   const started = useRef(false);
   const runRef = useRef<HTMLSpanElement>(null);
-  // Reduce Motion: no count, but the result still lands with its haptic and sound.
+  const onValueReadyRef = useRef(p.onValueReady);
+  onValueReadyRef.current = p.onValueReady;
+  /** The figure has reached the value (it never runs twice), and that has been told. */
+  const finished = useRef(false);
+  const told = useRef(false);
+  const tellOnceShown = () => {
+    if (told.current) return undefined;
+    return onceStill(runRef.current?.closest('.rip-panel'), () => {
+      told.current = true;
+      onValueReadyRef.current?.();
+    });
+  };
+  /** The landing's tap and sound: once, whatever Reduce Motion does meanwhile. */
+  const felt = useRef(false);
+  const feelLanding = () => {
+    if (felt.current) return;
+    felt.current = true;
+    land(fmv > price);
+  };
+  /** The value is up without a count: feel it land, and tell. */
+  const settle = () => {
+    const stop = tellOnceShown();
+    const id = setTimeout(feelLanding, 200);
+    return () => {
+      stop?.();
+      clearTimeout(id);
+    };
+  };
+  // Reduce Motion, from the start or turned on mid-count-up: no count, the value at once.
   useEffect(() => {
     if (!reduced) return;
-    const id = setTimeout(() => land(fmv > price), 200);
-    return () => clearTimeout(id);
-    // Once per pull.
+    finished.current = true;
+    setShownCents(fmv);
+    setLanded(true);
+    if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+    return settle();
   }, [reduced, pull.id]);
   useEffect(() => {
     if (started.current || reduced) return;
+    // Reduce Motion went off again after the value was up: it stays up.
+    if (finished.current) return settle();
     started.current = true;
     let raf = 0;
     let cancelled = false;
+    let stopTelling: (() => void) | undefined;
     const run = 0.6 + 0.22 * rank;
     const curve = timing(0.2, 0.7, 0.2, 1, run);
     const timer = setTimeout(() => {
@@ -120,7 +184,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         if (!landedYet && k >= 0.9) {
           landedYet = true;
           setLanded(true);
-          land(fmv > price);
+          feelLanding();
         }
         if (k < 1) {
           if (runRef.current) runRef.current.textContent = formatMoney(BigInt(Math.round(Number(fmv) * k)));
@@ -128,6 +192,9 @@ export function DecisionPanel(p: DecisionPanelProps) {
         } else {
           setShownCents(fmv);
           if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+          finished.current = true;
+          // Turned sideways, the panel may be coming in again.
+          stopTelling = tellOnceShown();
         }
       };
       raf = requestAnimationFrame(tick);
@@ -136,6 +203,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
       cancelled = true;
       clearTimeout(timer);
       cancelAnimationFrame(raf);
+      stopTelling?.();
       started.current = false;
     };
   }, [fmv, price, rank, reduced]);
@@ -179,6 +247,13 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const brand = brandOf(pull.item);
   const hitStamp = won ? HIT_STAMP[rarity] : undefined;
   const ships = `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (decision.kind !== 'none') return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.matches('[role="dialog"]')) return;
+    titleRef.current?.focus({ preventScroll: true });
+  }, [pull.id]);
 
   return (
     <div className="decision" style={surface}>
@@ -196,7 +271,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
           <div className="decision-name-row">
             <div className="decision-name">
               {brand && <div className="decision-brand">{brand.toUpperCase()}</div>}
-              <h2 className="decision-title">{nameOf(pull.item)}</h2>
+              <h2 ref={titleRef} tabIndex={-1} className="decision-title">{nameOf(pull.item)}</h2>
               <div className="decision-meta">{metaOf(pull.item)}</div>
             </div>
             {hitStamp && <KitBadge name={hitStamp} size={72} className={`decision-stamp${landed ? ' landed' : ''}${reduced ? ' still' : ''}`} />}

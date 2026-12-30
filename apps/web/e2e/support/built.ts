@@ -11,6 +11,7 @@ import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import type { Browser, CDPSession, Page } from '@playwright/test';
+import { writeManifest } from '../../scripts/deploy-assets.mjs';
 import { API_PORT, DEV_REGION, WEB_URL } from '../env';
 
 const webDir = resolve(fileURLToPath(import.meta.url), '../../..');
@@ -61,6 +62,9 @@ export async function serveBuilt(tag: string, boxes = ''): Promise<BuiltSite> {
     env: { ...process.env, NODE_ENV: 'production', EARLY_BOXES: boxes, VITE_API_BASE_URL: `http://localhost:${apiPort}`, VITE_DEV_REGION: DEV_REGION, VITE_GOOGLE_CLIENT_ID: '', VITE_MAPKIT_TOKEN: '' },
   });
   if (build.status !== 0) throw new Error(`the build failed:\n${build.stdout}${build.stderr}`);
+
+  // Fail CI if Vite emits a new asset type the next deploy cannot keep.
+  writeManifest(outDir);
 
   const ready = new Map<string, { body: Buffer; headers: Record<string, string> }>();
   const web = createServer((q, r) => {

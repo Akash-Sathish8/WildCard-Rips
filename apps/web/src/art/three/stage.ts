@@ -333,6 +333,17 @@ export class Stage implements StageHost {
     this.raf = -1;
     this.off.abort();
     this.sizes.disconnect();
+    // Three r186 shares one lighting texture across renderers. Its dispose listeners hold
+    // every renderer until the texture is freed. Read it before the materials go.
+    let lut: THREE.Texture | undefined;
+    this.root.traverse((o) => {
+      if (lut || !(o instanceof THREE.Mesh)) return;
+      for (const material of [o.material].flat()) {
+        const { uniforms } = this.renderer.properties.get(material) as { uniforms?: { dfgLUT?: THREE.IUniform<THREE.Texture> } };
+        lut ??= uniforms?.dfgLUT?.value;
+      }
+    });
+    lut?.dispose();
     this.clear();
     this.shadow.dispose();
     this.backdrop.geometry.dispose();

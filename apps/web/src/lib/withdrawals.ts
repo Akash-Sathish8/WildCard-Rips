@@ -71,6 +71,7 @@ export function withdrawalNext(w: Withdrawal): NextStep {
     case 'returned':
       return { text: 'The transfer came back. The money is in your balance. Check your bank details, then withdraw again.', support: true, again: true };
     case 'declined':
+      if (w.nameUnconfirmed) return { text: 'Your bank couldn’t confirm your name. The money is in your balance. Withdraw again to fix or confirm it.', support: true, again: true };
       return { text: 'It wasn’t sent. The money is in your balance. Check your bank details, then withdraw again.', support: true, again: true };
     case 'unknown':
       return { text: 'We’re checking this transfer. Ask us for an update.', support: true };

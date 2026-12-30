@@ -266,6 +266,8 @@
 }
 .decision-scroll {
   min-height: 0;
+  margin: -10px -8px 0;
+  padding: 10px 8px 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -283,11 +285,6 @@
 .decision-verify svg {
   display: block;
   flex: none;
-}
-.decision-verify::after {
-  content: '';
-  position: absolute;
-  inset: -9px 0;
 }
 .decision-verify {
   position: relative;

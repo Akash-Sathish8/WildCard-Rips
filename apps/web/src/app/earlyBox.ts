@@ -6,7 +6,8 @@
  */
 import type { CategoryManifest, PackSummary } from '../api/types';
 import { frontOf, stillOf } from '../art/items3d';
-import { drawPackFace, PACK_ASPECT, packArtReady } from '../art/drawPack';
+import { blitPackFace, drawPackFace, PACK_ASPECT, packArtReady, packFaceKey, renderCachedPackFace } from '../art/drawPack';
+import { cachesFace } from '../art/faceCache';
 import { loadImage } from '../art/images';
 import { packTheme } from '../art/packTheme';
 import { prepare } from '../art/paths';
@@ -80,10 +81,22 @@ async function run(): Promise<void> {
   }
   await packArtReady();
   const draw = (hero: HTMLImageElement | null) => {
+    // Once the real page has taken over, don't paint onto the hidden early canvas.
+    if (document.documentElement.dataset.early !== kind) return;
     const w = canvas.clientWidth;
-    const ctx = w > 0 ? prepare(canvas, w, w / PACK_ASPECT) : null;
-    if (!ctx) return;
-    drawPackFace(ctx, w, w / PACK_ASPECT, { theme: packTheme(pack.tier, pack.palette), name: pack.name, hero, window: !!url });
+    if (w <= 0) return;
+    const h = w / PACK_ASPECT;
+    const theme = packTheme(pack.tier, pack.palette);
+    const windowed = !!url;
+    if (cachesFace(w)) {
+      const key = packFaceKey(theme, pack.name, hero, true, windowed, w, h);
+      const face = renderCachedPackFace(key, theme, pack.name, hero, true, windowed, w, h);
+      if (!face || !blitPackFace(canvas, face, w, h)) return;
+    } else {
+      const ctx = prepare(canvas, w, h);
+      if (!ctx) return;
+      drawPackFace(ctx, w, h, { theme, name: pack.name, hero, window: windowed });
+    }
     if (kind === 'pack') {
       const c = packColors(pack.tier, pack.palette);
       holder.style.background = `radial-gradient(circle 260px at 50% 50%, ${alpha(c.light, 0.3)}, ${alpha(c.base, 0.1)}, ${alpha(c.base, 0)}), linear-gradient(${c.panelTop}, ${c.panelBottom})`;

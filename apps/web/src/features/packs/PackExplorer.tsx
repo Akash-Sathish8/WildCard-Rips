@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import type { OddsRow, PackDetail } from '../../api/types';
+import { ItemStage } from '../../art/ItemStage';
 import { loadImage } from '../../art/images';
 import { Hairline, SecondaryButton, SectionHeader } from '../../design/components';
 import { fullItemLabel, itemLabel, keepUnits } from '../../lib/itemLabel';
@@ -9,7 +10,6 @@ import { holdBackPrefetch } from '../../lib/network';
 import { rarityColor } from '../../lib/rarity';
 import { groupOdds, productKey } from './pool';
 import { BottleThumb } from './shared';
-import { ItemStage } from '../../art/ItemStage';
 import { stillOf } from '../../art/items3d';
 import { BookmarkIcon } from '../../design/icons';
 import { useWants } from './wants';
@@ -57,12 +57,17 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
   const price = cents(detail.priceCents);
   const low = price * 4n / 5n;
   const high = price * 6n / 5n;
-  const matching = groups.filter(({ row }) => {
-    const value = cents(row.item.fmvCents);
-    if (filter === 'Near price' && (value < low || value > high)) return false;
-    if (filter === 'Want list' && !wants.has(productKey(row))) return false;
-    return [fullItemLabel(row.item), ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(search.trim().toLowerCase());
-  });
+  const query = search.trim().toLowerCase();
+  const matching = filter === 'All' && !query
+    ? groups
+    : groups.filter(({ row }) => {
+        if (filter === 'Near price') {
+          const value = cents(row.item.fmvCents);
+          if (value < low || value > high) return false;
+        }
+        if (filter === 'Want list' && !wants.has(productKey(row))) return false;
+        return !query || [fullItemLabel(row.item), ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(query);
+      });
   const wanted = new Set(groups.map(({ row }) => productKey(row)).filter(wants.has)).size;
   const rows = showAll ? matching : matching.slice(0, POOL_PREVIEW);
   const total = Number(detail.totalWeight);

@@ -1,6 +1,7 @@
 /** More pads for old consoles from Stone Age Gamer, in families: half-moon Genesis pads, bars, bricks, two-grip pads, a joystick, a remote. By eye from product photos; no picture is used, no lettering, and only what is in the box. */
 import { blob, box, cut, cyl, FACE, ring, rounded, tube, turn } from '../kit.mjs';
 import { captain, cross, disc, even, four, lead, oblong, pose, range, round, scaled, scout, skins } from './estarland-gear.mjs';
+import { recolour } from './retro-fighters.mjs';
 import { plug9, six, sleeve } from './retro-pads.mjs';
 
 const g = (id) => `g-stoneagegamer-${id}`;
@@ -201,7 +202,7 @@ function trooper() {
     joints: [{ label: 'Push the stick', at: [0, H + 0.15, 0], axis: [1, 0, -0.6], by: 12, press: 1 }], view: [-0.42, 0.42],
   };
 }
-/** Old Skool's white remote and its nunchuk with a blue grip, side by side. */
+/** Old Skool's remote and its nunchuk with a blue grip, side by side. */
 function remote() {
   const c = 'eef0f3', lo = 'c9ccd4', W = 0.46, H = 1.95, D = 0.36, z = D / 2 + 0.004, x0 = -0.62;
   const r = [
@@ -247,12 +248,12 @@ export default {
   [g('sag00312sg')]: moon({ field: 'moon', plate: '202126', small: '5b5f6a' }),
   [g('sag014717-tt-4g')]: moon({ usb: 1, small: '7d828d', start: '6b6e78' }),
   [g('sagospgsgen-ll-4h')]: moon({ f: 'gloss', small: '5b5f6a', start: '5b5f6a', well: '202126' }),
-  [g('sag0031470')]: moon({ usb: 1, c: '3aa0ea', clear: ['1763a8', '1a86b8', '12528c'], well: '1c3f6e', field: 'round', key: '34363d', small: '5b5f6a', start: '4a4d57', startAt: [0, 0.16], mode: 1, shoulder: '2b2d33' }),
+  [g('sag0031470')]: moon({ usb: 1, f: 'gloss', well: '17181b', field: 'round', small: '7d828d', start: '7d828d' }),
   [g('sagbig6usb-tt-3c')]: moon({ half: BIG, usb: 1, c: '2f3036', field: 'moon', ringed: 1, small: '5b5f6a', startAt: [0, 0.02] }),
   [g('sag00375usb')]: legacy16({ c: 'eceef1', seam: 'b9bcc6', key: '9a9da8', pad: '5b5e68', dish: 'd3d6dd', band: 'd9dbe2', pill: '6b6e78' }),
-  [g('sag0033775')]: legacy16({ c: '2f3036', seam: '1b1c20', key: '5b5f6a', pad: '5b5f6a', dish: '25262b', band: '25262b', pill: '5b5f6a', sticks: 1, foot: '3a3c44' }),
+  [g('sag0033775')]: legacy16({ c: 'dfe1e6', seam: 'b3b6c0', key: 'c3c6cf', pad: '5b5e68', dish: 'eceef1', band: 'd3d6dc', pill: '5b5e68', sticks: 1, foot: 'c9ccd4' }),
   [g('sag0033602')]: digitalGc(), [g('sag0031544-mm-2n')]: cadet(), [g('sagnescntrlr-zz-1b')]: premier(), [g('sagorigin8')]: origin8(), [g('sag0031562-zz-1g')]: pgsTurbo(), [g('sag0033244')]: admiral(),
   [g('sag012017-zz-1g')]: gcPad({ c: '2b2c32', deep: '17181b' }), [g('sagflcngcw-zz-1e')]: gcPad({ c: 'b9bdc6', deep: '7d828d', air: 1, stickC: 'd3d6dd' }),
-  [g('sag00a26tp-bb-2c')]: trooper(), [g('sagwiimotenun-zz-1h')]: remote(), [g('sag013496')]: card(), [g('sag00scoutbt-ddd-1b')]: airScout(),
+  [g('sag00a26tp-bb-2c')]: trooper(), [g('sagwiimotenun-zz-1h')]: recolour(remote(), { eef0f3: '232529', c9ccd4: '43464e', dfe2e8: '34363c', dfe8f2: '5b5f6a', b9c4d6: '3a3c43', cfe4f7: '3f9be8', '7d828d': '0c0d0f' }), [g('sag013496')]: card(), [g('sag00scoutbt-ddd-1b')]: airScout(),
   [g('sag0033116')]: captain({ shell: '8f9a98', deep: '6f7a78', edge: '6f7a78', pale: '4a4f52' }),
 };

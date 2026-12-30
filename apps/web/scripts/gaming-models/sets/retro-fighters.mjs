@@ -320,7 +320,9 @@ const GRAY = { shell: 'a3a3a8', back: '919197', dish: '97979c', edge: 'c3c3c8', 
 const BLACK = { rim: '6d717b', shell: '393b41', back: '34363c', skin: '2e3035', edge: '666a73', line: '15161a', well: '0c0d0f', pad: '484b52', cross: '5d6068', mark: '9ba0a8', key: '565961', lamp: '5b5e67', bump: '3f4248' };
 const WHITE = { rim: '9ba0a8', shell: 'f1f2f4', back: 'dfe1e5', skin: 'b9bbbf', edge: 'c3c6cc', line: '8f9299', well: '4a4d55', pad: 'b3b5b9', cross: 'cfd0d3', mark: '7b7e85', key: 'c6c7ca', lamp: '3f4248', bump: 'e2e4e8' };
 
-export { brawler, circle, clipped, cross, dense, disc, even, facing, flat, F, gem, GRAY, handle, height, hill, inset, lead, leans, lighter, oblong, pose, range, screw, seam, shells, stick, trigger, USB, wing };
+/** The same model in another colour: `to` maps old colours to new ones. */
+const recolour = (m, to) => ({ ...m, parts: m.parts.map((q) => (to[q.c] ? { ...q, c: to[q.c] } : q)) });
+export { brawler, circle, clipped, cross, dense, disc, even, facing, flat, F, gem, GRAY, handle, height, hill, inset, lead, leans, lighter, oblong, pose, plug64, range, recolour, screw, seam, shells, stick, trigger, USB, wing };
 
 const R = (id) => `g-retrofighters-${id}`;
 const MODELS = {

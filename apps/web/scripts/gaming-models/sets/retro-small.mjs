@@ -51,5 +51,5 @@ function wormLight(tint, deep) {
 export default {
   'g-stoneagegamer-sagps1memxyab-rr-2n': psCard(),
   'g-stoneagegamer-sag0wrmltgba': wormLight('24b67c', '178a5b'),
-  'g-stoneagegamer-sag0wrmltgbc': wormLight('7d55b4', '593a8a'),
+  'g-stoneagegamer-sag0wrmltgbc': wormLight('2fbf5a', '1b8a3c'),
 };

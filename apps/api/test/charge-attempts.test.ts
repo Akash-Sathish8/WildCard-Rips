@@ -170,13 +170,16 @@ describe('a wallet charge is written down before Whop is asked', () => {
   for (const [how, reply, reason] of [
     ['refused', { http: 400 }, 'declined'],
     ['answered as failed', { status: 'failed' }, 'declined'],
-    ['turned away as too busy', { http: 429 }, 'busy'],
+    ['turned away as too busy (by type)', { http: 429, body: '{"error":{"type":"rate_limit"}}' }, 'busy'],
+    ['turned away as too busy (by code)', { http: 429, body: '{"error":{"type":"invalid_request","code":"rate_limit_exceeded"}}' }, 'busy'],
+    ['turned away as too many', { http: 429, body: '{"error":{"type":"too_many_requests"}}' }, 'busy'],
   ] as const) {
     it(`${how}: declined, with our own reason only, and the deposit can be paid again`, async () => {
       const p = await newPlayer();
       const [first, second] = [randomUUID(), randomUUID()];
       answer = reply;
-      await p.pay(first);
+      const told = await p.pay(first);
+      if (reason === 'busy') expect([told.statusCode, told.json().error.code]).toEqual([503, 'BUSY']);
       expect(await chargeOf(p)).toEqual({ id: first, status: 'declined', reason });
       const [row] = await handle.db.select().from(schema.depositCharges).where(eq(schema.depositCharges.depositId, p.id));
       expect(JSON.stringify(row)).not.toMatch(/ctok_|4242/);
@@ -231,6 +234,8 @@ describe('a wallet charge is written down before Whop is asked', () => {
     ["a type that doesn't come with that status", 402, '{"error":{"type":"invalid_request"}}'],
     ['a code, though an earlier request is still running', 409, '{"error":{"type":"conflict","code":"idempotency_request_in_progress"}}'],
     ['a code, though it was only too early', 425, '{"error":{"type":"invalid_request","code":"too_early"}}'],
+    ["a proxy's page", 429, '<html><body>Too Many Requests</body></html>'],
+    ["a type that isn't Whop's own word for it", 429, '{"error":{"type":"rate_limit_error"}}'],
     ['an empty body', 400, ''],
     ['a page of HTML', 403, '<html><body>Payment declined</body></html>'],
   ] as const) {

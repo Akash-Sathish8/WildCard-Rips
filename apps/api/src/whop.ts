@@ -96,6 +96,13 @@ export function readRefusal(status: number, body: unknown): { codes: string[]; c
   return { codes: Array.isArray(code) ? code.filter((c) => typeof c === 'string') : [], clear: false };
 }
 
+const RATE_LIMIT_WORDS = ['rate_limit_exceeded', 'rate_limit', 'too_many_requests'];
+/** Whop itself turned the request away before doing anything. A 429 that doesn't say so (a proxy's page) isn't known to be that. */
+export function isRateLimit(status: number, body: unknown): boolean {
+  const e = (body as { error?: { type?: unknown; code?: unknown } | null } | null)?.error;
+  return status === 429 && [e?.type, e?.code].some((v) => typeof v === 'string' && RATE_LIMIT_WORDS.includes(v));
+}
+
 export class WhopError extends Error {
   constructor(
     readonly status: number,

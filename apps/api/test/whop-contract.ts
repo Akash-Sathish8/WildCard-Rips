@@ -58,7 +58,10 @@ function apiPath(url: string): string {
   return url.replace(/^https:\/\/(sandbox-)?api\.whop\.com\/api\/v1/, '').split('?')[0] ?? url;
 }
 
-/** Whop's metadata: string values only, and at most 40 of them (its docs, 2026-12-30). */
+/**
+ * Whop's metadata: string values. Its docs give no limit for the API; the checkout element's is "up to 40
+ * string pairs" (elements/latest/checkout/overview, read 2026-12-30), and the fake holds the API to it too.
+ */
 const badMetadata = (m: unknown) => m !== undefined && (m === null || typeof m !== 'object' || Array.isArray(m) || Object.keys(m).length > 40 || Object.values(m).some((v) => typeof v !== 'string'));
 
 function validateEndpointPayload(

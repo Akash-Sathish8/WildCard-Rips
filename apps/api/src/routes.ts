@@ -102,7 +102,7 @@ import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_P
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { payoutLate } from './payout-watch';
-import { WhopError, isDeclinedPaymentStatus, isPaidPaymentStatus, readRefusal, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
+import { WhopError, isDeclinedPaymentStatus, isPaidPaymentStatus, isRateLimit, readRefusal, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeAccount } from './accounts';
@@ -1447,7 +1447,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
         }
         // Rate limited: Whop turned the request away before charging anything. "Busy, try again."
-        if (err instanceof WhopError && err.status === 429) {
+        if (err instanceof WhopError && isRateLimit(err.status, err.body)) {
           await ended({ status: 'declined', reason: 'busy' });
           throw err;
         }

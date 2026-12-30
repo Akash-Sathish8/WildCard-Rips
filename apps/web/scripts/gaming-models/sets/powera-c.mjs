@@ -164,4 +164,4 @@ const MODELS = {
   [P('nscs0552-01')]: caseTwo(), [P('pscs0534-01')]: portalCase(),
 };
 export default Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, { ...m, parts: m.parts.map(lighter) }]));
-export { lights, NIGHT, plain, wiredTwo, caseTwo, portalCase };
+export { lights, NIGHT, ops, plain, wiredTwo, caseTwo, portalCase };

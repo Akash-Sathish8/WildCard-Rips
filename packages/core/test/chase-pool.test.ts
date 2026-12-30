@@ -63,6 +63,9 @@ describe('fixed chase odds in a live pack', () => {
     expect(chaseRows.map((o) => o.item.id).sort()).toEqual([...consoles].sort());
     // 1 in 500 split equally between three consoles: 1 in 1,500 each (666.67 ppm, shown floored).
     for (const o of chaseRows) expect(o.probabilityPpmBy.classic).toBe(666);
+    // The pack card has no room for the odds, so consoles stay off it.
+    expect(detail.topItems.length).toBeGreaterThan(0);
+    for (const t of detail.topItems) expect(consoles).not.toContain(t.id);
   });
 
   it('a pull is drawn from the published weights and verifies', async () => {

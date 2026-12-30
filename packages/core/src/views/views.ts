@@ -308,7 +308,8 @@ function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[], elsewhere?:
   const entries: EvEntry[] = pool.map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
   const ev = expectedValue(entries);
   const evRatioBps = ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0;
-  const top = showcase(pool, elsewhere, 3, (row) => productName(ctx, row));
+  // Fixed-odds chase items (consoles) stay off the pack card, which has no room for their odds.
+  const top = showcase(pool.filter((p) => !p.chase), elsewhere, 3, (row) => productName(ctx, row));
   return {
     id: pack.id,
     slug: pack.slug,

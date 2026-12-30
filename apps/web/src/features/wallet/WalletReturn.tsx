@@ -19,7 +19,12 @@ type Phase = { kind: 'checking' } | { kind: 'declined' } | { kind: 'waiting' };
 export default function WalletReturn() {
   const app = useApp();
   const navigate = useNavigate();
-  const [pending] = useState(readPendingDeposit);
+  const [kept] = useState(readPendingDeposit);
+  const [userId] = useState(() => app.user?.id);
+  /** Someone else's payment, back in a tab they no longer have: nothing to say about it here. */
+  const theirs = kept?.userId !== undefined && userId !== undefined && kept.userId !== userId;
+  const pending = theirs ? null : kept;
+  const payer = kept?.userId ?? userId;
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
   const started = useRef(false);
   const appRef = useRef(app);
@@ -27,17 +32,19 @@ export default function WalletReturn() {
 
   useEffect(() => {
     const outcome = checkoutOutcome(window.location.search);
+    // Kept for its payer: Add funds says it's processing when they're back.
+    if (theirs && outcome !== 'canceled' && outcome !== 'failed') appRef.current.watchDeposit(kept!.depositId, payer);
     if (!pending || outcome === 'canceled') {
       // Nothing paid here (or this tab has no deposit): back, and the wallet reloads itself.
-      if (pending) appRef.current.depositSettled(pending.depositId);
-      clearPendingDeposit();
+      if (pending) appRef.current.depositSettled(pending.depositId, payer);
+      if (!theirs) clearPendingDeposit();
       void appRef.current.refresh();
       navigate(pending?.resumeTo ?? '/wallet', { replace: true });
       return;
     }
     if (outcome === 'failed') {
       // The checkout reopens for another card: start again from the sheet.
-      appRef.current.depositSettled(pending.depositId);
+      appRef.current.depositSettled(pending.depositId, payer);
       clearPendingDeposit();
       setPhase({ kind: 'declined' });
       return;
@@ -46,7 +53,7 @@ export default function WalletReturn() {
     started.current = true;
     // Paid, or still on its way (`processing`): kept on this device and watched from now, so a
     // reload or a closed tab never forgets it, and Add funds says it's processing until it lands.
-    appRef.current.watchDeposit(pending.depositId);
+    appRef.current.watchDeposit(pending.depositId, payer);
     let cancelled = false;
     void (async () => {
       for (let attempt = 0; attempt < 20; attempt++) {
@@ -55,7 +62,7 @@ export default function WalletReturn() {
         const res = await api.depositStatus(pending.depositId).catch(() => null);
         if (!res || cancelled) continue;
         if (res.deposit.status === 'succeeded') {
-          appRef.current.depositSettled(pending.depositId);
+          appRef.current.depositSettled(pending.depositId, payer);
           clearPendingDeposit();
           // Only a credited "Pay and rip" may open the box without another tap.
           markResumeCredited(pending.depositId);
@@ -64,7 +71,7 @@ export default function WalletReturn() {
           return;
         }
         if (res.deposit.status === 'failed') {
-          appRef.current.depositSettled(pending.depositId);
+          appRef.current.depositSettled(pending.depositId, payer);
           clearPendingDeposit();
           setPhase({ kind: 'declined' });
           return;
@@ -79,7 +86,7 @@ export default function WalletReturn() {
       cancelled = true;
       started.current = false;
     };
-  }, [pending, navigate]);
+  }, [pending, kept, theirs, payer, navigate]);
 
   const resumeTo = pending?.resumeTo ?? '/wallet';
 

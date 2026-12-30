@@ -39,7 +39,6 @@ interface WithdrawSheetProps {
   /** Saving a bank now would need a fresh sign-in: ask for it before the bank form, not after. */
   signInFirst?: boolean;
   /** Someone else is signed in now (another tab), and the form is gone: say so on the page. */
-  onAccountChanged: (message: string) => void;
 }
 
 /** Asked again within this long, the same amount is the same withdrawal. Later, it's a new one they mean. */
@@ -89,7 +88,7 @@ type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } 
 /** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. name: the bank couldn't confirm it. */
 type Step = 'amount' | 'choose' | 'bank' | 'name';
 
-function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false, onAccountChanged }: WithdrawSheetProps) {
+function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false }: WithdrawSheetProps) {
   const app = useApp();
   // As it was when the form opened: the amount on screen never changes by itself.
   const [withdrawable] = useState(available);
@@ -198,11 +197,11 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
         });
       }
     } catch (e) {
-      // Signed in as someone else in another tab: the page starts over as them. The key stays for
+      // Signed in as someone else in another tab: the app starts over as them. The key stays for
       // when this player is back: an earlier try with it may have gone.
       if (e instanceof ApiError && e.details.accountChanged === true) {
-        await app.refresh();
-        onAccountChanged(message(e));
+        await app.refresh(message(e));
+        setError(message(e));
         return;
       }
       // The bank was removed elsewhere: ask for it again (iOS does the same).

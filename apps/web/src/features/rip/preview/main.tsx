@@ -189,7 +189,7 @@ function Preview() {
   return (
     <QueryClientProvider client={new QueryClient()}>
       <AppProvider>
-        <RipStage pack={pick.pack} onClose={() => console.info('close')} onNeedFunds={() => console.info('add funds', formatMoney(0n))} />
+        <RipStage pack={pick.pack} userId={null} onClose={() => console.info('close')} onNeedFunds={() => console.info('add funds', formatMoney(0n))} />
       </AppProvider>
     </QueryClientProvider>
   );

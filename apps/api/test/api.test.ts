@@ -265,6 +265,30 @@ describe('API main flow', () => {
     expect(reset.body).not.toContain('serverSeed"');
   });
 
+  it('money asked for on another account\'s page is refused before anything happens; a page that says no account still works', async () => {
+    const [a, b] = [await signIn(), await signIn()];
+    const idOf = async (token: string): Promise<string> => (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
+    const [aId, bId] = [await idOf(a), await idOf(b)];
+    const post = (url: string, key: string, payload: object) => app.inject({ method: 'POST', url, headers: auth(b, { 'idempotency-key': key }), payload });
+    const balance = async () => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(b) })).json().balanceCents;
+
+    const refusedDeposit = await post('/wallet/deposit', 'other-dep-01', { amountCents: '5000', userId: aId });
+    expect(refusedDeposit.statusCode).toBe(409);
+    expect(refusedDeposit.json().error).toMatchObject({ code: 'INVALID_STATE', details: { accountChanged: true } });
+    expect(await balance()).toBe('0');
+    expect((await post('/wallet/deposit', 'other-dep-02', { amountCents: '5000', userId: bId })).json().balanceCents).toBe('5000');
+    expect((await post('/wallet/deposit', 'other-dep-03', { amountCents: '5000' })).json().balanceCents).toBe('10000');
+
+    const refused = await post(`/packs/${packId}/purchase`, 'other-buy-01', { userId: aId });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Another account is signed in now. Sign back in and check your collection.', details: { accountChanged: true } });
+    const pulls = async () => (await app.inject({ method: 'GET', url: '/pulls', headers: auth(b) })).json();
+    expect(await pulls()).toEqual({ userId: bId, pulls: [] });
+    expect((await post(`/packs/${packId}/purchase`, 'other-buy-02', { userId: bId })).statusCode).toBe(200);
+    expect((await post(`/packs/${packId}/purchase`, 'other-buy-03', {})).statusCode).toBe(200);
+    expect((await pulls()).pulls).toHaveLength(2);
+  });
+
   it('fairness: concurrent first purchases from an app that sends no seed claim nonces 0..n-1 on one pair', async () => {
     const token = await signIn();
     await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-first-race' }), payload: { amountCents: '10000' } });

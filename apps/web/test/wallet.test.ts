@@ -11,6 +11,8 @@ import {
   resumeAllowed,
   retryPath,
   saveDepositInFlight,
+  readPendingDeposit,
+  savePendingDeposit,
   saveResumeToken,
 } from '../src/features/wallet/pendingDeposit';
 
@@ -62,20 +64,34 @@ describe('Pay and rip across the hosted checkout', () => {
     delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
   });
 
+  const mine = { userId: 'u1', offer: '2500 odds offer' };
+
   it('a bare ?resume=open link never opens a box', () => {
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
   });
 
-  it('opens only after this tab paid and the deposit was credited, for that pack', () => {
-    saveResumeToken('dep-1', '/packs/ace-reserve?resume=open');
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+  it('opens only after this tab paid and the deposit was credited, for that pack and that player', () => {
+    saveResumeToken('dep-1', '/packs/ace-reserve?resume=open', mine.userId, mine.offer);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
     markResumeCredited('dep-other');
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
     markResumeCredited('dep-1');
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(true);
-    expect(resumeAllowed('/packs/other-pack')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toEqual(mine);
+    expect(resumeAllowed('/packs/other-pack', 'u1')).toBeNull();
+    expect(resumeAllowed('/packs/ace-reserve', 'u2')).toBeNull();
+    expect(resumeAllowed('/packs/ace-reserve', undefined)).toBeNull();
     clearResumeToken();
-    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
+  });
+
+  it('one kept before it said whose it is opens nothing', () => {
+    store.set('wallet.resumeOpen', JSON.stringify({ depositId: 'dep-1', path: '/packs/ace-reserve', credited: true }));
+    expect(resumeAllowed('/packs/ace-reserve', 'u1')).toBeNull();
+  });
+
+  it('a payment on its way through the checkout says whose it is', () => {
+    savePendingDeposit({ depositId: 'dep-1', resumeTo: '/wallet', userId: 'u1' });
+    expect(readPendingDeposit()).toEqual({ depositId: 'dep-1', resumeTo: '/wallet', userId: 'u1' });
   });
 });
 
@@ -143,11 +159,31 @@ describe('a deposit in flight across a reload', () => {
     expect(readDepositInFlight('u1', now)).toBeNull();
   });
 
+  it('two players on one device: each keeps their own, whoever paid last', () => {
+    saveDepositInFlight({ depositId: 'dep-a', userId: 'u1', since: now });
+    saveDepositInFlight({ depositId: 'dep-b', userId: 'u2', since: now + 1_000 });
+    expect(readDepositInFlight('u1', now + 2_000)?.depositId).toBe('dep-a');
+    expect(readDepositInFlight('u2', now + 2_000)?.depositId).toBe('dep-b');
+    // Where a page from before looks: the first one's, until it's done.
+    expect(JSON.parse(store.get('wallet.depositInFlight')!)).toMatchObject({ depositId: 'dep-a', userId: 'u1' });
+    clearDepositInFlight('dep-b', 'u2', now + 2_000);
+    expect(readDepositInFlight('u1', now + 2_000)?.depositId).toBe('dep-a');
+    clearDepositInFlight('dep-a', 'u1', now + 2_000);
+    expect(store.size).toBe(0);
+  });
+
+  it('one kept by a page from before is found', () => {
+    store.set('wallet.depositInFlight', JSON.stringify({ depositId: 'dep-1', userId: 'u1', since: now }));
+    expect(readDepositInFlight('u1', now)?.depositId).toBe('dep-1');
+    clearDepositInFlight('dep-1', 'u1', now);
+    expect(store.size).toBe(0);
+  });
+
   it('clearing one deposit leaves a newer one alone', () => {
     saveDepositInFlight({ depositId: 'dep-2', userId: 'u1', since: now });
-    clearDepositInFlight('dep-1');
+    clearDepositInFlight('dep-1', 'u1', now);
     expect(readDepositInFlight('u1', now)?.depositId).toBe('dep-2');
-    clearDepositInFlight('dep-2');
+    clearDepositInFlight('dep-2', 'u1', now);
     expect(readDepositInFlight('u1', now)).toBeNull();
   });
 });

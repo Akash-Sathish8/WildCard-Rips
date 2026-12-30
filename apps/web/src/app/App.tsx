@@ -13,6 +13,7 @@ import { useIntro } from './intro';
 import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
+import { Alert } from '../features/wallet/ui';
 import { AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
 import { useScrollMemory } from './scrollMemory';
 import { useNavFocus } from './navFocus';
@@ -43,7 +44,7 @@ export function preloadScreen(path: string): void {
 
 /** RipApp.swift RootView: one screen per session phase. */
 export function App() {
-  const { phase, user, retryLaunch } = useApp();
+  const { phase, user, retryLaunch, takeovers, takeoverNotice, dismissTakeover } = useApp();
   const intro = useIntro();
   // Google's sign-in popup returns here; it only talks to the window that opened it.
   if (location.pathname === '/auth/google/callback') {
@@ -92,7 +93,9 @@ export function App() {
       // for an account only to rip, add funds or open a personal tab.
       return (
         <AccountGate>
-          <MainTabs />
+          {/* Another account's screens start again: an open rip, payment or form is never theirs to finish. */}
+          <MainTabs key={takeovers} />
+          <Alert title="Account changed" message={takeoverNotice} onDismiss={dismissTakeover} />
         </AccountGate>
       );
   }

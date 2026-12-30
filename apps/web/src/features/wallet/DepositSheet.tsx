@@ -39,6 +39,8 @@ export interface DepositSheetProps {
   onPaid?: (balance: Cents) => void;
   /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and rip". */
   resumeTo?: string;
+  /** "Pay and rip": the offer it was tapped at (offerOf). Only that opens by itself once it's paid. */
+  offer?: string;
   /** The pack in view: the suggested amounts are what it takes to open it (depositAmounts.ts). */
   forPack?: { name: string; priceCents: string };
   /** What the balance is short of, for something other than a pack (shipping): the smallest amount that covers it is picked. */
@@ -142,6 +144,7 @@ function DepositBody({
   breakdown,
   onPaid,
   resumeTo,
+  offer,
   forPack,
   short,
   title = 'Add funds',
@@ -149,6 +152,8 @@ function DepositBody({
   onCheckout,
 }: BodyProps) {
   const app = useApp();
+  // Whose balance: signed in as someone else since (another tab), it's refused, never added to theirs.
+  const [userId] = useState(() => app.user?.id);
   // Fixed when the sheet opens, so the amounts don't change under a finger as the balance refreshes.
   const [suggested] = useState(() => (forPack ? amountsFor(cents(forPack.priceCents), app.balance) : []));
   const presets: { amount: Cents; packs?: number }[] = suggested.length > 0 ? suggested : PRESETS.map((amount) => ({ amount }));
@@ -223,6 +228,8 @@ function DepositBody({
   const finish = (balance: Cents) => {
     setWorking(false);
     app.applyBalance(balance);
+    // Closed meanwhile: the money is in, and nothing it was opened for goes on by itself.
+    if (!alive.current) return;
     // The sheet closes on success: a screen reader hears that the money landed.
     announce(`Funds added. Balance ${formatMoney(balance)}.`);
     onPaid?.(balance);
@@ -237,7 +244,7 @@ function DepositBody({
   const waitForCredit = async (id: string, how: InFlight = 'paid') => {
     // Whatever happens next, this deposit is spoken for: another try makes a new one.
     if (how !== 'paid') key.current = newIdempotencyKey('deposit');
-    app.watchDeposit(id);
+    app.watchDeposit(id, userId);
     setWorking(true);
     setWaiting(how);
     const out = await waitForDepositCredit({
@@ -251,11 +258,11 @@ function DepositBody({
     if (out.kind === 'left') return;
     setWaiting(null);
     if (out.kind === 'succeeded') {
-      app.depositSettled(id);
+      app.depositSettled(id, userId);
       return finish(cents(out.balanceCents));
     }
     if (out.kind === 'failed') {
-      app.depositSettled(id);
+      app.depositSettled(id, userId);
       key.current = newIdempotencyKey('deposit');
       return fail(FAILED);
     }
@@ -264,22 +271,31 @@ function DepositBody({
     setAwaiting(how);
   };
 
+  /** The deposit this pays, whichever way. Someone else is signed in now: refused, and the page becomes theirs. */
+  const makeDeposit = () =>
+    api.deposit(amount.toString(), key.current, userId).catch((e: unknown) => {
+      if (e instanceof ApiError && e.details.accountChanged === true) void app.refresh(e.message);
+      throw e;
+    });
+
   const submit = async () => {
     setWorking(true);
     setError(null);
     try {
-      const res = await api.deposit(amount.toString(), key.current);
+      const res = await makeDeposit();
       switch (res.deposit.status) {
         case 'succeeded':
           return finish(cents(res.balanceCents));
         case 'pending': {
           // Nothing to pay any more (an earlier try paid it): wait for the credit.
           if (!res.checkoutId && !res.checkoutUrl) return await waitForCredit(res.deposit.id);
+          // Closed meanwhile (or someone else's page now): nobody is here to pay it.
+          if (!alive.current) return;
           // Paying ends on /wallet/return (a full page load), which resumes from here.
-          savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
+          savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet', userId });
           // "Pay and rip" (a fixed amount) only: the pack page may open the box once /wallet/return
           // sees this deposit credited. Plain Add funds just goes back to the page.
-          if (resumeTo && fixedAmount !== undefined) saveResumeToken(res.deposit.id, resumeTo);
+          if (resumeTo && offer && userId) saveResumeToken(res.deposit.id, resumeTo, userId, offer);
           if (!res.checkoutId) {
             window.location.assign(res.checkoutUrl!);
             return;
@@ -303,21 +319,21 @@ function DepositBody({
         askDetails({ missing: missingDetails(e.details.missing, app.user), resume });
         return;
       }
-      if (e instanceof ApiError && e.isDefiniteRefusal) key.current = newIdempotencyKey('deposit');
+      if (e instanceof ApiError && e.isDefiniteRefusal && e.details.accountChanged !== true) key.current = newIdempotencyKey('deposit');
       fail(e instanceof Error ? e.message : FAILED);
     }
   };
 
   /** Apple Pay / Google Pay authorized: the pending deposit it pays (same key: one deposit per amount). */
   const createWalletDeposit = async (): Promise<string> => {
-    const res = await api.deposit(amount.toString(), key.current);
+    const res = await makeDeposit();
     if (res.deposit.status !== 'pending') {
       key.current = newIdempotencyKey('deposit');
       throw new Error(FAILED);
     }
     // A bank step may leave for a page that ends on /wallet/return, which resumes from here.
-    savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
-    if (resumeTo && fixedAmount !== undefined) saveResumeToken(res.deposit.id, resumeTo);
+    savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet', userId });
+    if (resumeTo && offer && userId) saveResumeToken(res.deposit.id, resumeTo, userId, offer);
     return res.deposit.id;
   };
 
@@ -378,7 +394,7 @@ function DepositBody({
               onPaid={() => {
                 setPaying(true);
                 // The redirect to /wallet/return normally follows; keep watching in case it doesn't.
-                app.watchDeposit(checkout.depositId);
+                app.watchDeposit(checkout.depositId, userId);
               }}
             />
           </Suspense>

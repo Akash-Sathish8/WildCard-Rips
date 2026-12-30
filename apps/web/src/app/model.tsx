@@ -3,7 +3,7 @@
  * apps/ios/Rip/App/AppModel.swift. The session itself is an httpOnly cookie, so "signed in"
  * is whatever GET /me says.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
@@ -28,7 +28,13 @@ export interface AppModel {
   fairness: FairnessState | null;
   /** Bumped after anything that changes holdings, so lists refetch. */
   holdingsVersion: number;
-  refresh(): Promise<void>;
+  /** Ask who is signed in and what they have. `refused`: what to say if it's someone else now. */
+  refresh(refused?: string): Promise<void>;
+  /** Goes up when another account takes this page over (signed in in another tab): every screen starts again. */
+  takeovers: number;
+  /** Said once, after that. */
+  takeoverNotice: string | null;
+  dismissTakeover(): void;
   retryLaunch(): Promise<void>;
   didSignIn(user: User): Promise<void>;
   updateUser(user: User): void;
@@ -46,11 +52,12 @@ export interface AppModel {
   applyFairness(f: FairnessState): void;
   /**
    * A deposit paid (or maybe paid) and not credited yet: kept on this device and watched until it's
-   * credited or failed, across reloads. Add funds says it's processing meanwhile.
+   * credited or failed, across reloads. Add funds says it's processing meanwhile. `payer`: who paid, as
+   * it was at the tap. Someone else signed in since sees nothing of it; it waits for the payer.
    */
-  watchDeposit(id: string): void;
+  watchDeposit(id: string, payer: string | undefined): void;
   /** That deposit was seen credited or failed elsewhere (the sheet's own wait, /wallet/return). */
-  depositSettled(id: string): void;
+  depositSettled(id: string, payer: string | undefined): void;
   /** The deposit in flight, if any (cleared after IN_FLIGHT_MS even if nothing was heard). */
   depositInFlight: string | null;
 }
@@ -65,6 +72,8 @@ export function useApp(): AppModel {
 
 /** The catalog's queries: the same for every viewer, so they're asked again on a change, never dropped. */
 const CATALOG_QUERIES = ['packs', 'pack', 'categories'];
+
+const TAKEN_OVER = 'Another account is signed in now. Sign back in to carry on.';
 
 const phaseFor = (user: User | null): Phase => (!user ? 'signedOut' : user.onboardedAt ? 'signedIn' : 'onboarding');
 
@@ -88,10 +97,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // whoever is here now. Not at launch, and not on the repeated 401s of a visitor's refresh.
   const viewer = user?.id ?? null;
   const lastViewer = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
+  // Whose screens these are: kept through a session that ends, until they sign out themselves.
+  const owner = useRef<string | null>(null);
+  const refused = useRef<string | null>(null);
+  const [takeovers, setTakeovers] = useState(0);
+  const [takeoverNotice, setTakeoverNotice] = useState<string | null>(null);
+  // Before paint, so a tap never lands on one account's screen as another.
+  useLayoutEffect(() => {
     if (phase === 'launching') return;
     const before = lastViewer.current;
     lastViewer.current = viewer;
+    if (viewer !== null) {
+      // Nothing one player opened, typed or paid for carries on as someone else.
+      if (owner.current !== null && owner.current !== viewer) {
+        setTakeovers((n) => n + 1);
+        if (before || refused.current) setTakeoverNotice(refused.current ?? TAKEN_OVER);
+        refused.current = null;
+      }
+      owner.current = viewer;
+    }
     if (before === undefined || before === viewer) return;
     // Anything personal (collection, wallet, pulls) belonged to whoever was here before.
     // Not the want list just asked for by whoever is here now: its key says whose it is.
@@ -134,14 +158,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [qc],
   );
 
-  const refresh = useCallback(async () => {
+  /**
+   * GET /me, in the order asked: an answer that comes after a later one's is old news (it may be about
+   * whoever was here before), and is dropped. One that fails says nothing, so an earlier answer still counts.
+   */
+  const asked = useRef(0);
+  const heard = useRef(0);
+  const askMe = useCallback(async () => {
+    const n = ++asked.current;
+    const news = () => {
+      if (n < heard.current) return false;
+      heard.current = n;
+      return true;
+    };
     try {
-      applyMe(await api.me());
+      const me = await api.me();
+      return { me: news() ? me : null };
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) clearSession();
-      else setPhase((p) => (p === 'launching' ? 'unreachable' : p));
+      if (err instanceof ApiError && err.status === 401) return { me: null, signedOut: news() };
+      throw err;
     }
-  }, [clearSession, applyMe]);
+  }, []);
+  /** Signed in or out here: nothing asked before says who is here now. */
+  const forgetAsked = () => (heard.current = ++asked.current);
+
+  const refresh = useCallback(async (why?: string) => {
+    if (why) refused.current = why;
+    try {
+      const { me, signedOut } = await askMe();
+      if (me && me.user.id === userRef.current?.id) refused.current = null;
+      if (me) applyMe(me);
+      else if (signedOut) clearSession();
+    } catch {
+      setPhase((p) => (p === 'launching' ? 'unreachable' : p));
+      if (why) refused.current = null;
+    }
+  }, [askMe, clearSession, applyMe]);
 
   useEffect(() => {
     // A signed-in request came back 401 partway through: the session expired or was revoked.
@@ -168,7 +220,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   /** Watch a deposit in flight until it's credited or failed (resumed: ask at once, it may have landed). */
-  const watch = useCallback((id: string, since: number, resumed: boolean) => {
+  const watch = useCallback((id: string, payer: string, since: number, resumed: boolean) => {
     depositWatch.current?.abort();
     const ctl = new AbortController();
     depositWatch.current = ctl;
@@ -183,27 +235,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       delays: resumed ? [0, ...WATCH_DELAYS_MS] : WATCH_DELAYS_MS,
       onCredited: (b) => {
+        if (userRef.current?.id !== payer) return;
         setBalanceState(cents(b));
         setHoldingsVersion((v) => v + 1);
       },
     }).then((out) => {
       if (out !== 'credited' && out !== 'failed') return;
-      clearDepositInFlight(id);
+      clearDepositInFlight(id, payer);
       setInFlight((f) => (f?.id === id ? null : f));
     });
   }, []);
 
   // Signed in (again, or after a reload): carry on watching a deposit this device paid and hasn't
-  // seen credited. Signed out: stop, and say nothing about another account's deposit.
+  // seen credited. Signed out, or someone else: stop, and say nothing about another account's deposit.
   const userId = user?.id ?? null;
   useEffect(() => {
-    if (!userId) {
-      depositWatch.current?.abort();
-      setInFlight(null);
-      return;
-    }
-    const saved = readDepositInFlight(userId);
-    if (saved) watch(saved.depositId, saved.since, true);
+    const saved = userId ? readDepositInFlight(userId) : null;
+    if (saved) return watch(saved.depositId, saved.userId, saved.since, true);
+    depositWatch.current?.abort();
+    setInFlight(null);
   }, [userId, watch]);
 
   // Nothing heard for IN_FLIGHT_MS: Add funds offers paying again (the server's own check has
@@ -220,6 +270,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [inFlight, userId]);
 
+  // An answer that comes after someone else signed in is about the last one's money, not theirs.
+  const setBalance = useCallback((b: Cents) => {
+    if ((userRef.current?.id ?? null) === userId) setBalanceState(b);
+  }, [userId]);
+
   const model = useMemo<AppModel>(
     () => ({
       phase,
@@ -228,6 +283,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       fairness,
       holdingsVersion,
       refresh,
+      takeovers,
+      takeoverNotice,
+      dismissTakeover: () => setTakeoverNotice(null),
       async retryLaunch() {
         setPhase('launching');
         await refresh();
@@ -236,17 +294,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Ask /me before closing the sheet: it proves the browser kept the session cookie. When
         // one doesn't (cookies blocked, an in-app browser, a Safari change like 2026-12-13), the
         // player is told on the sheet, not bounced back to Sign in a moment later, and ops hear.
+        forgetAsked();
+        let now: Awaited<ReturnType<typeof askMe>>;
         try {
-          applyMe(await api.me());
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 401) {
-            clearSession();
-            reportSignInNotKept();
-            throw new ApiError(401, 'SESSION_NOT_KEPT', SESSION_NOT_KEPT_MESSAGE);
-          }
+          now = await askMe();
+          if (now.me) applyMe(now.me);
+        } catch {
           // Couldn't check (offline, busy): in on the user the sign-in returned; the next refresh catches up.
           setUser(u);
           setPhase(phaseFor(u));
+          return;
+        }
+        if (now.signedOut) {
+          clearSession();
+          reportSignInNotKept();
+          throw new ApiError(401, 'SESSION_NOT_KEPT', SESSION_NOT_KEPT_MESSAGE);
         }
       },
       updateUser: setUser,
@@ -256,31 +318,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       async signOut(opts) {
         const ok = await confirmSignOut(() => api.logout(), (ms) => new Promise((r) => setTimeout(r, ms)));
-        if (ok || opts?.anyway) clearSession();
+        // Signed out on purpose: whoever is next starts from where the page is.
+        if (ok && !opts?.anyway) owner.current = null;
+        if (ok || opts?.anyway) {
+          forgetAsked();
+          clearSession();
+        }
         return ok;
       },
       async deleteAccount(expected) {
         await api.deleteAccount(expected);
         forgetCreator();
+        owner.current = null;
+        forgetAsked();
         clearSession();
       },
-      setBalance: setBalanceState,
+      setBalance,
       applyBalance(b) {
-        setBalanceState(b);
+        setBalance(b);
         setHoldingsVersion((v) => v + 1);
       },
       holdingsChanged: () => setHoldingsVersion((v) => v + 1),
       applyFairness: setFairness,
       /** A payment went through (or may have) but wasn't credited yet: keep checking, past the server's own 10-minute check. */
-      watchDeposit(id) {
-        const current = inFlightRef.current;
-        const since = current?.id === id ? current.since : Date.now();
-        const u = userRef.current;
-        if (u) saveDepositInFlight({ depositId: id, userId: u.id, since });
-        watch(id, since, false);
+      watchDeposit(id, payer) {
+        if (!payer) return;
+        const before = readDepositInFlight(payer) ?? { depositId: inFlightRef.current?.id, since: inFlightRef.current?.since };
+        const since = (before.depositId === id && before.since) || Date.now();
+        saveDepositInFlight({ depositId: id, userId: payer, since });
+        if (userRef.current?.id === payer) watch(id, payer, since, false);
       },
-      depositSettled(id) {
-        clearDepositInFlight(id);
+      depositSettled(id, payer) {
+        if (payer) clearDepositInFlight(id, payer);
         if (inFlightRef.current?.id !== id) return;
         depositWatch.current?.abort();
         inFlightRef.current = null;
@@ -288,7 +357,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       depositInFlight: inFlight?.id ?? null,
     }),
-    [phase, user, balance, fairness, holdingsVersion, refresh, clearSession, applyMe, inFlight?.id, watch],
+    [phase, user, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

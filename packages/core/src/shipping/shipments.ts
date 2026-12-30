@@ -17,6 +17,7 @@ import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
 import { postShippingFee, postShippingFeeRefunded } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
+import { itemCard } from '../views/views';
 
 export const SHIPPING_FEE_CENTS: Cents = 999n;
 
@@ -256,13 +257,13 @@ export async function listShipments(
     olderThan = sql`(${s.createdAt}, ${s.id}) < (SELECT c.created_at, c.id FROM shipments c WHERE c.id = ${cursor})`;
   }
   const rows = await ctx.db
-    .select({ shipment: schema.shipments, title: schema.items.title, photos: schema.items.photos })
+    .select({ shipment: schema.shipments, item: schema.items })
     .from(schema.shipments)
     .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
     .where(and(eq(s.userId, userId), olderThan))
     .orderBy(desc(s.createdAt), desc(s.id))
     .limit(limit + 1);
-  const shipments = rows.slice(0, limit).map((r) => ({ ...r.shipment, item: { title: r.title, imageUrl: r.photos[0] ?? null } }));
+  const shipments = rows.slice(0, limit).map((r) => ({ ...r.shipment, item: { title: itemCard(ctx, r.item).display.fullLabel, imageUrl: r.item.photos[0] ?? null } }));
   return { shipments, nextCursor: rows.length > limit ? shipments.at(-1)!.id : null };
 }
 

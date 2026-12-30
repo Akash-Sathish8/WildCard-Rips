@@ -18,7 +18,7 @@ import { ShipSheet } from '../shipping/ShipSheet';
 import { useStableCallback } from './chrome';
 import { ItemStage } from '../../art/ItemStage';
 import { stillOf } from '../../art/items3d';
-import { keepUnits } from '../../lib/itemLabel';
+import { fullItemLabel, keepUnits } from '../../lib/itemLabel';
 import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import { useCategoryNoun } from '../../lib/categories';
@@ -147,7 +147,7 @@ export function CollectionItemSheet({
 
   return (
     <>
-      <Sheet open={open} onClose={close} onExited={onExited} label={pull.item.title} detent="large">
+      <Sheet open={open} onClose={close} onExited={onExited} label={fullItemLabel(pull.item)} detent="large">
         <div className="item-sheet cx-full-sheet">
           <SheetBar className="cx-bar" title={`Your ${noun.one}`} trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
           <div className="item-sheet-body">

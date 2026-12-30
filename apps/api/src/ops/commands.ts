@@ -126,6 +126,7 @@ import {
   releaseHold,
   reverseDeposit,
   reversePaidWithdrawal,
+  itemCard,
   markShipmentDelivered,
   markShipmentShipped,
   markWithdrawalPaid,
@@ -562,7 +563,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'ship:mark'(args) {
       need(args, 3, 'ship:mark <id> <carrier> <tracking>');
       const [before] = await db
-        .select({ status: schema.shipments.status, carrier: schema.shipments.carrier, trackingNumber: schema.shipments.trackingNumber, title: schema.items.title, email: schema.users.email, deletedAt: schema.users.deletedAt })
+        .select({ status: schema.shipments.status, carrier: schema.shipments.carrier, trackingNumber: schema.shipments.trackingNumber, item: schema.items, email: schema.users.email, deletedAt: schema.users.deletedAt })
         .from(schema.shipments)
         .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
         .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
@@ -573,7 +574,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!before || before.deletedAt || (before.status === 'shipped' && before.carrier === s.carrier && before.trackingNumber === s.trackingNumber)) return;
       if (!email?.sendNotice) return io.out('No email sender here: the player was not told.');
       try {
-        await email.sendNotice(before.email, { kind: 'shipped', title: before.title, carrier: s.carrier!, trackingNumber: s.trackingNumber! });
+        await email.sendNotice(before.email, { kind: 'shipped', title: itemCard(ctx, before.item).display.fullLabel, carrier: s.carrier!, trackingNumber: s.trackingNumber! });
         io.out('The player was emailed the tracking.');
       } catch (err) {
         // The parcel has left either way: say so, so a person tells the player.

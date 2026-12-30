@@ -88,6 +88,11 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
 
     presentItem(a) {
       const detail = [a.type, a.spec].filter(Boolean).join(' · ') || null;
+      // Some Apple references identify a product family, not an orderable part.
+      const family = a.retailer === 'apple' && !a.retailerSku.endsWith('/A');
+      const missingCount = a.type === 'Golf balls' && !a.spec && !/\d+[- ]pack/i.test(a.product);
+      const sku = `SKU ${a.retailerSku}`;
+      const variant = family ? 'Configuration unspecified' : category.id === 'tech' ? sku : null;
       return {
         subtitle: detail ?? category.displayName,
         badges: [],
@@ -96,12 +101,13 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
           { label: 'Product', value: a.product },
           { label: 'Type', value: a.type },
           ...(a.spec ? [{ label: 'Ships as', value: a.spec }] : []),
+          ...(family ? [] : [{ label: 'SKU', value: a.retailerSku }]),
           { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,
           name: a.product,
-          detail,
+          detail: missingCount ? `Count unspecified · ${sku}` : variant ? `${detail} · ${variant}` : detail,
           highlight: null,
           scale: category.scale,
           heightCm: null,

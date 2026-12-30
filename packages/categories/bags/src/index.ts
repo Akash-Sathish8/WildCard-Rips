@@ -153,6 +153,7 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoo
           { label: 'Style', value: STYLE_LABEL[a.style] },
           ...(size ? [{ label: 'Size', value: size }] : []),
           ...(a.color ? [{ label: 'Colour', value: titleCase(a.color) }] : []),
+          { label: 'SKU', value: a.retailerSku },
           { label: 'Condition', value: 'New' },
         ],
         display: {

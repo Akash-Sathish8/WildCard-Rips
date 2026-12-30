@@ -269,7 +269,7 @@ describe('Shipping', () => {
     expect(list).toHaveLength(1);
     // Each parcel says which bottle is in it.
     const shippedItem = (await closed.inject({ method: 'GET', url: `/pulls/${pullId}`, headers: auth(token) })).json().item;
-    expect(list[0].item).toEqual({ title: shippedItem.title, imageUrl: shippedItem.imageUrl });
+    expect(list[0].item).toEqual({ title: shippedItem.display.fullLabel, imageUrl: shippedItem.imageUrl });
     expect(res.json().shipment.item).toEqual(list[0].item);
 
     // The fee's activity row names the bottle and links to it (12 Dec 2026 user test, new-player-13).
@@ -300,6 +300,7 @@ describe('Shipping', () => {
     await deposit(closed, token, 5000);
     const pullId = await buy(closed, token, cheapPack);
     const { id, item } = (await ship(closed, token, pullId)).json().shipment;
+    const storedTitle = (await closed.inject({ method: 'GET', url: `/pulls/${pullId}`, headers: auth(token) })).json().item.title;
 
     const told: { code: string; severity: string; text?: string; data?: unknown }[] = [];
     let emailDown = false;
@@ -316,7 +317,7 @@ describe('Shipping', () => {
     emailDown = false;
     expect(await watch(25.1)).toBe(1);
     expect(told).toEqual([expect.objectContaining({ code: 'SHIPMENTS_WAITING', severity: 'warning', data: { shipmentIds: [id] } })]);
-    expect(told[0]!.text).toContain(`${item.title} (1 day)\n  ${id}`);
+    expect(told[0]!.text).toContain(`${storedTitle} (1 day)\n  ${id}`);
     await watch(26);
     expect(told).toHaveLength(1);
     await watch(50);

@@ -73,3 +73,21 @@ test('a tier under 1 in a million stays on the odds board and fits a phone', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await testInfo.attach('odds-board-390', { body: await board.screenshot(), contentType: 'image/png' });
 });
+
+test('a saved model keeps its original key and an unavailable variant stays out of the pool', async ({ page }) => {
+  const saved = ['Headset', 'Headset · 512GB'].map((spec) => JSON.stringify(['tech', 'Apple Vision Pro', spec, []]));
+  await page.addInitScript((keys) => localStorage.setItem('wildcard.savedProducts.v1', JSON.stringify(keys)), saved);
+  await page.goto('/packs/tech-ace');
+  const pool = page.getByRole('region', { name: 'Every item' });
+  await pool.getByRole('searchbox').fill('MDYP4LL/A');
+  await expect(pool.locator('.pk-row-title')).toHaveText('Apple iPad Pro 13-inch 1TB Silver');
+  await pool.getByRole('searchbox').clear();
+  await pool.getByRole('button', { name: 'Want list (1)' }).click();
+  await expect(pool.locator('.pk-row-title')).toHaveText('Apple Vision Pro');
+  await pool.getByRole('searchbox').fill('512GB');
+  await expect(pool.getByRole('status')).toContainText('No matching products');
+  await expect(pool.locator('.pk-row')).toHaveCount(0);
+  await pool.getByRole('searchbox').fill('apple vision pro');
+  await expect(pool.locator('.pk-row-sub')).toContainText('Configuration unspecified');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wildcard.savedProducts.v1')!))).toEqual(saved);
+});

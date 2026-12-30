@@ -231,10 +231,7 @@
   font-weight: 600;
 }
 .shipment-title {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 /* BottleThumb's dark plate, the same in both themes (like a product photo). */
 .shipment-thumb {

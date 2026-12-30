@@ -15,6 +15,8 @@ import {
   DEFAULT_BUYBACK_POLICY,
   ensureSystemAccounts,
   intakeItem,
+  itemCard,
+  productKeyOf,
   solveWeights,
   type CategoryCatalog,
   type CategoryPlugin,
@@ -22,7 +24,7 @@ import {
 } from '@rip/core';
 import { buildApp } from '../src/app';
 import { STORES, buyFrom } from '../src/buy-from';
-import { loadCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
+import { loadCatalogs, lookupCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -114,6 +116,28 @@ afterAll(async () => {
 });
 
 describe('plug-and-play categories', () => {
+  it('keeps catalog variants distinct on receipts and their stored keys unchanged', async () => {
+    const labels = new Map<string, string>();
+    for (const { categoryId, pools } of await lookupCatalogs(registry)) {
+      for (const p of Object.values(pools).flat()) {
+        const attributes = p.unitAttributes(0) as Record<string, unknown>;
+        const card = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes, photos: [], photoCredit: null, fmvCents: p.valueCents });
+        const { brand, label, fullLabel } = card.display;
+        if (brand) expect(label.toLowerCase().startsWith(`${brand} ${brand} `.toLowerCase()), p.key).toBe(false);
+        expect(labels.get(fullLabel) ?? p.key, fullLabel).toBe(p.key);
+        labels.set(fullLabel, p.key);
+        for (const value of [attributes.shade, attributes.size, attributes.spec, attributes.vialSize, attributes.sizeMl && `${attributes.sizeMl} ml`]) {
+          if (value) expect(fullLabel.toLowerCase(), p.key).toContain(String(value).toLowerCase());
+        }
+        if (categoryId === 'tech' && !fullLabel.includes('Configuration unspecified')) expect(fullLabel).toContain(attributes.retailerSku);
+        if (attributes.retailerSku === 'vision-pro') {
+          expect(label).toBe('Apple Vision Pro');
+          expect(productKeyOf(card)).toBe('["tech","Apple Vision Pro","Headset",[]]');
+        }
+      }
+    }
+  });
+
   it('serves every category manifest, with defaults for what a category leaves out', async () => {
     const res = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
     expect(res.statusCode).toBe(200);
@@ -150,6 +174,7 @@ describe('plug-and-play categories', () => {
       brand: 'Test Co',
       name: 'Model 3',
       label: 'Test Co Model 3',
+      fullLabel: 'Test Co Model 3 · 40 mm',
       detail: '40 mm',
       highlight: null,
       scale: 0.85,

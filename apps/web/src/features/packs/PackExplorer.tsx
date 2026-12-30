@@ -3,7 +3,7 @@ import { useLocation } from 'react-router';
 import type { OddsRow, PackDetail } from '../../api/types';
 import { loadImage } from '../../art/images';
 import { Hairline, SecondaryButton, SectionHeader } from '../../design/components';
-import { itemLabel, keepUnits } from '../../lib/itemLabel';
+import { fullItemLabel, itemLabel, keepUnits } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact, percentFromPpm } from '../../lib/money';
 import { holdBackPrefetch } from '../../lib/network';
 import { rarityColor } from '../../lib/rarity';
@@ -61,7 +61,7 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
     const value = cents(row.item.fmvCents);
     if (filter === 'Near price' && (value < low || value > high)) return false;
     if (filter === 'Want list' && !wants.has(productKey(row))) return false;
-    return [row.item.title, row.item.subtitle, ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(search.trim().toLowerCase());
+    return [fullItemLabel(row.item), row.item.title, row.item.subtitle, ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(search.trim().toLowerCase());
   });
   const wanted = new Set(groups.map(({ row }) => productKey(row)).filter(wants.has)).size;
   const rows = showAll ? matching : matching.slice(0, POOL_PREVIEW);

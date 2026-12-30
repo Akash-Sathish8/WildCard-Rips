@@ -45,18 +45,24 @@ export function defaultShelf(manifest: CategoryManifest): string {
 /** Full display fields for an item card, from what the plugin gave plus defaults. */
 export function itemDisplay(
   title: string,
-  presentation: Pick<ItemPresentation, 'subtitle' | 'display'>,
+  presentation: Pick<ItemPresentation, 'subtitle' | 'display' | 'badges'>,
   art: ItemArtKind,
 ): ItemDisplay {
   const d = presentation.display ?? {};
   const scale = typeof d.scale === 'number' && Number.isFinite(d.scale) ? Math.min(MAX_ITEM_SCALE, Math.max(0.1, d.scale)) : 0.85;
   const name = d.name ?? title;
+  // Keep a brand already in the model ("Apple Watch", "1 oz Royal Mint …") on the name line.
+  const embedded = !d.label && d.brand && ` ${name.toLowerCase()} `.includes(` ${d.brand.toLowerCase()} `);
+  const brand = embedded ? null : d.brand ?? null;
+  const label = d.label ?? (brand ? `${brand} ${name}` : name);
+  // null means "no detail line"; only a missing detail falls back to the subtitle.
+  const detail = d.detail !== undefined ? d.detail : presentation.subtitle || null;
   return {
-    brand: d.brand ?? null,
+    brand,
     name,
-    label: d.label ?? (d.brand ? `${d.brand} ${name}` : name),
-    // null means "no detail line"; only a missing detail falls back to the subtitle.
-    detail: d.detail !== undefined ? d.detail : presentation.subtitle || null,
+    label,
+    fullLabel: [label, detail, ...presentation.badges].filter(Boolean).join(' · '),
+    detail,
     highlight: d.highlight ?? null,
     scale,
     heightCm: d.heightCm ?? null,

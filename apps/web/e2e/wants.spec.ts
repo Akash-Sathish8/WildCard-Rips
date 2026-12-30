@@ -70,7 +70,7 @@ test('what this browser saved joins the account at sign-in, and is gone from her
 
 test('the shelf says how much of the list a pack holds, and marks a top pull on it', async ({ page, context }) => {
   const user = createUser({ tag: 'wants-shelf' });
-  const { packs } = await apiCall<{ packs: { id: string; slug: string; name: string; topItems: { categoryId: string; title: string; subtitle: string; badges: string[]; oneIn: number }[] }[] }>(user, 'GET', '/packs');
+  const { packs } = await apiCall<{ packs: { id: string; slug: string; name: string; topItems: { categoryId: string; title: string; subtitle: string; badges: string[]; display: { fullLabel: string }; oneIn: number }[] }[] }>(user, 'GET', '/packs');
   const pack = packs.find((p) => p.slug === 'daily-wear')!;
   const top = pack.topItems[0]!;
   await apiCall(user, 'PUT', '/me/wants', { add: [JSON.stringify([top.categoryId, top.title, top.subtitle, top.badges])] });
@@ -81,7 +81,7 @@ test('the shelf says how much of the list a pack holds, and marks a top pull on 
   await page.getByRole('button', { name: /^Back/ }).first().click();
   const pulls = page.locator('.pk-top').last();
   await expect(pulls).toContainText('1 on your want list');
-  await expect(pulls.getByRole('listitem').first()).toHaveAccessibleName(`${top.title}, ${await price(pulls.getByRole('listitem').first())}, 1 in ${top.oneIn.toLocaleString('en-US')}, on your want list`);
+  await expect(pulls.getByRole('listitem').first()).toHaveAccessibleName(`${top.display.fullLabel}, ${await price(pulls.getByRole('listitem').first())}, 1 in ${top.oneIn.toLocaleString('en-US')}, on your want list`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

@@ -4,7 +4,8 @@
  * 8 digits, moving the shipping address needs a recent sign-in, and rate limits count IPv6 by /64.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exportJWK, generateKeyPair, jwtVerify, SignJWT } from 'jose';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -14,6 +15,7 @@ import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2'
 import { buildApp } from '../src/app';
 import { devCodes } from '../src/env';
 import { headerGeoProvider, fakePayments, rateLimitIp, type AccountNotice } from '../src/providers';
+import { publishedKeys } from '../src/identity';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';
 import { testIdentity } from './identity-keys';
@@ -484,6 +486,9 @@ describe("A stranger can't use up an email's codes", () => {
   });
 
   it("a code that couldn't be sent says so and gives its slot back, whatever a stranger has spent", async () => {
+    // Clear of the 15 minutes an earlier test's failure keeps ops from being told again.
+    clock.now = new Date(START.getTime() + 60 * 60_000);
+    alerts.length = 0;
     const email = await passwordAccount();
     for (let i = 0; i < 4; i++) await start(email, `a stranger's guess ${i}`);
     codesFail = true;
@@ -491,6 +496,7 @@ describe("A stranger can't use up an email's codes", () => {
       // The fifth for this email, of either kind, still waits for the email and reports it.
       const res = await start(email);
       expect([res.statusCode, res.json().error.code]).toEqual([503, 'EMAIL_UNAVAILABLE']);
+      expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical EMAIL_UNAVAILABLE']);
       expect(await codeRows(email, 'login')).toHaveLength(4);
     } finally {
       codesFail = false;
@@ -771,6 +777,106 @@ describe('A password reset ends every earlier sign-in', () => {
     expect((await me(session)).statusCode).toBe(200);
     const res = await verify(email, loginCode);
     expect(res.statusCode, res.body).toBe(200);
+  });
+});
+
+describe("Apple's or Google's signing keys can't be read", () => {
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload, headers: { ...REGION, 'x-test-ip': ip() } });
+  const told = (name: string) => alerts.filter((a) => a.code === 'SIGNIN_UNAVAILABLE' && a.data?.provider === name);
+  beforeAll(() => {
+    signup.inviteOnly = false;
+  });
+  afterEach(() => ids.answerKeysWith(null));
+  afterAll(() => {
+    signup.inviteOnly = true;
+  });
+
+  for (const [provider, name] of [['apple', 'Apple'], ['google', 'Google']] as const) {
+    it(`${provider}: the player hears it isn't them, ops hear once per 15 minutes, and the same token works after`, async () => {
+      alerts.length = 0;
+      const body = await ids[provider]({ sub: `${provider}-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: true });
+      const key = ids.keySet.keys[0]!;
+      const failures = [
+        () => Promise.reject(new TypeError('fetch failed')),
+        () => Promise.resolve(new Response('down', { status: 503 })),
+        () => Promise.resolve(new Response('<html>')),
+        () => Promise.resolve(Response.json({ nothing: true })),
+        () => Promise.resolve(Response.json(null)),
+        // Read fine, and nothing in it can check a signature.
+        ...[[], [{}], [null], [{ ...key, n: '' }], [{ ...key, e: '' }], [{ ...key, use: 'enc' }], [{ ...key, key_ops: [] }], [{ ...key, kid: undefined }], [key, key]].map(
+          (keys) => () => Promise.resolve(Response.json({ keys })),
+        ),
+      ];
+      for (const fail of failures) {
+        ids.answerKeysWith(fail);
+        const res = await post(`/auth/${provider}`, body);
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error).toMatchObject({ code: 'SIGNIN_UNAVAILABLE', message: `${name} sign-in isn't answering. Try again in a minute, or use your email.` });
+      }
+      expect(told(name)).toHaveLength(1);
+      expect(told(name)[0]!.message).toContain('no answer');
+      clock.now = new Date(START.getTime() + 15 * 60_000);
+      // What the parser says about this one quotes it.
+      ids.answerKeysWith(() => Promise.resolve(new Response('someone@example.com')));
+      await post(`/auth/${provider}`, body);
+      expect(told(name)).toHaveLength(2);
+      expect(told(name)[1]!.message).toContain('an answer that could not be read');
+      expect(JSON.stringify(alerts)).not.toContain('someone@');
+
+      // None of those was kept: the first good answer counts at once, and that one is kept.
+      ids.answerKeysWith(() => Promise.resolve(Response.json(ids.keySet)));
+      const before = ids.timesAsked();
+      expect((await post(`/auth/${provider}`, body)).statusCode).toBe(200);
+      expect((await post(`/auth/${provider}`, body)).statusCode).toBe(401);
+      expect(ids.timesAsked() - before).toBe(1);
+    });
+  }
+
+  it('a set with one broken key never replaces the good keys we have; a key for something else is passed over', async () => {
+    const pair = async (kid: string) => {
+      const { publicKey, privateKey } = await generateKeyPair('RS256');
+      const token = await new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid }).sign(privateKey);
+      return { token, jwk: { ...(await exportJWK(publicKey)), kid, use: 'sig', alg: 'RS256' } };
+    };
+    const [a, b, stranger] = await Promise.all([pair('a'), pair('b'), pair('c')]);
+    let answer: object[] = [a.jwk, b.jwk];
+    let asked = 0;
+    const keys = publishedKeys('Apple', 'https://keys.test/', () => {
+      asked++;
+      return Promise.resolve(Response.json({ keys: answer }));
+    });
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    try {
+      await jwtVerify(a.token, keys);
+      // Past the wait between two reads, a key id we don't know asks again.
+      for (const [i, broken] of [{ ...a.jwk, n: '' }, { ...a.jwk, kid: undefined }, { ...a.jwk, kty: undefined }, null].entries()) {
+        vi.setSystemTime(start + (i + 1) * 31_000);
+        answer = [broken!, b.jwk];
+        await expect(jwtVerify(stranger.token, keys)).rejects.toMatchObject({ code: 'SIGNIN_UNAVAILABLE', message: 'a broken signing key' });
+        await jwtVerify(a.token, keys);
+        await jwtVerify(b.token, keys);
+      }
+      expect(asked).toBe(5);
+
+      vi.setSystemTime(start + 5 * 31_000);
+      answer = [{ kty: 'EC', kid: 'e' }, { ...a.jwk, kid: 'enc', use: 'enc' }, a.jwk, stranger.jwk];
+      await jwtVerify(stranger.token, keys);
+      await jwtVerify(a.token, keys);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a token signed with a key they never had is still just refused, and tells nobody', async () => {
+    alerts.length = 0;
+    const strangers = await testIdentity();
+    const body = await strangers.google({ sub: 'g-1', email: 'g@gmail.com', email_verified: true });
+    ids.answerKeysWith(() => Promise.resolve(Response.json({ keys: [{ ...ids.keySet.keys[0]!, kid: 'another-key' }] })));
+    expect((await post('/auth/google', body)).statusCode).toBe(401);
+    ids.answerKeysWith(null);
+    expect((await post('/auth/google', body)).statusCode).toBe(401);
+    expect(alerts).toEqual([]);
   });
 });
 

@@ -469,9 +469,10 @@ const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
  * player withdrawing (KYC_), and a shipment canceled by an account deletion (the team must not buy or
  * send it; like SHIPMENT_REQUESTED, which is never held back either). Whop's are already one per kind per six hours (`whopErrorAlerts`),
  * browsers' a few an hour (`client-problems.ts`), and ID checks' one per check (kyc.ts). A missed
- * store check gets one email a day.
+ * store check gets one email a day. Apple or Google sign-in failing is already one per kind per 15
+ * minutes or 6 hours (app.ts `signinProblem`).
  */
-const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_|SOLD_OUT_WIN$|store_check_stale$|SHIPMENT_CANCELLED_BY_DELETION$)/;
+const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_|SOLD_OUT_WIN$|store_check_stale$|SHIPMENT_CANCELLED_BY_DELETION$|SIGNIN_UNAVAILABLE$|APPLE_CODE_NOT_EXCHANGED$|APPLE_TOKEN_NOT_SAVED$)/;
 
 /** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
 const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);

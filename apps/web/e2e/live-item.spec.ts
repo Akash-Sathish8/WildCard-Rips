@@ -25,10 +25,11 @@ const three = <T>(page: Page, fn: (s: Hook) => T) => page.evaluate(`(${fn})(wind
 const atRest = (page: Page) => expect.poll(() => three(page, (s) => s.state().idle), { timeout: 30_000 }).toBe(true);
 
 test.beforeEach(async ({ page }) => {
-  test.skip(!existsSync(new URL('../three-stills/_index.json', import.meta.url)), 'no stills here: pnpm --filter @rip/web three:stills');
   const photos: string[] = [];
   page.on('request', (r) => /img\.(example|ripwildcard)|dev-img/.test(r.url()) && photos.push(r.url()));
   (page as unknown as { photos: string[] }).photos = photos;
+  // Last: the check after each test reads the list even when the test is skipped.
+  test.skip(!existsSync(new URL('../three-stills/_index.json', import.meta.url)), 'no stills here: pnpm --filter @rip/web three:stills');
 });
 test.afterEach(async ({ page }) => {
   expect((page as unknown as { photos: string[] }).photos, 'no product photo').toEqual([]);

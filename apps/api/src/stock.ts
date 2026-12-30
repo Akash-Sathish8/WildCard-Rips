@@ -14,6 +14,7 @@ import {
   repriceAndRebalance,
   createPack,
   formatUsd,
+  getItem,
   intakeItem,
   removeProductsFromPools,
   setPriceOverrides,
@@ -140,6 +141,24 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       const units: Array<{ id: string; fmv: bigint }> = [];
       for (const c of pool) {
         for (let u = 0; u < c.units; u++) {
+          const storageLocation = `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`;
+          // A previous draft attempt can have booked inventory before creating its pack.
+          // Reuse only its authenticated, available, unpooled template in the same slot.
+          if (draftOnly) {
+            const i = schema.items;
+            const prior = await ctx.db.select().from(i).where(and(eq(i.storageLocation, storageLocation), eq(i.status, 'available')));
+            if (prior.length) {
+              const row = prior[0]!;
+              const [entry] = await ctx.db.select({ id: schema.poolEntries.id }).from(schema.poolEntries).where(eq(schema.poolEntries.itemId, row.id)).limit(1);
+              if (prior.length !== 1 || entry || row.ownerUserId || !row.authenticatedAt || row.categoryId !== catalog.categoryId ||
+                  row.productKey !== c.key || row.title !== c.title || row.costBasisCents !== (costs.get(c.key) ?? c.costCents) ||
+                  row.photos[0] !== photos.get(c.key)?.url || row.fmvOverrideCents !== c.valueCents || row.fmvCents !== c.valueCents) {
+                throw Error('Unexpected Joker inventory at ' + storageLocation);
+              }
+              units.push({ id: row.id, fmv: row.fmvCents });
+              continue;
+            }
+          }
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
             categoryId: catalog.categoryId,
             title: c.title,
@@ -148,7 +167,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
             photos: photos.has(c.key) ? [photos.get(c.key)!.url] : [],
             photoCredit: photos.get(c.key)?.credit ?? null,
             productKey: c.key,
-            storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`,
+            storageLocation,
           });
           if (!authenticated) throw new Error(`stock item failed auth: ${c.title}: ${reasons.join('; ')}`);
           // The normal feed rounds prices up to dollars and omits standalone vials.
@@ -156,7 +175,9 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
           if (spec.tier === 'joker') {
             await setPriceOverrides(ctx, actor, [item.id], c.valueCents, 'Joker published unit value in exact cents');
           }
-          units.push({ id: item.id, fmv: item.fmvCents! });
+          // Intake can quote the rounded feed price. Check the persisted value after the override.
+          const priced = spec.tier === 'joker' ? await getItem(ctx.db, item.id) : item;
+          units.push({ id: priced.id, fmv: priced.fmvCents! });
         }
       }
       if (spec.tier === 'joker' && units.some((unit, index) => unit.fmv !== pool[index]?.valueCents)) {

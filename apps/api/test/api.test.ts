@@ -552,6 +552,25 @@ describe('Public collections', () => {
   });
 });
 
+describe('A username ops took away', () => {
+  it('can’t be taken back by the same player, until ops give it back', async () => {
+    const token = await signIn();
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const name = `taken_${randomUUID().slice(0, 8)}`;
+    const choose = async (username: string) => (await app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username } })).statusCode;
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    expect(await choose(name)).toBe(200);
+    await ops['user:clear-username']!([name]);
+    expect(await choose(name.toUpperCase())).toBe(422);
+    const next = `next_${name.slice(6)}`;
+    expect(await choose(next)).toBe(200);
+    // An appeal that was right: ops put it back, and saving it again is fine.
+    await ops['user:rename']!([next, name]);
+    expect(await choose(name)).toBe(200);
+  });
+});
+
 describe('API errors and guards', () => {
   it('uses the error envelope and status codes from the contract', async () => {
     const token = await signIn();

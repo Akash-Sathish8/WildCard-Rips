@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { DomainError, getVault, isDemoAccount, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
 import type { UserRow } from './auth';
@@ -53,6 +53,27 @@ export async function setUsername(ctx: CoreContext, user: UserRow, raw: string):
     if (isUniqueViolation(err)) throw new DomainError('USERNAME_TAKEN', 'That username is taken.', { field: 'username' });
     throw err;
   }
+}
+
+/** A player's own choice of name. One ops took from them (user:rename, user:clear-username) isn't theirs to take again; ops can give it back. */
+export async function chooseUsername(ctx: CoreContext, user: UserRow, raw: string): Promise<UserRow> {
+  const username = normalizeUsername(raw);
+  if (user.username !== username) {
+    const [removed] = await ctx.db
+      .select({ id: schema.auditLog.id })
+      .from(schema.auditLog)
+      .where(
+        and(
+          eq(schema.auditLog.entityType, 'user'),
+          eq(schema.auditLog.entityId, user.id),
+          inArray(schema.auditLog.action, ['ops.username_renamed', 'ops.username_cleared']),
+          sql`${schema.auditLog.before}->>'username' = ${username}`,
+        ),
+      )
+      .limit(1);
+    if (removed) throw new DomainError('USERNAME_NOT_ALLOWED', 'That username isn’t available.', { field: 'username' });
+  }
+  return setUsername(ctx, user, username);
 }
 
 export async function setCollectionVisibility(ctx: CoreContext, user: UserRow, isPublic: boolean): Promise<UserRow> {

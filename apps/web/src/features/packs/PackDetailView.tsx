@@ -16,7 +16,7 @@ import { api } from '../../api/client';
 import type { FairnessState, PackDetail, PackSummary } from '../../api/types';
 import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
-import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts';
+import { purchaseAttempt, settleAttempt, unansweredPurchase } from '../../lib/attempts';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
@@ -462,14 +462,15 @@ function WaitingPull() {
   // Asked again when what they own changes: a rip left while it was still buying lands after this is up.
   const { holdingsVersion, user } = useApp();
   const latest = useQuery({ queryKey: ['pulls', 'latest', holdingsVersion], queryFn: () => api.pulls(1), staleTime: 0, placeholderData: (was) => was });
-  const pull = latest.data?.pulls[0];
+  // Theirs: an answer from around a switch of accounts may be the other one's.
+  const mine = user && (latest.data?.userId ?? user.id) === user.id;
+  const pull = mine ? latest.data?.pulls[0] : undefined;
   // They can see it now: Rip pack is a new pack again, not that one's answer (useRipModel.ts).
   useEffect(() => {
-    if (pull?.status !== 'revealed') return;
-    const what = purchaseAttempt(pull.packId);
-    const tried = readAttempt(what, user?.id);
+    if (pull?.status !== 'revealed' || !user) return;
+    const tried = unansweredPurchase(pull.packId, user.id);
     // That very try, not an older pull still undecided (a minute's grace for the phone's clock).
-    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(what);
+    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(purchaseAttempt(pull.packId, user.id));
   }, [pull, user?.id]);
   const noun = useCategoryNoun(pull?.item.categoryId);
   if (!pull || pull.status !== 'revealed' || Date.now() - new Date(pull.createdAt).getTime() > WAITING_WINDOW_MS) return null;

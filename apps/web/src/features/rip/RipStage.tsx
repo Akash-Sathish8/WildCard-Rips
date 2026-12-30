@@ -90,10 +90,13 @@ function useMedia(query: string): boolean {
 export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic', leaving = false, onAnimationEnd, onClose, onNeedFunds }: RipStageProps) {
   const requireAccount = useRequireAccountIfAny();
   const app = useApp();
+  const { refresh } = app;
   // Frozen as the stage opens: a background refetch of the pack (new price, odds or level) must
   // never change what this rip buys. A changed price or odds is refused, then Back to pack.
   const [pack] = useState(() => packProp);
   const [volatility] = useState(() => volatilityProp);
+  // Whose rip: signed in as someone else since (another tab), Try again and Rip another never buy for them.
+  const [userId] = useState(() => app.user?.id ?? null);
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const wide = useMedia(BESIDE);
   /** The pack's vault (finish ids steel, bronze, gold, obsidian): Deuce, Jack, King, Ace. */
@@ -103,7 +106,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   /** The share sheet is over the stage: the panel's keys (S sells) wait. */
   const sharing = useRef(false);
   const kind = packKindShort(pack, useCategories().data);
-  const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility, app.user?.id ?? null);
+  const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility, userId);
   /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
   // Someone on their third pack of the visit knows how it goes, whichever pack page they came from.
@@ -139,7 +142,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
 
   useEffect(() => {
     if (error) Haptics.error();
-  }, [error]);
+    // The page behind is still the last account's.
+    if (error?.details.accountChanged === true) void refresh();
+  }, [error, refresh]);
 
   // The page under the stage stays put; focus comes to the stage for the keyboard.
   useEffect(() => {

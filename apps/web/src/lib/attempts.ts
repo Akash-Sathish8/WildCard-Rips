@@ -22,8 +22,13 @@ export interface Attempt<T> {
 const KEEP_MS = 24 * 60 * 60_000;
 const at = (what: string) => `attempt.${what}`;
 
-/** A rip of this pack. One per pack: an unfinished rip of another pack is that pack's page to say. */
-export const purchaseAttempt = (packId: string) => `purchase.${packId}`;
+/**
+ * This player's rip of this pack. One per pack: an unfinished rip of another pack is that pack's page to
+ * say. One per player: someone else's in the same tab never takes its place.
+ */
+export const purchaseAttempt = (packId: string, userId: string) => `purchase.${packId}.${userId}`;
+/** Theirs, or one saved before 2026-12-31, when it was one per pack for everyone. */
+export const unansweredPurchase = <T>(packId: string, userId: string | null | undefined): Attempt<T> | null => (userId ? adoptAttempt<T>(`purchase.${packId}`, purchaseAttempt(packId, userId), userId) : null);
 
 /** A withdrawal by this player. One each: someone else's in the same tab never takes its place. */
 export const withdrawalAttempt = (userId: string) => `withdraw.${userId}`;

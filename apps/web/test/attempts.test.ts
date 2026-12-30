@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { ApiError } from '../src/api/client';
-import { adoptAttempt, neverHappened, readAttempt, saveAttempt, settleAttempt } from '../src/lib/attempts';
+import { adoptAttempt, neverHappened, purchaseAttempt, readAttempt, saveAttempt, settleAttempt, unansweredPurchase } from '../src/lib/attempts';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -42,6 +42,14 @@ describe('one saved under an older name', () => {
     expect([...store.keys()]).toEqual(['attempt.withdraw.u1']);
     settleAttempt('withdraw.u1');
     expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toBeNull();
+  });
+  it('a rip saved per pack for everyone becomes its player’s own', () => {
+    const rip = { ...old, request: { packId: 'p' } };
+    saveAttempt('purchase.p', rip);
+    expect(unansweredPurchase('p', 'u2')).toBeNull();
+    expect(unansweredPurchase('p', null)).toBeNull();
+    expect(unansweredPurchase('p', 'u1')).toEqual(rip);
+    expect([...store.keys()]).toEqual([`attempt.${purchaseAttempt('p', 'u1')}`]);
   });
   it('never replaces one already there', () => {
     const now = { ...old, key: 'k-new' };

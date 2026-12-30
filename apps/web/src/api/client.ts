@@ -298,7 +298,8 @@ export const api = {
   packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[]; features?: { vault?: boolean } }>('GET', '/packs', { catalog: true }),
   /** Its `fairness` is null when the catalog is shared (asked without the cookie): GET /me has the player's own. */
   pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`, { catalog: true }),
-  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null, expectedOfferVersion?: string | null) =>
+  /** `userId`: whose rip this is. Refused if someone else is signed in by now (another tab). */
+  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null, expectedOfferVersion?: string | null, userId?: string | null) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {
       // Classic goes unsent: the same request as before volatility, so older servers accept it.
       // The odds version the player saw: the server refuses with ODDS_CHANGED if they moved since.
@@ -308,6 +309,7 @@ export const api = {
         ...(expectedOddsVersion ? { expectedOddsVersion } : {}),
         // The price, odds and item values the player saw: refused the same way if any of them moved.
         ...(expectedOfferVersion ? { expectedOfferVersion } : {}),
+        ...(userId ? { userId } : {}),
       },
       idempotencyKey,
       timeoutMs: WRITE_TIMEOUT_MS,
@@ -317,7 +319,7 @@ export const api = {
     }),
 
   // Pulls
-  pulls: (limit: number) => send<{ pulls: PullView[] }>('GET', `/pulls?limit=${limit}&include=pool`),
+  pulls: (limit: number) => send<{ /** Whose. Absent from an API older than 2026-12-31. */ userId?: string; pulls: PullView[] }>('GET', `/pulls?limit=${limit}&include=pool`),
   pull: (id: string) => send<PullView>('GET', `/pulls/${id}`),
   sell: (pullId: string, expectedOfferCents: string, idempotencyKey: string) =>
     send<{ pull: PullView; balanceCents: string; soldForCents: string }>('POST', `/pulls/${pullId}/sell`, {
@@ -343,9 +345,9 @@ export const api = {
   /** Activity older than the wallet's own page, from its `nextCursor`. */
   olderActivity: (cursor: string, limit: number) => send<WalletActivityPage>('GET', `/wallet/transactions?limit=${limit}&cursor=${cursor}`),
   /** A deposit and its Whop checkout: `checkoutId` is embedded on the page (`checkoutUrl` is the hosted page). */
-  deposit: (amountCents: string, idempotencyKey: string) =>
+  deposit: (amountCents: string, idempotencyKey: string, userId?: string) =>
     send<{ deposit: Deposit; checkoutUrl: string | null; checkoutId?: string | null; balanceCents: string }>('POST', '/wallet/deposit', {
-      body: { amountCents },
+      body: { amountCents, userId },
       idempotencyKey,
     }),
   depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),

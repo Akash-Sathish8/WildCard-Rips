@@ -201,6 +201,15 @@ const withdrawalDto = (holds: Holds, now: Date) => (w: WithdrawalRow) => {
   };
 };
 
+/**
+ * Money asked for on a page opened as someone else, before they switched accounts in another tab.
+ * Checked before anything else, and says nothing about an earlier try with this key: that one may
+ * have gone. `claimed` is absent from older pages and the iOS app.
+ */
+function requireSameAccount(user: UserRow, claimed: string | undefined, next: string): void {
+  if (claimed && claimed !== user.id) throw new DomainError('INVALID_STATE', `Another account is signed in now. Sign back in ${next}.`, { accountChanged: true });
+}
+
 function requireUser(req: FastifyRequest): UserRow {
   if (!req.user) throw new DomainError('UNAUTHENTICATED', 'Sign in to continue');
   return req.user;
@@ -842,9 +851,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const PACK_MOVED = new Set(['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']);
   app.post(
     '/packs/:id/purchase',
-    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), expectedOfferVersion: z.string().regex(/^[0-9a-f]{64}$/).optional() }) } },
+    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), expectedOfferVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), userId: Uuid.optional() }) } },
     async (req) => {
       const user = requireUser(req);
+      requireSameAccount(user, req.body.userId, 'and check your collection');
       if (!(await demoTopUp(req))) {
         await requireProfile(ctx.db, user);
         requireCurrentTerms(user);
@@ -880,7 +890,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), include: IncludePool }) } },
     async (req) => {
       const user = requireUser(req);
-      return { pulls: await listPulls(ctx, user.id, req.query.limit, { includePool: req.query.include === 'pool' }) };
+      // Whose: a page opened as someone else must not take these for its own.
+      return { userId: user.id, pulls: await listPulls(ctx, user.id, req.query.limit, { includePool: req.query.include === 'pool' }) };
     },
   );
 
@@ -1058,9 +1069,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional() }) } }, async (req) => {
     const user = requireUser(req);
-    // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
-    // nothing about an earlier try with this key: that one may have gone.
-    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'Another account is signed in now. Sign back in and check your withdrawals.', { accountChanged: true });
+    requireSameAccount(user, req.body.userId, 'and check your withdrawals');
     await withdrawPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -1289,8 +1298,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     ip: clientIp(req),
   });
 
-  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.literal('card').optional() }) } }, async (req) => {
+  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.literal('card').optional(), userId: Uuid.optional() }) } }, async (req) => {
     const user = requireUser(req);
+    requireSameAccount(user, req.body.userId, 'to add funds');
     await depositPerUser(req);
     if (!depositsOpen()) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
     const provider = deps.payments;

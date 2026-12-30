@@ -213,7 +213,7 @@ function capture() {
 }
 
 const NSO = { ...GRAY, shell: 'b3b3b6', back: 'a0a0a4', dish: 'a7a7ab', edge: 'cfcfd3', line: '77777c', fold: 'bfbfc4', gate: '97979c', bump: '5b5c62' };
-export { NSO, saturnPro };
+export { from, NSO, saturnPro, shapes, shell, tri };
 const MODELS = {
   [g('sagdefendbt')]: defender(), [g('sag0btlrgcpro')]: recolour(battler(), { '3b3f9c': '2f3137', '33378c': '282a2f', '23265f': '0e0f11', '6a70d8': '5b5e67', '2a2d70': '0e0f11', '34388c': '26282d' }), [g('sag0dsred-zz-1e')]: doubleShock(), [g('sag0ps3xyab-bb-3h')]: eclipse(), [g('sag0nurival-lll-3d')]: nurival(), [g('sag0wiicproxyab')]: classic(),
   [g('rfb64btnso')]: brawler(NSO, { wired: false, alone: true }), [g('sag00b64wireless')]: brawler(GRAY, { wired: false }), [g('sag034281')]: defender({ c: '3f7bff', edge: '9dbcff', line: '173a9a', clear: '1f4fd0', board: '1a3587' }), [g('sag00-9c1dc091')]: tribute(), [g('sagssproctrl')]: saturnPro(), [g('sag0033231-rf-d5')]: capture(),

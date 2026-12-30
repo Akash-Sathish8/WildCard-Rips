@@ -23,6 +23,9 @@ const PASSWORD = 'correct horse battery';
 const wrangler = readFileSync(new URL('../deploy/wrangler.jsonc', import.meta.url), 'utf8');
 const EMAILS_A_MINUTE = Number(/"EMAIL_LIMIT",[^\n]*"limit": (\d+), "period": 60/.exec(wrangler)![1]);
 
+/** The fewest people on one IP who must get in within a minute (a dorm, a campus). */
+const CROWD = 30;
+
 const handle = createTestDb();
 let app: FastifyInstance;
 let worker: { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> };
@@ -95,6 +98,7 @@ async function signIn(ip: string): Promise<number> {
 }
 
 it('everyone up to the limit gets in within a minute; the next is asked to wait, alone, and gets in after it', async () => {
+  expect(EMAILS_A_MINUTE).toBeGreaterThanOrEqual(CROWD);
   const campus = '198.51.100.7';
   const crowd = await Promise.all(Array.from({ length: EMAILS_A_MINUTE }, () => signIn(campus)));
   expect(crowd).toEqual(crowd.map(() => 200));

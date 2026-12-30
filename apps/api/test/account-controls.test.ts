@@ -200,7 +200,7 @@ describe('an account held or blocked by mistake', () => {
     expect(rows).toMatchObject([{ actorUserId: admin!.id }]);
   };
 
-  it("a bank's dispute that we win: ops are emailed and texted, the player is sent to support, and the release gives everything back", async () => {
+  it("a bank's dispute that we win: ops are emailed and texted, the player is sent to support, and ops give it all back", async () => {
     const p = await player();
     const pullId: string = (await rip(p.home)).json().pull.id;
     const before = await p.balance();
@@ -213,7 +213,7 @@ describe('an account held or blocked by mistake', () => {
     expect(sent.some((m) => m.to === 'sms@x' && m.text.startsWith('DEPOSIT_REVERSED'))).toBe(true);
 
     for (const refused of [await p.home('POST', '/wallet/withdrawals', { amountCents: '1000' }), await p.home('POST', `/pulls/${pullId}/ship`, {})])
-      expect(refused.json().error).toMatchObject({ code: 'PAYMENTS_HOLD', message: 'Your account is on hold. Contact support.' });
+      expect(refused.json().error).toMatchObject({ code: 'PAYMENTS_HOLD', message: 'Your account is on hold. Contact support@ripwildcard.com.' });
 
     await webhook('dispute.updated', { id: 'dspt_wrong', payment: { id: p.paymentId }, amount: 100, status: 'won' });
     expect(sent.some((m) => m.text.includes(`ops deposit:restore ${p.depositId} dspt_wrong`))).toBe(true);
@@ -221,10 +221,20 @@ describe('an account held or blocked by mistake', () => {
     expect(await ops('user:release', p.email)).toBe(`Released ${p.email}.`);
     await audited(p.id, 'user.payments_released');
 
-    expect(await p.balance()).toBe(before);
-    await handle.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, p.id));
-    expect((await p.home('POST', '/wallet/withdrawals', { amountCents: '1000' })).statusCode).toBe(200);
+    // The hold is gone: a shipment goes. The money is back, and like any deposit must be played before it's withdrawn.
     expect((await p.home('POST', `/pulls/${pullId}/ship`, {})).statusCode).toBe(200);
+    expect(BigInt(await p.balance())).toBe(BigInt(before) - 999n);
+    const unplayed = await p.home('POST', '/wallet/withdrawals', { amountCents: '1000' });
+    expect(unplayed.json().error).toMatchObject({ code: 'INSUFFICIENT_FUNDS', details: { availableCents: '0' } });
+  });
+
+  it('money already played can be withdrawn as soon as a hold is lifted', async () => {
+    const p = await player();
+    await ops('user:hold', p.email, 'mistaken', 'identity');
+    const withdraw = () => p.home('POST', '/wallet/withdrawals', { amountCents: '1000' });
+    expect((await withdraw()).json().error.code).toBe('PAYMENTS_HOLD');
+    await ops('user:release', p.email);
+    expect((await withdraw()).statusCode).toBe(200);
   });
 
   it('a block: signing in says where to write, and lifting it takes both commands', async () => {

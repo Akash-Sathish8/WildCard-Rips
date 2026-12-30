@@ -535,7 +535,30 @@ function BankForm({
           if (valid && !working) void save();
         }}
       >
-        <div className="deposit-methods" role="radiogroup" aria-label="Account type">
+        <div
+          className="deposit-methods"
+          role="radiogroup"
+          aria-label="Account type"
+          onKeyDown={(e) => {
+            if (working) return;
+            const opts = ['checking', 'savings'] as const;
+            const idx = opts.indexOf(bank.accountType);
+            const next =
+              e.key === 'ArrowRight' || e.key === 'ArrowDown'
+                ? (idx + 1) % opts.length
+                : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+                  ? (idx - 1 + opts.length) % opts.length
+                  : e.key === 'Home'
+                    ? 0
+                    : e.key === 'End'
+                      ? opts.length - 1
+                      : -1;
+            if (next < 0) return;
+            e.preventDefault();
+            setBank((b) => ({ ...b, accountType: opts[next]! }));
+            e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+          }}
+        >
           {(['checking', 'savings'] as const).map((t) => (
             <SecondaryButton
               key={t}
@@ -543,6 +566,7 @@ function BankForm({
               compact
               role="radio"
               aria-checked={bank.accountType === t}
+              tabIndex={bank.accountType === t ? 0 : -1}
               disabled={working}
               onClick={() => setBank((b) => ({ ...b, accountType: t }))}
             >

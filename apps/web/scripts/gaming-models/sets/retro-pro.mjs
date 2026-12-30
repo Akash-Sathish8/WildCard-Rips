@@ -1,6 +1,6 @@
 /** Retro Fighters' Brawler64 Pro, 4Layer's Forever Pak 64 and Anker's Nano 3, from Stone Age Gamer. Measured on product photos 700 wide; no picture is used, no lettering. */
 import { box, cut, cyl, FACE, ring, rounded, tube } from '../kit.mjs';
-import { circle, cross, dense, disc, even, facing, flat, F, gem, handle, height, hill, inset, leans, lighter, oblong, range, screw, seam, shells, stick, trigger, wing } from './retro-fighters.mjs';
+import { circle, cross, dense, even, facing, flat, F, gem, handle, height, hill, inset, leans, lighter, oblong, range, screw, seam, shells, stick, trigger, wing } from './retro-fighters.mjs';
 
 const g = (id) => `g-stoneagegamer-${id}`;
 const { cos, sin, PI } = Math;

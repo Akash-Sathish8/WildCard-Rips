@@ -83,7 +83,7 @@ const EnvSchema = z.object({
   /** Spot prices for Gold & Silver: gold-api.com (no key), or off (harvest values; tests, offline). */
   SPOT_PRICES: z.enum(['gold-api', 'off']).default('gold-api'),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
-  /** Email sign-ins (start, verify) per IP per 15 minutes. Default 100; the soak deployment raises it (one load-test machine). */
+  /** Replaces every per-network sign-in limit (signin-limits.ts). Unset in production; the soak deployment raises it (one load-test machine). */
   EMAIL_AUTH_PER_IP: z.coerce.number().int().positive().optional(),
   /** pino log level. Production: warn (failures and slow requests only; metrics print once a minute). */
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),

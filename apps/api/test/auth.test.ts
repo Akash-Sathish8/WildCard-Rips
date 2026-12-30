@@ -15,7 +15,8 @@ import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2'
 import { buildApp } from '../src/app';
 import { devCodes, type Env } from '../src/env';
 import { makeOps } from '../src/ops/commands';
-import { headerGeoProvider, fakePayments, rateLimitIp, type AccountNotice } from '../src/providers';
+import { headerGeoProvider, fakePayments, type AccountNotice } from '../src/providers';
+import { rateLimitIp } from '../src/network';
 import { publishedKeys } from '../src/identity';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';

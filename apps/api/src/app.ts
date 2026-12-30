@@ -9,7 +9,9 @@ import { assertSameOrigin, cookieToken, setSessionCookie, type WebSessionConfig 
 import { SigninUnavailable, type AppleTokenClient, type IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
-import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, rateLimitIp, type EmailSender, type GeoProvider } from './providers';
+import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
+import { rateLimitIp } from './network';
+import { LIMIT_KEYS } from './signin-limits';
 import { recordLaneCompletion } from './jobs';
 import { registerRoutes, type RouteHooks } from './routes';
 import { WhopError } from './whop';
@@ -55,7 +57,7 @@ export interface AppDeps {
   originSecret?: string;
   /** The visitor's IP, for rate limits and session records. Defaults to the socket address. */
   clientIp?: (req: FastifyRequest) => string;
-  /** Email sign-in requests per IP per 15 minutes, across all addresses (start and verify each). */
+  /** Replaces every per-network sign-in limit (signin-limits.ts). For tests and load tests. */
   emailAuthPerIp?: number;
   /** How long GET /wallet waits for Whop before answering from our database (default 1,000 ms). */
   walletProviderWaitMs?: number;
@@ -269,9 +271,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Per-route limits only (routes opt in with `config.rateLimit`), answered in the contract's envelope.
   await app.register(rateLimit, {
     global: false,
-    // Keys kept per limit (an LRU): past this, the oldest are forgotten and their counts reset.
-    // The default 5,000 is under one busy launch hour of distinct IPs and emails.
-    cache: 100_000,
     errorResponseBuilder: () => new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.'),
   });
 
@@ -330,7 +329,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // minute lock ops out, kill switches included.
     const opsCaller = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
     // Files come in the body: the store check's price feed passed the app's 64 KB on 2026-12-24 and was refused.
-    app.post('/ops/run', { bodyLimit: 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: (req: FastifyRequest) => `ops|${rateLimitIp(opsCaller(req))}` } } }, async (req, reply) => {
+    app.post('/ops/run', { bodyLimit: 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute', cache: LIMIT_KEYS, keyGenerator: (req: FastifyRequest) => `ops|${rateLimitIp(opsCaller(req))}` } } }, async (req, reply) => {
       const given = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));

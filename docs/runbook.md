@@ -245,8 +245,10 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   `ops db:verify`, `ops deposit:check` (credits anything missed), `ops wd:list`.
 
 ### 3.5 Traffic spike, bots, abuse
-- Per-IP limits are already in the Worker: sign-in emails 30 a minute, catalog 1,500, everything else 5,000.
-  Whop's webhooks are never limited.
+- Per-IP limits are already in the Worker: sign-in emails, catalog 1,500 a minute, everything else 5,000.
+  The API has its own for sign-in (`apps/api/src/signin-limits.ts`).
+- One API container only while those counts are in its memory: a second would count apart.
+- Whop's webhooks are never limited.
 - To block one IP, a range or a country: Cloudflare → ripwildcard.com → Security → WAF → custom rule on
   `api.ripwildcard.com` **with `/webhooks/` excluded**.
 - **Never** turn on Under Attack, Bot Fight or a challenge rule for `api.ripwildcard.com`. The app and
@@ -500,6 +502,11 @@ items in the audit log before making any further changes. A dry run will count u
   look at the cookie. In Instagram or TikTok: "Open in Safari".
 - `AUTH_CODE_GUESSING`: 20 wrong codes on one email in a day. The account still works (no lockout, by
   decision). Look for a pattern; block an IP with a WAF rule (3.5).
+- `SIGNIN_NETWORK_LIMITED`: sign-ins were refused for many different emails on one network (its address is in the
+  alert). Usually a real crowd on shared wifi or a phone carrier: they are told when to try again; Apple, Google
+  and mobile data are worth trying meanwhile. Don't block a network on this alert alone: it can't tell a crowd
+  from someone cycling through emails. Look first for an event or a creator's post, and in Resend → Emails at
+  whether the addresses look real and the mail is delivered. At most one alert every 15 minutes.
 - `SECURITY_NOTICE_NOT_SENT`: a player wasn't emailed about a change. Tell them some other way.
 - A VPN or iCloud Private Relay can place a player in a blocked state, or outside the US. Tell them to turn
   it off for the site.

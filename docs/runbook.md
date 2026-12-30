@@ -503,6 +503,8 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 
 ---
 
+## 6. Telling players
+
 ### Account closure requests
 
 Verify the request from the account email. Check holds, unsettled payments and transfers first.
@@ -510,7 +512,14 @@ For unused funds, escalate to Akash for review of the original payment. Never as
 Explain the resolution and any remaining forfeiture before confirmation. Confirm closure only after
 the account is closed.
 
-## 6. Telling players
+### Support replies
+
+- After confirming no store can ship, before canceling, tell the player “We couldn’t source your item.
+  We’ll cancel the shipment and credit your balance with the $9.99 fee plus [amount], its full value when you pulled it.”
+- For the wrong item or damage, ask for the order number and a photo if available. For a missing
+  credit, ask for the amount, date and payment reference. Check the payment before suggesting a retry.
+
+### Service updates
 
 Short, honest, no blame. Post it where the creator's audience is, and answer support from the same text.
 

@@ -518,13 +518,15 @@ describe('buying out a prize nobody can buy (E2)', () => {
   it('pays 100% of its value at the reveal, after any shipment is canceled; once', async () => {
     const { user, pullId } = await userWithBottle();
     const [pull] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    const original = await getUserCashBalance(env.ctx.db, user);
     const { shipment } = await requestShipment(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original - 999n);
     await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere'), 'INVALID_STATE');
     await cancelShipment(env.ctx, env.admin, shipment.id, 'sold out everywhere');
-    const before = await getUserCashBalance(env.ctx.db, user);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original);
     const r = await buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere');
     expect(r.paidCents).toBe(pull!.fmvAtRevealCents);
-    expect(await getUserCashBalance(env.ctx.db, user)).toBe(before + pull!.fmvAtRevealCents);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original + pull!.fmvAtRevealCents);
     await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'again'), 'INVALID_STATE');
     await expectInvariants();
   });

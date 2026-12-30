@@ -471,7 +471,8 @@
    "product": "Liptide Lip Oil with Peptides",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": null,
+   "size": "5 ml",
+   "sizeSource": "https://byoma.com/products/liptide-lip-oil",
    "kind": "full"
   },
   "makeup-byoma-liptide-ph-color-changing-lip-oil": {
@@ -502,7 +503,8 @@
    "product": "Color and Care Lip Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "2 × 0.1 oz",
+   "sizeSource": "https://www.ulta.com/p/color-care-lip-set-pimprod2062788?sku=2664416",
    "kind": "set"
   },
   "makeup-chanel-expert-eyes-makeup-set": {
@@ -517,7 +519,8 @@
    "product": "Expert Eyes Makeup Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 pieces",
+   "sizeSource": "https://www.ulta.com/p/expert-eyes-makeup-set-pimprod2062790?sku=2664415",
    "kind": "set"
   },
   "makeup-chanel-rouge-coco-hydra-gloss-trio": {
@@ -532,7 +535,8 @@
    "product": "Rouge Coco Hydra Gloss Trio",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 × 0.19 fl oz",
+   "sizeSource": "https://www.ulta.com/p/rouge-coco-hydra-gloss-trio-set-of-3-high-shine-lipglosses-pimprod2062784?sku=2664414",
    "kind": "set"
   },
   "makeup-charlotte-tilbury-beauty-highlighter-wand": {
@@ -575,11 +579,12 @@
    "aspectMilli": 672,
    "tint": "#090201",
    "product": "Bigger Brighter Eyes",
-   "shade": null,
+   "shade": "Exagger-Eyes",
    "type": "palette",
    "size": "5.2 g",
    "sizeSource": "https://www.charlottetilbury.com/eu/product/bigger-brighter-eye-tricks",
-   "kind": "full"
+   "kind": "full",
+   "shadeSource": "https://www.ulta.com/p/bigger-brighter-eyes-pimprod2043305?sku=2619512"
   },
   "makeup-charlotte-tilbury-charlotte-s-palette-of-beautifying-eye-trends": {
    "brand": "Charlotte Tilbury",
@@ -608,11 +613,12 @@
    "aspectMilli": 1009,
    "tint": "#e3b59d",
    "product": "Hollywood Instant Look In a Palette",
-   "shade": null,
+   "shade": "Dreamy, Bronzed Beauty",
    "type": "palette",
    "size": "7 shades",
    "sizeSource": "https://www.charlottetilbury.com/us/product/instant-look-in-a-palette-pretty-glowing-beauty",
-   "kind": "full"
+   "kind": "full",
+   "shadeSource": "https://www.ulta.com/p/hollywood-instant-look-in-a-palette-pimprod2055397?sku=2645952"
   },
   "makeup-charlotte-tilbury-mini-iconic-lip-cheat-lip-liner-trio": {
    "brand": "Charlotte Tilbury",
@@ -626,7 +632,8 @@
    "product": "Mini Iconic Lip Cheat Lip Liner Trio",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 × 0.6 g",
+   "sizeSource": "https://www.sephora.com/product/mini-iconic-lip-cheat-lip-liner-trio-P515611",
    "kind": "set"
   },
   "makeup-charlotte-tilbury-mini-pillow-talk-glossy-lip-duos": {
@@ -641,7 +648,8 @@
    "product": "Mini Pillow Talk Glossy Lip Duos",
    "shade": "Original",
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://www.sephora.com/product/mini-pillow-talk-glossy-lip-duos-P518833",
    "kind": "set"
   },
   "makeup-charlotte-tilbury-mini-pillow-talk-lipstick-liner-set": {
@@ -656,7 +664,8 @@
    "product": "Mini Pillow Talk Lipstick & Liner Set",
    "shade": "Pillow Talk Fair",
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://www.sephora.com/product/charlotte-tilbury-mini-pillow-talk-lip-duo-P458268",
    "kind": "set"
   },
   "makeup-charlotte-tilbury-pillow-talk-dreams-come-true-holiday-gift-set": {
@@ -671,7 +680,8 @@
    "product": "Pillow Talk Dreams Come True Holiday Gift Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "16 pieces",
+   "sizeSource": "https://www.charlottetilbury.com/us/product/pillow-talk-makeup-vault-box",
    "kind": "set"
   },
   "makeup-charlotte-tilbury-super-nudes-easy-eye-palette": {
@@ -922,7 +932,8 @@
    "product": "The Sirens Lip Trio",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 × 3.5 ml",
+   "sizeSource": "https://www.ulta.com/p/sirens-lip-trio-mkt77014080?sku=77021885",
    "kind": "set"
   },
   "makeup-dior-5-couleurs-couture-eyeshadow-palette": {
@@ -935,10 +946,11 @@
    "aspectMilli": 1111,
    "tint": "#040505",
    "product": "5 Couleurs Couture Eyeshadow Palette",
-   "shade": null,
+   "shade": "649",
    "type": "palette",
    "size": "0.247 oz",
-   "kind": "full"
+   "kind": "full",
+   "shadeSource": "https://www.ulta.com/p/5-couleurs-couture-eyeshadow-palette-pimprod2040079?sku=2612195"
   },
   "makeup-dior-addict-beauty-ritual-limited-edition-set": {
    "brand": "Dior",
@@ -952,7 +964,8 @@
    "product": "Addict Beauty Ritual Limited Edition Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://www.ulta.com/p/addict-beauty-ritual-limited-edition-pimprod2062852?sku=2665010",
    "kind": "set"
   },
   "makeup-dior-backstage-glassy-glow-stick-highlighter-balm": {
@@ -982,7 +995,8 @@
    "product": "Couture Lip Essentials 3-Pc Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 pieces",
+   "sizeSource": "https://www.ulta.com/p/couture-lip-essentials-3-pc-set-pimprod2062119?sku=2663610",
    "kind": "set"
   },
   "makeup-dior-dior-addict-glass-lipstick-ultra-shine-lip-gloss-stick": {
@@ -1132,7 +1146,8 @@
    "product": "Rouge Dior Forever Liquid Sequin Duo",
    "shade": "100 Sweet Nude",
    "type": "set",
-   "size": null,
+   "size": "6 ml",
+   "sizeSource": "https://www.sephora.com/product/rouge-dior-forever-liquid-sequin-duo-P526428",
    "kind": "set"
   },
   "makeup-dior-rouge-dior-on-stage-ink-blur-matte-liquid-lipstick": {
@@ -1208,7 +1223,8 @@
    "product": "Poreless Putty Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "0.74 oz",
+   "sizeSource": "https://www.ulta.com/p/poreless-putty-primer-pimprod2003087?sku=2538867",
    "kind": "full"
   },
   "makeup-e-l-f-cosmetics-power-grip-primer": {
@@ -1253,11 +1269,12 @@
    "aspectMilli": 1129,
    "tint": "#e4d0af",
    "product": "The Essential Eyeshadow Quad",
-   "shade": null,
+   "shade": "Gallery",
    "type": "palette",
    "size": "0.21 oz",
    "sizeSource": "https://www.esteelauder.com/product/636/140642/product-catalog/makeup/eyes/eyeshadow/the-essential/eyeshadow-quad",
-   "kind": "full"
+   "kind": "full",
+   "shadeSource": "https://www.ulta.com/p/essential-eyeshadow-quad-pimprod2053169?sku=2640172"
   },
   "makeup-fara-homidi-essential-cruise-box-blush-and-shine-baume-stick-duo-gift-set": {
    "brand": "Fara Homidi",
@@ -1271,7 +1288,8 @@
    "product": "Essential Cruise Box Blush and Shine Baume Stick Duo Gift Set",
    "shade": "Universelle + Nue",
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://www.sephora.com/product/essential-cruise-box-blonzer-blush-and-shine-baume-stick-duo-makeup-gift-set-P526016",
    "kind": "set"
   },
   "makeup-fara-homidi-soft-glass-lip-plumper-gloss-oil": {
@@ -1424,7 +1442,8 @@
    "product": "The Fenty Beauty Lip Vault 10-Piece Gloss + Liner Gift Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "10-Piece",
+   "sizeSource": "https://fentybeauty.com/products/the-fenty-beauty-lip-vault-10-piece-lip-gloss-liner-set",
    "kind": "set"
   },
   "makeup-florence-by-mills-tinted-glow-yeah-hydrating-lip-oil": {
@@ -1439,7 +1458,8 @@
    "product": "Tinted Glow Yeah Hydrating Lip Oil",
    "shade": "Single shade",
    "type": "lip-oil",
-   "size": null,
+   "size": "0.27 oz",
+   "sizeSource": "https://www.ulta.com/p/tinted-glow-yeah-hydrating-lip-oil-pimprod2019360?sku=2571763",
    "kind": "full"
   },
   "makeup-fresh-sugar-treat-hydrating-high-shine-lip-oil": {
@@ -1559,7 +1579,8 @@
    "product": "Sun-Kissed Glow Powder Bronzer",
    "shade": "01",
    "type": "bronzer",
-   "size": null,
+   "size": "12 g",
+   "sizeSource": "https://www.gucci.com/us/en/pr/beauty/beauty-makeup/01-poudre-de-beaute-eclat-soleil-powder-p-6249759PBR20001",
    "kind": "full"
   },
   "makeup-guerlain-meteorites-illuminating-powder-pearls": {
@@ -1604,7 +1625,8 @@
    "product": "Overcompensating x Half Magic Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "4 pieces",
+   "sizeSource": "https://www.ulta.com/p/limited-edition-overcompensating-x-half-magic-set-pimprod2052069?sku=2641318",
    "kind": "set"
   },
   "makeup-haus-labs-the-edge-long-lasting-shaping-lip-liner": {
@@ -1710,7 +1732,8 @@
    "product": "Unlocked Instant Extensions Mascara Duo",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://www.ulta.com/p/unlocked-instant-extensions-mascara-duo-pimprod2061755?sku=2662832",
    "kind": "set"
   },
   "makeup-hourglass-unreal-liquid-blush": {
@@ -2018,10 +2041,12 @@
    "aspectMilli": 370,
    "tint": "#e8ccd1",
    "product": "Matte Lip Kit",
-   "shade": null,
+   "shade": "808 Kylie",
    "type": "set",
-   "size": null,
-   "kind": "set"
+   "size": "2 pieces",
+   "sizeSource": "https://www.ulta.com/p/matte-lip-kit-pimprod2026503?sku=2583995",
+   "kind": "set",
+   "shadeSource": "https://www.ulta.com/p/matte-lip-kit-pimprod2026503?sku=2583995"
   },
   "makeup-l-oreal-paris-brow-stylist-definer-waterproof-eyebrow-pencil": {
    "brand": "L'Oréal Paris",
@@ -2125,7 +2150,8 @@
    "product": "Telescopic Original Waterproof Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "0.27 oz",
+   "sizeSource": "https://www.ulta.com/p/telescopic-original-waterproof-mascara-pimprod2006656?sku=2545940",
    "kind": "full"
   },
   "makeup-l-oreal-paris-voluminous-original-washable-mascara": {
@@ -2171,7 +2197,8 @@
    "product": "Lash Idôle Lash-Lifting Waterproof Volumizing Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "0.33 oz",
+   "sizeSource": "https://www.ulta.com/p/lash-idole-lash-lifting-waterproof-volumizing-mascara-pimprod2031648?sku=2592849",
    "kind": "full"
   },
   "makeup-lancome-monsieur-big-volumizing-mascara": {
@@ -2186,7 +2213,8 @@
    "product": "Monsieur Big Volumizing Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "0.33 oz",
+   "sizeSource": "https://www.ulta.com/p/monsieur-big-volumizing-mascara-xlsImpprod15891587?sku=2512282",
    "kind": "full"
   },
   "makeup-lancome-travel-size-lash-idole-lash-lifting-volumizing-mascara": {
@@ -2201,7 +2229,8 @@
    "product": "Travel Size Lash Idôle Lash-Lifting Volumizing Mascara",
    "shade": "Single shade",
    "type": "mascara",
-   "size": null,
+   "size": "0.16 oz",
+   "sizeSource": "https://www.ulta.com/p/travel-size-lash-idole-lash-lifting-volumizing-mascara-pimprod2021492?sku=2567765",
    "kind": "mini"
   },
   "makeup-laura-geller-the-best-of-the-best-essential-full-face-baked-powder-palette": {
@@ -2292,7 +2321,8 @@
    "product": "Hard to Quit Lip Ciggy Lipstick Gift Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 × 0.89 ml",
+   "sizeSource": "https://www.sephora.com/product/hard-to-quit-lip-ciggy-lipstick-gift-set-P526229",
    "kind": "set"
   },
   "makeup-m-ph-by-mary-phillips-lined-lit-lipstick-lip-liner-gift-set": {
@@ -2307,7 +2337,8 @@
    "product": "Lined & Lit Lipstick & Lip Liner Gift Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://mphbeauty.com/products/holiday-lined-lit-lip-duo",
    "kind": "set"
   },
   "makeup-m-ph-by-mary-phillips-the-overliner-lip-liner-pencil": {
@@ -2353,7 +2384,8 @@
    "product": "Celebrity Nudes Lip Vault",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "5 pieces",
+   "sizeSource": "https://www.maccosmetics.com/products/mac-celebrity-nudes-lip-vault",
    "kind": "set"
   },
   "makeup-mac-connect-in-colour-eyeshadow-palette-embedded-in-burgundy": {
@@ -2447,7 +2479,8 @@
    "product": "Line + Shine Hydrating Glossy Lip Trio",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 pieces",
+   "sizeSource": "https://www.sephora.com/product/line-shine-hydrating-glossy-lip-trio-gift-set-P526238",
    "kind": "set"
   },
   "makeup-mac-lipglass-blow-plumping-lip-oil": {
@@ -2524,7 +2557,8 @@
    "product": "Signature Satin Lipstick Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "5 × 0.12 oz",
+   "sizeSource": "https://www.ulta.com/p/signature-satin-lipstick-set-pimprod2062290?sku=2662049",
    "kind": "set"
   },
   "makeup-mac-skinfinish-lightstruck-liquid-highlighter": {
@@ -2586,7 +2620,8 @@
    "product": "Teddy Love Sleek Satin Nude Lip Combo",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://www.sephora.com/product/teddy-love-sleek-satin-nude-lip-combo-P526385",
    "kind": "set"
   },
   "makeup-makeup-by-mario-mini-blush-veil-skin-enhancer-duo": {
@@ -2601,7 +2636,8 @@
    "product": "Mini Blush Veil & Skin Enhancer Duo",
    "shade": "Light Medium / Perfect Pink",
    "type": "set",
-   "size": null,
+   "size": "2 × 2.5 g",
+   "sizeSource": "https://www.sephora.com/ca/en/product/mini-blush-veil-skin-enhancer-duo-P526005",
    "kind": "set"
   },
   "makeup-makeup-by-mario-mini-ultra-suede-sculpting-lip-pencil-trio": {
@@ -2616,7 +2652,8 @@
    "product": "Mini Ultra Suede Sculpting Lip Pencil Trio",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 × 0.9 ml",
+   "sizeSource": "https://www.sephora.com/product/mini-ultra-suede-sculpting-lip-pencil-trio-gift-set-P525996",
    "kind": "set"
   },
   "makeup-makeup-by-mario-soft-pop-plumping-cream-blush-veil": {
@@ -2767,11 +2804,12 @@
    "aspectMilli": 1458,
    "tint": "#f29ab1",
    "product": "Ultimate Blush Palette",
-   "shade": null,
+   "shade": "I",
    "type": "palette",
    "size": "6 × 3.5 g",
    "sizeSource": "https://www.narscosmetics.com/USA/ultimate-blush-palette/999NAC0000262.html",
-   "kind": "full"
+   "kind": "full",
+   "shadeSource": "https://www.ulta.com/p/ultimate-blush-palette-pimprod2052092?sku=2639395"
   },
   "makeup-natasha-denona-gloom-eyeshadow-palette": {
    "brand": "Natasha Denona",
@@ -2973,7 +3011,8 @@
    "product": "Nude Beach 6-Piece Eye Pencil Kit",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "6 × 0.1 oz",
+   "sizeSource": "https://www.ulta.com/p/nude-beach-6-piece-eye-pencil-kit-pimprod2044684?sku=2624596",
    "kind": "set"
   },
   "makeup-nyx-professional-makeup-epic-ink-waterproof-liquid-eyeliner": {
@@ -3048,7 +3087,8 @@
    "product": "Marshmellow Smoothing Face Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "1.01 oz",
+   "sizeSource": "https://www.ulta.com/p/marshmellow-smoothing-face-primer-pimprod2021267?sku=2572969",
    "kind": "full"
   },
   "makeup-nyx-professional-makeup-micro-brow-pencil": {
@@ -3366,7 +3406,8 @@
    "product": "Mini Major Moisture Tinted Lip Balm Trio",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 × 5 ml",
+   "sizeSource": "https://www.sephora.com/product/mini-major-moisture-smoothing-and-hydrating-tinted-lip-balm-trio-makeup-gift-set-P525944",
    "kind": "set"
   },
   "makeup-point-of-view-amp-k-it-edit-lip-trio-gift-set": {
@@ -3381,7 +3422,8 @@
    "product": "Amp (k)it edit lip trio gift set",
    "shade": "Orchid (medium)",
    "type": "set",
-   "size": null,
+   "size": "3 pieces",
+   "sizeSource": "https://www.sephora.com/product/amp-kit-edit-lip-trio-makeup-gift-set-P526269",
    "kind": "set"
   },
   "makeup-point-of-view-contour-it-lip-liner-trio-gift-set": {
@@ -3396,7 +3438,8 @@
    "product": "Contour It Lip Liner Trio Gift Set",
    "shade": "Light",
    "type": "set",
-   "size": null,
+   "size": "3 × 5.1 g",
+   "sizeSource": "https://www.sephora.com/product/contour-it-long-lasting-lip-liner-trio-makeup-gift-set-P526088",
    "kind": "set"
   },
   "makeup-polite-society-missbehave-weightless-volume-mascara": {
@@ -3651,7 +3694,8 @@
    "product": "The Everyday Icons Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 pieces",
+   "sizeSource": "https://www.ulta.com/p/everyday-icons-set-pimprod2058444?sku=2657698",
    "kind": "set"
   },
   "makeup-saie-mini-dew-bronze-soft-focus-liquid-bronzer": {
@@ -3696,7 +3740,8 @@
    "product": "Smooth + Blur Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "30 ml",
+   "sizeSource": "https://www.sephora.co.uk/p/sephora-collection-smooth-blur-primer-30ml",
    "kind": "full"
   },
   "makeup-smashbox-halo-sculpt-glow-face-palette": {
@@ -3709,10 +3754,11 @@
    "aspectMilli": 3351,
    "tint": "#222223",
    "product": "Halo Sculpt + Glow Face Palette",
-   "shade": null,
+   "shade": "Back to Cali",
    "type": "palette",
    "size": "0.55 oz",
-   "kind": "full"
+   "kind": "full",
+   "shadeSource": "https://www.ulta.com/p/halo-sculpt-glow-face-palette-with-vitamin-e-pimprod2042910?sku=2618546"
   },
   "makeup-stila-stay-all-day-waterproof-liquid-eye-liner": {
    "brand": "Stila",
@@ -3788,7 +3834,8 @@
    "product": "Maracuja Juicy Lip Gloss Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "3 × 2.8 ml",
+   "sizeSource": "https://www.sephora.com/ca/en/product/don-t-kiss-tell-maracuja-juicy-lip-gloss-set-P526172",
    "kind": "set"
   },
   "makeup-tarte-tartelette-amazonian-clay-matte-palette": {
@@ -3834,7 +3881,8 @@
    "product": "You Know You Love Me Collector's Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "8 pieces",
+   "sizeSource": "https://www.ulta.com/p/you-know-you-love-me-collectors-set-pimprod2062045?sku=2661720",
    "kind": "set"
   },
   "makeup-tatcha-the-liquid-silk-canvas-featherweight-protective-primer": {
@@ -3986,7 +4034,8 @@
    "product": "Better Than Sex Volumizing Mascara Duo",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "2 pieces",
+   "sizeSource": "https://www.ulta.com/p/better-than-sex-volumizing-mascara-duo-pimprod2061930?sku=2661550",
    "kind": "set"
   },
   "makeup-too-faced-born-this-way-the-natural-nudes-eye-shadow-palette": {
@@ -4141,7 +4190,8 @@
    "product": "JELL-O x Tower 28 Lip Jelly Gift Set",
    "shade": null,
    "type": "set",
-   "size": null,
+   "size": "2 × 3.8 g",
+   "sizeSource": "https://www.sephora.com/product/jell-o-x-tower-28-lip-jelly-lip-gloss-gift-set-P526256",
    "kind": "set"
   },
   "makeup-tower-28-beauty-shineon-lip-jelly-non-sticky-lip-oil": {
@@ -4203,7 +4253,8 @@
    "product": "Matte Veil Matte Face Primer",
    "shade": null,
    "type": "primer",
-   "size": null,
+   "size": "1.0 oz",
+   "sizeSource": "https://www.ulta.com/p/matte-veil-matte-face-primer-pimprod2046542?sku=2617151",
    "kind": "full"
   },
   "makeup-urban-decay-moondust-liquid-glitter-eyeliner": {

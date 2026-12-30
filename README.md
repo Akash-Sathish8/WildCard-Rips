@@ -159,7 +159,7 @@ warm. The database is managed Postgres on Neon (us-east-1), through its pooled c
 (`DATABASE_URL`). Transactions run in Postgres (READ COMMITTED, `FOR UPDATE` row locks, retried on
 serialization failures and deadlocks; `packages/db/src/runtime.ts`). The API migrates at boot under
 an advisory lock. Neon's point-in-time restore is the backup. The Workers KV switch `MODE`
-(`open`, `readonly`, `closed`) pauses writes or the whole API without a deploy.
+(`open`, `readonly`, `closed`, `frozen`) pauses writes or the whole API without a deploy.
 The separate `wildcard-api-soak` deployment uses its own database for synthetic traffic.
 
 Deploy from clean, pushed `main` with `tools/deploy/api.sh` or `tools/deploy/web.sh` as
@@ -227,7 +227,7 @@ If work resumes, use a clean checkout of that commit to inspect the snapshot. Fo
 development use the current branch. Install Xcode with the iOS 18+ SDK, Swift 6 and the Metal
 Toolchain, then run `brew install xcodegen` and `cd apps/ios && xcodegen generate && open Rip.xcodeproj`.
 [project.yml](apps/ios/project.yml) declares GoogleSignIn from 10.1.0 and WhopElements at 0.1.4.
-No Swift package resolution is tracked. Run the Rip tests in Debug on a simulator with the default
+No Swift package resolution is tracked. CI doesn't run the native tests. Run the Rip tests in Debug on a simulator with the default
 mock API (`RIP_API_MODE=mock`). See [Demo.swift](apps/ios/Rip/App/Demo.swift) for Debug
 launch options. Beta connects to production.
 

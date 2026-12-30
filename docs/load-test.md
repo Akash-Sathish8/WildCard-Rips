@@ -37,7 +37,7 @@ is required: the secrets above are public, so the API must not listen beyond thi
 ## What it does not show
 
 - The edge. There is no Worker in front of the API here, so every catalog read reaches the API
-  (in production the edge answers them from its copy; signed-in players' too, R2).
+  (in production the edge answers them from its copy; signed-in players' too).
 - Production's speed. The API, Postgres and the 1,800 simulated people share one machine, so
-  latencies here are for comparing a change before and after, not for the launch plan's
-  "p95 under 1 s" (that is measured on the soak copy).
+  latencies here are for comparing a change before and after, not production's
+  (that is measured on the soak copy).

@@ -18,7 +18,7 @@ a retailer. After the reveal the player can:
   the US, and not in Washington.
 - **Money:** players add funds through Whop (card, Apple Pay, Google Pay) to a Wildcard balance, rip
   packs with it, and withdraw to their own bank after Whop's ID check (no Venmo, since 2026-12-20).
-- **Odds:** fixed, published per pack, paying 85% to 90% of the pack price in expected value, and
+- **Odds:** fixed, published per pack, paying 85% to about 90% of the pack price in expected value, and
   provably fair.
 - **Stock:** nothing is held. A won item is bought from its store when the player asks to ship it,
   or from another site when its store is sold out (sold-out items stay winnable).
@@ -30,22 +30,21 @@ a retailer. After the reveal the player can:
 ### Categories and packs
 
 Categories are plug-ins (`packages/categories/*`, registered in `apps/api/src/registry.ts`). Each
-category has four tiers: Deuce, Jack, King, Ace. Live on 2026-12-20: 28 packs in 6 categories,
-all on sale (`GET /packs`).
+category has four tiers: Deuce, Jack, King, Ace. The catalogs hold 28 packs in 6 categories; `GET /packs`
+is what is on sale now.
 
 | Category | Shelf | Deuce | Jack | King | Ace |
 |---|---|---|---|---|---|
-| Fragrances | For Him | $15 · 88.5% | $25 · 89.5% | $100 · 90% | $250 · 85% |
-| Fragrances | For Her | $15 · 88.5% | $25 · 89.5% | $100 · 90% | $250 · 85% |
-| Makeup | For Her | $15 · 88.5% | $25 · 89.5% | $50 · 90% | $100 · 85% |
-| Wallets | For Him | $75 · 90% | $150 · 90% | $300 · 87.5% | $600 · 85% |
-| Tech | Vault | $50 · 90% | $200 · 89% | $500 · 86% | $1,500 · 85% |
-| Golf | Vault | $50 · 87% | $150 · 88% | $500 · 86% | $2,000 · 85% |
-| LEGO | Vault | $25 · 89.5% | $75 · 90% | $250 · 88% | $750 · 85% |
+| Fragrances | For Him | $15 · 88.4% | $25 · 89.4% | $100 · 90% | $250 · 90% |
+| Fragrances | For Her | $15 · 88.4% | $25 · 89.4% | $100 · 90% | $250 · 90% |
+| Makeup | For Her | $15 · 88.4% | $25 · 87.2% | $50 · 90% | $100 · 90% |
+| Wallets | For Him | $75 · 90% | $150 · 90% | $300 · 87.5% | $600 · 86% |
+| Tech | Vault | $50 · 90% | $200 · 89% | $500 · 86.2% | $1,500 · 85% |
+| Golf | Vault | $50 · 85.8% | $150 · 88.7% | $500 · 86.2% | $2,000 · 85% |
+| LEGO | Vault | $25 · 89.4% | $75 · 90.3% | $250 · 88% | $750 · 85.6% |
 
-The percentage is the pack's payout target (expected value over price, Classic odds). Targets were
-cut on 2026-12-13 so each pack keeps about 4% after Whop's fees even if every win ships.
-Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
+The percentage is the pack's payout target (expected value over price, Classic odds), as set
+in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances For Her King).
 
 - **Shelves:** For Him and For Her on the Packs tab; Tech, Golf and LEGO on the Vault tab (`vault` flag, on).
 - **Off:** Bags and Gold & Silver exist as plug-ins (`packages/categories/bags`, `gold`) but have
@@ -124,7 +123,8 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
 - **Identity details:** legal name, birthday and home address are asked at the first deposit
   (`409 IDENTITY_DETAILS_REQUIRED`) and confirmed by the ID check before the first withdrawal.
 - **Terms:** `TERMS_VERSION = '2026-12-31'` (`apps/api/src/terms.ts`); a bump asks everyone again.
-- **Public collections:** usernames, with reports and moderation through ops.
+- **Public collections:** private by default. One its owner made public opens for anyone with the link on the
+  web, signed in or not; the iPhone app asks for an account first. Usernames can be reported; ops moderates.
 - **Deleting an account:** needs a sign-in from the last 10 minutes. Refused while unspent added funds
   still buy a pack the player can open (`RIP_FIRST`) or while money is owed. $10 or more withdrawable
   says withdraw first; under $10 is given up (Whop's payout minimum). Deleting revokes the Apple token.
@@ -175,7 +175,7 @@ Code: `apps/api/src/whop.ts`,
    the 48-hour destination wait, holds, $10 minimum.
 2. Standard transfer only, 1 to 5 business days (no Instant since 2026-12-15). The wallet shows
    arrival as a range.
-3. Three destinations:
+3. Two destinations:
    - **A bank typed in** (routing and account, `PUT /me/payout-account/bank`): a Whop recipient payout
      from our Whop balance. The player has no Whop account.
    - **A bank linked with Plaid** (web only, `PAYOUT_LINKING=true`): saved on the player's
@@ -213,7 +213,7 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 | `apps/ios` | SwiftUI, iOS 18+, Swift 6, XcodeGen; Metal shaders for the vault opening |
 | `packages/core` | Ledger, packs and odds, fairness, sell-back, compliance, payments, shipping. No category code |
 | `packages/fairness` | Draw steps and the WebCrypto verifier |
-| `packages/db` | Drizzle schema, SQL migrations `0000`-`0009`, ledger guards in SQL, the runtime |
+| `packages/db` | Drizzle schema, SQL migrations `0000`-`0017`, ledger guards in SQL, the runtime |
 | `packages/categories/*` | `fragrances`, `makeup`, `bags` (Bags and Wallets), `retail` (Tech, Golf, LEGO), `gold`, `_template` |
 | `tools/` | `deploy/`, `launch/`, `stock-check/`, `catalog/`, `images/`, `new-category.mjs` |
 
@@ -230,10 +230,12 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
   (`standard-3`: 2 vCPU, 8 GiB) behind a Durable Object. One instance. A 5-minute cron calls
   `/internal/jobs/tick` (payouts, deposit and payout watches, shipments, the daily ledger check,
   maintenance, pricing). The Worker sets IP and location from Cloudflare, adds `ORIGIN_SECRET`, limits per IP
-  (sign-in email 30/min, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
-  signed-out catalog at the edge (`x-edge-cache`), and answers a signed-out `/me` itself. A container
+  (sign-in email 30/min, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), keeps the
+  signed-out catalog at the edge (`x-edge-cache`: fresh for 10 seconds, then served while it refreshes for up to
+  10 minutes, and for up to an hour if the API fails), and answers a signed-out `/me` itself. A container
   whose Node stops answering is restarted. KV `MODE` (`open`, `readonly`, `closed`, `frozen`) pauses
   writes or the whole API without a deploy.
+- **Rate limits (decided):** the edge and API limits both stay. The edge counts each IP; the API counts sign-in and money calls.
 - **Database:** Neon project `wildcard-prod` (AWS us-east-1, Postgres 18), branch `production`, pooled
   connection. READ COMMITTED with `FOR UPDATE` row locks, retried on serialization failures and
   deadlocks. Migrations run at boot under an advisory lock. Backups are Neon's point-in-time restore
@@ -241,12 +243,13 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
   The old Neon project `wildcard` is archived and unused. Postgres since 2026-12-11; Cloudflare D1 before that (kept, untouched).
 - **Web:** Worker `wildcard-app` on ripwildcard.com. Terms, Privacy and Help are static pages of the
   app (`/terms`, `/privacy`, `/support`). There is no separate marketing site (since 2026-12-10).
+- **Redirects (decided):** www. and app. keep redirecting to ripwildcard.com, so old links still open.
 - **Email:** Resend on Pro since 2026-12-20 (50,000 a month, no daily cap, 10/s; the API paces at
   8/s). Sign-in codes, player emails and alerts share it. From `hello@ripwildcard.com`.
 - **Photos:** R2 at img.ripwildcard.com, content-addressed, cached a year.
-- **Code and CI:** GitHub `Akash-Sathish8/WildCard-Rips`. `main` is production; unmerged work lives in
-  `archive/*` branches. CI on GitHub Actions: lint, typecheck, tests (Postgres 16), and web e2e on
-  Chromium and WebKit. Green on main.
+- **Code and CI:** a public GitHub repository. `main` is production. CI on GitHub Actions: lint, typecheck,
+  tests (Postgres 18), web e2e on Chromium and WebKit, and a run of the API image. The native iOS tests are not in
+  CI: run them in Xcode (README).
 
 ### Deploys
 
@@ -276,11 +279,11 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 `pnpm --filter @rip/api ops <command>` with `OPS_URL=https://api.ripwildcard.com` and `OPS_SECRET`
 from `~/.config/wildcard/prod.env`; it runs inside the API (`POST /ops/run`) and is audited.
 
-- Money: `stats`, `deposit:check|credit|restore|reverse`, `wd:list|check|send|pay|reject|return|returned|reclaim`, `user:collect`
+- Money: `launch`, `stats`, `deposit:check|credit|restore|reverse`, `dispute:round-back`, `wd:list|check|send|pay|reject|return|returned|reclaim`, `user:collect`
 - Players: `user:hold|release|block|unblock|identity|kyc|kyc-sync|rename|clear-username|role`, `reports`
 - Shipping: `ship:list|mark|delivered|cancel`, `pull:buyout`
 - Packs and prices: `pack:pause|activate|price|ev`, `price:override`, `reprice`, `rebalance`,
-  `pool:remove`, `pools:restore`, `catalog:stock|restock|prune|check|link|photos|titles`
+  `pool:remove`, `pools:restore`, `catalog:stock|restock|prune|check|link|photos|titles|facts`
 - Switches: `flag:list|set|user` (US rows win: use `deposits US off`, not `'*' off`; runbook section 0)
 - Database: `db:verify`, `db:stats`, `db:maintain`. Invites and demo accounts: `invite:*`, `demo:*`
 
@@ -294,8 +297,8 @@ Paths still to be checked with real money are listed in [gaps.md](gaps.md).
 
 ## 7. iOS app
 
-- SwiftUI, iOS 18+, Swift 6, XcodeGen (`apps/ios/project.yml`). Bundle `dev.akash.Rip`, App Store
-  Connect name "Wildcard Rips", Apple team `6LUH3937N2`.
+- SwiftUI, iOS 18+, Swift 6, XcodeGen (`apps/ios/project.yml`). App Store Connect
+  name "Wildcard Rips".
 - Latest build: 1.0 (21), TestFlight internal, 2026-12-13. It has Whop (hosted page in a web view),
   the categories and browse-first sign-up. It can't add a Plaid bank.
 - Beta builds run live against api.ripwildcard.com; Debug runs an in-memory mock with the same rules.

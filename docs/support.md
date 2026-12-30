@@ -31,7 +31,7 @@ write from it. Say nothing about whether the account exists.
 ## Who and how fast
 
 *Support* answers the inbox. *Money* can use Whop's dashboard and the ops commands. *Tech* can change the code.
-Who holds each role is in `docs/gaps.md`. One person can hold several.
+The owner decides who holds each role. One person can hold several.
 
 | Case | Owner | First reply | Next update | Pass it on |
 |---|---|---|---|---|
@@ -40,9 +40,9 @@ Who holds each role is in `docs/gaps.md`. One person can hold several.
 | Refund asked for | Support | 2 business days | 2 business days | Money, before any refund |
 | Withdrawal late or missing | Money | same business day | every 2 business days | Whop, once it is past Whop's window |
 | ID check | Support | 2 business days | 2 business days | Money, to read Whop's dashboard |
-| Account on hold or blocked | Money | 1 business day | every 2 business days | Akash, if the player disputes it |
+| Account on hold or blocked | Money | 1 business day | every 2 business days | The owner, if the player disputes it |
 | Parcel late | Support | 2 business days | every 2 business days | Money, if the carrier calls it lost |
-| Parcel damaged or wrong | Support | 1 business day | every 2 business days | Akash, for the remedy |
+| Parcel damaged or wrong | Support | 1 business day | every 2 business days | The owner, for the remedy |
 | Can't sign in | Support | 1 business day | daily | Tech, if codes aren't arriving for others too |
 | Account taken over | Money | at once | daily | Tech, the same day |
 | Accessibility | Support | 2 business days | weekly | Tech |
@@ -104,7 +104,7 @@ hold you checked: if anything was added or released since, it's refused.
 1. Ask for a photo of the item and of the box and label, and ask them to keep both.
 2. Compare with the shipment: `ops ship:list shipped` (or `delivered`).
 3. Open the claim with the store or carrier the same day: they have deadlines.
-4. Don't promise a replacement or money. Akash decides each one until a policy is published.
+4. Don't promise a replacement or money. The owner decides each one.
    `ship:cancel` and `pull:buyout` don't work once a parcel has left.
 
 ### Can't sign in

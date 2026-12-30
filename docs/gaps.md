@@ -17,7 +17,7 @@ ships and tick it when it is proven. Keep each line to the path's name.
 
 ## Withdrawals
 
-- [x] Bank typed in the app
+- [x] Bank typed in the app: arrived
 - [x] Bank linked with Plaid
 - [ ] Returned payouts
 - [ ] A withdrawal that waits for funds

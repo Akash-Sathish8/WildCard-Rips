@@ -53,7 +53,7 @@ O '{"command":"flag:set","args":["deposits","US","off"],"actor":"admin@rip.local
 ```
 
 Every change applies on the next request, with no deploy and no restart. The catalog players see is
-cached at the edge, so a category switched off or a pack paused can still show for about 70 seconds
+cached at the edge, so a category switched off or a pack paused can still show for up to 10 minutes
 (ripping it is refused at once).
 
 A `409 another ops command is running`: someone else's command hasn't finished. Wait and run yours again.
@@ -185,7 +185,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   email, or `API_ERRORS` (at least 5 server errors, 5% of a minute's requests, two minutes running; the
   Worker's own "Busy" answers, reason `edge`, aren't counted).
 - **Stop it now:** nothing to switch off. The shop keeps opening: signed-out `/me` and the catalog are
-  answered at the edge, and the catalog falls back to its last copy (`RESCUE`, for at most 10 minutes;
+  answered at the edge, and the catalog falls back to its last copy (`RESCUE`, for up to an hour;
   after that players see "Busy right now").
 - **Fix:**
   1. `/health/ready` not 200: read the Workers Logs. A Postgres error means Neon (3.4). A stack trace from
@@ -206,7 +206,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Stop it now:** if it is writing bad data, switch to `closed` (1.2). Otherwise turn off just the feature
   that broke (1.1).
 - **Fix (roll forward, never rollback):** `git revert <bad sha>` on `main`, push, then `tools/deploy/api.sh`.
-  If CI's 25 to 50 minutes is too long during an outage: `SKIP_CI_CHECK=1 tools/deploy/api.sh`, and say why
+  If waiting for CI is too long during an outage: `SKIP_CI_CHECK=1 tools/deploy/api.sh`, and say why
   in the next commit. If the bad commit added a migration, check that the old code still runs on the new
   schema before you deploy the revert.
 - **Check:** as in 3.1, then `node apps/web/paycheck/live-signin.mjs` (signs in against the live API), then
@@ -237,7 +237,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   (`ops deposit:check`, `ops wd:check`), then turn the switches back on.
 
 - **Neon down entirely** (`/health/ready` 503, Postgres connection errors): nothing to switch; the switches
-  live in the database too. The catalog is served from the edge for 10 minutes, then "Busy right now".
+  live in the database too. The catalog is served from the edge for up to an hour, then "Busy right now".
   Whop's webhooks fail and Whop retries them for days. Watch status.neon.tech. Once it's back:
   `ops db:verify`, `ops deposit:check` (credits anything missed), `ops wd:list`.
 
@@ -257,7 +257,7 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - **See:** `/health/ready` keeps failing after `api.sh`; the Workers Logs show the container exiting.
 - **Fix:** "Invalid environment" names a missing or bad secret: `pnpm exec wrangler secret put <NAME>`
   in `apps/api/deploy`, then deploy again (section 4). A code error: roll forward (3.2). **Never `wrangler rollback`.**
-- Meanwhile the catalog is served from the edge for 10 minutes; payments wait at Whop and are credited
+- Meanwhile the catalog is served from the edge for up to an hour; payments wait at Whop and are credited
   once it starts (the webhook retries, then `ops deposit:check`).
 
 ---
@@ -318,8 +318,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   with `pnpm exec wrangler secret put WHOP_WEBHOOK_SECRET` in `apps/api/deploy`. Commas separate several
   secrets, so old and new can overlap. Redeploy as above. In Whop → Developer → Webhooks,
   resend every delivery that failed meanwhile (the refunds and disputes among them).
-- `WHOP_EVENT_OTHER_ACCOUNT` (critical, naming a deposit): someone may be paying their own sub-account to get
-  credited. Nobody was credited. `ops user:hold` the player, then look in Whop.
+- `WHOP_EVENT_OTHER_ACCOUNT` (critical, naming a deposit): a payment made to a Whop account that isn't ours.
+  Nobody was credited. `ops user:hold` the player, then look in Whop.
 - **Never** turn off or re-key the Whop webhook during launch.
 
 ### 4.4 Refunds, chargebacks, double payments
@@ -402,7 +402,6 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 ### 4.7 Stolen cards, cash-out attempts
 - Card money can be ripped at once but not withdrawn until Whop settles it (5 days if Whop gives no date, never over 14). A changed payout destination waits
   48 hours. Every withdrawal needs Whop's ID check.
-- Signs: many accounts, one card or bank; a deposit, rip, sell-back and withdraw in minutes; a dispute soon after.
 - **Stop it now:** `ops user:block <email> <reason>` (it holds their queued withdrawals and shipments too),
   then `ops wd:reject` / `ops ship:cancel` to close them.
 
@@ -495,7 +494,7 @@ items in the audit log before making any further changes. A dry run will count u
 - `APPLE_TOKEN_NOT_SAVED`: the same, but Apple took the code and our database didn't save the token: 3.4.
 - `WEB_SIGNIN_NOT_KEPT`: a browser dropped the session. If more follow from one browser, sign in on it and
   look at the cookie. In Instagram or TikTok: "Open in Safari".
-- `AUTH_CODE_GUESSING`: 20 wrong codes on one email in a day. Look for a pattern; block an IP with a WAF rule (3.5).
+- `AUTH_CODE_GUESSING`: repeated wrong codes on one email. Look for a pattern; block an IP with a WAF rule (3.5).
 - `SECURITY_NOTICE_NOT_SENT`: a player wasn't emailed about a change. Tell them some other way.
 - A VPN or iCloud Private Relay can place a player in a blocked state, or outside the US. Tell them to turn
   it off for the site.
@@ -612,3 +611,6 @@ The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main
 
 **Then every 15 minutes for the first 6 hours:** the alert inbox, `ops wd:list`, `ops deposit:check --dry-run`,
 `/health/ready`, Whop's payments and balance, Resend usage.
+
+**Three days later:** `ops stats 3` for first-time and repeat depositors, parcels and withdrawals. The last two count
+parcels and withdrawals, not people.

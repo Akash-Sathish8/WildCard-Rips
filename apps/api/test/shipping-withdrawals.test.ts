@@ -384,6 +384,8 @@ describe('Shipping', () => {
   });
 
   it('a shipment nobody sent tells ops after a day, then daily, until it ships; the player is emailed the tracking', async () => {
+    // The watch sees every parcel: other tests' go first.
+    for (const s of await handle.db.select({ id: schema.shipments.id }).from(schema.shipments).where(eq(schema.shipments.status, 'requested'))) await cancelShipment(ctx, admin, s.id, 'test');
     const email = `${randomUUID()}@test.local`;
     const token = await signIn(closed, email);
     await completeProfile(closed, token);
@@ -546,16 +548,17 @@ describe('Withdrawals', () => {
     expect((await withdraw((soldFor + 1n).toString())).json().error.code).toBe('INSUFFICIENT_FUNDS');
 
     const idem = key();
+    const before = sent.length;
     const ok = await withdraw('1000', idem);
     expect(ok.statusCode).toBe(200);
     // Paid straight away, to the bank saved when it was asked for.
     expect(ok.json().withdrawal).toMatchObject({ status: 'paid', amountCents: '1000', payoutMethod: 'bank' });
-    expect(sent).toEqual([ok.json().withdrawal.id]);
+    expect(sent.slice(before)).toEqual([ok.json().withdrawal.id]);
     const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
     expect(row).toMatchObject({ payoutMethod: 'whop_bank', payoutAddress: `potk_${userId.slice(0, 8)}`, reference: `wdrl_${ok.json().withdrawal.id.slice(0, 8)}` });
     const replay = await withdraw('1000', idem);
     expect(replay.json().withdrawal.id).toBe(ok.json().withdrawal.id);
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(before + 1);
     expect(BigInt(ok.json().balanceCents)).toBe(2500n + soldFor - 1000n);
 
     const report = await checkLedgerInvariants(handle.db);

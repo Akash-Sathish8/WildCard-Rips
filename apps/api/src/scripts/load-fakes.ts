@@ -160,6 +160,7 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
   stats.outsideCallsRefused++;
   throw new Error(`load-fakes: refused a call to ${url.hostname} (a load test reaches no real provider)`);
 }) as typeof fetch;
+Object.assign(globalThis.fetch, { localLoadFake: true });
 
 createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');

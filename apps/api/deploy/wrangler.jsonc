@@ -64,18 +64,13 @@
     "EMAIL_FROM": "Wildcard <hello@ripwildcard.com>",
     "ALERT_EMAIL": "ripswildcard@gmail.com",
     "SUPPORT_EMAIL": "support@ripwildcard.com",
-    // Whop is the money rail (apps/api/src/whop.ts): cards, Apple Pay and Google Pay in, payouts to
-    // players' banks out. tools/launch/whop-on.sh stores WHOP_API_KEY and WHOP_WEBHOOK_SECRET and
-    // flips both providers to "whop"; until then Add funds says it opens soon and ops pay
-    // withdrawals by hand.
+    // Whop credentials and provider changes: docs/runbook.md, section 4.
     "PAYMENTS_PROVIDER": "whop",
     "PAYOUTS_PROVIDER": "whop",
     "WHOP_ENV": "production",
     "WHOP_ACCOUNT_ID": "biz_nBo93Zj6DK3APi",
     "WHOP_RETURN_URL": "https://ripwildcard.com/wallet/return",
     "WHOP_RETURN_URL_WEB": "https://ripwildcard.com/wallet/return",
-    // ID checks: "manual" (ops check a photo ID, then `ops user:kyc`) or "whop" (Whop's hosted
-    // check; tools/launch/kyc-on.sh checks the key's permissions and switches it on).
     "KYC_PROVIDER": "whop",
     "WITHDRAWALS_ENABLED": "true",
     // Withdrawals to a bank linked with Plaid (2026-12-15; Venmo taken out 2026-12-20), from the player's own Whop

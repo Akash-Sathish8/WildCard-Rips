@@ -32,27 +32,44 @@ test('the old page opens when its entry returns after five seconds', async ({ pa
   expect(loads()).toBe(3);
 });
 
-for (const reason of ['offline', 'suspended', 'recovered']) {
-  test(`a failed boot never reloads again after the page is ${reason}`, async ({ page, context }) => {
-    const loads = documents(page);
-    await page.route(entry, (route) => route.fulfill(missing));
-    await page.goto(site.url);
-    await page.waitForEvent('load', () => loads() === 2);
-    if (reason === 'offline') {
-      await context.setOffline(true);
-      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
-    } else if (reason === 'suspended') {
-      await page.clock.setFixedTime(new Date(Date.now() + 60 * 60_000));
-    } else {
-      await page.unroute(entry);
-      const url = await page.locator('script[type=module][src^="/assets/index-"]').getAttribute('src');
-      await page.addScriptTag({ type: 'module', url: site.url + url + '?retry' });
-      await expectSignedOut(page);
-    }
-    await page.waitForTimeout(6800);
-    expect(loads()).toBe(2);
-  });
+async function failTwice(page: Page) {
+  const loads = documents(page);
+  await page.route(entry, (route) => route.fulfill(missing));
+  await page.goto(site.url);
+  await page.waitForEvent('load', () => loads() === 2);
+  return loads;
 }
+
+test('a blank page waits for connectivity and reloads once when back online', async ({ page, context }) => {
+  const loads = await failTwice(page);
+  await context.setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+  await page.waitForTimeout(6800);
+  expect(loads()).toBe(2);
+  await page.unroute(entry);
+  await context.setOffline(false);
+  await expectSignedOut(page);
+  expect(loads()).toBe(3);
+});
+
+test('a blank page still gets its final reload after the phone slept', async ({ page }) => {
+  const loads = await failTwice(page);
+  await page.clock.setFixedTime(new Date(Date.now() + 60 * 60_000));
+  await expect.poll(loads).toBe(3);
+  // A late timer must not start another pair of reloads during an outage.
+  await page.waitForTimeout(6800);
+  expect(loads()).toBe(3);
+});
+
+test('a boot that recovered before its timer fired stays open', async ({ page }) => {
+  const loads = await failTwice(page);
+  await page.unroute(entry);
+  const url = await page.locator('script[type=module][src^="/assets/index-"]').getAttribute('src');
+  await page.addScriptTag({ type: 'module', url: site.url + url + '?retry' });
+  await expectSignedOut(page);
+  await page.waitForTimeout(6800);
+  expect(loads()).toBe(2);
+});
 
 for (const action of ['Sign in', 'Add funds', 'opening a pack']) {
   test(`a repeated idle preload failure leaves ${action} alone`, async ({ page, context }) => {

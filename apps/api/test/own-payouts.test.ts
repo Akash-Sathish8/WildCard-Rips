@@ -988,7 +988,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
 
   it('an answer to the payout that isn\'t shaped as Whop documents, or says the sub-account is short, is never a refusal: nothing comes back, ops hear, and the next try pays', async () => {
     const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
-    for (const [n, body] of [{ error: { code: ['idempotency_key_mismatch'] } }, { error: { code: ['insufficient_balance'] } }, { error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: 'x' } }, { error: { code: { a: 1 } } }, { error: [{ code: 'x' }] }].entries()) {
+    for (const [n, body] of [{ error: { code: ['idempotency_key_mismatch'] } }, { error: { code: ['insufficient_balance'] } }, { error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: 'x' } }, { error: { code: { a: 1 } } }, { error: [{ code: 'x' }] }, { error: {} }, { error: { type: 42 } }, { error: { code: null } }, { error: { code: '' } }].entries()) {
       const { token, sub } = await verifiedPlayer();
       await linkPlaid(token, sub);
       const before = await balanceOf(token);

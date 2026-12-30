@@ -74,6 +74,13 @@ export function whopConfigFromEnv(env: Env): WhopConfig | null {
 export const whopApiBase = (env: WhopEnv) => (env === 'production' ? 'https://api.whop.com/api/v1' : 'https://sandbox-api.whop.com/api/v1');
 
 /**
+ * The error types that mean "no" on their own: Whop sends `code` only with some errors (its docs show
+ * `bad_request` with a message and no code; read 2026-12-30). Not `api_error`, `conflict`, `rate_limit`
+ * and the like, which say nothing about the request itself.
+ */
+const REFUSAL_TYPES = new Set(['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']);
+
+/**
  * Whop refused a call. `body` is its answer as it came, for the code that decides what to do; its
  * words can repeat what we sent, so printing the error shows only what provider-said.ts lets through.
  */
@@ -98,14 +105,14 @@ export class WhopError extends Error {
   }
   /**
    * Whop's own codes, for deciding, not for showing: `error.code`, or each when it is a list. `clear`
-   * is false when the answer isn't shaped as Whop documents (no `error` object, or a code that isn't
-   * text): it says neither yes nor no, so it is never read as a refusal.
+   * is true only for an answer that says no as Whop documents it: a code in text, or without one a
+   * type on REFUSAL_TYPES. Anything else says neither yes nor no, so it is never read as a refusal.
    */
   get decision(): { codes: string[]; clear: boolean } {
     const e = (this.#body as { error?: unknown } | null)?.error;
     if (!e || typeof e !== 'object' || Array.isArray(e)) return { codes: [], clear: false };
-    const code = (e as { code?: unknown }).code;
-    if (code === undefined || code === null) return { codes: [], clear: true };
+    const { code, type } = e as { code?: unknown; type?: unknown };
+    if (code === undefined || code === null || (typeof code === 'string' && !code.trim())) return { codes: [], clear: typeof type === 'string' && REFUSAL_TYPES.has(type) };
     if (typeof code === 'string') return { codes: [code], clear: true };
     return { codes: Array.isArray(code) ? code.filter((c) => typeof c === 'string') : [], clear: false };
   }

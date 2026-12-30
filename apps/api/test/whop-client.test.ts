@@ -282,7 +282,7 @@ describe("Whop payouts to a player's bank", () => {
   it('says whether a failure is for good (refused) or worth retrying', async () => {
     const account = { token: 'potk_abc', label: 'Bank' };
     const failing = (status: number) =>
-      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? { data: [] } : new Response(JSON.stringify({ error: { message: 'no' } }), { status }))).doFetch), memoryStore());
+      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? { data: [] } : new Response(JSON.stringify({ error: { type: 'bad_request', message: 'no' } }), { status }))).doFetch), memoryStore());
     await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
     await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
     await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
@@ -367,6 +367,16 @@ describe("Whop payouts to a player's bank", () => {
       expect(e).not.toBeInstanceOf(PayoutWaiting);
       expect((e as Error).message).toMatch(/^Whop's answer isn't one we can read as a refusal, retrying later: Whop error 400/);
     }
+    // An error that names no code in text and no type we know as a no: open, not refunded.
+    for (const vague of [{}, { message: 'x' }, { type: 42 }, { type: '' }, { type: 'api_error' }, { type: 'something_new' }, { type: ['bad_request'] }, { code: null }, { code: '' }, { code: ' ' }, { code: '', type: 'conflict' }]) {
+      const e = await tried({ error: vague });
+      expect(e, JSON.stringify(vague)).not.toBeInstanceOf(PayoutRefused);
+      expect((e as Error).message, JSON.stringify(vague)).toMatch(/^Whop's answer isn't one we can read as a refusal, retrying later: Whop error 400/);
+    }
+    for (const type of ['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']) for (const code of [undefined, null, '']) {
+      expect(await tried({ error: { type, code, message: 'x' } }), type).toBeInstanceOf(PayoutRefused);
+    }
+    expect(await tried({ error: { code: 'a_code_whop_adds_later' } })).toBeInstanceOf(PayoutRefused);
     // As documented, with a code or with only a type: a refusal, as before.
     expect(await tried({ error: { type: 'invalid_request', code: 'payout_method_invalid', message: 'x' } })).toBeInstanceOf(PayoutRefused);
     expect(await tried({ error: { type: 'invalid_request', message: 'x' } })).toBeInstanceOf(PayoutRefused);

@@ -715,6 +715,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   const payoutKeys: string[] = [];
   /** Whop won't show our balance (a 500). */
   let balanceUnreadable = false;
+  /** Whop's 400 to the next payouts, whatever is asked. */
+  let badAnswer: unknown = null;
   /**
    * Whop's record of every payout it took, as Whop shapes one (wdrl_ ids; status
    * processing, status_detail in_transit, estimated_arrival a few business days on, net after the
@@ -811,6 +813,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       refusedKeys.set(idem!, refusal);
       return new Response(refusal, { status: 400 });
     }
+    if (method === 'POST' && p === '/payouts' && badAnswer) return Response.json(badAnswer, { status: 400 });
     if (method === 'POST' && p === '/payouts' && payoutsDown) return new Response(JSON.stringify({ error: { type: 'api_error', message: 'Something went wrong' } }), { status: 500 });
     if (method === 'POST' && p === '/payouts' && speedRefused(body)) return speedRefused(body)!;
     if (method === 'POST' && p === '/payouts' && !quotes.has(body.quote_token)) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
@@ -1114,6 +1117,32 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     } finally {
       balanceUnreadable = false;
       available = '1000.00';
+    }
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it("a 400 that doesn't say what is wrong is not a refusal: the withdrawal stays open, ops hear, and it is paid once Whop answers", async () => {
+    await settleEarlierPayouts();
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    try {
+      for (const body of [{ error: {} }, { error: { type: 42 } }, { error: { code: null } }, { error: { code: '' } }]) {
+        const alerts: string[] = [];
+        const at = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string }) => void alerts.push(a.code) }, now: () => new Date(Date.now() + minutes * 60_000) });
+        const w = await waitingWithdrawal();
+        const before = await balanceOf(w.token);
+        badAnswer = body;
+        await retryWithdrawalPayouts(at(1), payouts, quiet);
+        expect(await rowOf(w.id), JSON.stringify(body)).toMatchObject({ status: 'requested', reference: null });
+        expect(await balanceOf(w.token)).toBe(before);
+        expect(alerts).toContain('WITHDRAWAL_PAYOUT_ERROR');
+        badAnswer = null;
+        await retryWithdrawalPayouts(at(15), payouts, quiet);
+        expect(await rowOf(w.id)).toMatchObject({ status: 'paid' });
+        expect(await balanceOf(w.token)).toBe(before);
+      }
+    } finally {
+      badAnswer = null;
     }
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });

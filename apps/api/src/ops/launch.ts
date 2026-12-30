@@ -183,6 +183,8 @@ export async function collectLaunchMetrics(
       .from(schema.withdrawals)
       .innerJoin(schema.users, eq(schema.users.id, schema.withdrawals.userId))
       .where(and(eq(schema.withdrawals.status, 'requested'), realUser(schema.withdrawals.userId))),
+    // Demo accounts go by the flag alone here, as in the SOLD_OUT_WIN alert: that is what stops a
+    // prize being shipped. Staff wins stay: they are shipped like anyone's.
     findSoldOutWins(db, now, { includeDemo: withDemo }),
     db
       .select({

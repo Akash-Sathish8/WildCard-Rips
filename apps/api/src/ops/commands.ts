@@ -17,7 +17,7 @@
  *   user:block <username|email> <reason...>   block sign-in, hide the collection, end sessions and hold payments
  *                                             (their requested withdrawals and shipments stay queued, held)
  *   user:unblock <username|email>
- *   user:identity <username|email>           legal name, birthday, address and ID-check status (for a manual ID check)
+ *   user:identity <username|email>           legal name, birthday, address, ID-check status, and whether blocked or on hold (every reason)
  *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (KYC_PROVIDER=manual); also revokes one; errors if nothing changed
  *   user:kyc-sync <username|email>            read the ID check's result back from the provider (KYC_PROVIDER=whop) and record it
  *   ship:list [status=requested]              shipments to pack (requested|shipped|delivered|canceled|all)
@@ -50,7 +50,9 @@
  *   invite:revoke <email>                     take an invite back (an account already made stays)
  *   invite:requests                           uninvited emails that tried to sign up, oldest first (invite with invite:add)
  *   user:hold <username|email> <reason...>   payments hold: no withdrawal, payout, shipment or card charge
- *   user:release <username|email>            lift a payments hold (a blocked user stays blocked)
+ *   user:release <username|email> [--reasons=<n>]  lift a payments hold (a blocked user stays blocked). It lifts every
+ *                                            reason at once: with more than one it lists them and refuses, until
+ *                                            --reasons says how many you checked (user:identity shows them too)
  *   user:collect <username|email>            let the balance pay down what a reversed deposit left owed
  *   deposit:check [--dry-run]                 check every payment Whop took in the last 48 hours has its deposit credited;
  *                                             credits one whose webhook never came (the 5-minute tick does this too)
@@ -114,7 +116,7 @@
  * Over HTTP that is the API's own OPS_ACTOR_EMAIL, the one identity OPS_SECRET proves: a caller
  * can't name another admin (app.ts /ops/run).
  */
-import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
@@ -123,6 +125,7 @@ import {
   cancelShipment,
   collectReceivable,
   holdLabel,
+  holdReasons,
   holdUser,
   inTransaction,
   releaseHold,
@@ -407,21 +410,74 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       ];
       // Players only: demo accounts play with $10,000 that was never paid in, and staff test.
       const real = (userId: PgColumn) => (withDemo ? undefined : playersOnly(userId));
-      // Every credited deposit, numbered per player, so a first one is told from a repeat.
-      const credited = db
-        .select({
-          userId: schema.deposits.userId,
-          paidAt: schema.deposits.updatedAt,
-          nth: sql<number>`row_number() over (partition by ${schema.deposits.userId} order by ${schema.deposits.updatedAt}, ${schema.deposits.id})`.as('nth'),
-        })
-        .from(schema.deposits)
-        .where(and(eq(schema.deposits.status, 'succeeded'), real(schema.deposits.userId)))
-        .as('credited');
       const since = (col: PgColumn, from: Date | null) => (from ? gte(col, from) : undefined);
       const n = (v: unknown) => BigInt(String(v ?? 0));
 
       io.out(withDemo ? 'Including demo accounts (play money) and staff.' : 'Real money only (demo and staff accounts left out).');
-      for (const [label, from] of windows) {
+      // One read of each table for all the windows: `n0`, `c0` are the first window's count and cents.
+      const inWindow = (at: PgColumn, from: Date | null) => (from ? sql`${at} >= ${from}` : sql`${at} IS NOT NULL`);
+      const perWindow = (key: string, value: (from: Date | null) => SQL) =>
+        Object.fromEntries(windows.map(([, from], i) => [`${key}${i}`, sql<string>`coalesce(${value(from)}, 0)`]));
+      const countAndSum = (at: PgColumn, cents: PgColumn | SQL) => ({
+        ...perWindow('n', (from) => sql`count(*) filter (where ${inWindow(at, from)})`),
+        ...perWindow('c', (from) => sql`sum(${cents}) filter (where ${inWindow(at, from)})`),
+      });
+      const { deposits: d, withdrawals: w, ledgerTransactions: tx, shipments: s, users: u } = schema;
+
+      // Deposits once per player first, so a first one is told from a repeat without sorting them all.
+      const perPlayer = db
+        .select({
+          firstAt: sql`min(${d.updatedAt})`.as('first_at'),
+          ...Object.fromEntries(
+            windows.flatMap(([, from], i) => [
+              [`n${i}`, sql`count(*) filter (where ${inWindow(d.updatedAt, from)})`.as(`n${i}`)],
+              [`c${i}`, sql`sum(${d.amountCents}) filter (where ${inWindow(d.updatedAt, from)})`.as(`c${i}`)],
+            ]),
+          ),
+        })
+        .from(d)
+        .where(and(eq(d.status, 'succeeded'), real(d.userId)))
+        .groupBy(d.userId)
+        .as('per_player');
+      const col = (name: string) => sql`${sql.identifier('per_player')}.${sql.identifier(name)}`;
+      const isFirst = (from: Date | null) => (from ? sql`${col('first_at')} >= ${from}` : sql`true`);
+      const [dep] = await db
+        .select(
+          Object.fromEntries(
+            windows.flatMap(([, from], i) => [
+              [`n${i}`, sql<string>`coalesce(sum(${col(`n${i}`)}), 0)`],
+              [`c${i}`, sql<string>`coalesce(sum(${col(`c${i}`)}), 0)`],
+              [`first${i}`, sql<string>`count(*) filter (where ${isFirst(from)})`],
+              // A credited deposit in the window that wasn't their first ever.
+              [`repeat${i}`, sql<string>`count(*) filter (where ${col(`n${i}`)} > case when ${isFirst(from)} then 1 else 0 end)`],
+            ]),
+          ),
+        )
+        .from(perPlayer);
+      // Sent: the ledger's own record, which stays when the payout comes back later.
+      const [sent] = await db
+        .select(countAndSum(tx.createdAt, w.amountCents))
+        .from(w)
+        .innerJoin(tx, and(eq(tx.id, w.settleTransactionId), eq(tx.kind, 'withdrawal_paid')))
+        .where(real(w.userId));
+      // Arrived: when Whop said so, also for one the bank sent back afterwards.
+      const [arrived] = await db.select(countAndSum(w.payoutArrivedAt, w.amountCents)).from(w).where(and(isNotNull(w.payoutArrivedAt), real(w.userId)));
+      const [signedUp] = await db.select(perWindow('n', (from) => sql`count(*) filter (where ${inWindow(u.createdAt, from)})`)).from(u).where(real(u.id));
+      const [parcels] = await db
+        .select({
+          ...perWindow('shipped', (from) => sql`count(*) filter (where ${inWindow(s.shippedAt, from)})`),
+          ...perWindow('delivered', (from) => sql`count(*) filter (where ${inWindow(s.deliveredAt, from)})`),
+        })
+        .from(s)
+        .where(real(s.userId));
+      // Refunds and disputes as they were applied to the balance; one won later is not taken off.
+      const [reversed] = await db
+        .select(countAndSum(tx.createdAt, sql`(${tx.metadata}->>'fromCashCents')::bigint + (${tx.metadata}->>'owedCents')::bigint`))
+        .from(tx)
+        .innerJoin(d, sql`${d.id} = (${tx.metadata}->>'depositId')::uuid`)
+        .where(and(eq(tx.kind, 'deposit_reversed'), real(d.userId)));
+
+      for (const [i, [label, from]] of windows.entries()) {
         const [rips] = await db
           .select({
             packs: sql<number>`count(*)::int`,
@@ -439,50 +495,6 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
           .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.pulls.fmvAtRevealCents}), 0)` })
           .from(schema.pulls)
           .where(and(sql`${schema.pulls.status} <> 'sold'`, since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
-        const [dep] = await db
-          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
-          .from(schema.deposits)
-          .where(and(eq(schema.deposits.status, 'succeeded'), since(schema.deposits.updatedAt, from), real(schema.deposits.userId)));
-        const [wd] = await db
-          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.withdrawals.amountCents}), 0)` })
-          .from(schema.withdrawals)
-          .where(and(eq(schema.withdrawals.status, 'paid'), since(schema.withdrawals.decidedAt, from), real(schema.withdrawals.userId)));
-        const [signedUp] = await db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(schema.users)
-          .where(and(since(schema.users.createdAt, from), real(schema.users.id)));
-        const [depositors] = await db
-          .select({
-            first: sql<number>`(count(*) filter (where ${credited.nth} = 1))::int`,
-            repeat: sql<number>`(count(distinct ${credited.userId}) filter (where ${credited.nth} > 1))::int`,
-          })
-          .from(credited)
-          .where(from ? gte(credited.paidAt, from) : undefined);
-        const [arrived] = await db
-          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.withdrawals.amountCents}), 0)` })
-          .from(schema.withdrawals)
-          .where(
-            and(
-              eq(schema.withdrawals.status, 'paid'),
-              isNotNull(schema.withdrawals.payoutArrivedAt),
-              sql`${schema.withdrawals.payoutStatus} IS DISTINCT FROM 'untracked'`,
-              since(schema.withdrawals.payoutArrivedAt, from),
-              real(schema.withdrawals.userId),
-            ),
-          );
-        const parcels = async (at: PgColumn) =>
-          (await db.select({ count: sql<number>`count(*)::int` }).from(schema.shipments).where(and(isNotNull(at), since(at, from), real(schema.shipments.userId))))[0]!.count;
-        const shipped = await parcels(schema.shipments.shippedAt);
-        const delivered = await parcels(schema.shipments.deliveredAt);
-        // Refunds and disputes as they were applied to the balance; one won later is not taken off.
-        const [reversed] = await db
-          .select({
-            count: sql<number>`count(*)::int`,
-            cents: sql<string>`coalesce(sum((${schema.ledgerTransactions.metadata}->>'fromCashCents')::bigint + (${schema.ledgerTransactions.metadata}->>'owedCents')::bigint), 0)`,
-          })
-          .from(schema.ledgerTransactions)
-          .innerJoin(schema.deposits, sql`${schema.deposits.id}::text = ${schema.ledgerTransactions.metadata}->>'depositId'`)
-          .where(and(eq(schema.ledgerTransactions.kind, 'deposit_reversed'), since(schema.ledgerTransactions.createdAt, from), real(schema.deposits.userId)));
         const gmv = n(rips!.gmv);
         const soldCents = n(sold!.cents);
         const keptCents = n(kept!.cents);
@@ -492,13 +504,13 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         io.out(`  Sold back               ${usd(soldCents)}  ${sold!.count} bottles`);
         io.out(`  Kept (value at pull)    ${usd(keptCents)}  ${kept!.count} bottles in collections or shipped`);
         io.out(`  House kept              ${usd(gmv - soldCents - keptCents)}  GMV − sold back − kept bottles`);
-        io.out(`  Deposits                ${usd(n(dep!.cents))}  ${dep!.count}`);
-        io.out(`  Withdrawals paid        ${usd(n(wd!.cents))}  ${wd!.count}`);
-        io.out(`  Payouts arrived         ${usd(n(arrived!.cents))}  ${arrived!.count} (Whop said so)`);
-        io.out(`  Refunds and disputes    ${usd(n(reversed!.cents))}  ${reversed!.count}`);
-        io.out(`  Sign-ups                ${signedUp!.count}`);
-        io.out(`  Depositors              ${depositors!.first} first-time, ${depositors!.repeat} repeat`);
-        io.out(`  Parcels                 ${shipped} shipped, ${delivered} marked delivered`);
+        io.out(`  Deposits                ${usd(n(dep![`c${i}`]))}  ${dep![`n${i}`]}`);
+        io.out(`  Withdrawals sent        ${usd(n(sent![`c${i}`]))}  ${sent![`n${i}`]}`);
+        io.out(`  Payouts arrived         ${usd(n(arrived![`c${i}`]))}  ${arrived![`n${i}`]} (Whop said so)`);
+        io.out(`  Refunds and disputes    ${usd(n(reversed![`c${i}`]))}  ${reversed![`n${i}`]}`);
+        io.out(`  Sign-ups                ${signedUp![`n${i}`]}`);
+        io.out(`  Depositors              ${dep![`first${i}`]} first-time, ${dep![`repeat${i}`]} repeat`);
+        io.out(`  Parcels                 ${parcels![`shipped${i}`]} shipped, ${parcels![`delivered${i}`]} marked delivered`);
       }
     },
 
@@ -550,6 +562,11 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`${u.email}  ${u.legalFirstName ?? '?'} ${u.legalLastName ?? '?'}  born ${u.claimedDateOfBirth ?? '?'}  ID check: ${u.kycStatus}`);
       io.out(addr ? `${addr.line1}${addr.line2 ? `, ${addr.line2}` : ''}, ${addr.city}, ${addr.region} ${addr.postalCode}, ${addr.country}` : 'No address on file');
       if (u.whopAccountId || u.kycReference) io.out(`Whop: sub-account ${u.whopAccountId ?? '-'}  check ${u.kycReference ?? '-'}`);
+      // Two separate restrictions: user:unblock lifts one, user:release the other.
+      io.out(u.blockedAt ? `Blocked since ${day(u.blockedAt)}` : 'Not blocked');
+      const reasons = await holdReasons(db, u.id);
+      io.out(reasons.length ? `Payments hold, ${reasons.length} reason(s):` : 'No payments hold');
+      for (const r of reasons) io.out(`  ${day(r.at)}  ${r.reason}`);
     },
 
     async 'user:kyc-sync'(args) {
@@ -968,13 +985,16 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'user:hold <username|email> <reason...>');
       const u = await findUser(args[0]!);
       const placed = await holdUser(ctx, await adminActor(), u.id, args.slice(1).join(' '));
-      io.out(placed ? `${u.email} is on a payments hold.` : `${u.email} was already on hold (${u.holdReason ?? 'no reason'}).`);
+      io.out(placed ? `${u.email} is on a payments hold.` : `${u.email} was already on hold (${u.holdReason ?? 'no reason'}); this reason was added.`);
     },
 
     async 'user:release'(args) {
-      need(args, 1, 'user:release <username|email>');
+      const usage = 'user:release <username|email> [--reasons=<how many you checked>]';
+      need(args, 1, usage);
+      const flag = args.slice(1).join(' ');
+      if (flag && !/^--reasons=[1-9]\d*$/.test(flag)) throw new Error(`usage: ${usage}`);
       const u = await findUser(args[0]!);
-      const released = await releaseHold(ctx, await adminActor(), u.id);
+      const released = await releaseHold(ctx, await adminActor(), u.id, { reasons: flag ? Number(flag.split('=')[1]) : 1 });
       io.out(released ? `Released ${u.email}.${u.blockedAt ? ' Still blocked; user:unblock to lift that.' : ''}` : `${u.email} had no payments hold.`);
     },
 

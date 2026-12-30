@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
@@ -15,7 +15,11 @@ import {
   postDepositSettled,
   purchasePack,
   requestShipment,
+  markWithdrawalPaid,
+  postWithdrawalRequested,
   reverseDeposit,
+  reversePaidWithdrawal,
+  systemAccountCode,
   sellBack,
   type Alert,
   type CoreContext,
@@ -517,18 +521,39 @@ describe('ops launch (O6)', () => {
       await handle.db.update(schema.users).set({ createdAt: at }).where(eq(schema.users.id, u.id));
       return u;
     };
-    const paidOut = (userId: string, amountCents: bigint, createdAt: Date, decidedAt: Date, arrivedAt: Date | null, payoutStatus = 'completed') =>
-      handle.db.insert(schema.withdrawals).values({
-        userId, amountCents, status: 'paid', idempotencyKey: randomUUID(), payoutMethod: 'whop_bank', createdAt, decidedAt, payoutArrivedAt: arrivedAt, payoutStatus,
+    /** A ledger row dated `at` (posting always dates it now, and rows can't be changed afterwards). */
+    const ledgerAt = (kind: string, cents: bigint, at: Date, metadata: Record<string, unknown> = {}) =>
+      inTransaction(handle.db, async (tx) => {
+        const accounts = await tx.select().from(schema.ledgerAccounts).where(inArray(schema.ledgerAccounts.code, [systemAccountCode('processor_clearing'), systemAccountCode('pending_withdrawals')]));
+        const [t] = await tx.insert(schema.ledgerTransactions).values({ kind, idempotencyKey: randomUUID(), metadata, createdAt: at }).returning();
+        await tx.insert(schema.ledgerEntries).values(accounts.map((acc, i) => ({ transactionId: t!.id, accountId: acc.id, amount: i ? cents : -cents })));
+        return t!.id;
       });
+    /** Returned: the bank sent it back today, which moves `decided_at` and `status` but not when it was sent or arrived. */
+    const paidOut = async (userId: string, amountCents: bigint, sentAt: Date, arrivedAt: Date | null, returned = false) =>
+      handle.db.insert(schema.withdrawals).values({
+        userId, amountCents, status: returned ? 'returned' : 'paid', idempotencyKey: randomUUID(), payoutMethod: 'whop_bank', createdAt: old,
+        settleTransactionId: await ledgerAt('withdrawal_paid', amountCents, sentAt), decidedAt: returned ? today : sentAt, payoutArrivedAt: arrivedAt, payoutStatus: returned ? 'returned' : 'completed',
+      });
+    const refundedAt = async (userId: string, cents: bigint, at: Date) => {
+      const depositId = await insertDeposit(userId, 5000n, 'succeeded', old);
+      await ledgerAt('deposit_reversed', cents, at, { depositId, fromCashCents: String(cents - 100n), owedCents: '100' });
+    };
+    const lastOfYesterday = new Date('2026-12-19T23:59:59.999Z');
+    const midnight = new Date('2026-12-20T00:00:00.000Z');
     const seed = async (userId: string) => {
-      // Opened yesterday, paid today: today's deposit. The first one was long ago.
+      // Opened yesterday, paid today: today's deposit. The first ones were long ago.
       await insertDeposit(userId, 1000n, 'succeeded', old);
       await insertDeposit(userId, 2000n, 'succeeded', yesterday, today);
-      // Asked for yesterday, sent today; one sent long ago arrived today; one Whop can't follow.
-      await paidOut(userId, 1100n, yesterday, today, null);
-      await paidOut(userId, 1200n, old, old, today);
-      await paidOut(userId, 1300n, old, old, today, 'untracked');
+      // Each side of midnight UTC, sent and arrived.
+      await paidOut(userId, 1100n, midnight, null);
+      await paidOut(userId, 1200n, lastOfYesterday, midnight);
+      await paidOut(userId, 1300n, old, lastOfYesterday);
+      // Sent and arrived, then returned by the bank today: both still happened, when they did.
+      await paidOut(userId, 1400n, old, yesterday, true);
+      await refundedAt(userId, 500n, midnight);
+      await refundedAt(userId, 700n, lastOfYesterday);
+      await refundedAt(userId, 900n, old);
     };
     const ann = await signedUp('ann@example.com', old);
     await seed(ann.id);
@@ -536,11 +561,6 @@ describe('ops launch (O6)', () => {
     const ben = await signedUp('ben@example.com', today);
     await insertDeposit(ben.id, 1000n, 'succeeded', today);
     const refunded = await insertDeposit(ben.id, 3000n, 'succeeded', new Date('2026-12-20T13:00:00.000Z'));
-    await inTransaction(handle.db, async (tx) => {
-      await ensureUserCashAccount(tx, ben.id);
-      await postDepositSettled(tx, { userId: ben.id, amount: 3000n, depositId: refunded, provider: 'whop' });
-    });
-    await reverseDeposit(ctx, actor, refunded, 'refund', { amountCents: 500n, eventKey: 'rfnd_1' });
     // Demo by flag only, demo by email only, and staff: none of it counts.
     for (const u of [
       await signedUp('flagged@example.com', today, { demoFlag: true }),
@@ -564,18 +584,41 @@ describe('ops launch (O6)', () => {
     };
     const day = section('Today (UTC)');
     expect(day).toMatch(/Deposits +\$60\.00 {2}3/);
-    expect(day).toMatch(/Withdrawals paid +\$11\.00 {2}1/);
+    expect(day).toMatch(/Withdrawals sent +\$11\.00 {2}1/);
     expect(day).toMatch(/Payouts arrived +\$12\.00 {2}1/);
     expect(day).toMatch(/Refunds and disputes +\$5\.00 {2}1/);
     expect(day).toMatch(/Sign-ups +1$/m);
     expect(day).toMatch(/Depositors +1 first-time, 2 repeat/);
     expect(day).toMatch(/Parcels +0 shipped, 1 marked delivered/);
-    expect(section('Last 7 days')).toMatch(/Parcels +1 shipped, 1 marked delivered/);
+    const week = section('Last 7 days');
+    expect(week).toMatch(/Withdrawals sent +\$23\.00 {2}2/);
+    expect(week).toMatch(/Payouts arrived +\$39\.00 {2}3/);
+    expect(week).toMatch(/Refunds and disputes +\$12\.00 {2}2/);
+    expect(week).toMatch(/Depositors +1 first-time, 2 repeat/);
+    expect(week).toMatch(/Parcels +1 shipped, 1 marked delivered/);
     const ever = section('All time');
-    expect(ever).toMatch(/Deposits +\$70\.00 {2}4/);
-    expect(ever).toMatch(/Withdrawals paid +\$36\.00 {2}3/);
+    expect(ever).toMatch(/Deposits +\$220\.00 {2}7/);
+    expect(ever).toMatch(/Withdrawals sent +\$50\.00 {2}4/);
+    expect(ever).toMatch(/Payouts arrived +\$39\.00 {2}3/);
+    expect(ever).toMatch(/Refunds and disputes +\$21\.00 {2}3/);
     expect(ever).toMatch(/Sign-ups +2$/m);
     expect(ever).toMatch(/Depositors +2 first-time, 2 repeat/);
+
+    // The seeded ledger rows have the shape a real refund and a real payout leave.
+    await inTransaction(handle.db, async (tx) => {
+      await ensureUserCashAccount(tx, ben.id);
+      await postDepositSettled(tx, { userId: ben.id, amount: 3000n, depositId: refunded, provider: 'whop' });
+    });
+    await reverseDeposit(ctx, actor, refunded, 'refund', { amountCents: 500n, eventKey: 'rfnd_1' });
+    const [asked] = await handle.db.insert(schema.withdrawals).values({ userId: ann.id, amountCents: 1500n, idempotencyKey: randomUUID() }).returning();
+    await inTransaction(handle.db, (tx) => postWithdrawalRequested(tx, { withdrawalId: asked!.id, userId: ben.id, amount: 1500n }));
+    await markWithdrawalPaid(ctx, actor, asked!.id, 'po_1');
+    lines.splice(0, Infinity, ...(await runAdmin('stats', ['7'])));
+    expect(section('All time')).toMatch(/Refunds and disputes +\$26\.00 {2}4/);
+    expect(section('All time')).toMatch(/Withdrawals sent +\$65\.00 {2}5/);
+    await reversePaidWithdrawal(ctx, actor, asked!.id, 'bounced');
+    lines.splice(0, Infinity, ...(await runAdmin('stats', ['7'])));
+    expect(section('All time')).toMatch(/Withdrawals sent +\$65\.00 {2}5/);
   });
 
   it('says so when nobody has signed up from a creator link', async () => {

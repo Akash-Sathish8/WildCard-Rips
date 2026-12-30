@@ -12,7 +12,8 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type Alert, type CoreContext } from '@rip/core';
 import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
 import { buildApp } from '../src/app';
-import { devCodes } from '../src/env';
+import { devCodes, type Env } from '../src/env';
+import { makeOps } from '../src/ops/commands';
 import { headerGeoProvider, fakePayments, rateLimitIp, type AccountNotice } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';
@@ -198,6 +199,54 @@ describe('The password is judged after the code', () => {
     const reset = await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
     expect(reset.statusCode).toBe(200);
     await expect.poll(() => lastCode(email, 'reset')).toMatch(/^\d{8}$/);
+  });
+});
+
+describe('A taken-over account, by the steps in docs/support.md', () => {
+  const run = async (command: string, ...args: string[]) => {
+    const lines: string[] = [];
+    await makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'boss@test.local')[command]!(args);
+    return lines.join('\n');
+  };
+  const me = async (token: string) => (await app.inject({ method: 'GET', url: '/me', headers: { ...REGION, authorization: `Bearer ${token}` } })).json().user ?? null;
+  const askReset = (email: string) => app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
+  beforeAll(async () => void (await handle.db.insert(schema.users).values({ email: 'boss@test.local', role: 'admin' }).onConflictDoNothing()));
+
+  it('block ends every session; unblock lets the owner reset the password while the hold stays', async () => {
+    const email = await passwordAccount();
+    const thief = await signIn(email);
+    // A hold alone leaves the thief signed in.
+    await run('user:hold', email, 'refund under review');
+    expect(await me(thief)).not.toBeNull();
+
+    await run('user:block', email, 'taken over');
+    expect(await me(thief)).toBeNull();
+    // Blocked, the owner can't reset either: no code is sent.
+    const sent = mail.length;
+    await askReset(email);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(mail.length).toBe(sent);
+    expect(await run('user:identity', email)).toMatch(/Blocked since[^]*Payments hold, 2 reason\(s\):[^]*refund under review[^]*blocked: taken over/);
+
+    // Unblocked: the old session stays dead, and the payments hold stays.
+    await run('user:unblock', email);
+    expect(await me(thief)).toBeNull();
+    expect(await run('user:identity', email)).toMatch(/Not blocked\nPayments hold, 2 reason/);
+    await askReset(email);
+    await expect.poll(() => lastCode(email, 'reset')).toMatch(/^\d{8}$/);
+    const reset = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', payload: { email, code: lastCode(email, 'reset')!, newPassword: 'a brand new password' }, headers: { 'x-test-ip': ip() } });
+    expect(reset.statusCode, reset.body).toBe(200);
+    expect(await me(reset.json().token)).not.toBeNull();
+
+    // Releasing lifts every reason, so it is refused until all of them were checked.
+    await expect(run('user:release', email)).rejects.toThrow(/2 reason\(s\)[^]*refund under review[^]*blocked: taken over[^]*--reasons=2/);
+    await expect(run('user:release', email, '--reasons=3')).rejects.toThrow('2 reason(s)');
+    await expect(run('user:release', email, '--all')).rejects.toThrow('usage');
+    expect(await run('user:release', email, '--reasons=2')).toContain('Released');
+    expect(await run('user:identity', email)).toMatch(/Not blocked\nNo payments hold/);
+    // A later hold starts afresh: the reasons already released don't count again.
+    await run('user:hold', email, 'something new');
+    expect(await run('user:release', email)).toContain('Released');
   });
 });
 

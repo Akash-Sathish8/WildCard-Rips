@@ -19,6 +19,7 @@ import {
   forfeitHoldings,
   getUserCashBalance,
   getUserReceivable,
+  holdReasons,
   holdUser,
   inTransaction,
   isDomainError,
@@ -554,6 +555,19 @@ describe('payments holds and blocks (#22)', () => {
     expect(await releaseHold(env.ctx, env.admin, user)).toBe(false);
     expect((await markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ref')).status).toBe('paid');
     await expectInvariants();
+  });
+
+  it('a refund on a held account adds its reason, and a release that checked only one is refused', async () => {
+    const user = await verifiedUser(5_000n);
+    const [dep] = await env.ctx.db.insert(schema.deposits).values({ userId: user, provider: 'fake', amountCents: 2_000n, idempotencyKey: idem() }).returning();
+    await settleDeposit(env.ctx, dep!.id);
+    await holdUser(env.ctx, env.admin, user, 'looks odd');
+    await reverseDeposit(env.ctx, env.admin, dep!.id, 'refund');
+    expect((await holdReasons(env.ctx.db, user)).map((r) => r.reason)).toEqual(['looks odd', 'deposit reversed: refund']);
+    await expectCode(releaseHold(env.ctx, env.admin, user, { reasons: 1 }), 'INVALID_STATE');
+    await expectCode(requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC }), 'PAYMENTS_HOLD');
+    expect(await releaseHold(env.ctx, env.admin, user, { reasons: 2 })).toBe(true);
+    expect(await holdReasons(env.ctx.db, user)).toEqual([]);
   });
 
   it('blocking holds the user and leaves their queue entries held in place', async () => {

@@ -4,7 +4,7 @@
  * A refund or chargeback of a credited deposit, repeated card declines, `ops user:hold` and
  * `ops user:block` set it; only `ops user:release` lifts it.
  */
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
@@ -54,24 +54,47 @@ export async function assertNoHold(db: DbOrTx, userId: string, who: 'self' | 'op
   }
 }
 
-/** Put a user on hold inside the caller's transaction. Keeps an earlier hold (and its reason). Returns true if newly held. */
+/**
+ * Every reason the current hold stands for, oldest first: each `placeHold` since the last release.
+ * `users.hold_reason` keeps only the first. Empty when the user isn't on hold.
+ */
+export async function holdReasons(db: DbOrTx, userId: string): Promise<{ at: Date; reason: string }[]> {
+  const s = await holdStateOf(db, userId);
+  if (!s?.paymentsHoldAt) return [];
+  const rows = await db
+    .select({ action: schema.auditLog.action, reason: schema.auditLog.reason, at: schema.auditLog.createdAt })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.entityType, 'user'), eq(schema.auditLog.entityId, userId), inArray(schema.auditLog.action, ['user.payments_hold', 'user.payments_released'])))
+    .orderBy(asc(schema.auditLog.id));
+  const reasons = rows.slice(rows.map((r) => r.action).lastIndexOf('user.payments_released') + 1).map((r) => ({ at: r.at, reason: r.reason ?? 'no reason given' }));
+  return reasons.length ? reasons : [{ at: s.paymentsHoldAt, reason: s.holdReason ?? 'no reason given' }];
+}
+
+/**
+ * Put a user on hold inside the caller's transaction. Keeps an earlier hold (and its reason), and
+ * records this reason too (`holdReasons`). Returns true if newly held.
+ */
 export async function placeHold(tx: Tx, actor: Actor, userId: string, reason: string, now: Date): Promise<boolean> {
+  // The row's lock, held already or not: a release running now either sees this reason or comes before it.
+  await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, userId)).for('no key update');
   const held = await tx
     .update(schema.users)
     .set({ paymentsHoldAt: now, holdReason: reason.slice(0, 500) })
     .where(and(eq(schema.users.id, userId), isNull(schema.users.paymentsHoldAt)))
     .returning({ id: schema.users.id });
-  if (held.length === 0) return false;
   await writeAudit(tx, { actor, action: 'user.payments_hold', entityType: 'user', entityId: userId, reason });
-  return true;
+  return held.length > 0;
 }
 
 export async function holdUser(ctx: CoreContext, actor: Actor, userId: string, reason: string): Promise<boolean> {
   return inTransaction(ctx.db, (tx) => placeHold(tx, actor, userId, reason, ctx.now()));
 }
 
-/** Lift a hold. A blocked user stays blocked. Returns false if there was no hold. */
-export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string): Promise<boolean> {
+/**
+ * Lift a hold, for every reason it was placed. A blocked user stays blocked. Returns false if there
+ * was no hold. `reasons`: how many the caller has checked; refused, listing them, when that isn't all.
+ */
+export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string, opts: { reasons?: number } = {}): Promise<boolean> {
   return inTransaction(ctx.db, async (tx) => {
     const [before] = await tx
       .select({ at: schema.users.paymentsHoldAt, reason: schema.users.holdReason })
@@ -79,8 +102,13 @@ export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string
       .where(eq(schema.users.id, userId))
       .for('update');
     if (!before?.at) return false;
+    const open = await holdReasons(tx, userId);
+    if (opts.reasons !== undefined && open.length !== opts.reasons) {
+      const list = open.map((r) => `  ${r.at.toISOString().slice(0, 10)}  ${r.reason}`).join('\n');
+      throw new DomainError('INVALID_STATE', `This hold has ${open.length} reason(s), and releasing lifts them all:\n${list}\nCheck each one, then release with --reasons=${open.length}`);
+    }
     await tx.update(schema.users).set({ paymentsHoldAt: null, holdReason: null }).where(eq(schema.users.id, userId));
-    await writeAudit(tx, { actor, action: 'user.payments_released', entityType: 'user', entityId: userId, before: { holdReason: before.reason } });
+    await writeAudit(tx, { actor, action: 'user.payments_released', entityType: 'user', entityId: userId, before: { holdReason: before.reason, reasons: open.map((r) => r.reason) } });
     return true;
   });
 }

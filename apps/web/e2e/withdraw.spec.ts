@@ -525,9 +525,11 @@ test.describe('the bank changed since', () => {
     await sheet.getByRole('textbox', { name: 'Amount' }).fill('45');
     await sheet.getByRole('button', { name: 'Withdraw $45.00' }).click();
     await expect(sheet.getByRole('alert')).toContainText('more than you can withdraw');
-    await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
-    await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
-    await expect(sheet.getByRole('status')).toContainText('Withdrawal in progress');
+    // After a reload: only what the page kept.
+    const again = await form(page);
+    await again.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await again.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    await expect(again.getByRole('status')).toContainText('Withdrawal in progress');
     expect(made(user)).toBe('2000');
   });
 

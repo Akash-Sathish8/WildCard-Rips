@@ -264,3 +264,40 @@ Per-pack margins need the real list: `pnpm exec tsx tools/catalog/gaming-packs.t
 - Never lets in character items, the Nintendo Store, Antonline (retail orders "not for resale") or Razer (held for the owner's lawyer and Razer's business team).
 - The catalog records `"stockModel": "owned"`.
 - `gamingPackSellable` sells a pack only when every unit of every pooled product, the console included, is in hand. Nothing is bought after a win.
+
+## Settled left-outs (2026-12-30, SteelSeries, PowerA, Stone Age Gamer)
+
+Pages re-read at one request per 12 s or slower; no 403, 429 or challenge. Evidence is in the
+`maker_evidence_url` and `price_evidence` columns of gaming-prices.csv, and `on_sale=yes` marks a
+real markdown.
+
+- **Maker found:** the Evercade cartridges are Blaze Entertainment (evercade.co.uk, its own site),
+  Creepy Brawlers is Mega Cat Studios and Escape 2042 is VGNY Soft (box photos). All of them show
+  characters on the box, so they are `character=yes` and out of the default packs. MSDEXP's Mega Sg
+  case, Charging Matz, the PS2 Expansion Bay Cover and the Battle Dock name no maker on the page or
+  in the photos, so they stay out.
+- **PowerA's own listing replaces the duplicate:** the Slim Case for Switch 2 is in from PowerA;
+  the Nintendo Store row is the duplicate. The Protection Case for PlayStation Portal shows "In
+  Stock on 02/05/2027" at PowerA, so it stays out; the PlayStation Direct row is still the duplicate.
+- **Sale items (out until the owner agrees to them), valued at the selling price:**
+
+| Store | Item | Regular / MSRP | Selling price |
+|---|---|---|---|
+| SteelSeries | QcK Prism Cloth XL | $69.99 | $48.99 |
+| SteelSeries | Apex 3 US | $54.99 | $44.99 |
+| SteelSeries | Apex 5 US | $99.99 | $79.99 |
+| SteelSeries | Rival 3 Wireless | $49.99 | $34.99 |
+| SteelSeries | Arena Wireless Mic | $99.99 | $49.99 |
+| SteelSeries | Arctis Nova 1, Black | $59.99 | $49.99 |
+| SteelSeries | Stratus+ | $59.99 | $41.99 |
+| SteelSeries | Aerox 3 Wireless Gen 2, Ghost | $109.99 | $79.99 |
+| SteelSeries | Aerox 3 Wireless Gen 2, Shadow | $109.99 | $79.99 |
+| SteelSeries | Apex 100 US | $29.99 | $24.99 |
+| Stone Age Gamer | MultiVolt 4-Port Joy-Con Charging Dock | $19.99 | $12.99 |
+| Stone Age Gamer | HyperPodium 4-Port GameCube Controller Base | $29.99 | $24.99 |
+| Stone Age Gamer | Retro85 Nintendo Switch Game Cases | $19.99 | $14.99 |
+| Stone Age Gamer | Ultimate Wired Controller for Xbox One | $44.99 | $39.99 |
+
+- **Stands the title rule rejects:** three whole display stands whose names don't say "display",
+  "charging" or "vertical" (Retro Frog Switch stand, Retro Frog Analogue Pocket stand, Humble
+  Bazooka Virtual Boy cartridge and box stand) are out until the owner decides.

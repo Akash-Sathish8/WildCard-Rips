@@ -41,6 +41,11 @@ if (SEED_DEMO && process.env.NODE_ENV === 'production' && (!process.env.REVIEW_A
 
 async function main() {
   const env = loadEnv();
+  const preview = process.env.JOKER_PREVIEW === '1';
+  if (preview && (env.NODE_ENV === 'production' || env.PAYMENTS_PROVIDER !== 'fake' || env.PAYOUTS_PROVIDER !== 'fake' ||
+    !/^postgres(?:ql)?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/rip_test_joker$/.test(env.DATABASE_URL))) {
+    throw new Error('Joker preview requires local rip_test_joker and fake payments and payouts');
+  }
   const { db, close } = await openDatabase(env);
   const ctx: CoreContext = {
     db,
@@ -56,6 +61,7 @@ async function main() {
 
     // Photos: IMAGE_BASE_URL (e.g. https://img.ripwildcard.com/bottles); unset, the apps draw each item.
     const { created } = await stockCatalogPacks(ctx, actor, {
+      joker: preview ? 'local-preview' : undefined,
       imageBaseUrl: process.env.IMAGE_BASE_URL,
       hidePlaceholderCredit: process.env.NODE_ENV === 'production',
       log: (line) => console.log(line),

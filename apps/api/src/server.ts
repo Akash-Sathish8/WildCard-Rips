@@ -19,7 +19,7 @@ import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
 import { createJobStepRunner, runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { buyFrom } from './buy-from';
-import { loadCatalogs, productKeysBySku, supplierSkus } from './catalog';
+import { loadCatalogs, lookupCatalogs, productKeysBySku, supplierSkus } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
 import { declineWatch } from './decline-watch';
 import { creditMissedDeposits } from './deposit-watch';
@@ -55,7 +55,7 @@ const ctx: CoreContext = {
   buyFrom: (() => {
     let skus: Promise<Map<string, string>> | null = null;
     return async (item) => {
-      skus ??= loadCatalogs(ctx.registry).then(supplierSkus);
+      skus ??= lookupCatalogs(ctx.registry).then(supplierSkus);
       return buyFrom(item, await skus.catch(() => new Map<string, string>()));
     };
   })(),

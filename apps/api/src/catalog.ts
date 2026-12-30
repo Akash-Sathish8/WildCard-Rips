@@ -60,3 +60,11 @@ export function supplierSkus(catalogs: readonly CategoryCatalog[]): Map<string, 
   for (const [sku, keys] of productKeysBySku(catalogs)) for (const key of keys) skus.set(key, sku);
   return skus;
 }
+
+/** Product lookups include Joker without letting ordinary stocking activate it. */
+export async function lookupCatalogs(registry: CategoryRegistry): Promise<CategoryCatalog[]> {
+  const base = await loadCatalogs(registry);
+  if (!registry.has('fragrances') || !registry.has('golf')) return base;
+  const { jokerProducts } = await import('./joker');
+  return [...base, ...jokerProducts(base)];
+}

@@ -20,7 +20,7 @@ const SIZES = [640, 160];
 const args = process.argv.slice(2);
 const all = args.includes('--all');
 const named = args.includes('--joker')
-  ? JSON.parse(readFileSync(WEB + 'three-items-joker/_passes.json', 'utf8')).map(({ id }) => id)
+  ? JSON.parse(readFileSync(WEB + 'src/features/three/joker.json', 'utf8')).flatMap(group => group.items.map(({ id }) => id))
   : args.filter((a) => !a.startsWith('--'));
 
 const hash = (...parts) => {

@@ -9,9 +9,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { solveLevel, VOLATILITIES } from '@rip/core';
 import { INSTALLED_CATEGORIES } from '../src/registry';
+import { jokerCatalogs } from '../src/joker';
 
 const EXISTING = ['fragrances', 'makeup', 'bags', 'wallets', 'tech', 'golf', 'lego', 'gold'];
 const DIGEST_ON_MAIN = '3023c742c0faf64cc05be0625e40b653b8c9a063f021f344ecdaa1e7407a3a9c';
+/** The $5 Joker packs as main's stock.ts solves them (solveWeights for Classic, solveVolatility for Steady and Wild) at af591a8d. */
+const JOKER_DIGEST_ON_MAIN = '0d0ca65d73f4a2c1edd964c12be117cdb144eb6d0551bbe04cd442885a74dd44';
 
 describe('existing packs keep exactly the same odds', () => {
   it('every weight of every level of the 36 catalog packs (the 28 on sale among them) is unchanged', async () => {
@@ -40,5 +43,33 @@ describe('existing packs keep exactly the same odds', () => {
     expect(live).toHaveLength(28);
     for (const slug of live) expect(slugs).toContain(slug);
     expect(h.digest('hex')).toBe(DIGEST_ON_MAIN);
+  });
+
+  it('the $5 Joker packs get the same weights on every level, from their exact-cent values', async () => {
+    const base = [];
+    for (const c of INSTALLED_CATEGORIES) if (c.catalog) base.push(await c.catalog());
+    const h = createHash('sha256');
+    let units = 0;
+    let exactCents = 0;
+    for (const catalog of jokerCatalogs(base)) {
+      for (const spec of catalog.packs) {
+        expect(spec.tier).toBe('joker');
+        expect(spec.chaseOneIn).toBeUndefined();
+        const values = catalog.pools[spec.pool]!.flatMap((p) => Array.from({ length: p.units }, () => p.valueCents));
+        units += values.length;
+        exactCents += values.filter((v) => v % 100n !== 0n).length;
+        const t = spec.targetEvBps ?? 9000;
+        const band = { priceCents: spec.priceCents, targetEvBps: t, evBandLowBps: t - 500, evBandHighBps: t + 500 };
+        for (const level of VOLATILITIES) {
+          const r = solveLevel(values, values.map(() => false), band, level, level === 'wild' ? 'standard' : spec.classicShape, null);
+          expect(r.ok, `${spec.slug} ${level}`).toBe(true);
+          h.update(`${catalog.categoryId}/${spec.slug}/${level}:${r.ok ? r.weights.join(',') : r.reason}\n`);
+        }
+      }
+    }
+    expect(units).toBe(36);
+    // Joker values are exact cents (32 of the 36 are not whole dollars); nothing on this path rounds them.
+    expect(exactCents).toBe(32);
+    expect(h.digest('hex')).toBe(JOKER_DIGEST_ON_MAIN);
   });
 });

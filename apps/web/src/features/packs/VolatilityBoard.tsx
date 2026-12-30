@@ -32,7 +32,9 @@ function tierRanges(detail: PackDetail): TierRange[] {
 }
 
 /** "$20 – $29", whole dollars (low rounded down, high up), or one figure when they meet. */
-function rangeLabel(r: TierRange): string {
+function rangeLabel(r: TierRange, exact: boolean): string {
+  // A $4.99 pull on a $5 pack must not be shown as $5.
+  if (exact) return r.low === r.high ? formatMoneyCompact(r.low) : `${formatMoneyCompact(r.low)} – ${formatMoneyCompact(r.high)}`;
   const lo = (r.low / 100n) * 100n;
   const hi = ((r.high + 99n) / 100n) * 100n;
   return lo === hi ? formatMoneyCompact(lo) : `${formatMoneyCompact(lo)} – ${formatMoneyCompact(hi)}`;
@@ -75,7 +77,7 @@ function OddsBoard({ detail }: { detail: PackDetail }) {
   return (
     <ul className="vb-board" aria-label="Odds by tier">
       {tiers.map((r, i) => {
-        const label = rangeLabel(r);
+        const label = rangeLabel(r, detail.tier === 'joker');
         return (
           <li
             key={r.rarity}
@@ -114,7 +116,7 @@ export function OddsPanel({ detail }: { detail: PackDetail }) {
       </div>
       <OddsBoard detail={detail} />
       {chase && <p className="vb-chase">{chaseOddsLine(chase, chaseNoun)}</p>}
-      <p className="vb-caption">Tiers compare {aNoun(noun)}’s value to the pack price.</p>
+      <p className="vb-caption">Tiers compare {detail.tier === 'joker' ? 'an item' : aNoun(noun)}’s value to the pack price.</p>
     </section>
   );
 }

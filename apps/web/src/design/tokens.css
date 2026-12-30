@@ -64,6 +64,7 @@
   --deep-vault: #18181b;
   --line: rgb(255 255 255 / 0.12);
   /* Pack tiers: Deuce, Jack, King (Ace is the holo tier). */
+  --tier-joker: #d8caff;
   --tier-deuce: #ffffff;
   --tier-jack: #ffffff;
   --tier-king: #ffffff;
@@ -248,6 +249,7 @@
   --muted: #7a5560;
   --deep-vault: #fff7f5;
   --line: #ebcfcb;
+  --tier-joker: #66408c;
   --tier-deuce: #7d6870;
   --tier-jack: #9e4f5b;
   --tier-king: #a87a3e;

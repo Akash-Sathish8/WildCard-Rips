@@ -809,7 +809,7 @@ describe('user:legal-name', () => {
     await run('user:legal-name', p.email, 'Tess', "O'Neil Smith", '--dry-run');
     expect(out.join('\n')).toContain("from Test User to Tess O'Neil Smith");
     const code = await codeOf('user:legal-name', p.email, 'Tess', "O'Neil Smith");
-    expect(out.at(-1)).toBe(`  ops user:legal-name ${p.email} Tess ${shellWord("O'Neil Smith")} ${code} --checked "HOW YOU CHECKED THE ID"`);
+    expect(out.at(-1)).toBe(`  ops user:legal-name ${p.email} Tess ${shellWord("O'Neil Smith")} ${code} --checked "HOW YOU CHECKED THE ID, NO NAMES"`);
     expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Test', legalLastName: 'User' });
     expect(await audits(p.id, 'ops.legal_name_corrected')).toHaveLength(0);
     expect(alerts.filter((a) => a.code === 'ACCOUNT_NAME_CORRECTED')).toHaveLength(0);
@@ -820,6 +820,20 @@ describe('user:legal-name', () => {
     const told = alerts.filter((a) => a.code === 'ACCOUNT_NAME_CORRECTED');
     expect(told).toHaveLength(1);
     expect(JSON.stringify([told, (await audits(p.id, 'ops.legal_name_corrected')).map((r) => [r.before, r.after, r.reason])])).not.toMatch(/Tess|O'Neil/);
+  });
+
+  it('refuses any part of either name in how it was checked, and keeps none of it', async () => {
+    const p = await verified();
+    const code = await codeOf('user:legal-name', p.email, 'Zoë', "O'Neil Smith");
+    for (const said of ['ID says ZOE as typed', "the ID has o'neil on it", 'matched Smith, on the ID', 'was test on ours before', 'read zoeoneilsmith on the ID', "Smith's ID at Whop"]) {
+      await expect(run('user:legal-name', p.email, 'Zoë', "O'Neil Smith", code, '--checked', said), said).rejects.toThrow('Leave names out');
+    }
+    expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Test' });
+    expect(await audits(p.id, 'ops.legal_name_corrected')).toHaveLength(0);
+    expect(alerts.filter((a) => a.code === 'ACCOUNT_NAME_CORRECTED')).toHaveLength(0);
+    // Words that only contain a part are fine.
+    await run('user:legal-name', p.email, 'Zoë', "O'Neil Smith", code, '--checked', 'the latest ID at Whop, a blacksmith by trade');
+    expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Zoë' });
   });
 
   it('refuses another name, a changed account, no check, an unverified name, a hold, and staff', async () => {

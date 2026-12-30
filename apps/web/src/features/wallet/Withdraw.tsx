@@ -104,6 +104,8 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  /** The withdrawal the bank couldn't confirm the name for: what "Yes" answers. */
+  const [refusedId, setRefusedId] = useState<string>();
   const [key, setKey] = useState(() => newIdempotencyKey('withdraw'));
   const [quotes, setQuotes] = useState<Quotes>({ status: 'none' });
   const [quoteTry, setQuoteTry] = useState(0);
@@ -158,7 +160,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
     }
   };
 
-  const submit = async (nameConfirmed = false) => {
+  const submit = async (confirmsName?: string) => {
     const what = withdrawalAttempt(app.user?.id ?? '');
     setWorking(true);
     setError(null);
@@ -168,13 +170,15 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       const before = readAttempt<string>(what, app.user?.id);
       const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
       if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
-      const res = await api.withdraw(amount.toString(), use, app.user?.id, nameConfirmed);
+      const res = await api.withdraw(amount.toString(), use, app.user?.id, confirmsName);
       settleAttempt(what, app.user?.id);
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
-        if (res.withdrawal.nameUnconfirmed) setStep('name');
-        else {
+        if (res.withdrawal.nameUnconfirmed) {
+          setRefusedId(res.withdrawal.id);
+          setStep('name');
+        } else {
           setStep('amount');
           setError(withdrawalNext(res.withdrawal).text);
         }
@@ -245,7 +249,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
             <PrimaryButton type="button" disabled={working} onClick={() => (setError(null), setStep(addStep))}>
               No, fix it
             </PrimaryButton>
-            <SecondaryButton type="button" loading={working} onClick={() => void submit(true)}>
+            <SecondaryButton type="button" loading={working} onClick={() => void submit(refusedId)}>
               Yes, send {formatMoney(amount)}
             </SecondaryButton>
           </div>

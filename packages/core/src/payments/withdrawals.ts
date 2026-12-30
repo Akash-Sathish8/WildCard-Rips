@@ -121,7 +121,15 @@ export interface RequestWithdrawalInput {
    * is the player's bank saved at Whop (its payout method id); `bank` is paid by hand. Default: bank.
    */
   payout?:
-    | { method: 'whop_bank'; payoutMethodId: string; label?: string; nameConfirmed?: boolean }
+    | {
+        method: 'whop_bank';
+        payoutMethodId: string;
+        label?: string;
+        /** The page can ask the player about the name if the bank can't confirm it. */
+        asksName?: boolean;
+        /** The refused withdrawal whose question they answered "yes, it's my name". Counts once, for that bank and amount. */
+        confirmsName?: string;
+      }
     /** A method on the player's own Whop sub-account (`source`): the money moves there, then out (apps/api/src/payouts.ts). */
     | { method: 'whop_own'; payoutMethodId: string; source: string; label: string }
     | { method: 'bank' };
@@ -134,7 +142,6 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
   await assertNotDemoAccount(ctx.db, input.userId);
   await assertRegionAllows(ctx, input.geo, { feature: 'withdrawals' });
 
-  const nameConfirmed = input.payout?.method === 'whop_bank' && input.payout.nameConfirmed === true;
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>
     withIdempotency(
       tx,
@@ -142,7 +149,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         principal: `user:${input.userId}`,
         scope: 'wallet.withdraw',
         key: input.idempotencyKey,
-        // Not the confirmation: one key is one withdrawal, so a retry without it gets the first answer, never a second payout.
+        // Not the name's answer: one key is one withdrawal, so a retry without it gets the first answer, never a second payout.
         request: { amountCents: input.amountCents },
       },
       async () => {
@@ -194,6 +201,20 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             after: { amountCents: collect, owedBeforeCents: owed },
           });
         }
+        // Used up in this transaction, under the lock above. An answer to anything else isn't one: the bank is asked again.
+        let nameCheck: 'ask' | 'confirmed' | null = null;
+        if (input.payout?.method === 'whop_bank') {
+          const { confirmsName, payoutMethodId } = input.payout;
+          const w = schema.withdrawals;
+          const answered = confirmsName
+            ? await tx
+                .update(w)
+                .set({ payoutNameCheck: 'answered' })
+                .where(and(eq(w.id, confirmsName), eq(w.userId, input.userId), eq(w.status, 'rejected'), eq(w.payoutNameCheck, 'unconfirmed'), eq(w.payoutAddress, payoutMethodId), eq(w.amountCents, input.amountCents)))
+                .returning({ id: w.id })
+            : [];
+          nameCheck = answered.length ? 'confirmed' : input.payout.asksName || confirmsName ? 'ask' : null;
+        }
         const [row] = await tx
           .insert(schema.withdrawals)
           .values({
@@ -205,7 +226,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             payoutLabel: input.payout?.method === 'whop_bank' || input.payout?.method === 'whop_own' ? (input.payout.label ?? null) : null,
             payoutSource: input.payout?.method === 'whop_own' ? input.payout.source : null,
             payoutSpeed: 'standard',
-            payoutNameCheck: nameConfirmed ? 'confirmed' : null,
+            payoutNameCheck: nameCheck,
             createdAt: ctx.now(),
           })
           .returning();
@@ -220,7 +241,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
           action: 'withdrawal.requested',
           entityType: 'withdrawal',
           entityId: row!.id,
-          after: { amountCents: input.amountCents, ...(nameConfirmed ? { nameConfirmed } : {}) },
+          after: { amountCents: input.amountCents, ...(nameCheck === 'confirmed' ? { nameConfirmed: true } : {}) },
         });
         // Stored as JSON for replays: keep it to the id and re-read the row below.
         return { id: updated!.id };

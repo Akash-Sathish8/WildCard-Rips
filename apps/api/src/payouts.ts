@@ -199,7 +199,10 @@ export interface PayoutsProvider {
     amount: Cents;
     account: PayoutAccount;
     createdAt?: Date;
-    /** The player confirmed the name on a typed-in bank the bank couldn't confirm. Never set for them. */
+    /**
+     * A typed-in bank that can't confirm the player's name. false: refuse it (PayoutRefused.nameUnconfirmed).
+     * true: send it, the player said the name is right (never decided for them). Left out: not checked.
+     */
     nameConfirmed?: boolean;
     transferId?: string | null;
     onTransfer?: (transferId: string) => Promise<void>;
@@ -337,12 +340,21 @@ const PAUSED_WHY = "payouts are stopped (flag:set payouts '*' off): nothing leav
  * those too: flag:set withdrawals US off). Before 2026-12-19 only the "frozen" mode, the whole site
  * down, stopped queued payouts.
  */
-export async function payoutsStopped(ctx: CoreContext): Promise<boolean> {
+export const payoutsStopped = async (ctx: CoreContext): Promise<boolean> => !(await globalFlag(ctx, PAYOUTS_FLAG, true));
+
+/** The bank checks the player's name on a typed-in account: `flag:set bank_name_check '*' on`. Off until ops turn it on (runbook 4.5). */
+export const BANK_NAME_CHECK_FLAG = 'bank_name_check';
+export const bankNameCheckOn = (ctx: CoreContext): Promise<boolean> => globalFlag(ctx, BANK_NAME_CHECK_FLAG, false);
+
+/** Flags read for every payout at once: only their "*" row counts. */
+export const PAYOUT_FLAGS: readonly string[] = [PAYOUTS_FLAG, BANK_NAME_CHECK_FLAG];
+
+async function globalFlag(ctx: CoreContext, flag: string, fallback: boolean): Promise<boolean> {
   const rows = await ctx.db
     .select({ flag: schema.featureFlags.flag, region: schema.featureFlags.region, enabled: schema.featureFlags.enabled })
     .from(schema.featureFlags)
-    .where(eq(schema.featureFlags.flag, PAYOUTS_FLAG));
-  return !resolveFlag(rows, PAYOUTS_FLAG, null, true);
+    .where(eq(schema.featureFlags.flag, flag));
+  return resolveFlag(rows, flag, null, fallback);
 }
 
 /**
@@ -436,6 +448,8 @@ async function sendClaimed(
       return 'skipped';
     }
     const actor: Actor = { type: 'system', name: payouts.name };
+    // Read as it is sent: switched off, the ones already waiting go without the check too.
+    const checkName = w.payoutNameCheck !== null && (await bankNameCheckOn(ctx));
     try {
       const { reference, state } = await payouts.sendPayout({
         withdrawalId: w.id,
@@ -443,7 +457,7 @@ async function sendClaimed(
         amount: w.amountCents,
         account,
         createdAt: w.createdAt,
-        nameConfirmed: w.payoutNameCheck === 'confirmed',
+        ...(checkName ? { nameConfirmed: w.payoutNameCheck === 'confirmed' } : {}),
         // The provider's id only: a TRANSFER_STARTED marker means "look it up".
         transferId: w.payoutTransferId === TRANSFER_STARTED ? null : w.payoutTransferId,
         // Recorded the moment the money moves, before the payout is asked for: from then on the

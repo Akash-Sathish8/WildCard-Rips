@@ -357,10 +357,11 @@ export const api = {
     send<{ status: string; clientSecret: string | null }>('POST', `/wallet/deposits/${depositId}/apple-pay`, { body: { quoteId, confirmationToken } }),
   /**
    * `userId`: whose withdrawal this is. Refused if someone else is signed in by now (another tab).
-   * `nameConfirmed`: they said the name is right after the bank couldn't confirm it. Only on their tap.
+   * `asksName`: this page can ask about the name when the bank can't confirm it. `confirmsName`: the refused
+   * withdrawal they answered that for. Only on their tap.
    */
-  withdraw: (amountCents: string, idempotencyKey: string, userId?: string, nameConfirmed = false) =>
-    send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents, userId, ...(nameConfirmed ? { nameConfirmed } : {}) }, idempotencyKey }),
+  withdraw: (amountCents: string, idempotencyKey: string, userId?: string, confirmsName?: string) =>
+    send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents, userId, asksName: true, confirmsName }, idempotencyKey }),
   /** What a withdrawal of this much costs and what arrives (null: no bank saved, or payouts are manual). */
   withdrawalQuote: async (amountCents: string) =>
     (await send<{ quote: WithdrawalQuote | null }>('GET', `/wallet/withdrawals/quote?amountCents=${encodeURIComponent(amountCents)}`)).quote,

@@ -430,7 +430,9 @@ test.describe('the bank can’t confirm the name', () => {
     const asked: { key: string; confirmed: unknown }[] = [];
     await page.route('**/wallet/withdrawals', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
-      const confirmed = route.request().postDataJSON().nameConfirmed;
+      const { asksName, confirmsName: confirmed } = route.request().postDataJSON();
+      // This page can show the question, and says so every time.
+      expect(asksName).toBe(true);
       asked.push({ key: route.request().headers()['idempotency-key']!, confirmed });
       const now = new Date().toISOString();
       const w = { id: 'w1', amountCents: '2000', createdAt: now, decidedAt: now, arrivedAt: null };
@@ -471,7 +473,7 @@ test.describe('the bank can’t confirm the name', () => {
     const [first, ...confirmed] = asked;
     expect(first!.confirmed).toBeUndefined();
     expect(confirmed.length).toBeGreaterThan(0);
-    expect(confirmed.every((a) => a.confirmed === true)).toBe(true);
+    expect(confirmed.every((a) => a.confirmed === 'w1')).toBe(true);
     // One key, and not the refused one: the server does it once.
     expect(new Set(confirmed.map((a) => a.key)).size).toBe(1);
     expect(confirmed[0]!.key).not.toBe(first!.key);

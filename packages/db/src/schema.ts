@@ -1060,11 +1060,14 @@ export const withdrawals = pgTable(
      */
     payoutWaitingFor: text('payout_waiting_for'),
     /**
-     * whop_bank only. `confirmed`: the player said the name on the bank is right, so Whop is told to
-     * send it though the bank couldn't confirm the name. `unconfirmed`: Whop refused it for that and
-     * the money went back; the app offers to fix or confirm. Null: neither.
+     * whop_bank only: the bank confirming the player's name (sent to Whop while the flag bank_name_check is on).
+     *  - ask: refuse it if the bank can't confirm the name; the page it was asked on can show the question.
+     *  - confirmed: the player answered that the name is right: send it anyway.
+     *  - unconfirmed: refused for that, the money went back, and the question is open.
+     *  - answered: as unconfirmed, and one `confirmed` withdrawal has used the answer.
+     * Null: not checked (a page or app that can't show the question, and older rows).
      */
-    payoutNameCheck: text('payout_name_check').$type<'confirmed' | 'unconfirmed'>(),
+    payoutNameCheck: text('payout_name_check').$type<'ask' | 'confirmed' | 'unconfirmed' | 'answered'>(),
     decidedAt: ts('decided_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
   },

@@ -80,6 +80,8 @@ The owner decides who holds each role. One person can hold several.
 
 ### The bank couldn't confirm the name
 Withdraw asks "Is this account in the name …?". Nothing was sent; the money is in their balance.
+Only the website asks, for a bank typed in, and only while the check is on (runbook 4.5). The iPhone app and a page opened before
+the check can't ask, so those withdrawals go without it, as they always did: a payout sent doesn't mean the bank confirmed the name.
 1. The name is right (a joint account, a short form at the bank): they tap "Yes, send" themselves. Never tell them to when the account is someone else's.
 2. The account isn't theirs: they add one that is ("No, fix it").
 3. The name we show is wrong: they can't change a verified one. Pass to Money: "Correct a verified name", below.
@@ -170,8 +172,10 @@ Only to match the ID Whop already checked, never to match a bank account.
 2. The ID says what we have: don't change it. They use an account in that name.
    Their name has changed since that ID, or Whop doesn't show it: stop and ask the owner.
 3. `ops user:legal-name <email> <first> <last> --dry-run`, with quotes around a name of two words. Check it letter by letter, then run the line it printed.
-   Say what you compared, never an ID number. Blocked or on hold: refused, settle that first.
-4. Tell them it's fixed: open Withdraw, tap Change, enter the bank again. It can be used 48 hours later.
+   Say what you compared, with no names (refused if there's one) and never an ID number. Blocked, on hold, or a withdrawal waiting to
+   go to their typed-in bank: refused, settle that first.
+4. A bank they typed in is removed, because Whop has it under the old name. Tell them it's fixed: open Withdraw and enter the bank
+   again. It can be used 48 hours later. A bank linked by signing in to it stays.
 
 ### Move an account to a new email
 Only when the old address is really gone. A person asking for this may be trying to take the account.

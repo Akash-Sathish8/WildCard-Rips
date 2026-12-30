@@ -192,44 +192,8 @@
   "title": "TUF Gaming H1 Wireless Gaming Headset"
  },
  {
-  "id": "g-colamco-61606",
-  "title": "SteelSeries Arctis Nova 1 Gaming Headset Black"
- },
- {
-  "id": "g-colamco-61612",
-  "title": "SteelSeries Arctis Nova 1P Gaming Headset White"
- },
- {
   "id": "g-colamco-62603",
   "title": "SteelSeries Aerox 3 Wireless Gaming Mouse Snow"
- },
- {
-  "id": "g-colamco-63825",
-  "title": "SteelSeries QcK Prism Dual-Surface Gaming Mouse Pad"
- },
- {
-  "id": "g-colamco-63826",
-  "title": "SteelSeries QcK Prism Cloth XL Gaming Mouse Pad"
- },
- {
-  "id": "g-colamco-64795",
-  "title": "SteelSeries Apex 3 Gaming Keyboard Black"
- },
- {
-  "id": "g-colamco-64819",
-  "title": "SteelSeries Apex 3 TKL Gaming Keyboard White"
- },
- {
-  "id": "g-colamco-64831",
-  "title": "SteelSeries Apex 3 TKL Gaming Keyboard Black"
- },
- {
-  "id": "g-colamco-64933",
-  "title": "SteelSeries Apex 3 TKL Gaming Keyboard Aqua"
- },
- {
-  "id": "g-colamco-64940",
-  "title": "SteelSeries Apex 3 TKL Gaming Keyboard Lavender"
  },
  {
   "id": "g-colamco-910-005289",
@@ -254,10 +218,6 @@
  {
   "id": "g-colamco-920-010442",
   "title": "Logitech G413 TKL SE Mechanical Gaming Keyboard Black"
- },
- {
-  "id": "g-colamco-940-000110",
-  "title": "Logitech F310 Wired Gamepad for PC"
  },
  {
   "id": "g-colamco-940-000117",
@@ -290,10 +250,6 @@
  {
   "id": "g-colamco-ep2-29919",
   "title": "Xbox Wireless Controller Robot White"
- },
- {
-  "id": "g-colamco-forcegc300w",
-  "title": "MSI FORCE GC300 Wireless Controller Black"
  },
  {
   "id": "g-colamco-forgegk100",
@@ -482,10 +438,6 @@
  {
   "id": "g-miniaturemarket-devdeepdreams",
   "title": "Deep Dreams"
- },
- {
-  "id": "g-miniaturemarket-devflash10",
-  "title": "Flash 10"
  },
  {
   "id": "g-miniaturemarket-devkoinobori",
@@ -1228,8 +1180,16 @@
   "title": "QcK M: Lavender"
  },
  {
+  "id": "g-steelseries-61606",
+  "title": "Arctis Nova 1 Gaming Headset - Black"
+ },
+ {
   "id": "g-steelseries-61611",
   "title": "Arctis Nova 1P Gaming Headset for PlayStation - Black"
+ },
+ {
+  "id": "g-steelseries-61612",
+  "title": "Arctis Nova 1P Gaming Headset for PlayStation - White"
  },
  {
   "id": "g-steelseries-61616",
@@ -1374,6 +1334,10 @@
  {
   "id": "g-stoneagegamer-sag0031562-zz-1g",
   "title": "PGS Controller for TurboGrafx-16 and PC Engine"
+ },
+ {
+  "id": "g-stoneagegamer-sag0033014",
+  "title": "Dushlan - NES"
  },
  {
   "id": "g-stoneagegamer-sag0033116",
@@ -1810,6 +1774,10 @@
  {
   "id": "g-stoneagegamer-sagxenon-zz-1b",
   "title": "Xenon Wired Controller for Xbox Series X/S and Xbox One Black"
+ },
+ {
+  "id": "g-stoneagegamer-sagxultwrdwhte-ll-3i",
+  "title": "Ultimate Wired Controller for Xbox Series X|S and Xbox One White"
  },
  {
   "id": "g-stoneagegamer-sagxyabdscs-ee-2f",

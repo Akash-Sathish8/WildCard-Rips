@@ -1,9 +1,9 @@
 /** Colamco: ASUS, Logitech, MSI and SteelSeries. Measured on the shop's photos; no picture is used, no lettering, no logos. */
-import { box, cut, cyl, FACE, hull, rounded, tube } from '../kit.mjs';
+import { box, cut, cyl, FACE, hull, tube } from '../kit.mjs';
 import { g305, under } from './central-a.mjs';
 import { orb } from './central-b.mjs';
-import { apexFull, apexTkl, board, crown, cushion, ear, fullKeys, HEAD, lead, moves, OUT, oval, over as band, swing, U, wire } from './mc-audio-keys.mjs';
-import { cord, flank, FLAT, flatMat, form, g203, over, port, press, ringOf, roll, rolled, seam, skates, slab, strip, topAt, VIEW, wheel } from './mc-mice-pads.mjs';
+import { board, crown, cushion, ear, fullKeys, HEAD, lead, moves, OUT, oval, over as band, swing, U, wire } from './mc-audio-keys.mjs';
+import { cord, flank, form, g203, over, port, press, roll, rolled, seam, skates, strip, topAt, VIEW, wheel } from './mc-mice-pads.mjs';
 import { aerox3 } from './steel-stoneage.mjs';
 
 const { cos, sin, PI } = Math;
@@ -100,21 +100,6 @@ const gk100 = () => board({
 });
 
 /* ---------- Mats. ---------- */
-/** QcK Prism: a hard frame, lit all round, a grey clamp on its left; the board inside it lifts out. */
-const frame = () => [
-  ...flatMat({ w: 3.57, d: 2.92, t: 0.075, r: 0.36, top: '1d1e22', base: '141518', f: 'satin', skin: 0.4 }), ...flatMat({ w: 3.27, d: 2.62, t: 0.088, r: 0.24, top: '2a2b30', base: '1b1c20' }),
-  ...ringOf(slab(1.655, 1.33, 0.26), 0.078, 0.017, ['3fd8a0', '46d04a', 'a8d83a', 'f0a02c', 'f0503c', 'f03c78', 'e048d8', 'a050f0', '5a5cf5', '3a80f5', '2fb4e8', '2fd0d0']),
-  cut(rounded([[-1.88, 0.62, 0.04], [-1.66, 0.62, 0.03], [-1.66, 1.12, 0.03], [-1.82, 1.12, 0.05], [-1.92, 0.98, 0.04], [-1.92, 0.72, 0.04]]), 0.12, '6d717a', [0, 0.066, 0], { r: [-90, 0, 0], e: 0.018, f: 'satin' }),
-  tube([[-1.84, 0.06, -1.1], [-1.86, 0.05, -1.28], [-1.96, 0.026, -1.5], [-1.8, 0.024, -1.75], [-1.3, 0.024, -1.85]], [0.026, 0.024], '1c1d21', { f: 'rubber' }),
-];
-/** The same light round a cloth nearly a metre long: 900 by 300. */
-const long = () => [
-  ...flatMat({ w: 9, d: 3, t: 0.045, r: 0.16, top: '2a2c31', base: '141518' }),
-  ...ringOf(slab(4.515, 1.515, 0.17), 0.036, 0.028, ['f07a2c', 'f0582c', 'e8506a', 'd04cd8', '8a5cf0', '5a6cf5', '4a7cf0', '6a5cf7', 'a850e8', 'd84cc0', 'f05a4a', 'f0802c']),
-  box([0.62, 0.13, 0.26, 0.04], '1f2024', [-3.9, 0.068, -1.54], { f: 'satin' }), box([0.5, 0.012, 0.16, 0.005], '33363c', [-3.9, 0.134, -1.54], { f: 'gloss' }), cyl([0.045, 0.045, 0.02, 0.006], '6d727b', [-3.75, 0.144, -1.54], { f: 'gloss' }),
-  tube([[-3.9, 0.06, -1.64], [-3.9, 0.05, -1.86], [-3.6, 0.026, -2.1], [-2.9, 0.024, -2.14], [-2.2, 0.024, -2.0]], [0.026, 0.024], '1c1d21', { f: 'rubber' }),
-];
-
 const id = (k) => `g-colamco-${k}`;
 export default {
   [id('p518')]: impact({ c: '26272b', side: '1f2024', line: '08080a', slot: '2d2e33', key: '303237', cable: '1b1c1f' }),
@@ -127,8 +112,6 @@ export default {
   [id('981-001522')]: g325({ c: '26272b', hub: '2f3035', cloth: '2b2c30', coil: '5a45d8', dark: '101114' }), [id('981-001529')]: g325({ c: 'd9dadc', hub: 'c9cacd', cloth: 'a9abaf', coil: '1fa88a', dark: '6d7078' }),
   [id('maestro300')]: maestro(),
   [id('988-000556')]: orb({ c: 'd3d4d6', cloth: 'a9abaf', neck: 'c4c6ca', foot: '8d9199', plug: 'c4c6ca', cable: 'c9cbcf' }),
-  [id('forgegk100')]: gk100(), [id('64795')]: apexFull(),
-  [id('64819')]: apexTkl({ body: 'd6d8dd', cap: 'e2e4e8', key: 'c3c6cc', cable: 'c3c6cc' }), [id('64933')]: apexTkl({ body: '3a9db5', cap: '63b8cc', key: '2f8aa0', cable: '3f7f90' }), [id('64940')]: apexTkl({ body: '8f7fc8', cap: 'a99bdb', key: '7868b0', cable: '6a5c98' }),
+  [id('forgegk100')]: gk100(),
   [id('943-000776')]: { parts: rolled({ w: 9, d: 4, t: 0.034, r: 0.1, turns: 0.68, R: 0.62, side: 1, top: '27282c', base: '1b1c20' }), view: [-0.4, 0.8] },
-  [id('63825')]: { parts: frame(), view: FLAT }, [id('63826')]: { parts: long(), view: [-0.4, 0.75] },
 };

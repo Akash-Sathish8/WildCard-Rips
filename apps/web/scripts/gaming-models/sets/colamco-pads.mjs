@@ -31,6 +31,5 @@ function logi({ c, hub, dark, line, lamp, wired }) {
   };
 }
 export default {
-  'g-colamco-940-000110': logi({ c: '2f3a54', hub: '36425e', dark: '1d1e22', line: '1b2438', lamp: '6fd04a', wired: true }),
   'g-colamco-940-000117': logi({ c: '9da1a9', hub: 'a9adb4', dark: '26282d', line: '6d717a', lamp: '6fd04a' }),
 };

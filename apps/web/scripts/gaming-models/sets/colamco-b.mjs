@@ -1,38 +1,14 @@
 /** Colamco, second part: Microsoft, Logitech, MSI and SteelSeries. By eye from the shop's photos; no picture is used, no lettering, no logos. */
-import { blob, box, cut, cyl, hull, place, ring, tube } from '../kit.mjs';
+import { box, cut, cyl, hull, place, tube } from '../kit.mjs';
 import { under } from './central-a.mjs';
 import colamco from './colamco-a.mjs';
-import { cross, disc, even, four, lean, oblong, stick, xboxPad } from './indie-a.mjs';
-import microAudio, { apexTkl, board, fullKeys, U, wire } from './mc-audio-keys.mjs';
+import { xboxPad } from './indie-a.mjs';
+import microAudio, { board, fullKeys, U, wire } from './mc-audio-keys.mjs';
 import { cord, flank, form, lay, over, port, press, roll, seam, skates, strip, VIEW, wheel } from './mc-mice-pads.mjs';
 import { novaWhite, recolour } from './steel-stoneage.mjs';
 
 const { cos, sin, PI } = Math;
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-
-/* ---------- Pads. ---------- */
-/** Force GC300: black, a wedge from the bumpers down to the middle, six-sided small keys, a round well for the cross, a green lamp. */
-function force() {
-  const z = 0.17, c = '2b2c31', dark = '1b1c20', line = '08080a';
-  const half = [[0, 0.93], [0.22, 0.95], [0.42, 0.99], [0.58, 0.95], [0.69, 0.8], [0.755, 0.52], [0.785, 0.24], [0.765, 0.05], [0.67, 0], [0.57, 0.05], [0.46, 0.21], [0.33, 0.3], [0, 0.305]];
-  const hex = (x, y, w, h) => [cut([[-w, 0], [-w * 0.6, h], [w * 0.6, h], [w, 0], [w * 0.6, -h], [-w * 0.6, -h]], 0.03, dark, [x, y, z + 0.008], { e: 0.006, f: 'gloss' }), box([w * 0.7, 0.008, 0.006, 0.002], 'a9adb5', [x, y, z + 0.026])];
-  return {
-    parts: [
-      cut(even(half), 0.3, c, [0, 0, 0.02], { o: 1, e: 0.07, f: 'satin' }), cut(even(half.map(([x, y]) => [x * 0.985, 0.48 + (y - 0.48) * 0.98])), 0.26, dark, [0, 0, -0.05], { o: 1, e: 0.07, f: 'satin' }), blob([0.125, 0.34, 0.17, 2.3, 1.3, 1.2], c, [0.645, 0.34, -0.08], { r: [0, 0, 10], m: 1, f: 'satin' }),
-      // The wedge, glossier than the rest, and the shield at its top.
-      cut([[-0.24, 0.915], [0.24, 0.915], [0, 0.63]], 0.016, dark, [0, 0, z + 0.003], { e: 0.005, f: 'gloss' }), cut([[-0.05, 0.87], [0, 0.885], [0.05, 0.87], [0.045, 0.79], [0, 0.75], [-0.045, 0.79]], 0.026, '8b8f98', [0, 0, z + 0.008], { e: 0.006, f: 'metal' }), cut([[-0.034, 0.86], [0, 0.87], [0.034, 0.86], [0.03, 0.797], [0, 0.768], [-0.03, 0.797]], 0.028, '17181b', [0, 0, z + 0.01], { e: 0.004, f: 'gloss' }),
-      tube([[0.24, 0.9, z + 0.002], [0.05, 0.68, z + 0.002]], [0.005, 0.005], line, { m: 1 }), tube([[0.05, 0.555, z + 0.001], [0.24, 0.36, z + 0.001]], [0.005, 0.005], line, { m: 1 }), tube([[0.36, 0.47, z + 0.001], [0.55, 0.52, z + 0.001], [0.7, 0.525, z - 0.03]], [0.005, 0.005], line, { m: 1 }),
-      ...stick(-0.44, 0.71, z, { r: 0.112, tall: 0.1, c: '26272c', j: 0 }), ...stick(0.195, 0.455, z, { r: 0.112, tall: 0.1, c: '26272c', j: 1 }),
-      ring([0.128, 0.012], '34363c', [-0.21, 0.45, z + 0.004], { f: 'satin' }), disc(-0.21, 0.45, z + 0.002, 0.122, 0.012, '0e0f11', { f: 'matte' }), ...cross(-0.21, 0.45, z + 0.03, 0.2, 0.068, 0.045, '2b2d32', { f: 'gloss' }),
-      ...four(0.45, 0.715, z + 0.018, 0.054, 0.106, '101114', 0.05), ...four(0.45, 0.715, z + 0.045, 0.026, 0.106, ['e8c81e', 'dc2f36', '3fae48', '2f86d8'], 0.008, { f: 'satin' }),
-      ...hex(-0.165, 0.79, 0.056, 0.03), ...hex(0.165, 0.79, 0.056, 0.03), ...hex(0, 0.69, 0.05, 0.028), box([0.045, 0.02, 0.012, 0.006], '3fe06a', [0, 0.335, z + 0.004], { f: 'glow' }),
-      // Bumpers and triggers, the socket between them; two paddles, a plate and the screws behind.
-      tube([[0.16, 0.955, -0.02], [0.4, 0.995, -0.03], [0.55, 0.96, -0.045], [0.66, 0.84, -0.06]], [0.05, 0.036], '1f2024', { m: 1, f: 'gloss' }), box([0.23, 0.22, 0.18, 0.07], '1f2024', [0.44, 0.9, -0.2], { r: [18, 0, -10], m: 1, f: 'satin' }), box([0.1, 0.03, 0.045, 0.014], '6d717a', [0, 0.945, 0], { f: 'metal' }),
-      cut(oblong(0.5, 0.4, 0.05), 0.02, '232428', [0, 0.62, -0.184], { e: 0.007 }), box([0.1, 0.19, 0.05, 0.02], '3a3c43', [0.36, 0.4, -0.2], { r: [0, 0, 16], m: 1, f: 'satin' }), box([0.08, 0.03, 0.02, 0.008], '4a4d55', [0, 0.36, -0.185]),
-    ],
-    joints: [lean(-0.44, 0.71, z), lean(0.195, 0.455, z, 'Tilt the right stick')], view: [-0.4, 0.2],
-  };
-}
 
 /* ---------- Flight. 1 = 100 mm. ---------- */
 /** Three throttles on an arched box, clamped to a desk's edge: black, blue and red knobs, three rockers below. */
@@ -142,8 +118,8 @@ function novaBlack() {
 const id = (k) => `g-colamco-${k}`;
 export default {
   [id('ep2-29919')]: xboxPad({ c: 'eff1f4', dpad: '2b2d32', dish: '101114', bumper: 'dfe2e7', back: 'e6e8ec', key: 'd9dce2' }),
-  [id('forcegc300w')]: force(), [id('945-000032')]: quadrant(),
+  [id('945-000032')]: quadrant(),
   [id('920-010433')]: g413(fullOnes, true), [id('920-010442')]: g413(tklKeys, false),
   [id('clutchgm08')]: clutch(), [id('versa300w')]: versa(), [id('forgegk100c')]: forgeSet(),
-  [id('64831')]: apexTkl(), [id('61606')]: novaBlack(), [id('61612')]: { ...novaWhite(), parts: recolour(novaWhite().parts, {}) },
+  'g-steelseries-61606': novaBlack(), 'g-steelseries-61612': { ...novaWhite(), parts: recolour(novaWhite().parts, {}) },
 };

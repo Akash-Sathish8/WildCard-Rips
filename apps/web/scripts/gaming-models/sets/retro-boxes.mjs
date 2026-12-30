@@ -84,5 +84,6 @@ function saveCard() {
   };
 }
 
+export { cartNes };
 const id = (s) => `g-stoneagegamer-${s}`;
 export default { [id('sag0gunhawk')]: gunhawk(), [id('sagnespora')]: pyramids(), [id('sag0031552-gg-2a')]: saveCard() };

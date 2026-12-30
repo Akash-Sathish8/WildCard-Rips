@@ -3,7 +3,6 @@
 As of 2026-12-20. Written from the code on `main` (ac04458 plus docs commits), the live API, and
 `docs/decisions.md`, `docs/launch-plan.md`, `docs/runbook.md`, `docs/gaps.md`, `docs/loop-log.md`.
 When this file and the code disagree, the code wins: fix this file in the same change.
-`docs/WILDCARD-CONTEXT.md` is a 2026-11-18 snapshot kept for history.
 
 ---
 
@@ -135,7 +134,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   account, then state and 18+, then back to the same page.
 - **Identity details:** legal name, birthday and home address are asked at the first deposit
   (`409 IDENTITY_DETAILS_REQUIRED`) and confirmed by the ID check before the first withdrawal.
-- **Terms:** `TERMS_VERSION = '2026-12-13'` (`apps/api/src/terms.ts`); a bump asks everyone again.
+- **Terms:** `TERMS_VERSION = '2026-12-31'` (`apps/api/src/terms.ts`); a bump asks everyone again.
 - **Public collections:** usernames, with reports and moderation through ops.
 - **Deleting an account:** needs a sign-in from the last 10 minutes. Refused while unspent added funds
   still buy a pack the player can open (`RIP_FIRST`) or while money is owed. $10 or more withdrawable
@@ -373,5 +372,4 @@ the Whop id and status were checked.
 | Local setup | `README.md` |
 | Secrets | `~/.config/wildcard/prod.env` on the build Mac and Worker secrets; never in the repo |
 | Deploy sign-in logins | `~/.config/wildcard/livecheck.txt` |
-| 2026-11-18 snapshot (history) | `docs/WILDCARD-CONTEXT.md` |
 | Checks | `pnpm lint && pnpm typecheck && pnpm test`; web e2e `pnpm --filter @rip/web e2e`; `pnpm --filter @rip/web paycheck` |

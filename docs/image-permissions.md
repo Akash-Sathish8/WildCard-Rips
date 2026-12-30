@@ -1,6 +1,7 @@
 # Product image permissions
 
-Status: drafting (2026-11-08). Nothing has been sent yet.
+Status: drafting (2026-11-08). Nothing has been sent yet. Letters corrected
+2026-12-30 to match how we buy and ship.
 
 ## How the Icecat route actually works
 
@@ -64,17 +65,17 @@ own photos.
 Submit through the contact form at https://www.icecat.biz/en/menu/contacts/index.html (or log in
 at https://www.icecat.biz/authorization/ and use "request Full Icecat access").
 
-> Subject: Full Icecat quote: fragrance, US marketplace (mobile app + API)
+> Subject: Full Icecat quote: fragrance, US website (API)
 >
 > Hello,
 >
-> We're [COMPANY], a US marketplace for genuine, authenticated fragrances. We'd like a quote for
-> Full Icecat covering the Health & Beauty / fragrance vertical, delivered by API to our iOS app
-> and backend. Expected volume: about 40 SKUs at launch, growing to a few thousand.
+> We're [COMPANY]. We sell digital packs in the US that each open to one real product, drawn at
+> random with published odds. We'd like a quote for Full Icecat covering the Health & Beauty /
+> fragrance vertical, delivered by API to our website and backend. Expected volume: about 700 SKUs.
 >
 > Two questions before we choose a plan:
 > 1. Which of these brands distribute through Full Icecat, and do they grant permissions to
->    marketplaces that are not their authorized retailers? Dior, Chanel, Versace, Maison Francis
+>    sellers that are not their authorized retailers? Dior, Chanel, Versace, Maison Francis
 >    Kurkdjian, Creed, Tom Ford, Lattafa, Parfums de Marly, Xerjoff, Roja, Giorgio Armani, Yves
 >    Saint Laurent, Prada, Valentino, Jean Paul Gaultier, Amouage, Initio, Clive Christian.
 > 2. Can our account manager help route permission requests to the right brand contacts?
@@ -84,32 +85,32 @@ at https://www.icecat.biz/authorization/ and use "request Full Icecat access").
 
 ## Brand request template
 
-Honest about who we are: an independent reseller of genuine goods, not an authorized retailer.
+Honest about who we are: an independent seller that buys from retailers, not an authorized retailer.
 Misstating that would void any permission we get.
 
 > Subject: Permission to display [BRAND] product images: [COMPANY]
 >
 > Hello [NAME],
 >
-> I'm [NAME], [TITLE] at [COMPANY], a US marketplace for genuine fragrances. We buy sealed bottles
-> from wholesale and secondary-market sources, authenticate each one (batch code, packaging,
-> condition), and hold them in an insured vault. Customers reveal a bottle in our iOS app and can
-> keep it, sell it back to us, or have it shipped.
+> I'm [NAME], [TITLE] at [COMPANY]. We sell digital packs in the US that each open to one real
+> product, drawn at random with published odds. Customers can keep it, sell it back to us, or have
+> it shipped. We hold no stock: when a customer asks for a bottle, we buy it new from a retailer
+> and have it sent to them.
 >
-> We are not an authorized [BRAND] retailer, so we'd like your permission before using any of
-> your imagery. We're asking to display your official product images for these items:
+> We are not an authorized [BRAND] retailer. We're asking for permission to display your official
+> product images for these items:
 >
 > [SKU LIST]
 >
 > What we'd do with them:
-> - Show them only alongside listings of genuine [BRAND] bottles we physically hold.
-> - Remove the background and resize so the bottle sits on our display. No other changes, no
->   additions to the bottle or label, nothing that implies sponsorship or endorsement.
+> - Show them only for [BRAND] bottles that are in our packs.
+> - Remove the background, resize, and make a 3D view of the bottle from them. No additions to the
+>   bottle or label, nothing that implies sponsorship or endorsement.
 > - Credit the images however you specify, and remove them promptly if you ever ask.
 >
 > If you share assets through Icecat, we'd request access there [ICECAT USER ID]; otherwise
-> files or a press-portal login would work. If the answer is no, we'll photograph the bottles
-> ourselves, and we'd welcome any guidance you have on how you'd like the brand presented.
+> files or a press-portal login would work. Either way, we'd welcome any guidance you have on how
+> you'd like the brand presented.
 >
 > Thank you,
 > [NAME], [TITLE], [COMPANY], [EMAIL], [WEBSITE]
@@ -120,4 +121,4 @@ Misstating that would void any permission we get.
   that domain. Brand teams rarely answer a personal Gmail.
 - A named contact per brand (trade marketing, licensing, or the press office), not a generic
   info@ address. Icecat needs these names too.
-- A short counsel review of the template, since it states how we source and resell.
+- A short counsel review of the template, since it states how we buy and sell.

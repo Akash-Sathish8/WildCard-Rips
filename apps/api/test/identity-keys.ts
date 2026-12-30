@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from 'jose';
-import { jwtIdentityVerifier, type AppleClient, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { AppleTokenError, jwtIdentityVerifier, publishedKeys, type AppleClient, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
 
 export const APPLE_AUD = 'dev.akash.Rip';
 export const APPLE_WEB_AUD = 'com.ripwildcard.web';
@@ -11,12 +11,21 @@ export const GOOGLE_WEB_AUD = 'test-web-client.apps.googleusercontent.com';
 export async function testIdentity(opts: { google?: boolean } = {}) {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256' };
-  const keys = createLocalJWKSet({ keys: [jwk] });
+  const local = createLocalJWKSet({ keys: [jwk] });
+  /** Set to answer for Apple's and Google's key addresses, read (and kept) the way production does. */
+  let answer: (() => Promise<Response>) | null = null;
+  let asked = 0;
+  const read = (provider: 'Apple' | 'Google') => publishedKeys(provider, 'https://keys.test/', () => (asked++, answer!()));
+  let published = { Apple: read('Apple'), Google: read('Google') };
+  const keysOf =
+    (provider: 'Apple' | 'Google'): JWTVerifyGetKey =>
+    (header, jws) =>
+      (answer ? published[provider] : local)(header, jws);
   const verifier: IdentityVerifier = jwtIdentityVerifier({
     appleAudiences: [APPLE_AUD, APPLE_WEB_AUD],
     googleAudiences: opts.google === false ? [] : [GOOGLE_AUD, GOOGLE_WEB_AUD],
-    appleKeys: keys,
-    googleKeys: keys,
+    appleKeys: keysOf('Apple'),
+    googleKeys: keysOf('Google'),
   });
 
   async function sign(claims: JWTPayload, { iss, aud, expiresIn = '10m' }: { iss: string; aud: string; expiresIn?: string | number }) {
@@ -31,6 +40,13 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
 
   return {
     verifier,
+    keySet: { keys: [jwk] },
+    /** Null: the local key set again. After null, the next answer starts with nothing kept. */
+    answerKeysWith(next: typeof answer) {
+      if (!answer) published = { Apple: read('Apple'), Google: read('Google') };
+      answer = next;
+    },
+    timesAsked: () => asked,
     /** An Apple identity token plus the raw nonce the app would send alongside it. */
     async apple(claims: JWTPayload, overrides: { aud?: string; nonceFor?: string; expiresIn?: string | number } = {}) {
       const rawNonce = randomBytes(16).toString('hex');
@@ -64,12 +80,17 @@ export function fakeAppleTokens() {
   };
   const client: AppleTokenClient = {
     async exchangeCode(code, appleClient) {
-      if (code === 'bad-code') throw new Error('invalid_grant');
+      if (code === 'bad-code') throw new AppleTokenError('invalid_grant');
+      if (code === 'bad-client') throw new AppleTokenError('invalid_client');
+      // Whatever a client throws, an Error or not.
+      if (code === 'says-too-much') throw new Error('refused for someone@example.com');
+      if (code === 'not-an-error') return Promise.reject(undefined);
       calls.exchanged.push(code);
       calls.exchangeClients.push(appleClient);
       return `refresh-for-${code}`;
     },
     async revoke(refreshToken, clientId) {
+      if (refreshToken === 'refresh-for-unrevokable') throw new Error('Apple token revocation failed: 400');
       calls.revoked.push(refreshToken);
       calls.revokeClients.push(clientId);
     },

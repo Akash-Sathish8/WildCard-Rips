@@ -7,6 +7,7 @@ import { and, eq, gte, isNotNull, like, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { DEMO_ACCOUNT_FLAG, type CoreContext } from '@rip/core';
 import { schema } from '@rip/db';
+import { collectPackMix, formatPackMix, staleManualFeeds, type PackMixReport } from './pack-mix';
 import { DEMO_EMAIL_DOMAIN } from '../demo';
 import { findSoldOutWins, LANE_PREFIX, lastStoreReads, type SoldOutWinReason, type SoldOutWinRecord } from '../jobs';
 import type { AlertHistory, AlertSummary, LaunchRequestMetrics, RequestMetrics } from '../metrics';
@@ -49,6 +50,8 @@ export interface LaunchMetrics {
   };
   /** Players by the creator's link they signed up from (`users.signup_creator`), most sign-ups first. */
   creators: CreatorMetrics[];
+  packMix: PackMixReport;
+  staleManualFeeds: string[];
   jobLanes: Record<string, string | null>;
   storeReads: Record<string, string | null>;
   api: LaunchRequestMetrics | null;
@@ -80,37 +83,32 @@ const toBigInt = (v: unknown) => BigInt(String(v ?? 0));
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 const fmtTs = (iso: string) => iso.slice(0, 16).replace('T', ' ') + 'Z';
 
+/** Leaves out demo accounts (play money). For any column holding a user id, `users.id` included. */
+export const notDemo = (userId: PgColumn) => sql`${userId} NOT IN (
+    SELECT ${schema.users.id} FROM ${schema.users} WHERE ${schema.users.email} LIKE ${'%@' + DEMO_EMAIL_DOMAIN}
+    UNION ALL
+    SELECT ${schema.featureFlagUsers.userId} FROM ${schema.featureFlagUsers}
+    WHERE ${schema.featureFlagUsers.flag} = ${DEMO_ACCOUNT_FLAG} AND ${schema.featureFlagUsers.enabled}
+  )`;
+
+/** Leaves out demo accounts and staff (`ops user:role <email> admin`): what is left is players. */
+export const playersOnly = (userId: PgColumn) =>
+  sql`${notDemo(userId)} AND ${userId} NOT IN (SELECT ${schema.users.id} FROM ${schema.users} WHERE ${schema.users.role} = 'admin')`;
+
 export async function collectLaunchMetrics(
-  db: CoreContext['db'],
+  ctx: CoreContext,
   now: Date,
   opts: CollectLaunchOptions = {},
 ): Promise<LaunchMetrics> {
+  const db = ctx.db;
   const withDemo = opts.withDemo ?? false;
   const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const utcDay = startOfDay.toISOString().slice(0, 10);
 
-  const realUser = (userId: PgColumn) =>
-    withDemo
-      ? undefined
-      : sql`NOT EXISTS (
-          SELECT 1 FROM ${schema.users}
-          WHERE ${schema.users.id} = ${userId} AND ${schema.users.email} LIKE ${'%@' + DEMO_EMAIL_DOMAIN}
-        ) AND NOT EXISTS (
-          SELECT 1 FROM ${schema.featureFlagUsers}
-          WHERE ${schema.featureFlagUsers.flag} = ${DEMO_ACCOUNT_FLAG}
-            AND ${schema.featureFlagUsers.userId} = ${userId}
-            AND ${schema.featureFlagUsers.enabled}
-        )`;
-
-  // `realUser`, for a query that reads `users` itself (its subquery on `users` would shadow the row).
-  const realAccount = withDemo
-    ? undefined
-    : sql`${schema.users.email} NOT LIKE ${'%@' + DEMO_EMAIL_DOMAIN} AND NOT EXISTS (
-        SELECT 1 FROM ${schema.featureFlagUsers}
-        WHERE ${schema.featureFlagUsers.flag} = ${DEMO_ACCOUNT_FLAG}
-          AND ${schema.featureFlagUsers.userId} = ${schema.users.id}
-          AND ${schema.featureFlagUsers.enabled}
-      )`;
+  // Queues a person has to act on (pending, waiting) keep staff: their money is stuck like anyone's.
+  const realUser = (userId: PgColumn) => (withDemo ? undefined : notDemo(userId));
+  // Counts of players leave staff out too.
+  const player = (userId: PgColumn) => (withDemo ? undefined : playersOnly(userId));
 
   const perUser = db
     .select({
@@ -120,7 +118,7 @@ export async function collectLaunchMetrics(
       todayCount: sql<number>`count(*) filter (where ${schema.deposits.updatedAt} >= ${startOfDay})::int`.as('today_count'),
     })
     .from(schema.deposits)
-    .where(and(eq(schema.deposits.status, 'succeeded'), realUser(schema.deposits.userId)))
+    .where(and(eq(schema.deposits.status, 'succeeded'), player(schema.deposits.userId)))
     .groupBy(schema.deposits.userId)
     .as('per_user');
 
@@ -141,11 +139,11 @@ export async function collectLaunchMetrics(
     .as('rips_per_user');
 
   const pending = and(eq(schema.deposits.status, 'pending'), realUser(schema.deposits.userId));
-  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes, storeReads] = await Promise.all([
+  const [[depToday], [depPending], pendingItems, [depFailedToday], [depAllTime], [depUsers], [wdWaiting], soldOutList, creatorRows, lanes, storeReads, packMix] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
-      .where(and(eq(schema.deposits.status, 'succeeded'), gte(schema.deposits.updatedAt, startOfDay), realUser(schema.deposits.userId))),
+      .where(and(eq(schema.deposits.status, 'succeeded'), gte(schema.deposits.updatedAt, startOfDay), player(schema.deposits.userId))),
     db
       .select({
         count: sql<number>`count(*)::int`,
@@ -164,11 +162,11 @@ export async function collectLaunchMetrics(
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.deposits)
-      .where(and(eq(schema.deposits.status, 'failed'), gte(schema.deposits.updatedAt, startOfDay), realUser(schema.deposits.userId))),
+      .where(and(eq(schema.deposits.status, 'failed'), gte(schema.deposits.updatedAt, startOfDay), player(schema.deposits.userId))),
     db
       .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
       .from(schema.deposits)
-      .where(and(eq(schema.deposits.status, 'succeeded'), realUser(schema.deposits.userId))),
+      .where(and(eq(schema.deposits.status, 'succeeded'), player(schema.deposits.userId))),
     db
       .select({
         firstTimeToday: sql<number>`count(*) filter (where ${perUser.firstAt} >= ${startOfDay})::int`,
@@ -189,7 +187,9 @@ export async function collectLaunchMetrics(
       .from(schema.withdrawals)
       .innerJoin(schema.users, eq(schema.users.id, schema.withdrawals.userId))
       .where(and(eq(schema.withdrawals.status, 'requested'), realUser(schema.withdrawals.userId))),
-    findSoldOutWins(db, now, { includeDemo: withDemo }),
+    // Demo accounts go by the flag alone here, as in the SOLD_OUT_WIN alert: that is what stops a
+    // prize being shipped. Staff wins stay: they are shipped like anyone's.
+    findSoldOutWins(ctx, now, { includeDemo: withDemo }),
     db
       .select({
         creator: schema.users.signupCreator,
@@ -203,7 +203,7 @@ export async function collectLaunchMetrics(
       .from(schema.users)
       .leftJoin(firstDeposit, eq(firstDeposit.userId, schema.users.id))
       .leftJoin(ripsPerUser, eq(ripsPerUser.userId, schema.users.id))
-      .where(and(isNotNull(schema.users.signupCreator), realAccount))
+      .where(and(isNotNull(schema.users.signupCreator), player(schema.users.id)))
       .groupBy(schema.users.signupCreator)
       .orderBy(sql`count(*) desc`, schema.users.signupCreator),
     db
@@ -212,6 +212,7 @@ export async function collectLaunchMetrics(
       .where(and(like(schema.jobRuns.job, LANE_PREFIX + '%'), isNotNull(schema.jobRuns.finishedAt)))
       .groupBy(schema.jobRuns.job),
     lastStoreReads(db),
+    collectPackMix(ctx, now),
   ]);
 
   const jobLanes: LaunchMetrics['jobLanes'] = { tick: null, payouts: null };
@@ -263,6 +264,8 @@ export async function collectLaunchMetrics(
       items: soldOutList,
     },
     creators: creatorRows.map((r) => ({ ...r, creator: r.creator! })),
+    packMix,
+    staleManualFeeds: staleManualFeeds(packMix),
     jobLanes,
     storeReads,
     api: opts.metrics ? opts.metrics.summary() : null,
@@ -272,7 +275,7 @@ export async function collectLaunchMetrics(
 
 export function formatLaunchReport(m: LaunchMetrics): string[] {
   const lines: string[] = [];
-  lines.push(`Launch metrics (${m.utcDay} UTC, as of ${fmtTs(m.asOf)}) — ${m.withDemo ? 'including demo accounts' : 'real money only'}`);
+  lines.push(`Launch metrics (${m.utcDay} UTC, as of ${fmtTs(m.asOf)}) — ${m.withDemo ? 'including demo and staff accounts' : 'players only (demo and staff left out; anything waiting includes staff)'}`);
 
   lines.push('');
   lines.push('Deposits');
@@ -370,5 +373,6 @@ export function formatLaunchReport(m: LaunchMetrics): string[] {
     }
   }
 
+  lines.push('', ...formatPackMix(m.packMix));
   return lines;
 }

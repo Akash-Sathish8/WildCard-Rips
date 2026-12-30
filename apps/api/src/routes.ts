@@ -95,12 +95,13 @@ import {
   updateProfile,
 } from './profile';
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
-import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
+import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
+import { AppleTokenError } from './identity';
 import { fakeKyc, recordKycResult } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -180,9 +181,11 @@ function idempotencyKey(req: FastifyRequest): string {
 export interface RouteHooks {
   /** An email that had to go didn't (Resend down or refusing): ops hear, at most every 15 minutes. */
   emailDown(err: unknown, path: string | null): void;
+  /** Tell ops about Apple or Google sign-in: each code, provider and reason at most every `everyMs`. */
+  signinProblem(problem: { code: string; provider: 'Apple' | 'Google'; reason?: string; message: string; everyMs: number }): void;
 }
 
-export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined }): Promise<void> {
+export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined, signinProblem: () => undefined }): Promise<void> {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { ctx } = deps;
   // Spec §8: both the IP region and the address region must be allowed.
@@ -534,13 +537,27 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // Keep a refresh token so access can be revoked at Apple if the account is deleted.
       // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
       if (req.body.authorizationCode && deps.appleTokens) {
+        // The errors themselves can name the player (Apple's words, a failed query's values): only our own words go out.
+        const failed = (code: string, reason: string, message: string) => {
+          req.log.warn({ code, reason }, 'Apple refresh token not kept');
+          // Without the token, deleting this account can't revoke it at Apple, and nothing would say so then.
+          hooks.signinProblem({ code, provider: 'Apple', reason, message, everyMs: 6 * 60 * 60_000 });
+        };
+        // The web's Services ID needs its own client id (and redirect URI) for the exchange.
+        const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
+        let refresh: string | null = null;
         try {
-          // The web's Services ID needs its own client id (and redirect URI) for the exchange.
-          const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
-          const token = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
-          await saveAppleRefreshToken(ctx, identity.subject, { token, clientId: client });
+          refresh = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
         } catch (err) {
-          req.log.warn({ err }, 'Apple authorization code exchange failed');
+          const reason = err instanceof AppleTokenError ? err.reason : 'unknown';
+          failed('APPLE_CODE_NOT_EXCHANGED', reason, `Apple didn't take a sign-in's code (${reason}). The player is signed in. If it keeps happening, check the Sign in with Apple key.`);
+        }
+        if (refresh !== null) {
+          try {
+            await saveAppleRefreshToken(ctx, identity.subject, { token: refresh, clientId: client });
+          } catch {
+            failed('APPLE_TOKEN_NOT_SAVED', 'database', "A player's Apple token couldn't be saved to our database. The player is signed in. If it keeps happening, check Neon.");
+          }
         }
       }
       return issueSession(req, reply, token, user);
@@ -725,7 +742,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // -------------------------------------------------------------------------
 
   app.put('/me/username', { schema: { body: z.object({ username: z.string().max(40) }) } }, async (req) => {
-    const user = await setUsername(ctx, requireUser(req), req.body.username);
+    const user = await chooseUsername(ctx, requireUser(req).id, req.body.username);
     return { user: await loadUserDto(ctx.db, user) };
   });
 
@@ -884,7 +901,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, req.params.id, user.id), getUserCashBalance(ctx.db, user.id)]);
       return {
-        shipment: shipmentDto({ ...shipment, item: { title: pull.item.title, imageUrl: pull.item.imageUrl } }),
+        shipment: shipmentDto({ ...shipment, item: { title: pull.item.display.fullLabel, imageUrl: pull.item.imageUrl } }),
         pull,
         balanceCents: balance.toString(),
       };

@@ -17,6 +17,7 @@ import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
 import { postShippingFee, postShippingFeeRefunded } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
+import { itemCard } from '../views/views';
 
 export const SHIPPING_FEE_CENTS: Cents = 999n;
 
@@ -193,10 +194,10 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
   if (!shipment) throw new Error(`shipment ${result.id} vanished`);
   if (!replayed) {
     const [item] = await ctx.db
-      .select({ title: schema.items.title, fmvCents: schema.items.fmvCents, productKey: schema.items.productKey, categoryId: schema.items.categoryId, attributes: schema.items.attributes })
+      .select()
       .from(schema.items)
       .where(eq(schema.items.id, shipment.itemId));
-    const title = item?.title ?? 'an item';
+    const title = item ? itemCard(ctx, item).display.fullLabel : 'an item';
     const from = item && ctx.buyFrom ? await ctx.buyFrom(item).catch(() => null) : null;
     void Promise.resolve(
       ctx.alerts.send({
@@ -216,7 +217,6 @@ export function shipmentEmail(s: ShipmentRow, title: string, valueCents: Cents |
   return [
     'Buy this item:',
     title,
-    ...(from?.spec ? [from.spec] : []),
     ...(from ? [`${from.store}${from.itemNumber ? `, item ${from.itemNumber}` : ''}`] : ['No store on file: look it up by name.']),
     ...(from?.url ? [from.url] : []),
     ...(valueCents !== null ? [`Worth ${formatUsd(valueCents)}. The player paid ${formatUsd(s.feeCents)} shipping.`] : []),
@@ -252,13 +252,13 @@ export async function listShipments(
     olderThan = sql`(${s.createdAt}, ${s.id}) < (SELECT c.created_at, c.id FROM shipments c WHERE c.id = ${cursor})`;
   }
   const rows = await ctx.db
-    .select({ shipment: schema.shipments, title: schema.items.title, photos: schema.items.photos })
+    .select({ shipment: schema.shipments, item: schema.items })
     .from(schema.shipments)
     .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
     .where(and(eq(s.userId, userId), olderThan))
     .orderBy(desc(s.createdAt), desc(s.id))
     .limit(limit + 1);
-  const shipments = rows.slice(0, limit).map((r) => ({ ...r.shipment, item: { title: r.title, imageUrl: r.photos[0] ?? null } }));
+  const shipments = rows.slice(0, limit).map((r) => ({ ...r.shipment, item: { title: itemCard(ctx, r.item).display.fullLabel, imageUrl: r.item.photos[0] ?? null } }));
   return { shipments, nextCursor: rows.length > limit ? shipments.at(-1)!.id : null };
 }
 

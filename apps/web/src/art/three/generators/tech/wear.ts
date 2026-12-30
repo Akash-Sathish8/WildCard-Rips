@@ -133,13 +133,16 @@ export function phones(k: Kit) {
   const extension = max ? T.MathUtils.clamp(depth * 0.995 / fit.width - height, 0, 26) : 0;
   const span = width / (height + extension), diam = depth / (height + extension);
   const radius = diam / 2, ry = small ? .217 : max ? .255 : .27;
-  const finish = max ? 0x454f5a : fit.variant === 'green' ? 0x374131 : 0x252629;
-  const shell = satin(finish, max ? .46 : .1, .49), pad = satin(max ? 0x333b43 : fit.variant === 'green' ? 0x262e24 : 0x17181b, 0, .83);
+  const own = (part: 'shell' | 'pad' | 'band', usual: number) => (fit.tones?.[part] ? parseInt(fit.tones[part].slice(1), 16) : usual);
+  const finish = own('shell', max ? 0x454f5a : fit.variant === 'green' ? 0x374131 : 0x252629);
+  const shell = satin(finish, max ? .46 : .1, .49), pad = satin(max ? own('pad', 0x333b43) : fit.variant === 'green' ? 0x262e24 : 0x17181b, 0, .83);
   const arc = new T.Group();
   arc.name = "headband";
   g.add(arc);
-  const sweep = ribbon(arc, pad, max ? .106 : .072, max ? .009 : .038, false);
-  const rails = max ? [-1, 1].map(() => ribbon(arc, shell, .015, .015, false)) : [];
+  // The headband's frame and stems: the shell's finish, or a colour of their own.
+  const frame = fit.tones ? satin(own('band', finish), .1, .6) : shell;
+  const sweep = ribbon(arc, fit.tones ? satin(own('band', finish), 0, .83) : pad, max ? .106 : .072, max ? .009 : .038, false);
+  const rails = max ? [-1, 1].map(() => ribbon(arc, frame, .015, .015, false)) : [];
   const arms: T.Group[] = [];
   for (const s of [-1, 1]) {
     const arm = new T.Group();
@@ -147,7 +150,7 @@ export function phones(k: Kit) {
     arms.push(arm);
     add(arm, new T.CylinderGeometry(.017, .017, .165, 28), satin(max ? 0xc7cbce : 0x292a2e, .53), 0, .063);
     if (max) {
-      add(arm, new T.CylinderGeometry(.03, .029, .19, 32), shell, 0, .15);
+      add(arm, new T.CylinderGeometry(.03, .029, .19, 32), frame, 0, .15);
       add(arm, new T.CylinderGeometry(.028, .028, .013, 32), satin(0x98999c, .58), 0, .061);
     }
     const cup = new T.Group();

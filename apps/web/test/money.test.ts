@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyBps, formatMoney, formatMoneyCompact, oneIn, parseMoney, payLabel, percentFromBps, percentFromPpm, type Cents } from '../src/lib/money';
+import { applyBps, formatMoney, formatMoneyCompact, oneIn, oneInShort, parseMoney, payLabel, percentFromBps, percentFromPpm, type Cents } from '../src/lib/money';
 
 describe('money (mirrors Money.swift)', () => {
   it('formats', () => {
@@ -59,5 +59,11 @@ describe('the Pay button', () => {
     expect(payLabel(1500n as Cents, 105n as Cents)).toBe('Pay $16.05');
     expect(payLabel(1500n as Cents, 0n as Cents)).toBe('Pay $15.00');
     expect(payLabel(1500n as Cents, null)).toBe('Pay $15.00 + tax');
+  });
+
+  it('shortens "1 in N" for a small label, never to a rounder unit than it has', () => {
+    expect([1, 48, 1204, 9999, 10_000, 29_283, 999_499, 999_500, 2_928_261, 14_400_000, 999_499_999, 2_100_000_000].map(oneInShort)).toEqual([
+      '1 in 1', '1 in 48', '1 in 1,204', '1 in 9,999', '1 in 10K', '1 in 29K', '1 in 999K', '1 in 1M', '1 in 2.9M', '1 in 14M', '1 in 999M', '1 in 2.1B',
+    ]);
   });
 });

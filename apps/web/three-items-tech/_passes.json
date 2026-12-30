@@ -77,7 +77,7 @@
   },
   {
     "id": "tech-fitbit-fitbit-air-pokemon-sleep-edition",
-    "title": "Fitbit Air Pok\u00e9mon Sleep Edition"
+    "title": "Fitbit Air Pokémon Sleep Edition"
   },
   {
     "id": "tech-amazon-echo-spot-2024",
@@ -101,7 +101,7 @@
   },
   {
     "id": "tech-apple-magic-keyboard-usbc-us-english",
-    "title": "Apple Magic Keyboard (USB\u2013C) - US English"
+    "title": "Apple Magic Keyboard (USB–C) - US English"
   },
   {
     "id": "tech-elgato-stream-deck-pedal",
@@ -121,7 +121,7 @@
   },
   {
     "id": "tech-apple-magic-mouse-usbc-white-multi-touch-surface",
-    "title": "Apple Magic Mouse (USB\u2011C) - White Multi-Touch Surface"
+    "title": "Apple Magic Mouse (USB‑C) - White Multi-Touch Surface"
   },
   {
     "id": "tech-playstation-dualsense-wireless-controller-for-ps5",
@@ -281,7 +281,7 @@
   },
   {
     "id": "tech-lg-indoor-cam-plugin",
-    "title": "LG Indoor Cam Plug\u2011in"
+    "title": "LG Indoor Cam Plug‑in"
   },
   {
     "id": "tech-corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac",
@@ -305,7 +305,7 @@
   },
   {
     "id": "tech-apple-magic-trackpad-usbc-white-multi-touch-surface",
-    "title": "Apple Magic Trackpad (USB\u2011C) - White Multi-Touch Surface"
+    "title": "Apple Magic Trackpad (USB‑C) - White Multi-Touch Surface"
   },
   {
     "id": "golf-garmin-approach-s70-47mm-golf-gps-watch",
@@ -346,5 +346,77 @@
   {
     "id": "tech-ring-indoor-cam-2nd-gen",
     "title": "Ring Indoor Cam (2nd Gen)"
+  },
+  {
+    "id": "tech-apple-ipad-128gb-blue",
+    "title": "Apple iPad (A16) 128GB Blue"
+  },
+  {
+    "id": "tech-apple-ipad-128gb-silver",
+    "title": "Apple iPad (A16) 128GB Silver"
+  },
+  {
+    "id": "tech-apple-ipad-128gb-pink",
+    "title": "Apple iPad (A16) 128GB Pink"
+  },
+  {
+    "id": "tech-apple-ipad-128gb-yellow",
+    "title": "Apple iPad (A16) 128GB Yellow"
+  },
+  {
+    "id": "tech-apple-ipad-256gb-blue",
+    "title": "Apple iPad (A16) 256GB Blue"
+  },
+  {
+    "id": "tech-apple-ipad-256gb-pink",
+    "title": "Apple iPad (A16) 256GB Pink"
+  },
+  {
+    "id": "tech-apple-airpods-max-2-orange",
+    "title": "Apple AirPods Max 2 Orange"
+  },
+  {
+    "id": "tech-apple-ipad-air-11-blue",
+    "title": "Apple iPad Air 11-inch 128GB Blue"
+  },
+  {
+    "id": "tech-apple-ipad-air-11-purple",
+    "title": "Apple iPad Air 11-inch 128GB Purple"
+  },
+  {
+    "id": "tech-apple-ipad-air-11-starlight",
+    "title": "Apple iPad Air 11-inch 128GB Starlight"
+  },
+  {
+    "id": "tech-apple-ipad-air-13-256gb-blue",
+    "title": "Apple iPad Air 13-inch 256GB Blue"
+  },
+  {
+    "id": "tech-apple-ipad-air-13-256gb-purple",
+    "title": "Apple iPad Air 13-inch 256GB Purple"
+  },
+  {
+    "id": "tech-apple-ipad-pro-11-256gb-space-black",
+    "title": "Apple iPad Pro 11-inch 256GB Space Black"
+  },
+  {
+    "id": "tech-apple-ipad-pro-11-256gb-silver",
+    "title": "Apple iPad Pro 11-inch 256GB Silver"
+  },
+  {
+    "id": "tech-apple-ipad-pro-11-512gb-silver",
+    "title": "Apple iPad Pro 11-inch 512GB Silver"
+  },
+  {
+    "id": "tech-apple-ipad-pro-13-512gb-space-black",
+    "title": "Apple iPad Pro 13-inch 512GB Space Black"
+  },
+  {
+    "id": "tech-apple-ipad-pro-13-1tb-space-black",
+    "title": "Apple iPad Pro 13-inch 1TB Space Black"
+  },
+  {
+    "id": "tech-apple-ipad-pro-13-1tb-silver",
+    "title": "Apple iPad Pro 13-inch 1TB Silver"
   }
 ]

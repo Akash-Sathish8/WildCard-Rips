@@ -886,6 +886,10 @@ describe('ops', () => {
           dispatched++;
           receivedArgs = args;
         },
+        'catalog:restock': async (args) => {
+          dispatched++;
+          receivedArgs = args;
+        },
       }),
     });
 
@@ -898,6 +902,9 @@ describe('ops', () => {
       expect((await runner('reprice', ['--feed=a.csv'], { 'a.csv': '1' })).ok).toBe(false);
       expect((await runner('pool:remove', ['--keys', 'a.txt', '--keys', 'b.txt', 'why'], { 'a.txt': '1', 'b.txt': '2' })).ok).toBe(false);
       expect((await runner('invite:import', ['../..'], { '../..': 'x' })).ok).toBe(false);
+      expect((await runner('catalog:restock', ['--keys', 'a.txt'], {})).ok).toBe(false);
+      expect((await runner('catalog:restock', ['--keys=a.txt'], { 'a.txt': 'k1' })).ok).toBe(false);
+      expect((await runner('catalog:restock', [], { 'a.txt': 'k1' })).ok).toBe(false);
       expect(dispatched).toBe(0);
 
       // Only the declared file slot is rewritten; matching non-file args stay untouched.
@@ -912,6 +919,12 @@ describe('ops', () => {
       const importRes = await runner('invite:import', ['list.txt'], { 'list.txt': 'a@test.local\n' });
       expect(importRes.ok).toBe(true);
       expect(outsideReadError).toMatch(/outside ops uploads/i);
+
+      // An optional file: the command runs without it, and gets the uploaded copy with it.
+      expect((await runner('catalog:restock', ['--dry-run'], {})).ok).toBe(true);
+      expect(receivedArgs).toEqual(['--dry-run']);
+      expect((await runner('catalog:restock', ['--keys', 'k.txt'], { 'k.txt': 'k1\n' })).ok).toBe(true);
+      expect(receivedArgs[1]).toMatch(/^\/.*k\.txt$/);
     } finally {
       await rm(fixtureDir, { recursive: true, force: true });
     }

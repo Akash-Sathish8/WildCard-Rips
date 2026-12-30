@@ -46,6 +46,12 @@ export interface ItemCardDto {
   fmvCents: string;
 }
 
+/** An item in a pack's Top pulls: its card and its chance at the pack's own odds (Classic). */
+export interface TopItemDto extends ItemCardDto {
+  /** The N of "1 in N", rounded to the nearest whole number; every unit of the product counts. Null when it can't be drawn. */
+  oneIn: number | null;
+}
+
 export interface BuybackOfferDto {
   available: boolean;
   offerCents: string;
@@ -133,7 +139,7 @@ export interface PackSummaryDto {
   evRatioBps: number;
   poolSize: number;
   chanceAtLeastPricePpm: number;
-  topItems: ItemCardDto[];
+  topItems: TopItemDto[];
   /** Steady / Classic / Wild, always all three; `available` false until a level is solved. The top-level EV fields are Classic's. */
   volatilities: VolatilityDto[];
 }
@@ -219,6 +225,27 @@ export function itemCard(
 // ---------------------------------------------------------------------------
 // Packs
 // ---------------------------------------------------------------------------
+
+/**
+ * Which product a card is, whatever its stock unit or price. The web builds the same string
+ * (features/packs/pool.ts `productKey`), and want lists are kept by it: change one, change both.
+ */
+export function productKeyOf(card: Pick<ItemCardDto, 'categoryId' | 'title' | 'subtitle' | 'badges'>): string {
+  return JSON.stringify([card.categoryId, card.title, card.subtitle, card.badges]);
+}
+
+/** A top item with its chance: all units of the same product at the same value, as the odds list groups them. */
+function topItem(ctx: CoreContext, row: PoolRow, pool: readonly PoolRow[]): TopItemDto {
+  const card = poolRowCard(ctx, row);
+  const key = productKeyOf(card);
+  let weight = 0n;
+  let total = 0n;
+  for (const p of pool) {
+    total += BigInt(p.weight);
+    if (p.title === row.title && p.fmvCents === row.fmvCents && (p === row || productKeyOf(poolRowCard(ctx, p)) === key)) weight += BigInt(p.weight);
+  }
+  return { ...card, oneIn: weight > 0n ? Number((2n * total + weight) / (2n * weight)) : null };
+}
 
 function poolRowCard(ctx: CoreContext, p: PoolRow): ItemCardDto {
   return itemCard(ctx, { id: p.itemId, categoryId: p.categoryId, title: p.title, attributes: p.attributes, photos: p.photos, photoCredit: p.photoCredit, fmvCents: p.fmvCents });
@@ -326,7 +353,7 @@ function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[], elsewhere?:
     evRatioBps,
     poolSize: pool.length,
     chanceAtLeastPricePpm: chanceAtLeastPpm(entries, pack.priceCents),
-    topItems: top.map((p) => poolRowCard(ctx, p)),
+    topItems: top.map((p) => topItem(ctx, p, pool)),
     volatilities: VOLATILITIES.map((level) => volatilityDto(pack, pool, level)),
   };
 }

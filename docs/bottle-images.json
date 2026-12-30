@@ -8266,6 +8266,11 @@
    "path": "dev/tech-apple-airpods-max-2.0a7a55c64d.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "tech-apple-airpods-max-2-orange": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-airpods-max-2-orange.webp",
+   "path": "dev/tech-apple-airpods-max-2-orange.ca27dd80e5.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "tech-apple-airpods-pro-3": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-airpods-pro-3.webp",
    "path": "dev/tech-apple-airpods-pro-3.604c0810a2.webp",
@@ -8301,6 +8306,61 @@
    "path": "dev/tech-apple-imac.bcb8e2cc44.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "tech-apple-ipad-128gb-blue": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-128gb-blue.webp",
+   "path": "dev/tech-apple-ipad-128gb-blue.5af93ac625.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-128gb-pink": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-128gb-pink.webp",
+   "path": "dev/tech-apple-ipad-128gb-pink.dc3c59639c.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-128gb-silver": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-128gb-silver.webp",
+   "path": "dev/tech-apple-ipad-128gb-silver.2e07395f44.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-128gb-yellow": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-128gb-yellow.webp",
+   "path": "dev/tech-apple-ipad-128gb-yellow.d9afc6c57b.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-256gb-blue": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-256gb-blue.webp",
+   "path": "dev/tech-apple-ipad-256gb-blue.5af93ac625.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-256gb-pink": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-256gb-pink.webp",
+   "path": "dev/tech-apple-ipad-256gb-pink.dc3c59639c.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-air-11-blue": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-air-11-blue.webp",
+   "path": "dev/tech-apple-ipad-air-11-blue.b79d98c1ec.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-air-11-purple": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-air-11-purple.webp",
+   "path": "dev/tech-apple-ipad-air-11-purple.d03ef7aaae.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-air-11-starlight": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-air-11-starlight.webp",
+   "path": "dev/tech-apple-ipad-air-11-starlight.807ba40dcb.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-air-13-256gb-blue": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-air-13-256gb-blue.webp",
+   "path": "dev/tech-apple-ipad-air-13-256gb-blue.9dd32af1cd.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-air-13-256gb-purple": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-air-13-256gb-purple.webp",
+   "path": "dev/tech-apple-ipad-air-13-256gb-purple.4f940244a5.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "tech-apple-ipad-air-m4": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-air-m4.webp",
    "path": "dev/tech-apple-ipad-air-m4.5185e783d4.webp",
@@ -8309,6 +8369,36 @@
   "tech-apple-ipad-mini-a20-pro": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-mini-a20-pro.webp",
    "path": "dev/tech-apple-ipad-mini-a20-pro.09725a2e28.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-pro-11-256gb-silver": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-pro-11-256gb-silver.webp",
+   "path": "dev/tech-apple-ipad-pro-11-256gb-silver.140dd72b30.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-pro-11-256gb-space-black": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-pro-11-256gb-space-black.webp",
+   "path": "dev/tech-apple-ipad-pro-11-256gb-space-black.93c29f87c0.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-pro-11-512gb-silver": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-pro-11-512gb-silver.webp",
+   "path": "dev/tech-apple-ipad-pro-11-512gb-silver.140dd72b30.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-pro-13-1tb-silver": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-pro-13-1tb-silver.webp",
+   "path": "dev/tech-apple-ipad-pro-13-1tb-silver.2d8424027c.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-pro-13-1tb-space-black": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-pro-13-1tb-space-black.webp",
+   "path": "dev/tech-apple-ipad-pro-13-1tb-space-black.0291e68a38.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "tech-apple-ipad-pro-13-512gb-space-black": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-ipad-pro-13-512gb-space-black.webp",
+   "path": "dev/tech-apple-ipad-pro-13-512gb-space-black.0291e68a38.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-apple-iphone-17": {

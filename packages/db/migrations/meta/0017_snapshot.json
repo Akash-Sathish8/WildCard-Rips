@@ -1,5 +1,5 @@
 {
-  "id": "980deb7e-574d-4d8a-9103-1088359f3c95",
+  "id": "405e7711-6e2b-44a3-b0f0-e80a2867e2e4",
   "prevId": "2fdaab62-b370-4a7d-8f20-e607c8612eba",
   "version": "7",
   "dialect": "postgresql",
@@ -2345,24 +2345,6 @@
           "notNull": true,
           "default": "'standard'"
         },
-        "chase_one_in_steady": {
-          "name": "chase_one_in_steady",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chase_one_in_classic": {
-          "name": "chase_one_in_classic",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chase_one_in_wild": {
-          "name": "chase_one_in_wild",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ev_band_low_bps": {
           "name": "ev_band_low_bps",
           "type": "integer",
@@ -2439,10 +2421,6 @@
         "packs_classic_shape": {
           "name": "packs_classic_shape",
           "value": "\"packs\".\"classic_shape\" IN ('standard', 'centered')"
-        },
-        "packs_chase_one_in_valid": {
-          "name": "packs_chase_one_in_valid",
-          "value": "(\"packs\".\"chase_one_in_steady\" IS NULL OR \"packs\".\"chase_one_in_steady\" >= 2) AND (\"packs\".\"chase_one_in_classic\" IS NULL OR \"packs\".\"chase_one_in_classic\" >= 2) AND (\"packs\".\"chase_one_in_wild\" IS NULL OR \"packs\".\"chase_one_in_wild\" >= 2)"
         },
         "packs_price_positive": {
           "name": "packs_price_positive",
@@ -2671,13 +2649,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "chase": {
-          "name": "chase",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "status": {
           "name": "status",
@@ -4176,6 +4147,60 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.wanted_products": {
+      "name": "wanted_products",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_key": {
+          "name": "product_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "wanted_products_user_id_users_id_fk": {
+          "name": "wanted_products_user_id_users_id_fk",
+          "tableFrom": "wanted_products",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "wanted_products_user_id_product_key_pk": {
+          "name": "wanted_products_user_id_product_key_pk",
+          "columns": [
+            "user_id",
+            "product_key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

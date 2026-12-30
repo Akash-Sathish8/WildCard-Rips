@@ -185,7 +185,7 @@ interface PackSummary {
   evRatioBps: number;
   poolSize: number;
   chanceAtLeastPricePpm: number; // probability the pull is worth >= the pack price
-  topItems: ItemCard[];          // up to 3 highest-value items, for the pack card
+  topItems: (ItemCard & { oneIn: number | null })[]; // up to 3 highest-value items, for the pack card. `oneIn`: the Classic chance of pulling that product (all its units), as "1 in N", rounded; null when not offered
   volatilities: {                // always steady, classic, wild in that order; the top-level EV fields are Classic's
     id: Volatility; label: string; available: boolean;   // available false until that level is solved for the pool
     evRatioBps: number; chanceAtLeastPricePpm: number;
@@ -272,7 +272,9 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
-| DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account) |
+| DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account). The want list goes with it. |
+| GET | `/me/wants` | | `{ keys: string[], packs: Record<packId, number> }`: the products on the player's want list, newest first, and how many of them each pack on sale holds. Only the player sees it; it never changes any odds. |
+| PUT | `/me/wants` | `{ add?: string[], remove?: string[] }` (product keys, up to 100 each; body up to 256 KB) | The list after the change, as `GET` gives it. Adding one twice or removing one that isn't there does nothing. At most 500 products: past that the rest of `add` is left out, so read the answer. |
 | GET | `/me` | none | `{ user: User, balanceCents, fairness: FairnessState, catalogShared: boolean }` (`catalogShared`: this viewer's catalog is the signed-out one, so the web asks for it without the cookie and the edge cache answers) |
 | PUT | `/me/profile` | `{ legalFirstName, legalLastName, dateOfBirth }` (`YYYY-MM-DD`) | `{ user: User }`; `403 AGE_RESTRICTED` under 18, `409 INVALID_STATE` once KYC is verified |
 | PUT | `/me/address` | `{ line1, line2?, city, region, postalCode, recipientName? }` (`region` = 2-letter US state or DC, ZIP or ZIP+4; a saved `recipientName` is kept when omitted) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states; `403 REAUTH_REQUIRED` when it replaces a saved address with another place and the session was opened more than 10 minutes ago (the first address never needs it). A replaced address emails the account. |

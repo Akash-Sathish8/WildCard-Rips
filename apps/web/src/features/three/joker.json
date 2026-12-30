@@ -88,10 +88,6 @@
         "title": "Dolce & Gabbana Dolce Rose EDT 0.02 oz vial"
       },
       {
-        "id": "vial-523754",
-        "title": "Bharara Goddess EDP 0.17 oz vial"
-      },
-      {
         "id": "elizabeth-arden-white-tea-edt-10",
         "title": "Elizabeth Arden White Tea EDT 10 ml"
       },
@@ -106,31 +102,6 @@
       {
         "id": "billie-eilish-no-2-edp-10",
         "title": "Billie Eilish No. 2 EDP 10 ml"
-      }
-    ]
-  },
-  {
-    "label": "Makeup",
-    "items": [
-      {
-        "id": "nyx-k22863",
-        "title": "NYX Suede Matte Lip Liner (Orange County)"
-      },
-      {
-        "id": "nyx-k28854",
-        "title": "NYX Lip Lingerie Lip Gloss (Clear)"
-      },
-      {
-        "id": "jlash-vm2",
-        "title": "J.Lash Volumizing & Lengthening Mascara (Black)"
-      },
-      {
-        "id": "jlash-bm1",
-        "title": "J.Lash Brown Mascara (Brown)"
-      },
-      {
-        "id": "fb-014",
-        "title": "Face Beautiful Lovely Lip Balm (Kiwi)"
       }
     ]
   },

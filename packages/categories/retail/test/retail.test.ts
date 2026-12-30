@@ -124,7 +124,7 @@ describe('retail categories', () => {
         }
       }
     }
-    // 2026-12-13 margin floor (docs/decisions.md): >=4% after fees even if every winner ships.
+    // 2026-12-13 margin floor: the payout targets as last set.
     const targets = { tech: [9000, 8900, 8620, 8500], golf: [8580, 8870, 8620, 8500], lego: [8940, 9030, 8800, 8560] };
     for (const [name, json] of Object.entries({ tech, golf, lego })) {
       expect(parseRetailCatalog(json).packs.map((p) => p.targetEvBps ?? 9000), name).toEqual(targets[name as keyof typeof targets]);

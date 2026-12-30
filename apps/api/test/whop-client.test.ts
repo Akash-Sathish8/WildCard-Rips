@@ -369,34 +369,34 @@ describe("Whop payouts to a player's bank", () => {
   });
 
   it("reads a payout as Whop reports it: where it is, when it lands, and what came back", async () => {
-    // Robby's payout as Whop answered it on 2026-12-12 (in transit, due Tue 12/15).
-    const robby = {
-      id: 'wdrl_8JGiSO8ihpxWC',
+    // A payout in transit, in the shape Whop answers.
+    const inTransit = {
+      id: 'wdrl_Example0000001',
       status: 'processing',
       status_detail: 'in_transit',
-      amount: 12.9,
-      fee_amount: 2.63,
-      net_amount: 10.27,
+      amount: 20,
+      fee_amount: 2.7,
+      net_amount: 17.3,
       estimated_arrival: '2026-12-15T16:59:05+02:00',
       estimated_arrival_end: '2026-12-19T16:59:05+02:00',
       delayed: false,
       trace_code: null,
       failure: null,
-      metadata: { withdrawal_id: 'b57d0124-9c84-4827-a667-7157aaac740f' },
+      metadata: { withdrawal_id: '00000000-0000-4000-8000-000000000001' },
     };
-    const f = fakeFetch((r) => (path(r) === '/payouts/wdrl_8JGiSO8ihpxWC' ? robby : new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 })));
+    const f = fakeFetch((r) => (path(r) === '/payouts/wdrl_Example0000001' ? inTransit : new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 })));
     const payouts = whopPayouts(cfg(f.doFetch), memoryStore());
-    expect(await payouts.payoutState!('wdrl_8JGiSO8ihpxWC')).toEqual({
-      reference: 'wdrl_8JGiSO8ihpxWC',
+    expect(await payouts.payoutState!('wdrl_Example0000001')).toEqual({
+      reference: 'wdrl_Example0000001',
       phase: 'on_its_way',
       status: 'processing (in_transit)',
       expectedAt: new Date('2026-12-15T14:59:05.000Z'),
       expectedBy: new Date('2026-12-19T14:59:05.000Z'),
       delayed: false,
       traceCode: null,
-      receiveCents: 1027n,
+      receiveCents: 1730n,
       failure: null,
-      withdrawalId: 'b57d0124-9c84-4827-a667-7157aaac740f',
+      withdrawalId: '00000000-0000-4000-8000-000000000001',
     });
     // A reference that isn't a Whop payout (recorded by hand) is never asked about.
     f.requests.length = 0;
@@ -441,7 +441,7 @@ describe('Whop idempotency keys', () => {
 
 describe("Whop's list of paid payments", () => {
   it('reads every page, newest first, with what the webhook would have said', async () => {
-    // As a real payment lists (pay_dda0tItWnoRyl6, 2026-12-15): settlement_time_at is when Whop settles it.
+    // As a real payment lists (seen live): settlement_time_at is when Whop settles it.
     const row = (n: number, over: Record<string, unknown> = {}) => ({ id: `pay_${n}`, status: 'paid', currency: 'usd', paid_at: '2026-12-12T04:07:00.000Z', settlement_time_at: '2026-12-16T00:00:00.000Z', metadata: { deposit_id: `dep-${n}` }, subtotal: { amount: '20.00', currency: 'usd' }, refunded_amount: { amount: '0.00', currency: 'usd' }, ...over });
     const { requests, doFetch } = fakeFetch((r) =>
       r.url.includes('after=cur_2')

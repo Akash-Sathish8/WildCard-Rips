@@ -96,7 +96,7 @@ const whop = {
   holdArrivals: false,
   /** Transfers back to us answer 500 (Whop down for that call). */
   returnsDown: false,
-  /** Transfers back to us are created `processing` (reviewed), as Robby's was on 2026-12-15. */
+  /** Transfers back to us are created `processing` (reviewed), as a real one was. */
   returnsProcessing: false,
   /** The next payout from a sub-account is refused for good (400). */
   refusePayout: false,
@@ -279,7 +279,7 @@ const answerWhop = (async (url: string, init: RequestInit) => {
     if (body.quote_token !== QUOTE_TOKEN) return err(400, 'invalid_request', 'Invalid payout quote', 'invalid_payout_quote');
     if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
     if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must match the quote');
-    // Real Whop, 2026-12-15 (Robby's $11 to Wells Fargo): metadata on a payout from a sub-account is a
+    // Real Whop: metadata on a payout from a sub-account is a
     // 400 with no code, though its docs list the field. From our own account it is taken.
     if (m.account !== OURS && body.metadata !== undefined) return err(400, 'bad_request', 'Metadata is not supported on this payout.');
     if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== 'string' || body.notes.length > 255)) return err(400, 'bad_request', 'Notes must be at most 255 characters');
@@ -1186,7 +1186,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
-  it('a refusal whose money comes back slowly keeps Whop\'s own words, not "refused earlier" (Robby, 2026-12-15)', async () => {
+  it('a refusal whose money comes back slowly keeps Whop\'s own words, not "refused earlier"', async () => {
     const { token, sub } = await verifiedPlayer();
     await linkPlaid(token, sub);
     const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));

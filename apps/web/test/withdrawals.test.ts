@@ -12,7 +12,7 @@ describe('how a withdrawal reads', () => {
   });
 
   it('says in how many days, as a range counted from today, only while it is on its way', () => {
-    // Robby's payout: sent Friday Dec 11, Whop's window Dec 15 to Dec 19.
+    // Sent Friday Dec 11, Whop's window Dec 15 to Dec 19.
     const sent = w({ expectedAt: '2026-12-15T17:00:00.000Z', expectedBy: '2026-12-19T17:00:00.000Z', arrivedAt: null });
     const on = (day: string, of = sent) => withdrawalExpected(of, Date.parse(`${day}T18:00:00.000Z`));
     expect(on('2026-12-12')).toBe('in 3–7 days');

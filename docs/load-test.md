@@ -11,7 +11,8 @@ What the stand-ins enforce (`apps/api/src/scripts/load-fakes.ts`):
   pinned `api-version-date`, and an Idempotency-Key of 1 to 255 bytes. **20 a second is our
   guess, not Whop's number**: we have not found a published limit. Set it to the real one when known.
 - Paying is `POST /pay` on the control port: the stand-in sends Whop's signed
-  `payment.succeeded` webhook, three tries while the API answers 5xx.
+  `payment.succeeded` webhook, three tries while the API answers 5xx. With `"webhook": false` the
+  payment stands but its webhook is lost: practise `ops deposit:check` on it.
 
 ## Run it
 

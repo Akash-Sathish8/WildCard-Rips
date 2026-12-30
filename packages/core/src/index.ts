@@ -4,6 +4,7 @@ export * from './errors';
 export * from './json';
 export * from './context';
 export * from './audit';
+export * from './confirmation';
 export * from './idempotency';
 
 export * from './categories/plugin';

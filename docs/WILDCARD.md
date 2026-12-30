@@ -126,6 +126,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   client); Sign in with Apple (iOS natively, web through Services ID `com.ripwildcard.web`).
 - **Limits:** 5 tries per code, 5 codes per 15 minutes per email. No lockout (Akash, 2026-12-17);
   20 wrong codes on one email in a day raises `AUTH_CODE_GUESSING`. Password reset: an 8-digit code.
+  Per network too (`apps/api/src/signin-limits.ts`); many emails refused raises `SIGNIN_NETWORK_LIMITED`.
 - **Sessions:** web uses an httpOnly `__Host-rip_session` cookie (30 days); cookie writes must carry
   an allowed `Origin`. iOS uses Bearer tokens.
 - **Browse first:** shelves, pack pages and odds need no account (`GET /categories`, `/packs`,
@@ -197,7 +198,7 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
      own Whop sub-account. Each withdrawal is a transfer to the sub-account, then a payout from it.
      Whop refuses metadata on those payouts, so the withdrawal is named in the notes.
 4. Payouts are paid only from settled money in Whop's balance. With too little, the withdrawal waits
-   ("Payout in progress") and retries every tick. Keep a float in Whop.
+   ("Waiting to send") and retries every tick. Keep a float in Whop.
 5. `payout-watch.ts` follows each payout to the bank: `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`,
    `WITHDRAWAL_RETURNED` (money back in the balance), `WITHDRAWALS_LATE` (past Whop's window).
    `WITHDRAWALS_NOT_PAID` tells ops when one is unpaid after 30 minutes, then every 6 hours.
@@ -260,7 +261,7 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
   (`standard-3`: 2 vCPU, 8 GiB) behind a Durable Object. One instance. A 5-minute cron calls
   `/internal/jobs/tick` (payouts, deposit and payout watches, shipments, the daily ledger check,
   maintenance, pricing). The Worker sets IP and location from Cloudflare, adds `ORIGIN_SECRET`, limits per IP
-  (sign-in email 30/min, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
+  (sign-in email, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
   signed-out catalog at the edge (`x-edge-cache`), and answers a signed-out `/me` itself. A container
   whose Node stops answering is restarted. KV `MODE` (`open`, `readonly`, `closed`, `frozen`) pauses
   writes or the whole API without a deploy.

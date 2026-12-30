@@ -355,8 +355,9 @@ export const api = {
   /** Charge the wallet sheet's token for this deposit at that quote; Whop's webhook credits it. */
   payDepositWithWallet: (depositId: string, quoteId: string, confirmationToken: string) =>
     send<{ status: string; clientSecret: string | null }>('POST', `/wallet/deposits/${depositId}/apple-pay`, { body: { quoteId, confirmationToken } }),
-  withdraw: (amountCents: string, idempotencyKey: string) =>
-    send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents }, idempotencyKey }),
+  /** `userId`: whose withdrawal this is. Refused if someone else is signed in by now (another tab). */
+  withdraw: (amountCents: string, idempotencyKey: string, userId?: string) =>
+    send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents, userId }, idempotencyKey }),
   /** What a withdrawal of this much costs and what arrives (null: no bank saved, or payouts are manual). */
   withdrawalQuote: async (amountCents: string) =>
     (await send<{ quote: WithdrawalQuote | null }>('GET', `/wallet/withdrawals/quote?amountCents=${encodeURIComponent(amountCents)}`)).quote,

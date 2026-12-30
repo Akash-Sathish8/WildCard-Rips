@@ -683,6 +683,9 @@ const WHOP_PAYOUT_PHASE: Record<string, PayoutPhase> = {
   denied: 'bounced',
 };
 
+/** What a recorded `withdrawals.payout_status` ("processing (in_transit)") means. */
+export const whopPayoutPhase = (status: string): PayoutPhase => WHOP_PAYOUT_PHASE[status.split(' ', 1)[0]!] ?? 'unknown';
+
 /** Whop's payout statuses that mean the money came back (a webhook records them; the jobs tick acts). */
 export const WHOP_BOUNCED_STATUSES = Object.keys(WHOP_PAYOUT_PHASE).filter((s) => WHOP_PAYOUT_PHASE[s] === 'bounced');
 

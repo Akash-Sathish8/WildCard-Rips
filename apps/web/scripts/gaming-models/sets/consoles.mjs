@@ -1,4 +1,4 @@
-/** Consoles and handhelds, the top prizes. By eye and from written descriptions; no picture is used. 1 = 100 mm. */
+/** Consoles and handhelds, the top prizes. By eye and from written descriptions; the Series S and the Switch 2 were checked against photos. 1 = 100 mm. */
 import { Euler, Quaternion, Vector3 } from 'three';
 import { blob, box, cut, cyl, FACE, hull, ring, rounded, tube, turn } from '../kit.mjs';
 
@@ -116,16 +116,16 @@ function dualSense(j) {
 }
 
 /* ---------- The Xbox pad: the left stick high, the right low, a dish with a cross, colours on the buttons. ---------- */
-function xboxPad({ c, key, dish, back }, j) {
+function xboxPad({ c, key, dish, back, well = dish, small = key }, j) {
   const F = 0.17, z = F;
   const half = [[0, 0.98], [0.24, 0.99], [0.44, 1.0], [0.58, 0.94], [0.67, 0.78], [0.735, 0.5], [0.765, 0.2], [0.73, 0.03], [0.63, 0.0], [0.53, 0.11], [0.43, 0.27], [0.3, 0.345], [0, 0.35]];
   return [
     cut(even(half), F * 2, c, [0, 0, 0], { o: 1, e: 0.068, f: 'satin' }), blob([0.12, 0.34, 0.16, 2.3, 1.35, 1.25], back, [0.635, 0.4, -0.1], { r: [0, 0, 10], m: 1, f: 'satin' }),
     ...stick(-0.4, 0.72, z, { r: 0.105, collar: '1b1c20', tall: 0.1, j }), ...stick(0.2, 0.47, z, { r: 0.105, collar: '1b1c20', tall: 0.1 }),
-    turn([[0, 0], [0.13, 0, 0.01], [0.138, 0.03, 0.012], [0.07, 0.016], [0, 0.01]], dish, [-0.2, 0.47, z], { r: FACE, f: 'gloss' }), ...cross(-0.2, 0.47, z + 0.032, 0.225, 0.075, 0.04, key, { f: 'gloss' }),
+    turn([[0, 0], [0.13, 0, 0.01], [0.138, 0.03, 0.012], [0.07, 0.016], [0, 0.01]], well, [-0.2, 0.47, z], { r: FACE, f: 'gloss' }), ...cross(-0.2, 0.47, z + 0.032, 0.225, 0.075, 0.04, key, { f: 'gloss' }),
     ...four(0.4, 0.72, z + 0.018, 0.052, 0.112, '191a1e', 0.055), ...four(0.4, 0.72, z + 0.047, 0.024, 0.112, ['f0b429', 'e24a3c', '58b548', '3c86e0'], 0.008, { f: 'satin' }),
     // The round button at the top, the small ones under it.
-    disc(0, 0.86, z - 0.004, 0.072, 0.03, 'f4f6f8', { f: 'glow' }), ring([0.077, 0.009], '8a8e97', [0, 0.86, z + 0.004], { f: 'metal' }), ...[-0.11, 0.11].map((x) => disc(x, 0.71, z + 0.004, 0.032, 0.026, key)), cut(oblong(0.075, 0.04, 0.019), 0.026, key, [0, 0.64, z + 0.004], { e: 0.006, f: 'gloss' }),
+    disc(0, 0.86, z - 0.004, 0.072, 0.03, 'f4f6f8', { f: 'glow' }), ring([0.077, 0.009], '8a8e97', [0, 0.86, z + 0.004], { f: 'metal' }), ...[-0.11, 0.11].map((x) => disc(x, 0.71, z + 0.004, 0.032, 0.026, small)), cut(oblong(0.075, 0.04, 0.019), 0.026, small, [0, 0.64, z + 0.004], { e: 0.006, f: 'gloss' }),
     tube([[0.17, 1.0, -0.02], [0.4, 1.01, -0.03], [0.54, 0.965, -0.045], [0.64, 0.84, -0.06]], [0.048, 0.036], dish, { m: 1, f: 'gloss' }), box([0.24, 0.24, 0.18, 0.07], back, [0.44, 0.9, -0.21], { r: [18, 0, -12], m: 1, f: 'gloss' }), box([0.12, 0.02, 0.05, 0.01], '0c0d0f', [0, 0.985, -0.02]),
     cut(oblong(0.5, 0.34, 0.06), 0.03, back === c ? dish : back, [0, 0.66, -F - 0.002], { e: 0.01 }),
   ];
@@ -188,12 +188,13 @@ function seriesX() {
 
 /* ---------- Xbox Series S: a slim white slab with one great black circle on its side. ---------- */
 function seriesS() {
-  const c = 'eef0f2', H = 2.75, W = 0.65, D = 1.51, side = [0, -90, 0], X = -W / 2, cy = 1.3;
-  const holes = [round(0.02, 10), ...range(8, (k) => k + 1).flatMap((k) => range(k * 6, (i) => { const a = (i / (k * 6)) * 2 * PI + k * 0.2; return round(0.021, 8, [k * 0.068 * cos(a), k * 0.068 * sin(a)]); }))];
+  const c = 'eef0f2', H = 2.75, W = 0.65, D = 1.51, side = [0, -90, 0], X = -W / 2, cy = 1.8;
+  // Square holes in straight rows, as far as the circle reaches.
+  const holes = range(17 * 17, (i) => [((i % 17) - 8) * 0.071, (Math.floor(i / 17) - 8) * 0.071]).filter(([x, y]) => hypot(x, y) < 0.585).map(([x, y]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, d]) => [x + a * 0.023, y + d * 0.023]));
   const body = [
     box([W, H - 0.03, D, 0.04], c, [0, H / 2 + 0.015, 0], { f: 'satin' }), box([W * 0.8, 0.03, D * 0.85, 0.01], '26272b', [0, 0.015, 0]),
-    // The circle: a black dish, and a grille of round holes over it.
-    cyl([0.645, 0.645, 0.02, 0.006], '0b0c0e', [X - 0.004, cy, 0], { r: [0, 0, 90], f: 'matte' }), cut(round(0.635, 64), 0.022, '2b2c31', [X - 0.022, cy, 0], { r: side, h: holes, e: 0.004, f: 'satin' }), ring([0.64, 0.012], '3a3c42', [X - 0.012, cy, 0], { r: side, f: 'satin' }),
+    // The circle: a black dish, and a grille of square holes over it.
+    cyl([0.645, 0.645, 0.02, 0.006], '0b0c0e', [X - 0.004, cy, 0], { r: [0, 0, 90], f: 'matte' }), cut(round(0.635, 64), 0.022, '1b1c20', [X - 0.012, cy, 0], { r: side, h: holes, e: 0.004, f: 'satin' }), ring([0.64, 0.012], '3a3c42', [X - 0.012, cy, 0], { r: side, f: 'satin' }),
     // The front: the round button high up, a port and the small button low down.
     disc(0.0, 2.52, D / 2 + 0.002, 0.08, 0.024, 'ffffff', { f: 'glow' }), ring([0.086, 0.009], 'aeb3bc', [0.0, 2.52, D / 2 + 0.006], { f: 'metal' }), disc(0, 0.5, D / 2, 0.026, 0.02, '8b9099'), box([0.055, 0.135, 0.02, 0.008], '17181b', [0, 0.28, D / 2]), box([0.02, 0.11, 0.022, 0.004], '9ba0a8', [0.005, 0.28, D / 2]),
     // The air's way out on top; ports behind.
@@ -201,7 +202,8 @@ function seriesS() {
     box([0.44, 1.75, 0.014, 0.02], '2b2c31', [0, 1.12, -D / 2 - 0.001]), ...[[1.8, 0.2, 0.09], [1.55, 0.2, 0.07], [1.3, 0.13, 0.15], [1.02, 0.07, 0.15], [0.82, 0.07, 0.15], [0.48, 0.12, 0.34]].map(([y, w, h]) => box([w, h, 0.02, 0.012], '8b9099', [0, y, -D / 2 - 0.003], { f: 'metal' })), ...[[1.8, 0.16, 0.05], [1.55, 0.15, 0.035], [1.3, 0.09, 0.11], [1.02, 0.03, 0.11], [0.82, 0.03, 0.11], [0.48, 0.08, 0.3]].map(([y, w, h]) => box([w, h, 0.024, 0.006], '08090b', [0, y, -D / 2 - 0.004])),
     ...grille(0.44, 0.42, 0.02, slots(4, 5, 0.1, 0.075, 0.066, 0.04), '2b2c31', [0, 2.38, -D / 2 - 0.003]), box([0.4, 0.38, 0.006, 0.002], '0b0c0e', [0, 2.38, -D / 2 - 0.002]),
   ];
-  return withPad(body, xbox({ c: 'eceef1', key: '2f3137', dish: 'd9dce2', back: 'e3e6ea' }), [0.36, 1.42], 16, [0.62, 0.24]);
+  // The circle faces the viewer, as in every picture of it; the narrow front is on the right.
+  return withPad(pose(body, [0, 90, 0], [0, 0, 0]), xbox({ c: 'eceef1', key: '2f3137', dish: 'd9dce2', back: 'e3e6ea', well: '1b1c20', small: 'c9ccd3' }), [0.62, 0.95], 4, [0.4, 0.2]);
 }
 
 /* ---------- Nintendo's two tablets with their docks. ---------- */
@@ -234,19 +236,20 @@ function tablet({ H, W, D, glass, scr, scene, shell, joy, tilt, at, stand }) {
   return { parts: [...console_, ...stand.shape(leg).map((q) => ({ ...q, at: [at[0] + (q.at?.[0] ?? 0), y / 2 + 0.004, z - reach / 2], r: [a, 0, 0] }))], up };
 }
 /** A dock: front wall, slot, thick back with the ports. */
-function dock({ w, h, r, at: [x, z], c, back, slot, d = 0.51, trim }) {
-  const o = oblong(w, h, r, [0, h / 2]);
+function dock({ w, h, r, at: [x, z], c, back, slot, d = 0.51, trim, flat }) {
+  // The newer dock stands on square corners, with a seam above its foot.
+  const o = flat ? rounded([[-w / 2, 0, 0.012], [w / 2, 0, 0.012], [w / 2, h, r], [-w / 2, h, r]]) : oblong(w, h, r, [0, h / 2]);
   return [
     cut(o, 0.1, c, [x, 0, z + d / 2 - 0.05], { e: 0.035, f: 'satin' }), cut(o, d * 0.55, back, [x, 0, z - d * 0.225], { e: 0.045, f: 'satin' }), box([w - 0.02 - r * 0.6, 0.16, d * 0.6, 0.01], slot, [x, 0.086, z + 0.09], { f: 'matte' }),
     box([0.03, h - r * 2.1, d * 0.5, 0.008], slot, [x - w / 2 + 0.03, h / 2, z + 0.1]), box([0.03, h - r * 2.1, d * 0.5, 0.008], slot, [x + w / 2 - 0.03, h / 2, z + 0.1]), box([0.12, 0.05, 0.05, 0.012], '9ba0a8', [x, 0.185, z + 0.12], { f: 'metal' }), box([0.03, 0.012, 0.012, 0.004], '7dea6e', [x - w * 0.42, 0.13, z + d / 2 + 0.001], { f: 'glow' }),
-    ...[0.32, 0.54].map((y) => box([0.014, 0.14, 0.065, 0.006], '08090b', [x - w / 2 - 0.001, y, z - d * 0.225])), box([w * 0.8, h * 0.78, 0.016, 0.03], trim, [x, h * 0.5, z - d / 2 - 0.001], { f: 'satin' }), box([0.3, 0.07, 0.02, 0.02], '101114', [x, 0.2, z - d / 2 - 0.005]),
+    ...[0.32, 0.54].map((y) => box([0.014, 0.14, 0.065, 0.006], '08090b', [x - w / 2 - 0.001, y, z - d * 0.225])), box([w * 0.8, h * 0.78, 0.016, 0.03], trim, [x, h * 0.5, z - d / 2 - 0.001], { f: 'satin' }), ...(flat ? [box([w - 0.004, 0.008, 0.012, 0.002], '0c0d0f', [x, 0.2, z + d / 2 - 0.001])] : []), box([0.3, 0.07, 0.02, 0.02], '101114', [x, 0.2, z - d / 2 - 0.005]),
   ];
 }
 function switch2() {
   const c = '2c2e33', H = 1.16, at = [-0.42, 0.024, 0.62], tint = (s) => (s < 0 ? '35b6e8' : 'ff6a55');
   const u = (leg) => [cut(rounded([[-0.9, -leg / 2, 0.06], [0.9, -leg / 2, 0.06], [0.9, leg / 2], [0.8, leg / 2], [0.8, -leg / 2 + 0.1, 0.03], [-0.8, -leg / 2 + 0.1, 0.03], [-0.8, leg / 2], [-0.9, leg / 2]]), 0.022, '4a4d55', [0, 0, 0], { e: 0.007, f: 'satin' })];
-  const t = tablet({ H, W: 1.98, D: 0.139, glass: '0b0c0f', scr: [1.74, 0.98], scene: 'dusk', shell: '3b3d43', tilt: 22, at, joy: (s) => ({ H, D: 0.139, X: 1.19, w: 0.37, r: 0.27, c, key: '3f4148', accent: tint(s), second: 1, rail: tint(s) }), stand: { hinge: 0.62, reach: 0.34, shape: u } });
-  return { parts: [...t.parts, ...dock({ w: 2.01, h: 1.15, r: 0.2, at: [0.62, -0.62], c: '33353b', back: '2a2c31', slot: '17181b', trim: '34363c' }), box([0.5, 0.05, 0.016, 0.02], '1b1c20', [0.62, 0.95, -0.879])], joints: [{ label: 'Pull off the left controller', to: [-0.35, 0, 0] }, { label: 'Pull off the right controller', to: [0.35, 0, 0] }], view: [-0.5, 0.3] };
+  const t = tablet({ H, W: 1.98, D: 0.139, glass: '0b0c0f', scr: [1.74, 0.98], scene: 'dusk', shell: '3b3d43', tilt: 22, at, joy: (s) => ({ H, D: 0.139, X: 1.19, w: 0.37, r: 0.27, c, key: '303238', accent: tint(s), second: 1, rail: tint(s) }), stand: { hinge: 0.62, reach: 0.34, shape: u } });
+  return { parts: [...t.parts, ...dock({ w: 2.01, h: 1.15, r: 0.2, flat: 1, at: [0.62, -0.62], c: '33353b', back: '2a2c31', slot: '17181b', trim: '34363c' }), box([0.5, 0.05, 0.016, 0.02], '1b1c20', [0.62, 0.95, -0.879])], joints: [{ label: 'Pull off the left controller', to: [-0.35, 0, 0] }, { label: 'Pull off the right controller', to: [0.35, 0, 0] }], view: [-0.5, 0.3] };
 }
 function switchOled() {
   const c = 'f0f1f3', H = 1.02, at = [-0.3, 0.024, 0.55];

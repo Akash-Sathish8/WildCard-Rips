@@ -753,7 +753,7 @@ describe('Whop payouts that bounce', () => {
     // A payout that fails before it was recorded as paid: the request is rejected and refunded.
     const pending = (await withdraw(u, '1000')).json().withdrawal;
     expect(await balance(u)).toBe(4000n);
-    await whopWebhook('payout.updated', { id: 'wdrl_2', status: 'failed', metadata: { withdrawal_id: pending.id } });
+    await whopWebhook('payout.updated', { id: 'wdrl_2', status: 'failed', amount: '10.0', metadata: { withdrawal_id: pending.id } });
     const [p] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, pending.id));
     expect(p!.status).toBe('rejected');
     expect(await balance(u)).toBe(5000n);

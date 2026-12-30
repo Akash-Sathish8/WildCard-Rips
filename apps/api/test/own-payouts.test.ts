@@ -11,7 +11,7 @@
  * the 403 our key got before payout:transfer_funds was added.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -383,6 +383,7 @@ afterAll(async () => {
 beforeEach(async () => {
   whop.balances.set(OURS, 1_000_000);
   Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, refusalBody: null, payoutHangsUp: false, transferHangsUp: false, beforeMethodSaved: null });
+  vi.useRealTimers();
   alerts.length = 0;
   await resetPayoutWatch(handle.db);
   // What an earlier test left unpaid is not this one's to send.
@@ -1022,7 +1023,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
-  it('an answer to the payout that isn\'t shaped as Whop documents, or says the sub-account is short, is never a refusal: nothing comes back, ops hear, and the next try pays', async () => {
+  it('an answer to the payout that isn\'t shaped as Whop documents, or says the sub-account is short, is never a refusal: nothing comes back, ops hear, and it pays once', async () => {
     const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
     for (const [n, body] of [{ error: { code: ['idempotency_key_mismatch'] } }, { error: { code: ['insufficient_balance'] } }, { error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: 'x' } }, { error: { code: { a: 1 } } }, { error: [{ code: 'x' }] }, { error: {} }, { error: { type: 42 } }, { error: { code: null } }, { error: { code: '' } }].entries()) {
       const { token, sub } = await verifiedPlayer();
@@ -1034,10 +1035,20 @@ describe('Withdrawals to a bank linked with Plaid', () => {
       expect(await rowOf(id), JSON.stringify(body)).toMatchObject({ status: 'requested', payoutReturnTransferId: null });
       expect(await balanceOf(token)).toBe(before - 1000n);
       expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out']);
-      // Short of funds is a wait; the rest are told.
-      if (n !== 1 && n !== 2) expect(alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_ERROR' && JSON.stringify(a).includes(id))).toBeDefined();
+      // Short of funds, said as documented, is a wait; the rest are told.
+      if (n !== 2) expect(alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_ERROR' && JSON.stringify(a).includes(id))).toBeDefined();
       await unclaim(id);
-      expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
+      if (n !== 2) {
+        // Unclear: the same send again, and Whop repeats its answer for a key it knows. Still open, nothing made or refunded.
+        expect(await payWithdrawal(ctx, payouts, id, quiet), JSON.stringify(body)).toBe('retry');
+        expect(payoutsOf(id)).toEqual([]);
+        expect(await balanceOf(token)).toBe(before - 1000n);
+        // A day later Whop has forgotten the key and the quote is over: a new one, made once.
+        await unclaim(id);
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 25 * 60 * 60_000 });
+      }
+      expect(await payWithdrawal(ctx, payouts, id, quiet), JSON.stringify(body)).toBe('paid');
+      vi.useRealTimers();
       expect(payoutsOf(id)).toHaveLength(1);
       expect(bal(sub)).toBe(0);
     }

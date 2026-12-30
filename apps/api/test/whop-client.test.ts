@@ -30,6 +30,8 @@ const cfg = (doFetch: typeof fetch, over: Partial<WhopConfig> = {}): WhopConfig 
   ...over,
 });
 
+/** The last page of one of Whop's lists. */
+const lastPage = (data: unknown[] = []) => ({ data, page_info: { has_next_page: false, has_previous_page: false, start_cursor: null, end_cursor: null } });
 const payer: Payer = { email: 'a@b.co', firstName: 'Ann', lastName: 'Bee', address: null, ip: '203.0.113.5' };
 const path = (r: Req) => r.url.replace(/^https:\/\/(sandbox-)?api\.whop\.com\/api\/v1/, '');
 
@@ -244,7 +246,7 @@ describe("Whop payouts to a player's bank", () => {
     const { requests, doFetch } = fakeFetch((r) => {
       const p = path(r);
       if (p.startsWith('/payouts/quotes')) return { quote_token: quoteToken, fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '22.50', currency: 'usd' } };
-      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: earlier };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage(earlier);
       return { id: 'wdrl_1', status: 'requested' };
     });
     const payouts = whopPayouts(cfg(doFetch), memoryStore());
@@ -284,7 +286,7 @@ describe("Whop payouts to a player's bank", () => {
   it('says whether a failure is for good (refused) or worth retrying', async () => {
     const account = { token: 'potk_abc', label: 'Bank' };
     const failing = (status: number) =>
-      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? { data: [] } : new Response(JSON.stringify({ error: { type: 'bad_request', message: 'no' } }), { status }))).doFetch), memoryStore());
+      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? lastPage() : new Response(JSON.stringify({ error: { type: 'bad_request', message: 'no' } }), { status }))).doFetch), memoryStore());
     await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
     await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
     await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
@@ -297,7 +299,7 @@ describe("Whop payouts to a player's bank", () => {
     const account = { token: 'potk_abc', label: 'Bank' };
     const mismatch = fakeFetch((r) => {
       const p = path(r);
-      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [] };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage();
       if (r.method === 'GET') return { balances: [{ symbol: 'USD', breakdown: { available: '100.00' } }] };
       if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_2' };
       return new Response(JSON.stringify({ error: { code: 'idempotency_key_mismatch', message: 'Keys for idempotent requests can only be used with the same parameters' } }), { status: 400 });
@@ -323,7 +325,7 @@ describe("Whop payouts to a player's bank", () => {
       let reads = 0;
       const f = fakeFetch((r) => {
         const p = path(r);
-        if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [] };
+        if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage();
         if (r.method === 'GET' && p.startsWith('/accounts/')) return { balances: [{ symbol: 'USD', breakdown: { available: balances[Math.min(reads++, balances.length - 1)] } }] };
         if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1' };
         return payoutAnswer ?? { id: 'po_1', status: 'requested' };
@@ -357,12 +359,11 @@ describe("Whop payouts to a player's bank", () => {
     expect(unclear).not.toBeInstanceOf(PayoutRefused);
     expect(unclear).not.toBeInstanceOf(PayoutWaiting);
     expect((unclear as Error).message).toMatch(/^Whop idempotency answer, retrying later: Whop error 400 \(a code we don't list, invalid_request, \d+ characters not shown\)$/);
-    // Shaped as Whop never documents: a list of codes is read as before, and nothing odd is a refusal.
+    // Shaped as Whop never documents: nothing odd is a refusal, or a no that lets a new send be made.
     const tried = (body: unknown) => send(whopWith(['50.00'], new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 400 })));
-    forFunds(await tried({ error: { code: ['insufficient_balance'] } }));
     expect(((await tried({ error: { code: ['idempotency_key_mismatch'] } })) as Error).message).toMatch(/^Whop idempotency answer, retrying later/);
     const deep = `{"error":{"code":${'['.repeat(7_000)}${']'.repeat(7_000)}}}`;
-    for (const odd of [{ error: { code: ['payout_method_invalid'] } }, { error: { code: { insufficient_balance: true } } }, { error: { code: 7 } }, { error: { code: false } }, { error: [{ code: 'x' }] }, { error: 'x' }, { error: null }, [], 'null', '<html>', '', deep]) {
+    for (const odd of [{ error: { code: ['insufficient_balance'] } }, { error: { code: ['payout_method_invalid'] } }, { error: { code: { insufficient_balance: true } } }, { error: { code: 7 } }, { error: { code: false } }, { error: [{ code: 'x' }] }, { error: 'x' }, { error: null }, [], 'null', '<html>', '', deep]) {
       const e = await tried(odd);
       expect(e, JSON.stringify(odd).slice(0, 60)).toBeInstanceOf(Error);
       expect(e).not.toBeInstanceOf(PayoutRefused);

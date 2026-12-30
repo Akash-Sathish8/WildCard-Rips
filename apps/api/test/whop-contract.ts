@@ -9,7 +9,9 @@
  * - Required request fields, quote-to-charge variant parity, $10 payout minimum, sub-account
  *   metadata refusal, and notes <= 255 characters.
  * - `acknowledge_bank_warning` on a payout to a bank that couldn't confirm the holder's name.
- * - Optional post-accept response drop to prove no duplicate side effect on ambiguous replies.
+ * - Quotes that run out, are used once, and must match the payout; keys forgotten after 24 hours.
+ * - Faults on demand (`fail`): answers lost before or after Whop acted, requests that arrive late, crashes
+ *   that leave a key in progress, a web page with a 200, lists that aren't whole pages, 4xx that say nothing.
  */
 import { WHOP_API_VERSION, WHOP_IDEMPOTENCY_KEY_MAX_BYTES } from '../src/whop';
 
@@ -19,9 +21,28 @@ export interface WhopContractOptions {
   apiVersion?: string;
   /** Payout methods whose bank couldn't confirm the holder's name. */
   unconfirmedMethods?: ReadonlySet<string>;
+  /** Whop's clock (tests move it). */
+  now?: () => number;
 }
 
+/**
+ * What can go wrong with one call:
+ *  - lost_before: no answer, and Whop never got it. lost_after: no answer, and Whop did it.
+ *  - late: no answer, and Whop does it later (`arriveLate`).
+ *  - down: a 500, nothing done. crash_after: a 500 once it is done, and the key stays in progress for
+ *    24 hours (Whop's docs: "if the first request failed with an unknown outcome").
+ *  - page: done, and the answer is a web page with a 200. no_id: done, and the answer has no id.
+ *  - no_data, no_page_info, no_fields: a list without its rows, its paging, or what its rows are known by.
+ *  - page_4xx, empty_error: nothing done; a 4xx that isn't one of Whop's refusals.
+ */
+export type WhopFault = 'lost_before' | 'lost_after' | 'late' | 'down' | 'crash_after' | 'page' | 'no_id' | 'no_data' | 'no_page_info' | 'no_fields' | 'page_4xx' | 'empty_error';
+const HTML = '<!doctype html><html><body>Just a moment...</body></html>';
+const KEY_REMEMBERED_MS = 24 * 60 * 60_000;
+
 interface StoredIdempotent {
+  at: number;
+  /** The first request with this key never finished, as far as Whop knows. */
+  inProgress?: boolean;
   bodyKey: string;
   status: number;
   text: string;
@@ -181,8 +202,20 @@ export function withWhopContract(
   const idempotency = new Map<string, StoredIdempotent>();
   const quotedVariants = new Map<string, string>();
   const dropOncePaths = new Set<string>();
+  const now = opts.now ?? (() => Date.now()); // read each time: tests replace Date
+  /** Quotes that carry an `expires_at`: held to it, to one payout, and to the payout they were made for. */
+  const payoutQuotes = new Map<string, { ends: number; used: boolean; of: string }>();
+  const quotedPart = (b: Record<string, unknown> | undefined) => stableStringify([b?.account_id, b?.payout_method_id, b?.amount, b?.currency, b?.speed, b?.platform_covers_fees]);
+  const faults = new Map<string, WhopFault[]>();
+  let late: (() => Promise<unknown>)[] = [];
 
-  const wrappedFetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+  /** Whop gives an expired, used or changed quote a 400 with no code (its docs name none). */
+  const quoteRefusal = (body: Record<string, unknown> | undefined): Response | null => {
+    const q = payoutQuotes.get(String(body?.quote_token));
+    return q && (q.used || now() >= q.ends || q.of !== quotedPart(body)) ? whopErrorResponse(400, 'bad_request', 'Create a new quote and submit that.') : null;
+  };
+
+  const answer = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init.method ?? 'GET').toUpperCase();
     const path = apiPath(url);
@@ -220,7 +253,9 @@ export function withWhopContract(
     }
     const cacheKey = method === 'POST' && idem ? `${method} ${path} ${idem}` : null;
     if (cacheKey) {
+      if (now() - (idempotency.get(cacheKey)?.at ?? now()) >= KEY_REMEMBERED_MS) idempotency.delete(cacheKey);
       const prior = idempotency.get(cacheKey);
+      if (prior?.inProgress && prior.bodyKey === bodyKey) return whopErrorResponse(409, 'conflict', 'A request with this key is in progress', 'idempotency_request_in_progress');
       if (prior) {
         if (prior.bodyKey !== bodyKey) {
           return whopErrorResponse(400, 'invalid_request', 'Keys for idempotent requests can only be used with the same parameters', 'idempotency_key_mismatch');
@@ -235,10 +270,11 @@ export function withWhopContract(
     // 4. Endpoint payload contract checks.
     const invalid =
       validateEndpointPayload(method, path, parsedBody, opts.primaryAccountId, quotedVariants) ??
+      (method === 'POST' && path === '/payouts' ? quoteRefusal(parsedBody) : null) ??
       (method === 'POST' && path === '/payouts' ? bankWarningRefusal(parsedBody, opts.unconfirmedMethods ?? new Set()) : null);
     if (invalid) {
       if (cacheKey) {
-        idempotency.set(cacheKey, { bodyKey, status: invalid.status, text: await invalid.clone().text() });
+        idempotency.set(cacheKey, { at: now(), bodyKey, status: invalid.status, text: await invalid.clone().text() });
       }
       return invalid;
     }
@@ -246,6 +282,15 @@ export function withWhopContract(
     // 5. Execute underlying fake handler.
     const res = await handler(url, init);
     const text = await res.clone().text();
+
+    if (method === 'POST' && path === '/payouts/quotes' && res.ok) {
+      const q = JSON.parse(text) as { quote_token: string; expires_at?: string };
+      if (q.expires_at) payoutQuotes.set(q.quote_token, { ends: Date.parse(q.expires_at), used: false, of: quotedPart(parsedBody) });
+    }
+    if (method === 'POST' && path === '/payouts' && res.ok) {
+      const q = payoutQuotes.get(String(parsedBody?.quote_token));
+      if (q) q.used = true;
+    }
 
     // Record issued quote variants so POST /payments must match the quote.
     if (method === 'POST' && path === '/payment_quotes' && res.ok && parsedBody?.variant) {
@@ -259,7 +304,7 @@ export function withWhopContract(
 
     // Store idempotent 2xx and cacheable 4xx (excluding 409/429).
     if (cacheKey && ((res.status >= 200 && res.status < 300) || (res.status >= 400 && res.status < 500 && res.status !== 409 && res.status !== 429))) {
-      idempotency.set(cacheKey, { bodyKey, status: res.status, text });
+      idempotency.set(cacheKey, { at: now(), bodyKey, status: res.status, text });
     }
 
     // Optional post-accept timeout simulation: Whop accepted & stored the result, but the client timed out.
@@ -270,17 +315,64 @@ export function withWhopContract(
     return res;
   }) as typeof fetch;
 
+  const noAnswer = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const wrappedFetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const call = `${(init.method ?? 'GET').toUpperCase()} ${apiPath(url)}`;
+    const fault = faults.get(call)?.shift();
+    if (!fault) return answer(input, init);
+    if (fault === 'lost_before') throw noAnswer();
+    if (fault === 'down') return whopErrorResponse(500, 'api_error', 'Something went wrong');
+    if (fault === 'page_4xx') return new Response(HTML, { status: 403 });
+    if (fault === 'empty_error') return new Response('{"error":{}}', { status: 400 });
+    if (fault === 'late') {
+      late.push(() => answer(input, init));
+      throw noAnswer();
+    }
+    const res = await answer(input, init);
+    if (fault === 'lost_after') throw noAnswer();
+    if (fault === 'crash_after') {
+      const stored = idempotency.get(`${call} ${readHeader(init.headers, 'idempotency-key')}`);
+      if (stored && res.ok) stored.inProgress = true;
+      return whopErrorResponse(500, 'api_error', 'Something went wrong');
+    }
+    if (fault === 'page') return new Response(HTML, { status: 200 });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (fault === 'no_id') delete body.id;
+    if (fault === 'no_data') delete body.data;
+    if (fault === 'no_page_info') delete body.page_info;
+    if (fault === 'no_fields' && Array.isArray(body.data)) body.data = [{ object: 'payout' }];
+    return new Response(JSON.stringify(body), { status: res.status });
+  }) as typeof fetch;
+
   return {
     fetch: wrappedFetch,
     /** Drop the next response for `'POST /path'` (or `'/path'`) AFTER Whop accepted and stored the idempotent result. */
     dropNextResponse(methodAndPath: string) {
       dropOncePaths.add(methodAndPath);
     },
+    /** The next calls of `'POST /path'` go wrong like this, in order. */
+    fail(methodAndPath: string, ...kinds: WhopFault[]) {
+      faults.set(methodAndPath, [...(faults.get(methodAndPath) ?? []), ...kinds]);
+    },
+    /** No more faults: Whop is well again. */
+    heal() {
+      faults.clear();
+    },
+    /** What was on its way (`late`) reaches Whop now. */
+    async arriveLate() {
+      const arriving = late;
+      late = [];
+      for (const go of arriving) await go();
+    },
     /** Reset idempotency and quote state between independent test cases. */
     reset() {
       idempotency.clear();
       quotedVariants.clear();
       dropOncePaths.clear();
+      payoutQuotes.clear();
+      faults.clear();
+      late = [];
     },
   };
 }

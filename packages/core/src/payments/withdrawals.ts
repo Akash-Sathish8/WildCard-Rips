@@ -333,6 +333,22 @@ async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {
 }
 
 /**
+ * The last lock on a refund or a payment by hand: refused while the provider may have, or has, a
+ * payout for this withdrawal. `bounced`: the payout the provider says came back, so it counts for none.
+ */
+function assertNoPayoutOpen(row: WithdrawalRow, bounced: string | undefined): void {
+  if (row.payoutSend) {
+    throw new DomainError('INVALID_STATE', "A payout for this withdrawal was sent and it isn't known yet whether it was made; the next try finds out");
+  }
+  if (row.reference && row.reference !== bounced) {
+    throw new DomainError('INVALID_STATE', `Payout ${row.reference} is on record for this withdrawal; the next try settles it`);
+  }
+  if (row.payoutMethod === 'whop_own' && row.payoutTransferId && !row.payoutReturnTransferId) {
+    throw new DomainError('INVALID_STATE', `The money (transfer ${row.payoutTransferId}) is in the player's own account at the provider: bring it back first`);
+  }
+}
+
+/**
  * The payout went out: recorded by the sender once the provider accepted it, or by ops for a
  * transfer made by hand.
  *
@@ -345,7 +361,7 @@ async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {
  * the withdrawal claimed (it may be paying it right now; recording a second, manual payment on top
  * would pay twice).
  */
-export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string, opts: { afterSend?: boolean } = {}): Promise<WithdrawalRow> {
+export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string, opts: { afterSend?: boolean; bounced?: string } = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'paid') return row;
@@ -355,11 +371,12 @@ export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: str
       if (row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
         throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
       }
+      assertNoPayoutOpen(row, opts.bounced);
     }
     const posted = await postWithdrawalPaid(tx, { withdrawalId: id, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)
-      .set({ status: 'paid', reference, settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
+      .set({ status: 'paid', reference, payoutSend: null, payoutTransferSend: null, settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
       .where(and(eq(schema.withdrawals.id, id), eq(schema.withdrawals.status, 'requested')))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.paid', entityType: 'withdrawal', entityId: id, after: { reference } });
@@ -383,9 +400,10 @@ interface WithMoney {
 
 /**
  * Ops: refuse the payout. The money goes back to the user's balance, or, when the account was
- * deleted meanwhile, to platform revenue like the rest of its balance.
+ * deleted meanwhile, to platform revenue like the rest of its balance. Refused while a payout for it
+ * may exist (assertNoPayoutOpen); `bounced`: the provider's payout that came back, kept as its reference.
  */
-export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: { duringSend?: boolean } & WithMoney = {}): Promise<WithdrawalRow> {
+export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: { duringSend?: boolean; bounced?: string } & WithMoney = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'rejected') return row;
@@ -395,13 +413,14 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
     if (!opts.duringSend && row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
       throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
     }
+    assertNoPayoutOpen(row, opts.bounced);
     const deleted = await ownerDeleted(tx, row.userId);
     const posted = deleted
       ? await postClosedAccountForfeit(tx, { userId: row.userId, eventId: id, amount: row.amountCents, from: 'pending_withdrawals' })
       : await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)
-      .set({ status: 'rejected', settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
+      .set({ status: 'rejected', ...(opts.bounced ? { reference: opts.bounced } : {}), payoutTransferSend: null, settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.rejected', entityType: 'withdrawal', entityId: id, reason });

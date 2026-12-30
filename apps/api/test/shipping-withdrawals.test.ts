@@ -1,3 +1,5 @@
+import { readFile, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -30,6 +32,7 @@ import { watchShipments } from '../src/shipment-watch';
 import { dbWhopKycStore, whopKyc, type IdentityInfo, type KycProvider } from '../src/kyc';
 import { dbPayoutMethodStore, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
+import { opsRunner } from '../src/ops/run';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
 import { ALERT_EMAILS_PER_HOUR, emailAlerts, fakePayments, headerGeoProvider, noPayments, noticeEmail, type AccountNotice } from '../src/providers';
@@ -218,13 +221,29 @@ it.each([
   const existing = categoryId === 'tech' ? { spec: 'Earlier configuration' } : { size: '8 shades', confirmed: { shade: 'Earlier shade' } };
   const { item: saved } = await intakeItem(ctx, admin, { ...input, attributes: { ...attributes, ...existing, serial: key() } });
   const out: string[] = [];
-  const ops = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (s) => void out.push(String(s)), err() {} });
+  const [operator] = await handle.db.insert(schema.users).values({ email: `${key()}@rip.local`, role: 'admin' }).returning();
+  const env = { NODE_ENV: 'production' } as Env;
+  const ops = makeOps(env, ctx, { out: (s) => void out.push(String(s)), err() {} }, operator!.email);
   const fill = ops['catalog:facts']!;
+  await expect(fill(['--dryrun'])).rejects.toThrow('Usage');
+  await expect(fill(['--dry-run', '--typo'])).rejects.toThrow('Usage');
   await fill(['--dry-run']);
   expect(out.at(-1)).toBe('2 items need confirmed details.');
   expect((await view()).item.display.fullLabel).not.toContain(detail);
   await fill([]);
   expect(out.at(-1)).toBe('Updated 2 items.');
+  const file = out.at(-2)!.replace('Item ids saved to ', '');
+  const ids = await readFile(file, 'utf8');
+  expect((await stat(file)).mode & 0o777).toBe(0o600);
+  const expectedIds = [item.id, before.pull[0]!.itemId].sort();
+  expect(ids.trim().split('\n')).toEqual(expectedIds);
+  const audit = () => handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.reason, basename(file)));
+  const records = await audit();
+  expect(records.map((r) => r.entityId).sort()).toEqual(expectedIds);
+  for (const row of records) expect(row).toMatchObject({
+    actorType: 'admin', actorUserId: operator!.id, action: 'ops.catalog_facts', entityType: 'item', before: null,
+    after: (product.unitAttributes(0) as Record<string, unknown>).confirmed,
+  });
   const label = (await view()).item.display.fullLabel;
   expect(label).toContain(detail);
   expect(await snapshot()).toEqual(before);
@@ -239,6 +258,18 @@ it.each([
   await ops['ship:list']!([]);
   expect(out.join('\n')).toContain(label);
   await cancelShipment(ctx, admin, res.json().shipment.id, 'test');
+
+  const run = opsRunner(env, ctx, undefined, { actor: operator!.email });
+  const uploaded = { [file]: ids };
+  const undo = () => run('catalog:facts', ['--undo', file], uploaded);
+  expect(await undo()).toMatchObject({ ok: true, output: 'Restored 2 items.' });
+  expect(await undo()).toMatchObject({ ok: true, output: 'Restored 0 items.' });
+  expect((await audit()).filter((r) => r.action === 'ops.catalog_facts_undone')).toHaveLength(2);
+  expect((await view()).item.display.fullLabel).not.toContain(detail);
+  expect(await run('catalog:facts', ['--dry-run', '--ids'], {})).toEqual({ ok: true, output: ids.trim() });
+  const newFile = `catalog-facts-${randomUUID()}.txt`;
+  expect(await run('catalog:facts', ['--apply', newFile], { [newFile]: ids })).toMatchObject({ ok: true, output: 'Updated 2 items.' });
+  expect((await view()).item.display.fullLabel).toBe(label);
 });
 
 async function balance(app: FastifyInstance, token: string): Promise<string> {

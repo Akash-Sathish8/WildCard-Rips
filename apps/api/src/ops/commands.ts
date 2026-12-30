@@ -70,7 +70,7 @@
  *   catalog:prune --category <id>[,<id>] [--dry-run] <reason...>
  *                                             take out of those categories' packs every product their catalog pool no
  *                                             longer lists (for good), re-solve: with catalog:restock, packs match the catalog
- *   catalog:facts [--dry-run]                  fill missing confirmed product details on existing units
+ *   catalog:facts [--dry-run | --undo <ids>]   fill missing confirmed product details on existing units
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
  *   catalog:photos [--images <https base>] [--dry-run]
  *                                             point every catalog item at its current photo in docs/bottle-images.json
@@ -115,7 +115,7 @@
  */
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { rawAll, rawRun, runtimeOf, schema } from '@rip/db';
+import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
   assertNoHold,
   blockUser,
@@ -163,6 +163,7 @@ import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
 import type { AlertHistory, RequestMetrics } from '../metrics';
+import { catalogFacts } from './catalog-facts';
 import { collectLaunchMetrics, formatLaunchReport } from './launch';
 
 export interface OpsIO {
@@ -191,6 +192,7 @@ export const OPS_FILE_SLOTS: Readonly<Record<string, readonly OpsFileSlot[]>> = 
   'invite:import': [{ kind: 'positional', index: 0, label: '<file>' }],
   reprice: [{ kind: 'flag', flags: ['--feed', '--sku-feed'], label: '--feed or --sku-feed' }],
   'pool:remove': [{ kind: 'flag', flags: ['--keys'], label: '--keys' }],
+  'catalog:facts': [{ kind: 'flag', flags: ['--apply', '--undo'], label: '--apply or --undo', optional: true }],
   'catalog:restock': [{ kind: 'flag', flags: ['--keys'], label: '--keys', optional: true }],
 };
 
@@ -677,35 +679,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'catalog:facts'(args) {
-      const products = new Map<string, unknown>();
-      for (const { categoryId, pools } of await lookupCatalogs(ctx.registry)) {
-        for (const product of Object.values(pools).flat()) {
-          const { retailer, retailerSku, confirmed } = product.unitAttributes(0) as Record<string, unknown>;
-          if (confirmed) products.set(product.key, { key: product.key, category: categoryId, retailer, sku: retailerSku, confirmed });
-        }
-      }
-      // Include both stock and awarded units. Never replace an original or previously confirmed fact.
-      const changes = sql`
-        WITH facts AS (
-          SELECT i.id, i.attributes, jsonb_object_agg(f.key, f.value) AS added
-          FROM jsonb_to_recordset(${JSON.stringify([...products.values()])}::jsonb)
-            AS p(key text, category text, retailer text, sku text, confirmed jsonb)
-          JOIN items i ON i.product_key = p.key AND i.category_id = p.category
-            AND i.attributes->>'retailer' = p.retailer AND i.attributes->>'retailerSku' = p.sku
-          CROSS JOIN LATERAL jsonb_each(p.confirmed) f
-          WHERE f.key IN ('spec', 'shade', 'size') AND i.attributes->>f.key IS NULL
-            AND i.attributes->'confirmed'->>f.key IS NULL
-          GROUP BY i.id
-        )`;
-      if (args.includes('--dry-run')) {
-        const [row] = await rawAll<{ count: number }>(db, sql`${changes} SELECT count(*)::int AS count FROM facts`);
-        io.out(`${row!.count} items need confirmed details.`);
-        return;
-      }
-      const result = await rawRun(db, sql`${changes}
-        UPDATE items i SET attributes = jsonb_set(i.attributes, '{confirmed}', coalesce(i.attributes->'confirmed', '{}'::jsonb) || f.added)
-        FROM facts f WHERE i.id = f.id AND i.attributes = f.attributes`);
-      io.out(`Updated ${result.changes} items.`);
+      await catalogFacts(ctx, args, io, adminActor, readTextFile);
     },
 
     async 'catalog:link'(args) {

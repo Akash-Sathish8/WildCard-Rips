@@ -1427,7 +1427,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     await watchSentPayouts(at(6), payouts, quiet);
     await watchSentPayouts(at(11), payouts, quiet);
     expect(alerts.map((x) => x.code)).toEqual(['WITHDRAWAL_PAYOUT_STATUS_UNKNOWN']);
-    expect(await rowOf(b.id)).toMatchObject({ status: 'paid', payoutStatus: 'held_for_compliance', payoutArrivedAt: null });
+    expect(await rowOf(b.id)).toMatchObject({ status: 'paid', payoutStatus: 'unlisted', payoutArrivedAt: null });
     expect(await walletWithdrawal(b.token, b.id)).toMatchObject({ status: 'paid', state: 'unknown', arrivedAt: null });
 
     // A payout of another withdrawal sent with this one's id is not taken for it.

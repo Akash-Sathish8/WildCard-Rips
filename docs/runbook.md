@@ -613,10 +613,10 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 
 - `WHOP_REFUSED`, `WHOP_ERROR`, `WHOP_NO_ANSWER`: Whop refused a call, failed, or didn't answer. One email
   per kind every 6 hours, naming the call, the status, Whop's code and type, and the fields or permission it names.
-  Its message is there only when it is one we list (`apps/api/src/provider-said.ts`), since it can repeat a player's
-  details; otherwise the alert says how many characters aren't shown. To read all of it, find the payment, payout or
-  transfer in Whop's dashboard, or give Whop support the request id when the alert has one. A message that keeps
-  coming up and names nobody can be added to the list. A 401 or 403 is critical: the key or the account (5.6). Otherwise
+  A code or a message is there only when it is one we list (`apps/api/src/provider-said.ts`), since it can repeat a
+  player's details; otherwise the alert says "a code we don't list" and how many characters aren't shown. Two emails that
+  read the same are two different answers. To read all of it, find the payment, payout or transfer in Whop's dashboard
+  by the alert's time, call and ids. One that keeps coming up and names nobody can be added to the list. A 401 or 403 is critical: the key or the account (5.6). Otherwise
   read the call it names; a deposit or a payout it stopped has its own alert in section 4.
 - `JOBS_FAILING` (critical): one step of the 5-minute jobs has failed 3 times in a row. The message names the step.
   Deposit or payout steps: section 4. Ledger: 4.8. Pricing: 5.1. Look in `pnpm exec wrangler tail` for "job tick step failed".

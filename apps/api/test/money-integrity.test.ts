@@ -223,7 +223,7 @@ describe('Whop webhooks credit deposits', () => {
         { failure_message: `Card ${token} of Ada was declined`, decline_code: token },
         { failure_message: `Card ${token} of Ada was declined` },
         { failure_message: { card: [token] } },
-        { failure_message: 'Your card was declined.', decline_code: 'do_not_honor' },
+        { failure_message: 'Your card was declined.', decline_code: 'expired_card' },
       ];
       const kept: (string | null)[] = [];
       for (const [n, answer] of answers.entries()) {
@@ -234,11 +234,19 @@ describe('Whop webhooks credit deposits', () => {
         kept.push(row!.reason);
       }
       const unlisted = "a reason we don't list: see Whop's dashboard";
-      expect(kept).toEqual(['insufficient_funds', unlisted, unlisted, unlisted, 'Your card was declined. (do_not_honor)']);
+      expect(kept).toEqual(['insufficient_funds', unlisted, unlisted, unlisted, 'Your card was declined. (expired_card)']);
       alerts.length = 0;
       expect(await declineWatch()(ctx)).toMatchObject({ alerted: true });
       expect(alerts[0]!.message).toContain(`"${unlisted}" (3)`);
       expect(JSON.stringify(alerts)).not.toMatch(/Synthetic|Ada/);
+      // Reasons recorded in the old way, each in its own words: told as one, and the records stay.
+      const rows = await handle.db.select().from(schema.deposits).where(eq(schema.deposits.failureReason, unlisted));
+      for (const [n, row] of rows.entries()) await handle.db.update(schema.deposits).set({ failureReason: `Card ${token}${n} of Ada was declined` }).where(eq(schema.deposits.id, row.id));
+      alerts.length = 0;
+      expect(await declineWatch()(ctx)).toMatchObject({ alerted: true });
+      expect(alerts[0]!.message).toContain(`Most common: "${unlisted}" (3)`);
+      expect(JSON.stringify(alerts)).not.toMatch(/Synthetic|Ada/);
+      expect((await depositRow(rows[0]!.id)).failureReason).toContain(token);
     } finally {
       clock.now = before;
     }

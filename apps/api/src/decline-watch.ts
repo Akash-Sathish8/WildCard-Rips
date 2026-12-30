@@ -11,6 +11,7 @@
 import { and, gte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { CoreContext } from '@rip/core';
+import { recordedReason } from './provider-said';
 
 /** How far back each tick looks. */
 export const DECLINE_WINDOW_MS = 30 * 60_000;
@@ -35,19 +36,24 @@ export function declineWatch(): (ctx: CoreContext) => Promise<{ declinedPlayers:
     const declinedPlayers = row?.declinedPlayers ?? 0;
     const paid = row?.paid ?? 0;
     if (declinedPlayers < DECLINED_PLAYERS || paid > 0 || now - alertedAt < AGAIN_MS) return { declinedPlayers, paid, alerted: false };
-    const reasons = await ctx.db
+    const recorded = await ctx.db
       .select({ reason: d.failureReason, n: sql<number>`count(*)::int` })
       .from(d)
       .where(and(gte(d.updatedAt, since), declinedWhere))
-      .groupBy(d.failureReason)
-      .orderBy(sql`count(*) desc`)
-      .limit(3);
+      .groupBy(d.failureReason);
+    // Counted by what is said of each: several recorded reasons can read the same.
+    const counts = new Map<string, number>();
+    for (const r of recorded) {
+      const reason = recordedReason(r.reason ?? '');
+      counts.set(reason, (counts.get(reason) ?? 0) + r.n);
+    }
+    const reasons = [...counts].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n).slice(0, 3);
     alertedAt = now;
     await ctx.alerts.send({
       severity: 'critical',
       code: 'DEPOSITS_DECLINING',
-      message: `${declinedPlayers} players had card payments declined in the last 30 minutes and no deposit went through. Check Whop (account status, payments) and try a deposit yourself. Most common: ${reasons.map((r) => `"${(r.reason ?? '').slice(0, 80)}" (${r.n})`).join(', ')}.`,
-      data: { declinedPlayers, windowMinutes: DECLINE_WINDOW_MS / 60_000, reasons: reasons.map((r) => ({ reason: (r.reason ?? '').slice(0, 200), n: r.n })) },
+      message: `${declinedPlayers} players had card payments declined in the last 30 minutes and no deposit went through. Check Whop (account status, payments) and try a deposit yourself. Most common: ${reasons.map((r) => `"${r.reason.slice(0, 80)}" (${r.n})`).join(', ')}.`,
+      data: { declinedPlayers, windowMinutes: DECLINE_WINDOW_MS / 60_000, reasons },
     });
     return { declinedPlayers, paid, alerted: true };
   };

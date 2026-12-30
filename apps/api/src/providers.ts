@@ -350,15 +350,14 @@ function retryDelay(res: Response | null, defaultMs: number): number {
 }
 
 /** What Resend answered: its status and code. Its words can repeat the address, the subject or the code in it (provider-said.ts). */
-async function resendSaid(res: Response): Promise<string> {
-  const text = await res.text().catch(() => '');
+function resendSaid(res: Response, text: string): string {
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
     body = { message: text };
   }
-  const said = inWords(`Resend error ${res.status}`, whatWasSaid(body, res.headers.get('x-request-id')));
+  const said = inWords(`Resend error ${res.status}`, whatWasSaid(body));
   return res.status === 401 || res.status === 403 ? `${said}: check the API key and the sending domain in Resend` : said;
 }
 
@@ -374,8 +373,9 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
         signal: AbortSignal.timeout(8_000),
       });
       if (res.ok) return { ok: true };
-      return { ok: false, retry: res.status === 429 || res.status >= 500, why: await resendSaid(res), res };
+      return { ok: false, retry: res.status === 429 || res.status >= 500, why: resendSaid(res, await res.text()), res };
     } catch (err) {
+      // Its answer breaking off counts too, whatever its status.
       return { ok: false, retry: true, why: `Resend didn't answer (${whyNoAnswer(err)})`, res: null };
     }
   };
@@ -545,7 +545,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
           if (news) newsFailures = 0;
           return true;
         }
-        why = await resendSaid(res);
+        why = resendSaid(res, await res.text().catch(() => ''));
         // A refusal for good (a bad key, a bad address) won't change on a retry.
         if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
       } catch (err) {

@@ -28,6 +28,7 @@ import { closedAccountForfeitKey, formatUsd, rejectWithdrawal, reversePaidWithdr
 import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, SENDING_MS, sendAlertSafely, sendReminderAlert } from './reminders';
+import { recordedStatus } from './provider-said';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
 const UNTRACKED = 'untracked';
@@ -602,7 +603,7 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
       ctx,
       provider,
       w,
-      { reference: w.reference ?? 'unknown', status: w.payoutStatus ?? w.status, failure: null },
+      { reference: w.reference ?? 'unknown', status: w.payoutStatus ? recordedStatus(w.payoutStatus) : w.status, failure: null },
       log,
       SENDING_MS,
     );

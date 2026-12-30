@@ -21,6 +21,7 @@ import { schema } from '@rip/db';
 import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, resolveFlag, writeAudit, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 import { recordPayoutSent } from './payout-watch';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { recordedReason } from './provider-said';
 
 export interface PayoutAccount {
   /** The provider's id for it (Whop: the payout method `potk_…`). */
@@ -129,10 +130,10 @@ export class PayoutRefused extends Error {
   }
 }
 
-/** The audit entry onRefusing writes: the provider's words for a refusal, before its money comes back. */
+/** The audit entry onRefusing writes: why the provider refused, before its money comes back. */
 const PAYOUT_REFUSED_AUDIT = 'withdrawal.payout_refused';
 
-/** The provider's words for the last refusal of a withdrawal's payout (onRefusing), or null. */
+/** Why a withdrawal's payout was last refused (onRefusing), as it may be told, or null. */
 async function refusedBefore(ctx: CoreContext, withdrawalId: string): Promise<string | null> {
   const [row] = await ctx.db
     .select({ reason: schema.auditLog.reason })
@@ -140,7 +141,7 @@ async function refusedBefore(ctx: CoreContext, withdrawalId: string): Promise<st
     .where(and(eq(schema.auditLog.entityType, 'withdrawal'), eq(schema.auditLog.entityId, withdrawalId), eq(schema.auditLog.action, PAYOUT_REFUSED_AUDIT)))
     .orderBy(desc(schema.auditLog.id))
     .limit(1);
-  return row?.reason ?? null;
+  return row?.reason ? recordedReason(row.reason) : null;
 }
 
 /**

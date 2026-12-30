@@ -370,9 +370,9 @@ describe('alerts about who a player is, or what a provider answered', () => {
       // Each call that failed, how, and that something was left out.
       const said = mail.join('\n');
       for (const path of ['/accounts', '/verifications', '/payment_quotes', '/payments', '/payouts/methods']) {
-        expect(said).toContain(status === 0 ? `did not answer POST ${path} (TypeError, ECONNRESET)` : `Whop answered ${status} to POST ${path}: Whop error ${status} (bad_request, `);
+        expect(said).toContain(status === 0 ? `did not answer POST ${path} (TypeError, ECONNRESET)` : `Whop answered ${status} to POST ${path}: Whop error ${status} (a code we don't list, bad_request, `);
       }
-      expect(said).toMatch(status === 0 ? /Resend didn't answer \(TypeError, ECONNRESET\)/ : /Resend error 422 \(\d+ characters not shown\)/);
+      expect(said).toMatch(status === 0 ? /Resend didn't answer \(TypeError, ECONNRESET\)/ : /Resend error 422 \(a code we don't list, \d+ characters not shown\)/);
       expect(secrets.unsentCode).toBeDefined();
       expectNothingPersonal(everything());
     });

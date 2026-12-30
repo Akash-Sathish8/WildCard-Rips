@@ -92,6 +92,25 @@ describe('the state "Before you rip" starts on', () => {
   });
 });
 
+describe('an address the app doesn’t have', () => {
+  const get = (path: string) => worker.fetch(new Request(`https://ripwildcard.com${path}`), env);
+  it('is a 404 with the app’s page in it; every route of the app is not', async () => {
+    for (const path of ['/nope', '/packs/minis/extra', '/collection/x', '/wallet/nope', '/u/', '/sitemap.xml']) {
+      const res = await get(path);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(await res.text()).toContain('<title>');
+    }
+    const routes = [...readFileSync(join(__dirname, '../src/app/App.tsx'), 'utf8').matchAll(/path="(\/[^"]*)"/g)].map(([, p]) => p!.replace(/:\w+|\*/, 'x'));
+    expect(routes.length).toBeGreaterThan(8);
+    for (const path of [...routes, '/profile', '/auth/google/callback', '/packs/minis/']) expect([path, (await get(path)).status]).toEqual([path, 200]);
+  });
+  it('a pack link typed with capitals goes to the pack, creator and all', async () => {
+    const res = await get('/packs/Daily-Wear?c=Maya');
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://ripwildcard.com/packs/daily-wear?c=Maya');
+  });
+});
+
 describe('scripts and stylesheets', () => {
   const asked: string[] = [];
   const files: Record<string, string> = { '/assets/app-1.js': 'plain', '/assets/app-1.js.br': 'small', '/assets/old-1.css': 'plain' };

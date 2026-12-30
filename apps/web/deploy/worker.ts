@@ -75,6 +75,9 @@ export function previewFor(path: string, packs: PreviewPack[] | null, images: Re
   return { title, description: null, url, image, imageAlt: own ? 'A Wildcard pack' : DEFAULT_ALT };
 }
 
+/** The app's own pages (src/app/App.tsx's routes; test/worker.test.ts holds the two together). Anything else is a 404. */
+const APP_PAGE = /^\/(packs(\/[^/]+)?|collection|u\/[^/]+|wallet(\/return)?|profile(\/.*)?|joker|3d|auth\/google\/callback)?\/?$/i;
+
 /** Link-preview fetchers (iMessage and WhatsApp send one of these too): the only visitors who read the tags without running the app. */
 export const PREVIEW_BOT = /facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|WhatsApp|TelegramBot|LinkedInBot|Applebot|redditbot|SkypeUriPreview|Pinterest|Embedly|vkShare|Google-InspectionTool|Googlebot|bingbot/i;
 
@@ -193,6 +196,11 @@ export default {
       url.protocol = 'https:';
       return Response.redirect(url.toString(), 301);
     }
+    // A pack link typed with capitals: packs are named in small letters.
+    if (/^\/packs\/[^/]+\/?$/i.test(url.pathname) && /[A-Z]/.test(url.pathname)) {
+      url.pathname = url.pathname.toLowerCase();
+      return Response.redirect(url.toString(), 301);
+    }
     const small = await smallest(request, url, env);
     if (small) return small;
     const res = await env.ASSETS.fetch(request);
@@ -203,7 +211,10 @@ export default {
       const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
       if (!appPage) return res;
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
-      return withPreview(res, url.pathname, bot, stateOf(request), abroad(request), request.headers.get('if-none-match'));
+      const known = APP_PAGE.test(url.pathname);
+      const page = await withPreview(res, url.pathname, bot, stateOf(request), abroad(request), known ? request.headers.get('if-none-match') : null);
+      // The app says "Page not found"; so does the status, or search engines keep the address.
+      return known ? page : new Response(page.body, { status: 404, headers: page.headers });
     }
     const type = res.headers.get('content-type') ?? '';
     if (res.status === 404 || type.includes('text/html')) {

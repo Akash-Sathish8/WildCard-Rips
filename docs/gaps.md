@@ -71,10 +71,8 @@ withdrawal doesn't show the player why ([what the API needs](returned-withdrawal
 
 ## Why Wildcard will struggle to grow (fix before pushing for users)
 
-1. **Whop isn't switched on yet.** It's built (branch `feat/whop`, 2026-12-07): card, Apple Pay and
-   Google Pay in Whop's checkout, and withdrawals paid automatically to the player's own bank. Until
-   `tools/launch/whop-on.sh` runs, production still takes USDC only. Never run live: a real deposit,
-   a real payout, a refund and a dispute through Whop.
+1. **Whop** is configured for deposits and automatic bank payouts. Check a real deposit,
+   payout, refund and dispute against Whop's records (see above).
 2. ~~"Send exactly $50.40" confuses people.~~ Gone with USDC: Whop's checkout charges the amount asked for.
 3. ~~The exact-amount trick runs out of room.~~ Gone with USDC.
 4. **Exceptions are by hand.**
@@ -136,7 +134,7 @@ withdrawal doesn't show the player why ([what the API needs](returned-withdrawal
 - [ ] Withdrawals are slow and dear for small amounts: Whop's standard payout is 1–5 business days and costs $2.50 + 1% (20% of a $12.90 withdrawal).
 - [x] **Instant payouts: taken out 2026-12-15 (Akash: "remove instant from the thing completely").** They never went live: Whop kept our `instant_payout` capability inactive, so no player saw the option and no instant payout was ever sent. Withdrawals are bank transfers only, 1 to 5 business days. The withdraw sheet has no speed choice; the API no longer offers Instant, refuses `speed: instant` on `POST /wallet/withdrawals` and the quote (`400 VALIDATION`, nothing sent to Whop, no money moves), and saves each bank once (the standard method; saving a bank clears any instant method saved 2026-12-13/15). The `payout_instant_method_id` and `payout_speed` columns stay, unused, so old rows still read.
 - [ ] (Earlier note, still true) Whop recipient payouts (to the player's bank, no Whop account). Payouts come out of Whop's balance for the business: Whop pays only from settled money (card payments take ~2 days), so with nothing settled a withdrawal stays "Payout in progress" (checked before asking Whop; Whop's 400 "insufficient balance" also just waits) until it settles or Whop is topped up; `WITHDRAWALS_NOT_PAID` tells ops after 30 minutes, with why, and every six hours after (any unpaid withdrawal, whatever the reason). Keep a float in Whop.
-- [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) and live since 2026-12-10 (`tools/launch/kyc-on.sh`). Not yet proven with a real player end to end. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
+- [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) and live since 2026-12-10. Not yet proven with a real player end to end. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
 - [ ] The review account's $1,000 came through the fake provider. Fund it with a promo grant and block it from withdrawals. *(from TODO.md, not re-checked)*
 
 ## Data and infrastructure

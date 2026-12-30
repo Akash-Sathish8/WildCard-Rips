@@ -66,7 +66,7 @@ async function main() {
       hidePlaceholderCredit: process.env.NODE_ENV === 'production',
       log: (line) => console.log(line),
     });
-    if (created.length === 0) console.log('Every catalog pack is already seeded. To start over: rm -r apps/api/.data && pnpm db:seed');
+    if (created.length === 0) console.log('Every catalog pack is already seeded.');
 
     if (!SEED_DEMO) {
       console.log('Users: admin@rip.local (admin). No demo account (SEED_DEMO=0).');

@@ -40,6 +40,8 @@ else
 fi
 # The live shelf's first packs, drawn into the page itself (apps/web/scripts/early-boxes.mjs).
 pnpm --filter @rip/web early-boxes || { echo "Refusing to deploy: the first packs couldn't be drawn from the live shelf (above)." >&2; exit 1; }
+# The exact skins, meshes and stills the commit lists (not in git): older ones left on this Mac don't ship.
+pnpm --filter @rip/web three:assets check || { echo "Refusing to deploy: the 3D files here aren't the ones this commit lists. Get them: pnpm --filter @rip/web three:assets pull <store>" >&2; exit 1; }
 pnpm --filter @rip/web build
 signin_check_build "$ROOT" || { echo "Refusing to deploy: this build fails the sign-in check (above)." >&2; exit 1; }
 cd apps/web/deploy

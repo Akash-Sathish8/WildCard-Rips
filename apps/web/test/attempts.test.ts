@@ -44,5 +44,7 @@ describe('what a refusal proves', () => {
     expect(never(401, 'UNAUTHENTICATED')).toBe(false);
     expect(never(429, 'RATE_LIMITED')).toBe(false);
     expect(never(409, 'TERMS_REQUIRED')).toBe(false);
+    // Someone else is signed in: they were refused, not the earlier try.
+    expect(neverHappened(new ApiError(409, 'INVALID_STATE', '', { accountChanged: true }))).toBe(false);
   });
 });

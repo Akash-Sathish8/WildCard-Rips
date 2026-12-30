@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
-import { neverHappened, readAttempt, saveAttempt, settleAttempt } from '../../lib/attempts';
+import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
@@ -37,6 +37,8 @@ interface WithdrawSheetProps {
   payoutMode?: string;
   /** Saving a bank now would need a fresh sign-in: ask for it before the bank form, not after. */
   signInFirst?: boolean;
+  /** Someone else is signed in now (another tab), and the form is gone: say so on the page. */
+  onAccountChanged: (message: string) => void;
 }
 
 /** Asked again within this long, the same amount is the same withdrawal. Later, it's a new one they mean. */
@@ -86,7 +88,7 @@ type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } 
 /** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. */
 type Step = 'amount' | 'choose' | 'bank';
 
-function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false }: WithdrawSheetProps) {
+function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false, onAccountChanged }: WithdrawSheetProps) {
   const app = useApp();
   // As it was when the form opened: the amount on screen never changes by itself.
   const [withdrawable] = useState(available);
@@ -156,16 +158,17 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   };
 
   const submit = async () => {
+    const what = withdrawalAttempt(app.user?.id ?? '');
     setWorking(true);
     setError(null);
     try {
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
-      const before = readAttempt<string>('withdraw', app.user?.id);
+      const before = readAttempt<string>(what, app.user?.id);
       const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
-      if (app.user) saveAttempt('withdraw', { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
+      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
       const res = await api.withdraw(amount.toString(), use, app.user?.id);
-      settleAttempt('withdraw');
+      settleAttempt(what);
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
@@ -179,8 +182,13 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
         });
       }
     } catch (e) {
-      // Signed in as someone else in another tab: nothing was sent. The page starts over as them.
-      if (e instanceof ApiError && e.details.accountChanged === true) void app.refresh();
+      // Signed in as someone else in another tab: the page starts over as them. The key stays for
+      // when this player is back: an earlier try with it may have gone.
+      if (e instanceof ApiError && e.details.accountChanged === true) {
+        await app.refresh();
+        onAccountChanged(message(e));
+        return;
+      }
       // The bank was removed elsewhere: ask for it again (iOS does the same).
       if (e instanceof ApiError && e.code === 'PAYOUT_ACCOUNT_REQUIRED' && automatic) {
         setAccount(null);
@@ -189,7 +197,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       }
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
       if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
-      if (e instanceof ApiError && neverHappened(e)) settleAttempt('withdraw');
+      if (e instanceof ApiError && neverHappened(e)) settleAttempt(what);
       setError(message(e));
     } finally {
       // Every way out, including back from the bank form: never a spinner that stays.

@@ -199,6 +199,9 @@ test.describe('signed in as someone else in another tab', () => {
     await form.getByRole('button', { name: 'Withdraw $50.00' }).click();
     expect((await refused).status()).toBe(409);
     await expect(form).toHaveCount(0);
+    const said = page.getByRole('alertdialog', { name: 'Withdraw' });
+    await expect(said).toContainText('Another account is signed in now. Sign back in and check your withdrawals.');
+    await said.getByRole('button', { name: 'OK' }).click();
     expect([made(a), made(b)]).toEqual(['', '']);
 
     // And just by coming back to the tab.
@@ -207,6 +210,47 @@ test.describe('signed in as someone else in another tab', () => {
     await back(page);
     await expect(again).toHaveCount(0);
   });
+
+  for (const other of ['only looks', 'withdraws the same in this tab'] as const) {
+    test(`a withdrawal whose answer was lost goes once, though someone else ${other} in between`, async ({ page, context }) => {
+      const [a, b] = [await player('wdlosta'), await player('wdlostb')];
+      const submit = async (form: ReturnType<Page['getByRole']>) => {
+        await form.getByRole('textbox', { name: 'Amount' }).fill('20');
+        await form.getByRole('button', { name: 'Withdraw $20.00' }).click();
+      };
+      await signIn(context, a);
+      const form = await openForm(page);
+      // The server has it; the answer never arrives.
+      await page.route('**/wallet/withdrawals', async (route) => {
+        await route.fetch();
+        await route.abort();
+      });
+      await submit(form);
+      await expect(form.getByRole('alert')).toBeVisible();
+      expect(made(a)).toBe('2000');
+      await page.unroute('**/wallet/withdrawals');
+
+      await signIn(context, b);
+      await form.getByRole('button', { name: 'Withdraw $20.00' }).click();
+      const said = page.getByRole('alertdialog', { name: 'Withdraw' });
+      await expect(said).toContainText('Another account is signed in now.');
+      await expect(form).toHaveCount(0);
+      await said.getByRole('button', { name: 'OK' }).click();
+      if (other !== 'only looks') {
+        const theirs = await openForm(page);
+        await submit(theirs);
+        await expect(theirs.getByRole('status')).toBeVisible();
+      }
+
+      await signIn(context, a);
+      const again = await openForm(page);
+      await submit(again);
+      await expect(again.getByRole('status')).toBeVisible();
+      expect([made(a), made(b)]).toEqual(['2000', other === 'only looks' ? '' : '2000']);
+      const keys = (u: TestUser) => sql(`select coalesce(string_agg(idempotency_key, ','), '') from withdrawals where user_id = '${u.id}'`);
+      expect(keys(b)).not.toBe(keys(a));
+    });
+  }
 });
 
 test('slow to open: a click beside the button meanwhile, and Escape still goes back to it', async ({ page, context }) => {

@@ -1038,12 +1038,18 @@ export const withdrawals = pgTable(
      * the player's bank: a bank transfer takes days.
      *  - payout_status: the provider's last word (Whop: requested, in_review, processing, completed, …).
      *  - payout_expected_at / _by: when the provider expects it in the bank, and the end of its window.
+     *  - payout_promised_at / _by: the earliest first and last day it ever gave. Later estimates move the days
+     *    above, never these: what late is judged by. Null (older rows): the days above are all there is.
+     *  - payout_delayed: the provider's own word that it is late.
      *  - payout_arrived_at: when the provider said it finished delivering it.
      *  - payout_checked_at: when we last heard (asked or were told).
      */
     payoutStatus: text('payout_status'),
     payoutExpectedAt: ts('payout_expected_at'),
     payoutExpectedBy: ts('payout_expected_by'),
+    payoutPromisedAt: ts('payout_promised_at'),
+    payoutPromisedBy: ts('payout_promised_by'),
+    payoutDelayed: boolean('payout_delayed'),
     payoutArrivedAt: ts('payout_arrived_at'),
     payoutCheckedAt: ts('payout_checked_at'),
     /** What reaches the bank after the provider's fee, as the provider says. Null: it hasn't said. */

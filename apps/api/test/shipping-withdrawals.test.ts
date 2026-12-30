@@ -1208,6 +1208,97 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await walletWithdrawal(token, id)).toMatchObject({ expectedAt: null, expectedBy: sooner });
   });
 
+  // Whop keeps moving the days: with a last day at first, and with only ever a first day.
+  for (const [what, first, last, due] of [['a window', 3, 7, 7], ['a first day only', 3, null, 4]] as const) {
+    it(`an arrival that slides a day every day is late from the day first promised (${what}), for ops and the player`, async () => {
+      await settleEarlierPayouts();
+      const { token, id } = await waitingWithdrawal();
+      let clock = Date.now();
+      const told: { day: number; message: string }[] = [];
+      let day = 0;
+      const moving = { ...ctx, now: () => new Date(clock), alerts: { send: (a: { code: string; message: string }) => void (a.code === 'WITHDRAWALS_LATE' && told.push({ day, message: a.message })) } };
+      const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+      const quiet = { info() {}, error() {}, warn() {} } as never;
+      await retryWithdrawalPayouts({ ...moving, now: () => new Date(clock + 60_000) }, payouts, quiet);
+      const start = clock;
+      const on = (n: number) => new Date(start + n * DAY).toISOString();
+      Object.assign(payoutFor(id), { status: 'processing', estimated_arrival: on(first), estimated_arrival_end: last && on(last) });
+      await watchSentPayouts({ ...moving, now: () => new Date(start + 6 * 60_000) }, payouts, quiet);
+      const late: number[] = [];
+      const real = ctx.now;
+      try {
+        for (day = 1; day <= due + 4; day++) {
+          clock = start + day * DAY + 3_600_000;
+          // From here on Whop gives a first day only, always further off.
+          if (day <= 8) Object.assign(payoutFor(id), { estimated_arrival: on(first + day), estimated_arrival_end: null });
+          await watchSentPayouts(moving, payouts, quiet);
+          ctx.now = () => new Date(clock);
+          const shown = await walletWithdrawal(token, id);
+          expect(shown.expectedAt).toBe(on(first + Math.min(day, 8)));
+          if (shown.late) late.push(day);
+        }
+      } finally {
+        ctx.now = real;
+      }
+      const days = [0, 1, 2, 3, 4].map((n) => due + n);
+      expect(told.map((t) => t.day)).toEqual(days);
+      expect(told[0]!.message).toContain('first due by');
+      expect(late).toEqual(days);
+    });
+  }
+
+  it('Whop saying a payout is delayed makes it late for the player too', async () => {
+    await settleEarlierPayouts();
+    const { token, id } = await waitingWithdrawal();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    await retryWithdrawalPayouts(at(1), payouts, quiet);
+    expect((await walletWithdrawal(token, id)).late).toBe(false);
+    Object.assign(payoutFor(id), { status: 'processing', delayed: true });
+    expect((await watchSentPayouts(at(6), payouts, quiet)).late).toBe(1);
+    expect((await walletWithdrawal(token, id)).late).toBe(true);
+  });
+
+  it('a payout sent before the first promise was kept is judged by the days it has', async () => {
+    await settleEarlierPayouts();
+    const { token, id } = await waitingWithdrawal();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    await retryWithdrawalPayouts(at(1), payouts, quiet);
+    const ago = (n: number) => new Date(Date.now() - n * DAY);
+    await handle.db.update(schema.withdrawals).set({ payoutExpectedAt: ago(5), payoutExpectedBy: ago(1), payoutPromisedAt: null, payoutPromisedBy: null, payoutDelayed: null }).where(eq(schema.withdrawals.id, id));
+    expect((await walletWithdrawal(token, id)).late).toBe(true);
+    // The first new estimate moves the days shown, not that.
+    Object.assign(payoutFor(id), { status: 'processing', estimated_arrival: ago(-3).toISOString(), estimated_arrival_end: ago(-7).toISOString() });
+    expect((await watchSentPayouts(at(6), payouts, quiet)).late).toBe(1);
+    expect(await walletWithdrawal(token, id)).toMatchObject({ late: true, expectedAt: payoutFor(id).estimated_arrival, expectedBy: payoutFor(id).estimated_arrival_end });
+    expect((await rowOf(id)).payoutPromisedBy!.getTime()).toBeLessThan(Date.now());
+  });
+
+  it('an answer without days leaves the ones a webhook wrote while it was on its way', async () => {
+    await settleEarlierPayouts();
+    const { token, id } = await waitingWithdrawal();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    await retryWithdrawalPayouts(at(1), payouts, quiet);
+    const [first, last] = [3, 7].map((n) => new Date(Date.now() + n * DAY).toISOString());
+    Object.assign(payoutFor(id), { status: 'processing' });
+    const slow = {
+      ...payouts,
+      payoutState: async (reference: string) => {
+        const answer = await payouts.payoutState!(reference);
+        Object.assign(payoutFor(id), { estimated_arrival: first, estimated_arrival_end: last });
+        expect((await payoutWebhook('payout.updated', payoutFor(id))).statusCode).toBe(200);
+        return answer;
+      },
+    };
+    expect((await watchSentPayouts(at(6), slow, quiet)).asked).toBe(1);
+    expect(await walletWithdrawal(token, id)).toMatchObject({ expectedAt: first, expectedBy: last });
+  });
+
   it('a withdrawal asked for on another account\'s page is refused, and nothing moves', async () => {
     const a = await playerWithWinnings();
     const b = await playerWithWinnings();
@@ -1217,6 +1308,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const res = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(b.token, { 'idempotency-key': key() }), payload: { amountCents: '1000', userId: aId } });
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toMatchObject({ code: 'INVALID_STATE', details: { accountChanged: true } });
+    // An earlier try may have gone: never "nothing was withdrawn".
+    expect(res.json().error.message).toBe('Another account is signed in now. Sign back in and check your withdrawals.');
     expect(await balanceOf(b.token)).toBe(before);
     expect(await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, bId))).toEqual([]);
   });

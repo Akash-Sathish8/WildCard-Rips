@@ -25,6 +25,9 @@ const at = (what: string) => `attempt.${what}`;
 /** A rip of this pack. One per pack: an unfinished rip of another pack is that pack's page to say. */
 export const purchaseAttempt = (packId: string) => `purchase.${packId}`;
 
+/** A withdrawal by this player. One each: someone else's in the same tab never takes its place. */
+export const withdrawalAttempt = (userId: string) => `withdraw.${userId}`;
+
 export function saveAttempt<T>(what: string, attempt: Attempt<T>): void {
   try {
     sessionStorage.setItem(at(what), JSON.stringify(attempt));
@@ -60,6 +63,6 @@ export function settleAttempt(what: string): void {
  */
 const BEFORE_THE_KEY = new Set(['UNAUTHENTICATED', 'TERMS_REQUIRED', 'REGION_BLOCKED', 'RATE_LIMITED', 'NOT_FOUND', 'INVITE_REQUIRED', 'ONBOARDING_REQUIRED', 'ACCOUNT_BLOCKED', 'FEATURE_DISABLED', 'REGION_UNKNOWN']);
 
-/** The server looked at this very request and refused it: it never happened, and asking again is new. */
+/** The server looked at this very request and refused it: it never happened, and asking again is new. (Not when someone else is signed in now: it refused them, not the earlier try.) */
 export const neverHappened = (error: ApiError): boolean =>
-  error.isDefiniteRefusal && ![401, 403, 404, 408, 425, 429].includes(error.status) && !BEFORE_THE_KEY.has(error.code);
+  error.isDefiniteRefusal && error.details.accountChanged !== true && ![401, 403, 404, 408, 425, 429].includes(error.status) && !BEFORE_THE_KEY.has(error.code);

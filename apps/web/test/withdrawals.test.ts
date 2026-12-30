@@ -43,16 +43,15 @@ describe('how a withdrawal reads', () => {
 });
 
 describe('what a withdrawal says to do', () => {
-  const now = Date.parse('2026-12-14T18:00:00.000Z');
   const states = ['processing', 'waiting', 'held', 'sent', 'arrived', 'returned', 'declined', 'unknown'] as const;
 
   it('every state has its own label and its own next step', () => {
     const all = states.map((state) => w({ state, arrivedAt: null }));
     expect(new Set(all.map(withdrawalStatus)).size).toBe(states.length);
-    expect(new Set(all.map((x) => withdrawalNext(x, now).text)).size).toBe(states.length);
+    expect(new Set(all.map((x) => withdrawalNext(x).text)).size).toBe(states.length);
     // Money that is back can go again; one stuck or gone wrong has someone to ask.
-    expect(all.filter((x) => withdrawalNext(x, now).again).map((x) => x.state)).toEqual(['returned', 'declined']);
-    expect(all.filter((x) => !withdrawalNext(x, now).support).map((x) => x.state)).toEqual(['processing', 'waiting', 'sent']);
+    expect(all.filter((x) => withdrawalNext(x).again).map((x) => x.state)).toEqual(['returned', 'declined']);
+    expect(all.filter((x) => !withdrawalNext(x).support).map((x) => x.state)).toEqual(['processing', 'waiting', 'sent']);
   });
 
   it('a state from a newer API is being checked, never good news', () => {
@@ -60,20 +59,17 @@ describe('what a withdrawal says to do', () => {
     expect(withdrawalStatus(w({ state: 'toString' as never }))).toBe('Being checked');
   });
 
-  it('late only once the last day has passed', () => {
-    const sent = w({ state: 'sent', expectedAt: '2026-12-15T17:00:00.000Z', expectedBy: '2026-12-19T17:00:00.000Z', arrivedAt: null });
-    expect(withdrawalNext(sent, Date.parse('2026-12-19T18:00:00.000Z')).support).toBeUndefined();
-    expect(withdrawalNext(sent, Date.parse('2026-12-20T18:00:00.000Z'))).toMatchObject({ support: true, text: expect.stringMatching(/longer/) });
-    // Never given a day: a week after sending.
-    const undated = w({ state: 'sent', arrivedAt: null });
-    expect(withdrawalNext(undated, now).support).toBeUndefined();
-    expect(withdrawalNext(undated, Date.parse('2026-12-21T18:00:00.000Z')).support).toBe(true);
+  it('late when the API says so, whatever days it shows; only while on its way', () => {
+    const sent = w({ state: 'sent', expectedAt: '2099-12-15T17:00:00.000Z', expectedBy: '2099-12-19T17:00:00.000Z', arrivedAt: null });
+    expect(withdrawalNext({ ...sent, late: false }).support).toBeUndefined();
+    expect(withdrawalNext({ ...sent, late: true })).toMatchObject({ support: true, text: expect.stringMatching(/longer/) });
+    expect(withdrawalNext({ ...sent, state: 'arrived', late: true }).text).not.toMatch(/longer/);
   });
 
   it('paid by hand reads as sent, not arrived: nobody told us', () => {
     const byHand = w({ state: 'sent', arrivedAt: '2026-12-12T04:35:09.000Z' });
     expect(withdrawalStatus(byHand)).toBe('Sent');
-    expect(withdrawalNext(byHand, Date.parse('2027-01-30T18:00:00.000Z')).text).toBe('Banks take 1 to 5 business days. Not there?');
+    expect(withdrawalNext(byHand).text).toBe('Banks take 1 to 5 business days. Not there?');
     expect(withdrawalDates(byHand)).toBeNull();
   });
 
@@ -99,8 +95,6 @@ describe('estimates and arrivals that can’t be taken at their word', () => {
     const sent = w({ state: 'sent', expectedAt: '2027-01-09T17:00:00.000Z', expectedBy: '2027-01-04T17:00:00.000Z', arrivedAt: null });
     expect(withdrawalDates(sent)).toBe('Jan 9');
     expect(withdrawalExpected(sent, Date.parse('2027-01-02T18:00:00.000Z'))).toBe('within 7 days');
-    expect(withdrawalNext(sent, Date.parse('2027-01-06T18:00:00.000Z')).support).toBeUndefined();
-    expect(withdrawalNext(sent, Date.parse('2027-01-10T18:00:00.000Z')).support).toBe(true);
   });
 });
 

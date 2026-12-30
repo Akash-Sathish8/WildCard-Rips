@@ -360,7 +360,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   too: `ops flag:set payouts '*' off`. New requests: `ops flag:set withdrawals '*' off`.
 
 ### 4.6 Withdrawals sent but not arriving, bounced, stuck
-- `WITHDRAWALS_LATE`: past Whop's window. `ops wd:check --dry-run` shows Whop's status and the bank trace;
+- `WITHDRAWALS_LATE`: past the first window Whop gave, even if it has moved the days since. `ops wd:check --dry-run` shows Whop's status and the bank trace;
   give the player the trace number.
 - `WITHDRAWAL_RETURNED_TO_REVENUE` (critical): a payout came back after the player deleted their account, so
   the money was booked to revenue. Find the player (the email is in the alert) and pay them by hand.

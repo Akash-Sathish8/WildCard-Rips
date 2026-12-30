@@ -1,5 +1,5 @@
 {
-  "id": "6f358bbb-e3df-4c24-9878-04ae4ec66c38",
+  "id": "e575204a-9a7d-4847-b741-6f2db0686a2c",
   "prevId": "405e7711-6e2b-44a3-b0f0-e80a2867e2e4",
   "version": "7",
   "dialect": "postgresql",
@@ -4324,6 +4324,24 @@
         "payout_expected_by": {
           "name": "payout_expected_by",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payout_promised_at": {
+          "name": "payout_promised_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payout_promised_by": {
+          "name": "payout_promised_by",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payout_delayed": {
+          "name": "payout_delayed",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },

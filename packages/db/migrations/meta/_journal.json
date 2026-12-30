@@ -131,8 +131,8 @@
     {
       "idx": 18,
       "version": "7",
-      "when": 1798659177030,
-      "tag": "0018_payout_receive_cents",
+      "when": 1798661957154,
+      "tag": "0018_payout_follow_up",
       "breakpoints": true
     }
   ]

@@ -48,14 +48,6 @@ function arrivalWindow(w: Withdrawal): { first: string | null; last: string | nu
   return { first: from === null ? null : w.expectedAt!, last: by === null ? null : w.expectedBy! };
 }
 
-/** Past the last day the bank should have it; never given a day, a week after sending. */
-function isLate(w: Withdrawal, now: number): boolean {
-  if (!onItsWay(w)) return false;
-  const { first, last } = arrivalWindow(w);
-  const left = daysUntil(last ?? first, now);
-  return left === null ? (daysUntil(w.decidedAt, now) ?? 0) < -7 : left < 0;
-}
-
 /** What the player can do now. `support`: offer the email. `again`: offer another withdrawal. */
 export interface NextStep {
   text: string;
@@ -63,7 +55,7 @@ export interface NextStep {
   again?: boolean;
 }
 
-export function withdrawalNext(w: Withdrawal, now = Date.now()): NextStep {
+export function withdrawalNext(w: Withdrawal): NextStep {
   switch (withdrawalState(w)) {
     case 'processing':
       return { text: 'Nothing to do. We’re getting it ready to send.' };
@@ -72,7 +64,7 @@ export function withdrawalNext(w: Withdrawal, now = Date.now()): NextStep {
     case 'held':
       return { text: 'Your account is on hold. Contact us to release it.', support: true };
     case 'sent':
-      if (isLate(w, now)) return { text: 'This is taking longer than it should.', support: true };
+      if (w.late && onItsWay(w)) return { text: 'This is taking longer than it should.', support: true };
       return onItsWay(w) ? { text: 'Nothing to do. We’ll show it here when it arrives.' } : { text: 'Banks take 1 to 5 business days. Not there?', support: true };
     case 'arrived':
       return { text: 'Check your bank account. Not there?', support: true };

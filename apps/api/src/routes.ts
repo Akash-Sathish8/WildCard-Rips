@@ -97,6 +97,7 @@ import {
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
+import { payoutLate } from './payout-watch';
 import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
@@ -167,7 +168,8 @@ function withdrawalUpdatedAt(w: WithdrawalRow): Date {
   return new Date(Math.max(...at.map((d) => d?.getTime() ?? 0)));
 }
 
-const withdrawalDto = (holds: Holds) => (w: WithdrawalRow) => {
+const withdrawalDto = (holds: Holds, now: Date) => (w: WithdrawalRow) => {
+  const state = withdrawalStateOf(w, holds);
   const receive = w.status === 'paid' ? w.payoutReceiveCents : null;
   return {
     id: w.id,
@@ -188,7 +190,9 @@ const withdrawalDto = (holds: Holds) => (w: WithdrawalRow) => {
     expectedAt: w.status === 'paid' ? (w.payoutExpectedAt?.toISOString() ?? null) : null,
     expectedBy: w.status === 'paid' ? (w.payoutExpectedBy?.toISOString() ?? null) : null,
     arrivedAt: w.status === 'paid' ? ((followed(w) ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
-    state: withdrawalStateOf(w, holds),
+    state,
+    // Still on its way past the day it was due: exactly when ops are told (payout-watch.ts).
+    late: state === 'sent' && followed(w) && payoutLate(w, now),
     updatedAt: withdrawalUpdatedAt(w).toISOString(),
     // Whop's fee and what reaches the bank, once it's sent and Whop has said. Null until then.
     feeCents: receive === null ? null : (w.amountCents - receive).toString(),
@@ -955,7 +959,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     async (req) => {
       const user = requireUser(req);
       const page = await listWalletTransactions(ctx, user.id, req.query);
-      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto(user)) };
+      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto(user, ctx.now())) };
     },
   );
 
@@ -1024,7 +1028,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in
       // Activity opens with its status and expected day.
-      withdrawals: [...withdrawals, ...older].map(withdrawalDto(user)),
+      withdrawals: [...withdrawals, ...older].map(withdrawalDto(user, ctx.now())),
     };
   });
 
@@ -1037,8 +1041,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional() }) } }, async (req) => {
     const user = requireUser(req);
-    // Asked for on a page opened as someone else, before they switched accounts in another tab.
-    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'You’re signed in to another account now. Nothing was withdrawn.', { accountChanged: true });
+    // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
+    // nothing about an earlier try with this key: that one may have gone.
+    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'Another account is signed in now. Sign back in and check your withdrawals.', { accountChanged: true });
     await withdrawPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -1086,7 +1091,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
     if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
     const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawal.id));
-    return { withdrawal: withdrawalDto(user)(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+    return { withdrawal: withdrawalDto(user, ctx.now())(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
   // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).

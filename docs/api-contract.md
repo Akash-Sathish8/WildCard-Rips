@@ -428,10 +428,11 @@ interface Shipment {
 interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected' | 'returned'; payoutMethod: 'bank'; createdAt: string; decidedAt: string | null;
   destination: string | null; waitingFor: 'funds' | null; expectedAt: string | null; expectedBy: string | null; arrivedAt: string | null;
   state: 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
-  updatedAt: string; feeCents: string | null; receiveCents: string | null }
+  late: boolean; updatedAt: string; feeCents: string | null; receiveCents: string | null }
 ```
 
 - `state` (2026-12-30) is where it is, in one word. `waiting`: our payout balance is short. `held`: the account is on hold. `sent`: on its way, or paid by hand (then `arrivedAt` is when it was recorded). `unknown`: a payout status we don't know, or one that failed whose money isn't back yet. Show a value you don't know as `unknown`.
+- `late`: `sent`, and past the earliest last day Whop ever gave (a day past its first day when it gave no last one; a week after sending when it gave none), or Whop says it's delayed. A new estimate moves `expectedAt`/`expectedBy`, never this. Ops hear `WITHDRAWALS_LATE` by the same rule.
 - `feeCents` and `receiveCents` are Whop's own figures, null until it's sent and whenever the money came back (all of it does). `updatedAt` is the withdrawal's last change, or the last time Whop was asked (an account hold isn't one).
 
 - Switched off until counsel and the processor agree (`WITHDRAWALS_ENABLED`, default false). The app shows the Withdraw section as closed while `withdrawalsEnabled` is false.

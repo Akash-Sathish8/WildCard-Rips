@@ -51,6 +51,7 @@ export async function warmFamily(category: string): Promise<void> {
   if (category === 'golf') await import('./three/generators/golf');
   else if (category === 'tech') await import('./three/generators/tech');
   else if (category === 'lego') await import('./three/generators/lego');
+  else if (category === 'gaming') await import('./three/generators/gaming');
   else if (category === 'makeup') await Promise.all([import('./three/generators/cases'), import('./three/generators/tubes')]);
   else await Promise.all([import('./three/generators'), import('./three/generators/dressed')]);
 }

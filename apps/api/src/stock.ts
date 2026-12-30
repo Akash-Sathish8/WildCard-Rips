@@ -96,6 +96,18 @@ export function loadPhotos(base: string | undefined, hidePlaceholderCredit: bool
   return photos;
 }
 
+type Photo = { url: string; credit: string | null };
+
+/**
+ * An item's picture. A gaming product has no shop photo: its address is that of our own render, named
+ * by the product's key, which is how the apps find its 3D model (apps/web/src/art/items3d.ts).
+ */
+export function pictureOf(photos: Map<string, Photo>, categoryId: string, key: string, base: string | undefined): Photo | null {
+  const photo = photos.get(key);
+  if (photo) return photo;
+  return categoryId === 'gaming' && base ? { url: `${base.replace(/\/+$/, '')}/gaming/${key}.webp`, credit: null } : null;
+}
+
 export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions): Promise<StockReport> {
   const costs = loadCosts();
   const photos = loadPhotos(opts.imageBaseUrl, opts.hidePlaceholderCredit);
@@ -131,21 +143,22 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       const pool = catalog.pools[spec.pool]!;
       const unitCount = pool.reduce((n, c) => n + c.units, 0);
       if (opts.dryRun) {
-        const missingPhotos = pool.filter((c) => !photos.has(c.key)).length;
+        const missingPhotos = pool.filter((c) => !pictureOf(photos, catalog.categoryId, c.key, opts.imageBaseUrl)).length;
         report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: unitCount, evBps: null });
         opts.log(`${catalog.categoryId.padEnd(12)} ${spec.slug.padEnd(24)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(unitCount).padStart(3)} items  ${missingPhotos ? `${missingPhotos} without a photo` : 'all photos'}  (dry run)`);
         continue;
       }
       const units: Array<{ id: string; fmv: bigint; chase: boolean }> = [];
       for (const c of pool) {
+        const picture = pictureOf(photos, catalog.categoryId, c.key, opts.imageBaseUrl);
         for (let u = 0; u < c.units; u++) {
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
             categoryId: catalog.categoryId,
             title: c.title,
             attributes: c.unitAttributes(u),
             costBasisCents: costs.get(c.key) ?? c.costCents ?? (c.valueCents * 85n) / 100n,
-            photos: photos.has(c.key) ? [photos.get(c.key)!.url] : [],
-            photoCredit: photos.get(c.key)?.credit ?? null,
+            photos: picture ? [picture.url] : [],
+            photoCredit: picture?.credit ?? null,
             productKey: c.key,
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`,
           });
@@ -268,14 +281,15 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       if (opts.dryRun) continue;
       const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number }> = [];
       for (const c of missing) {
+        const picture = pictureOf(photos, catalog.categoryId, c.key, opts.imageBaseUrl);
         for (let u = 0; u < c.units; u++) {
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
             categoryId: catalog.categoryId,
             title: c.title,
             attributes: c.unitAttributes(u),
             costBasisCents: costs.get(c.key) ?? c.costCents ?? (c.valueCents * 85n) / 100n,
-            photos: photos.has(c.key) ? [photos.get(c.key)!.url] : [],
-            photoCredit: photos.get(c.key)?.credit ?? null,
+            photos: picture ? [picture.url] : [],
+            photoCredit: picture?.credit ?? null,
             productKey: c.key,
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/R${String(entries.length + 1).padStart(3, '0')}`,
           });

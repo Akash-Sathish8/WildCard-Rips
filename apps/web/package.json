@@ -7,6 +7,8 @@
     "dev": "vite",
     "joker:preview": "pnpm three:stills --joker && tsx e2e/joker-preview.ts",
     "joker:test": "pnpm three:stills --joker && JOKER_PREVIEW=1 E2E_DATABASE_URL=postgres://localhost:5432/rip_test_joker E2E_API_PORT=4266 E2E_WEB_PORT=5266 E2E_OUT=joker pnpm e2e e2e/joker.spec.ts",
+    "gaming:preview": "pnpm three:stills --gaming && tsx e2e/gaming-preview.ts",
+    "gaming:test": "pnpm three:stills --gaming && GAMING_PREVIEW=1 E2E_DATABASE_URL=postgres://localhost:5432/rip_test_gaming E2E_API_PORT=4276 E2E_WEB_PORT=5276 E2E_OUT=gaming E2E_WORKERS=8 pnpm e2e e2e/gaming.spec.ts --project=chromium-phone --project=chromium-desktop",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",

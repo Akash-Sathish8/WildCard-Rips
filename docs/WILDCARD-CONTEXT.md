@@ -21,7 +21,7 @@ logins) in the Google Doc's "Account Log-ins" tab.
 ## 0. One-minute summary
 
 - **What:** a "rip" app for **fragrances**. You buy a digital pack ($15 to $500), open it in an animated
-  vault, and get one real, authenticated cologne or perfume bottle. Keep it, ship it, or sell it back
+  vault, and get one real cologne or perfume bottle. Keep it, ship it, or sell it back
   instantly for balance credit. Cash withdrawals after an ID check.
 - **Why it can win:** rips are a fast-growing category (Arena Club ~$50M, Triumph ~$40M, Trove ~$20M
   valuations), and WildCard is the only rip company aimed at a **female audience** (perfume), with
@@ -144,7 +144,7 @@ Eight packs, named after card ranks, on two shelves. Each priced for about **90%
 ### Fulfilment
 
 - **Drop shipped** from suppliers. WildCard holds no stock and no longer claims bottles are "held in our
-  vault" (a kept bottle is "yours until you sell it back or ship it"). "Authenticated" stays.
+  vault" (a kept bottle is "yours until you sell it back or ship it"). ("Authenticated" was dropped too, 2026-12-11: we don't inspect items.)
 - Shipping: US ground only; fragrance can't fly, so Alaska, Hawaii and territories are refused.
 - Ops fulfil by hand: `ops ship:list | ship:mark <id> <carrier> <tracking> | ship:delivered | ship:cancel`.
 - **Open with counsel:** what happens when a kept bottle is out of stock or costs more at ship time
@@ -433,7 +433,7 @@ enter (sweepstakes model), sell-back as store credit only.
 4. **A lawyer's opinion letter** that it isn't gambling in the states served. What high-risk underwriters
    actually accept; the honest route to keep withdrawals.
 
-Accurate positioning is fine ("every pack delivers a real, authenticated fragrance"), but applications
+Accurate positioning is fine ("every pack delivers a real fragrance"), but applications
 must disclose the random draw, sell-back and cash withdrawals. Misdescribing the business to a bank or
 processor is the fastest route to frozen funds and the MATCH list, and is legally risky in itself.
 

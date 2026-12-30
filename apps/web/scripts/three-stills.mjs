@@ -21,7 +21,9 @@ const args = process.argv.slice(2);
 const all = args.includes('--all');
 const named = args.includes('--joker')
   ? JSON.parse(readFileSync(WEB + 'src/features/three/joker.json', 'utf8')).flatMap(group => group.items.map(({ id }) => id))
-  : args.filter((a) => !a.startsWith('--'));
+  : args.includes('--gaming')
+    ? JSON.parse(readFileSync(WEB + 'three-items-gaming/_passes.json', 'utf8')).map(({ id }) => id)
+    : args.filter((a) => !a.startsWith('--'));
 
 const hash = (...parts) => {
   const h = createHash('sha256');

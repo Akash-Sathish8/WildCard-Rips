@@ -2,7 +2,7 @@
  * Fixed chase odds (packages/core/src/packs/chase.ts) must not move a single weight in the packs
  * already on sale. This solves every pack of every category that existed before it, through the
  * same path as the seed and the price job (solveLevel with the catalog's chase settings), and pins
- * the result to the digest the solver gave on main before fixed chase existed (369e2f2).
+ * the result to the digest solveVolatility gives on main without fixed chase (ef7e6d5c, after #101 widened seven packs).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { solveLevel, VOLATILITIES } from '@rip/core';
 import { INSTALLED_CATEGORIES } from '../src/registry';
 
 const EXISTING = ['fragrances', 'makeup', 'bags', 'wallets', 'tech', 'golf', 'lego', 'gold'];
-const DIGEST_ON_MAIN = 'df03ccd46de55fdb31733b5b2a516631c6e3c8702f2f4eb5d872dc2a182a851a';
+const DIGEST_ON_MAIN = '3023c742c0faf64cc05be0625e40b653b8c9a063f021f344ecdaa1e7407a3a9c';
 
 describe('existing packs keep exactly the same odds', () => {
   it('every weight of every level of the 36 catalog packs (the 28 on sale among them) is unchanged', async () => {

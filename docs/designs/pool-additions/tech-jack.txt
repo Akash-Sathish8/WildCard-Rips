@@ -1,0 +1,4 @@
+tech-apple-ipad-128gb-blue
+tech-apple-ipad-128gb-pink
+tech-apple-ipad-128gb-silver
+tech-apple-ipad-128gb-yellow

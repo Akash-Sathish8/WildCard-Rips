@@ -1,0 +1,11 @@
+tech-apple-airpods-max-2-orange
+tech-apple-ipad-256gb-blue
+tech-apple-ipad-256gb-pink
+tech-apple-ipad-air-11-blue
+tech-apple-ipad-air-11-purple
+tech-apple-ipad-air-11-starlight
+tech-apple-ipad-air-13-256gb-blue
+tech-apple-ipad-air-13-256gb-purple
+tech-apple-ipad-pro-11-256gb-silver
+tech-apple-ipad-pro-11-256gb-space-black
+tech-apple-ipad-pro-11-512gb-silver

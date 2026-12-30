@@ -51,6 +51,10 @@ import {
   cheapestRip,
   deletionPreview,
   writeAudit,
+  WANT_CHANGE_MAX,
+  WANT_KEY_MAX,
+  changeWants,
+  getWants,
 } from '@rip/core';
 import type { AppDeps } from './app';
 import { ClientProblem, clientProblemAlerts } from './client-problems';
@@ -704,6 +708,15 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const user = await completeOnboarding(ctx, requireUser(req));
     return { user: await loadUserDto(ctx.db, user) };
   });
+
+  // The want list: products to find again, kept with the account. Only the player sees it, and no
+  // odds read it. Its own route: the catalog is one shared, edge-cached copy for everyone.
+  app.get('/me/wants', async (req) => getWants(ctx, requireUser(req).id));
+
+  const WantKeys = z.array(z.string().min(1).max(WANT_KEY_MAX)).max(WANT_CHANGE_MAX).default([]);
+  app.put('/me/wants', { bodyLimit: 256 * 1024, schema: { body: z.object({ add: WantKeys, remove: WantKeys }) } }, async (req) =>
+    changeWants(ctx, requireUser(req).id, req.body),
+  );
 
   // -------------------------------------------------------------------------
   // Usernames and public collections

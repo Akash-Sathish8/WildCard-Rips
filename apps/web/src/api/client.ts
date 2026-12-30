@@ -29,6 +29,7 @@ import type {
   WalletActivityPage,
   Withdrawal,
   DeletionPreview,
+  WantList,
 } from './types';
 
 export const API_BASE: string = PARITY.api ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
@@ -285,6 +286,9 @@ export const api = {
   completeOnboarding: () => send<{ user: User }>('POST', '/me/onboarding/complete', { body: {} }),
   setUsername: (username: string) => send<{ user: User }>('PUT', '/me/username', { body: { username } }),
   setCollectionPublic: (isPublic: boolean) => send<{ user: User }>('PUT', '/me/collection/visibility', { body: { public: isPublic } }),
+  wants: () => send<WantList>('GET', '/me/wants', { timeoutMs: READ_TIMEOUT_MS }),
+  /** Answers with the whole list as it now stands. The same change twice does nothing the second time. */
+  changeWants: (change: { add?: string[]; remove?: string[] }) => send<WantList>('PUT', '/me/wants', { body: change, repeatable: true, timeoutMs: WRITE_TIMEOUT_MS }),
   publicCollection: (username: string) => send<PublicCollection>('GET', `/users/${encodeURIComponent(username)}/collection`),
   report: (username: string, reason: ReportReason, note?: string) =>
     send<{ ok: true }>('POST', `/users/${encodeURIComponent(username)}/report`, { body: { reason, note } }),

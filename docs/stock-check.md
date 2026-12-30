@@ -20,8 +20,9 @@ price is unreadable: the item keeps its last reading, and a feed row without a p
 ignored, so a value is never set to zero.
 
 Fragrances aren't in it (FragranceNet asks every visitor to prove they're human; we asked them for
-a reseller file instead, 2026-12-19). Apple's 9 products aren't read: their prices only change with
-new models. Bags and gold aren't on sale.
+a reseller file instead, 2026-12-19). Apple's exact parts (`MD4A4LL/A`) are read on their
+own page; the 9 listed by a page name (`imac`, `iphone-17`) aren't, so check those by hand when Apple
+changes prices (it raised iPad and Mac prices on 2026-06-25 with no new models). Bags and gold aren't on sale.
 
 ## Running it
 

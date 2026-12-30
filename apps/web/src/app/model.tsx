@@ -93,7 +93,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lastViewer.current = viewer;
     if (before === undefined || before === viewer) return;
     // Anything personal (collection, wallet, pulls) belonged to whoever was here before.
-    qc.removeQueries({ predicate: (q) => !CATALOG_QUERIES.includes(String(q.queryKey[0])) });
+    // Not the want list just asked for by whoever is here now: its key says whose it is.
+    qc.removeQueries({ predicate: ({ queryKey: [name, of] }) => !CATALOG_QUERIES.includes(String(name)) && !(name === 'wants' && viewer !== null && of === viewer) });
     for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
   }, [viewer, phase, qc]);
 

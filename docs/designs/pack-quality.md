@@ -1,5 +1,8 @@
 # Packs people want to keep: all 28 packs
 
+**Newer: [wider packs, 2026-12-29](wider-packs.md).** `pack-snapshot.json` and `pack-scorecard.csv` now hold that
+day's live odds; the ones this page was written from are in git (`fe377d84`).
+
 **2026-12-23. Approved by Akash on 2026-12-24**, including the 90% Aces and rarer big hits. The goal is more pulls worth
 keeping: ordinary pulls near the pack price, fewer repeats, and real (rarer) chase items.
 

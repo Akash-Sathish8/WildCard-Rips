@@ -11,6 +11,7 @@ export function dollarsToCents(v: unknown): number | null;
 export function schemaInStock(availability: unknown): boolean | null;
 export function ldOffers(blocks: string[]): Array<Record<string, unknown>>;
 export function readLd(blocks: string[], sku?: string): Read;
+export function readApple(blocks: string[], sku: string): Read;
 export function readEkster(blocks: string[], sku: string): Read;
 export function readUlta(blocks: string[], html: string, sku: string): Read;
 export function readPga(blocks: string[], html: string): Read;
@@ -26,6 +27,8 @@ export interface Product {
   key: string;
   retailer: string;
   valueCents: number;
+  /** Not read at the store: keeps its value and counts as in stock. */
+  fixed?: boolean;
 }
 export interface Reading {
   regularCents: number;
@@ -43,6 +46,8 @@ export interface FeedRow {
 }
 export interface StoreSummary {
   products: number;
+  /** Of them, the ones not read. */
+  fixed: number;
   read: number;
   soldOut: number;
   notFound: number;

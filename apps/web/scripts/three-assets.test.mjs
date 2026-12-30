@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { check, folderStore, pull, push } from './three-assets.mjs';
+import { check, folderStore, neededFiles, pull, push } from './three-assets.mjs';
 
 const SKIN = 'three-items-tech/tech-a.skin.webp';
 const files = [SKIN, 'three-items/b.mesh.bin', 'three-stills/b.s.webp'];
@@ -65,5 +65,11 @@ describe('three-assets', () => {
     const { list } = push(store, files, here);
     put(here, SKIN, Buffer.from([9, 1, 2, 255]));
     expect(check(list, [...files, 'three-items/c.mesh.bin'], here)).toEqual(['three-items/c.mesh.bin: not in the list, push it', `${SKIN}: different here`]);
+  });
+
+  // The files themselves aren't in git, so this is all a checkout without them can tell.
+  it('lists exactly the files the items need', () => {
+    const list = JSON.parse(readFileSync(new URL('three-assets.json', import.meta.url), 'utf8'));
+    expect(Object.keys(list).sort(), 'models changed: run three:assets push <store> and commit the list').toEqual(neededFiles());
   });
 });

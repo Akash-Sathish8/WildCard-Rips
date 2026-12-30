@@ -799,6 +799,37 @@ describe('Whop refusals reach a person', () => {
         expect(x.history.summary()).toMatchObject({ total: 2, critical: 1, warning: 1 });
       });
 
+      it('a refusal that joins a summary already waiting is logged as it comes, the first of each call and status, and no retry logs it again', async () => {
+        const w = real();
+        for (let n = 0; n < WHOP_ALERTS_LIMIT; n++) await w.fail({ path: `/p${n}` });
+        expect(w.emails).toHaveLength(WHOP_ALERTS_LIMIT);
+        w.answer = down;
+        await w.fail({});
+        const account = { method: 'GET', path: '/accounts/:id', status: 500 };
+        const logged = () => w.logged.filter((l) => l.includes('GET /accounts/:id: ')).length;
+        await w.fail(account);
+        expect(logged()).toBe(1);
+        // The same call again, while the summary waits and while it is on its way; then its retries.
+        await w.fail({ ...account, message: 'another' });
+        let answer!: () => void;
+        w.answer = () => new Promise((r) => (answer = () => r(refusedForGood())));
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        await w.fail({ ...account, message: 'a third' });
+        w.answer = down;
+        answer();
+        await vi.advanceTimersByTimeAsync(45 * MINUTE);
+        expect(logged()).toBe(1);
+        // Another status of it is new. The process may end here: all of it is in the log.
+        await w.fail({ ...account, status: 503 });
+        expect(logged()).toBe(2);
+        expect(w.logged.filter((l) => l.includes('WHOP_REFUSED_MANY'))).toHaveLength(1);
+        expect(w.logged).toHaveLength(WHOP_ALERTS_LIMIT + 1 + 1 + 2);
+        w.answer = () => null;
+        await vi.advanceTimersByTimeAsync(10 * MINUTE);
+        expect(w.emailed('WHOP_REFUSED_MANY')[0]!.text).toContain('"total": 5');
+        expect(w.logged).toHaveLength(WHOP_ALERTS_LIMIT + 1 + 1 + 2);
+      });
+
       it('an email refused for good keeps neither the summary nor the others back', async () => {
         const w = real();
         w.answer = (s) => (s.includes('GET /accounts') ? refusedForGood() : null);

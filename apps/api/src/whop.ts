@@ -330,6 +330,8 @@ export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now)
   const told = new Map<string, { at: number; kind: string; listed: string; critical: boolean; waiting: boolean }>();
   const outbox: Waiting[] = [];
   let counted = new Counted();
+  /** What the summary being sent right now says: back in `counted` if it doesn't go. */
+  let inSummary: Counted | null = null;
   let summaryAt = Number.NEGATIVE_INFINITY;
   /** What failed since the last one that went. */
   const failing = new Set<Waiting>();
@@ -362,17 +364,20 @@ export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now)
       if (!next) break;
       const alert = next.alert();
       // What is counted while the summary is on its way is for the next one.
-      const inIt = counted;
-      if (next.group === 'summary') counted = new Counted();
+      if (next.group === 'summary') {
+        inSummary = counted;
+        counted = new Counted();
+      }
       const ok = await sendAlertSafely(alerts, alert, () => undefined, true);
       outbox.splice(outbox.indexOf(next), 1);
+      if (!ok && inSummary) counted.addAll(inSummary);
+      inSummary = null;
       if (ok) {
         next.sent();
         failing.clear();
         misses = 0;
         continue;
       }
-      if (next.group === 'summary') counted.addAll(inIt);
       next.failed = true;
       failing.add(next);
       outbox.push(next);
@@ -414,13 +419,17 @@ export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now)
       told.set(key, mine);
       queue(critical ? 'critical' : 'warning', () => alertFor(f), () => Object.assign(mine, { at: now(), waiting: false }));
     } else {
-      counted.add('calls', counted.calls.has(call) || counted.calls.size < WHOP_ALERTS_LIMIT ? call : 'other calls');
-      if (critical) {
-        // By what we list of it; past that many names, by its call alone (those are few).
-        const name = `${call} (${[...new Set([f.code, f.type])].filter(Boolean).join(', ') || 'no code'})`;
-        if (!counted.critical.has(name) && counted.critical.size < WHOP_ALERTS_LIMIT) record(alertFor(f));
-        counted.add('critical', counted.critical.has(name) || counted.critical.size < WHOP_ALERTS_LIMIT ? name : call);
-      }
+      // The first of each is logged as it is counted: the summary may wait, and the process end first.
+      const count = (to: 'calls' | 'critical', name: string, pastLimit: string): boolean => {
+        const as = counted[to].has(name) || counted[to].size < WHOP_ALERTS_LIMIT ? name : pastLimit;
+        const first = !counted[to].has(as) && !inSummary?.[to].has(as);
+        counted.add(to, as);
+        return first;
+      };
+      const newCall = count('calls', call, 'other calls');
+      // Critical ones by what we list of them too; past that many names, by the call alone (those are few).
+      const newCritical = critical && count('critical', `${call} (${[...new Set([f.code, f.type])].filter(Boolean).join(', ') || 'no code'})`, call);
+      if (newCall || newCritical) record(alertFor(f));
     }
     void run();
   };

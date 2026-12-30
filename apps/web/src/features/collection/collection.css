@@ -90,7 +90,7 @@
 }
 .collection-sort select {
   appearance: none;
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 28px 0 12px;
   border-radius: 999px;
   border: 1px solid var(--line);

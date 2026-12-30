@@ -324,3 +324,21 @@ test('blocked storage still keeps Sound and Haptics off for this visit', async (
   await expect(page.getByRole('switch', { name: 'Sound' })).toHaveAttribute('aria-checked', 'false');
   if (hasHaptics) await expect(page.getByRole('switch', { name: 'Haptics' })).toHaveAttribute('aria-checked', 'false');
 });
+
+test('Sound off holds for this visit when storage still says on and is full', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'full-storage' }));
+  await page.addInitScript(() => {
+    localStorage.setItem('rip.sound', '1');
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'rip.sound') throw new DOMException('Full', 'QuotaExceededError');
+      save.call(this, key, value);
+    };
+  });
+  await page.goto('/profile');
+  await page.getByRole('switch', { name: 'Sound' }).click();
+  await openTab(page, 'Packs');
+  await expectPacks(page);
+  await openTab(page, 'Profile');
+  await expect(page.getByRole('switch', { name: 'Sound' })).toHaveAttribute('aria-checked', 'false');
+});

@@ -79,6 +79,14 @@ test('collection sort and sign-in legal links meet 44px touch targets', async ({
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
+  // Their touch area sticks out of the text: it must not make a sheet that fits scroll.
+  const scrolls = await page.locator('.acct-footer').evaluate((el) => {
+    for (let box = el.parentElement; box; box = box.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box.scrollHeight - box.clientHeight;
+    }
+    return 'no scroller';
+  });
+  expect(scrolls).toBe(0);
 
   const user = createUser({ tag: 'targets' });
   await deposit(user, 500);
@@ -88,6 +96,7 @@ test('collection sort and sign-in legal links meet 44px touch targets', async ({
   await page.goto('/collection');
   const sort = page.locator('.collection-sort select');
   await expect(sort).toBeVisible();
+  await expect(page.locator('main .collection-toolbar')).toHaveCount(1);
   const sortBox = await sort.boundingBox();
   expect(sortBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(sortBox?.height ?? 0).toBeGreaterThanOrEqual(44);

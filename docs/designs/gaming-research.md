@@ -98,7 +98,9 @@ tools or AI agents is not read again; its existing rows stay listed for the owne
 | ThinkFun (Ravensburger US store) | [Terms of Use](https://www.ravensburger.us/en-US/start/terms-of-use): no access "through the use of indexing agents, spiders, scrapers, bots, web crawlers, or other automated devices", and orders that "appear to be placed by dealers, resellers or distributors" may be refused. | — | no |
 | dbrand | [Terms of Use](https://dbrand.com/about/terms-of-use): no "deep-link", "page-scrape", "robot", "spider", "agent" or other automatic device; [Terms of Sale](https://dbrand.com/about/terms-of-sale) may "prohibit sales to dealers or resellers". | — | no |
 | Evercade, Playdate, Basic Fun, Retro-Bit, Skull & Co, Gamewright, Mayflash, Artisan, Brook, Lethal Gaming Gear | No readable store terms yet: Evercade's [legal page](https://evercade.co.uk/legal-information) lists copyrights only; Playdate links only its digital Catalog terms; Basic Fun's [legal page](https://www.basicfun.com/legal/) is a privacy policy; Retro-Bit's and Skull & Co's terms pages are empty; the others link none or did not resolve. | None of these robots.txt files bars AI agents. | not until terms are found |
-| Micro Center | Checked by the owner's helper, not read by us: no clause found on automated reading or reselling goods, but its terms bar commercial use of the site's "materials". **Open point for the owner's lawyer.** | — | owner's helper only |
+| Micro Center | Not read by us: its site security refuses scripted requests (Cloudflare 403), and residential orders need matching billing and shipping addresses, so it cannot ship to winners. Its terms bar commercial use of the site's "materials" (**open point for the owner's lawyer**). | — | no: rows are `needs_manual_or_feed_check` only |
+| Miniature Market | Checked by the owner's helper, not read by us. When we opened its search page once to test the buy link, it redirected to a maintenance page. | — | owner's helper only; buy link unverified, not retried |
+| Antonline | Checked by the owner's helper. When we opened its search page twice to test the buy link, the second request got a Cloudflare challenge ("Just a moment..."). Its retail orders are "not for resale". | — | no: rows are `needs_manual_or_feed_check` only; not opened again |
 | Newegg, B&H, Best Buy, Target, Costco, Barnes & Noble, Bookshop.org, Penguin Random House, Dark Horse Direct, Chessex | Bar automated tools or AI agents (owner's list). Rows read from them are discarded. | — | no |
 | Sam's Club | May exclude resellers. | — | no |
 
@@ -187,3 +189,17 @@ PlayStation Direct product is in the catalog; PS5 games come from GameStop.
 
 Every catalog page and second source (309 pages) was read again right before the final simulation.
 No price or stock changed; [gaming-recheck.csv](gaming-recheck.csv) lists moves and is empty.
+
+### Shipping to an address other than the billing address
+
+Read 2026-12-30 04:58Z. No store below states a rule either way, so this is unconfirmed until a real order is placed. Micro Center is the only store known to refuse it.
+
+| Store | Page read | Finding |
+|---|---|---|
+| Razer | https://www.razer.com/legal/products-and-services-general-terms-of-sale | No clause on a different shipping address. |
+| PowerA | https://www.powera.com/terms-of-use/ | No clause on a different shipping address. |
+| Stone Age Gamer | https://stoneagegamer.com/stone-age-gamer-retroworks-inc-terms-conditions.html | Asks for "your billing address, and your shipping information" separately; no rule that they must match. |
+| Glorious | https://glorious.ladesk.com/601931-Orders-and-Shipping | No clause on a different shipping address. |
+| 8BitDo | https://shop.8bitdo.com/pages/shipping-policy | No clause on a different shipping address. |
+| Keychron | https://www.keychron.com/policies/shipping-policy | Lists countries and islands it can't ship to; no clause on a different shipping address. |
+| Micro Center | (not read by us, owner's helper) | Residential orders need matching billing and shipping addresses: cannot ship to winners. |

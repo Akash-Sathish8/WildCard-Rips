@@ -44,7 +44,9 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   ultrapro: { name: 'Ultra PRO', url: (sku) => `https://ultrapro.com/search?q=${q(sku)}` },
   // Miniature Market's own search form (its search answered only a maintenance page on 2026-12-30).
   miniaturemarket: { name: 'Miniature Market', url: (sku) => `https://www.miniaturemarket.com/search?search=${q(sku)}` },
+  // Micro Center refuses scripted requests and requires matching billing and shipping addresses: its rows are needs_manual_or_feed_check only, never a live-checked buy.
   microcenter: { name: 'Micro Center', url: (sku) => `https://www.microcenter.com/search/search_results.aspx?Ntt=${q(sku)}` },
+  // Antonline challenged our reader and its retail orders are "not for resale": its rows are needs_manual_or_feed_check only.
   // Antonline: a product path ("Sony/Accessories/.../1534258") opens the item; anything else goes to its search page.
   antonline: { name: 'Antonline', url: (sku) => `https://www.antonline.com/${sku.includes('/') ? sku.split('/').map(q).join('/') : q(sku.replace(/\s+/g, '_'))}` },
   asmodee: { name: 'Asmodee', url: (sku) => `https://store.asmodee.com/search?q=${q(sku)}` },

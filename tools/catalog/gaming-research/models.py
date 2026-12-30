@@ -54,5 +54,9 @@ for r in rows:
         'dimensions_mm':dm,'dimensions_text':src,'dimensions_source_url':r['url'] if dm else '',
         'main_colors_hex':' '.join(HEX[c] for c in cols),'color_words':' '.join(cols),
         'description':describe(r,j),'spec_page_read_utc':(j or {}).get('checked','')})
+# Published rows stay as they are (keys are stable once the modeler has them); only new catalog keys are added.
+prev=list(csv.DictReader(open(REPO+'gaming-models.csv'))) if os.path.exists(REPO+'gaming-models.csv') else []
+have={r['key'] for r in prev}
+out=prev+[r for r in out if r['key'] not in have]
 w=csv.DictWriter(open(REPO+'gaming-models.csv','w',newline=''),fieldnames=list(out[0].keys()),lineterminator='\n'); w.writeheader(); w.writerows(out)
 print(len(out),'rows;',sum(1 for o in out if o['dimensions_mm']),'with dims;',sum(1 for o in out if o['description']),'with description')

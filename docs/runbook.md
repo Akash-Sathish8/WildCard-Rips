@@ -23,7 +23,7 @@ When this disagrees with the code, the code wins: fix this file in the same chan
    payout: **`ops flag:set payouts '*' off`** (nothing goes out to players; queued withdrawals wait and go by
    themselves once it's `on` again; a bounced one still comes back, 5.6). One person: `user:hold`.
 5. **A switch turned off for the whole US tells players "Paused for a few minutes. Your balance is safe."**
-   A state's own row still says "Not available in your state yet." Post a short status note too (section 6).
+   A state's own row, or a US pause with any state still `on`, says "Not available in your state yet." Post a short status note too (section 6).
 6. **Alert emails, alert texts and sign-in codes all go through one Resend account.** It's on Pro since
    2026-12-20 (no daily cap; 50,000 a month; 10 a second for the whole team, the API paces at 8). If Resend
    is down they all stop together. Only the DOWN alarm has a second way out: when Resend refuses it,
@@ -280,20 +280,20 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 
   | For | Permissions |
   |---|---|
-  | Deposits | `checkout_configuration:create`, `checkout_configuration:basic:read`, `plan:create`, `access_pass:create`, `access_pass:update`, `payment:basic:read`, and refunding payments |
+  | Deposits | `checkout_configuration:create`, `checkout_configuration:basic:read`, `plan:create`, `access_pass:create`, `access_pass:update`, `payment:basic:read`, `payment:charge`, `payment:manage` (refunds) |
   | Withdrawals, every kind | `payout:withdraw_funds`, `payout:destination:read`, and reading payouts and our balance |
   | Withdrawals to a Plaid bank, also | `payout:transfer_funds`, `payout:transfer:read`, on **both** our account and the player's sub-account |
   | ID checks | `company:create_child`, `identity:read`, `identity:write`, `webhook_receive:identity_profiles` |
 
-  The deposit and `payout:withdraw_funds`/`destination` names are from Whop's API docs (2026-12-30) and haven't been
-  asked of our key yet. Where the table has words instead of a name, we have none on record: check it in the dashboard.
+  The Deposits row, `payout:withdraw_funds` and `payout:destination:read` are from Whop's docs (2026-12-30), not checked
+  against our key. For reading payouts and our balance we have no name on record: check those in the dashboard.
 - Before turning the ID check on, after changing the key, or before resuming (5.6), ask Whop what the key may
   do. Every line should say `"granted":true`; an account the key can't see answers `false`, not an error:
 
   ```sh
   whop_may() { curl -s -H "Authorization: Bearer $(grep -E '^WHOP_API_KEY=' ~/.config/wildcard/prod.env | cut -d= -f2-)" -H "api-version-date: 2026-12-04" \
     "https://api.whop.com/api/v1/permissions?resource_id=$1&actions=$2"; echo; }
-  whop_may biz_nBo93Zj6DK3APi checkout_configuration:create,checkout_configuration:basic:read,plan:create,access_pass:create,access_pass:update,payment:basic:read
+  whop_may biz_nBo93Zj6DK3APi checkout_configuration:create,checkout_configuration:basic:read,plan:create,access_pass:create,access_pass:update,payment:basic:read,payment:charge,payment:manage
   whop_may biz_nBo93Zj6DK3APi payout:withdraw_funds,payout:destination:read,payout:transfer_funds,payout:transfer:read
   whop_may biz_nBo93Zj6DK3APi company:create_child,identity:read,identity:write,webhook_receive:identity_profiles
   whop_may <biz_… of a player with a Plaid bank> payout:transfer_funds,payout:transfer:read   # "sub-account" in ops user:identity <email>
@@ -393,10 +393,12 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.
 - **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in
-  the player's balance. Tell the player, and ask them to check their bank details. To tell whose problem it is, use the HTTP
-  status and Whop's `code` in the `WHOP_REFUSED` alert for the same call (one per kind every 6 hours), never the
-  wording. Two or more players refused with the same status and code: treat it as Whop's side, stop payouts
-  and go to 5.6. A 401 or 403 is always the key or the account.
+  the player's balance. Tell the player, and ask them to check their bank details. To tell whose problem it is, never
+  go by the wording: use the HTTP status and Whop's `code` in the `WHOP_REFUSED` alert for the same call (one per kind
+  every 6 hours, so it may be an earlier one). If the reason only names a payout or transfer and its status ("payout … is
+  denied"), Whop took the call and no `WHOP_REFUSED` was sent: open that record in Whop's dashboard. Two or more
+  players with the same answer: treat it as Whop's side, stop payouts and go to 5.6. A 401 or 403 is always the key or
+  the account.
 - **Stop it now:** a suspicious account gets `ops user:hold <email> <reason>`. Every payout, queued ones
   too: `ops flag:set payouts '*' off`. New requests: `ops flag:set withdrawals '*' off`.
 
@@ -565,16 +567,19 @@ step until this one's end is met:
    out for longer, each older payment in Whop's dashboard with no credit here. Credit it
    (`ops deposit:credit <pay_…>`) or refund it in Whop. One refunded in full drops off the list.
 2. **Ledger.** `ops db:verify` says "The ledger checks out". If not, stop: 4.8.
-3. **Payouts.** `ops flag:set payouts '*' on` (`wd:send` is refused until then). They go oldest first, for about 4
-   minutes of each 5-minute tick, so a long queue takes several; one whose last try failed waits up to 10 minutes
-   more. Watch the first: if Whop refuses it, switch payouts off again. Done when `ops wd:list` says "No requested
-   withdrawals", or every one left has a known reason: on hold (`user:release` or `wd:reject`), short of funds (add
-   money at Whop), or money still in a sub-account (4.6). `WITHDRAWALS_NOT_PAID` gives the reason. If the list
-   stops shrinking for 15 minutes with no reason, stop and look.
-4. **Compare with Whop.** `ops wd:list all`: every `paid` one since the outage has exactly one payout in Whop.
-   Tell players whose withdrawal was `rejected` that the money is back and to ask again.
+3. **Payouts. Switching them on sends the whole queue.** A refused one is refunded and the next goes straight after, so
+   watching the first can't save the rest, and nothing sends just one while payouts are off (`wd:send` refuses too).
+   So first have Whop confirm the cause is fixed and payouts work, and save the `ops wd:list` output: step 4 checks
+   those ids. Then `ops flag:set payouts '*' on`. If refusals come in, switch it off at once: that saves only the ones
+   not tried yet. Oldest first, about 4 minutes of each 5-minute tick; one whose last try failed waits up to 10
+   minutes more. Done when `ops wd:list` says "No requested withdrawals", or every one left has a known reason in
+   `WITHDRAWALS_NOT_PAID`: on hold (4.5), short of funds (add money at Whop), or money still in a sub-account (4.6).
+   If the list stops shrinking for 15 minutes with no reason, switch payouts off and look.
+4. **Compare with Whop.** Find each saved id in `ops wd:list all`: a `paid` one has exactly one payout in Whop, the `ref`
+   shown; a `rejected` one has none that went out.
 5. **Ledger again.** `ops db:verify` is clean. If not, payouts off and 4.8.
-6. **Reopen.** `ops flag:set withdrawals '*' clear`, `ops flag:set deposits US on`, then `ops flag:list`.
+6. **Reopen.** `ops flag:set withdrawals '*' clear`, `ops flag:set deposits US on`, then `ops flag:list`. Only now tell the
+   players of the `rejected` ones that the money is in their balance and they can ask again.
 
 (Whop suspended this account once, 2026-11-15.)
 

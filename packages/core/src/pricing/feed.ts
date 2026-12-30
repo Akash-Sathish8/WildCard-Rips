@@ -13,6 +13,8 @@ export interface FeedRow {
   inStock: boolean | null;
   source: string;
   asOf: Date;
+  /** The store started or ended a sale (its regular price is about what it was): a move over ±50% is applied, not held. */
+  saleMove?: boolean;
 }
 
 /** Where the daily job gets prices. A supplier adapter implements this and emits FeedRows. */
@@ -62,7 +64,8 @@ const INT = /^\d+$/;
  *   product_key,retail_cents,cost_cents,in_stock,source,as_of
  *   creed-aventus-edp-100,70999,,true,fragrancenet,2026-11-09
  *
- * cost_cents and in_stock may be empty. Throws FeedError naming the line on anything malformed,
+ * cost_cents and in_stock may be empty. An optional sale_move column (true or empty) marks a sale
+ * starting or ending. Throws FeedError naming the line on anything malformed,
  * so a bad file never reaches prices.
  */
 export function parseFeedCsv(text: string): FeedRow[] {
@@ -95,6 +98,10 @@ export function parseFeedCsv(text: string): FeedRow[] {
     const asOf = new Date(asOfText);
     if (!asOfText || Number.isNaN(asOf.getTime())) throw new FeedError(`${at}: as_of "${asOfText}" is not a date`);
 
+    const saleAt = header.indexOf('sale_move');
+    const sale = (saleAt < 0 ? '' : (cells[saleAt] ?? '')).toLowerCase();
+    if (!['', 'true', 'false'].includes(sale)) throw new FeedError(`${at}: sale_move "${sale}" must be true, false or empty`);
+
     rows.push({
       productKey: key,
       retailCents: BigInt(retail),
@@ -102,6 +109,7 @@ export function parseFeedCsv(text: string): FeedRow[] {
       inStock: stock === '' ? null : ['true', '1', 'yes'].includes(stock),
       source,
       asOf,
+      ...(sale === 'true' ? { saleMove: true } : {}),
     });
   }
   return rows;

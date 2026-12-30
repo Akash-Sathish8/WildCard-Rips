@@ -463,6 +463,35 @@ describe('repriceAndRebalance', () => {
     expect((await ratio(packId)).ok).toBe(true);
   });
 
+  it('applies a sale starting and ending at once, however big, and re-solves the odds', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const loose = (await createItems(env, [3000n]))[0]!;
+    await env.ctx.db.update(schema.items).set({ productKey: 'k4' }).where(eq(schema.items.id, loose));
+    for (const cents of [1300n, 3000n]) {
+      const r = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: cents }, { k4: { saleMove: true } }) });
+      expect(r.held).toEqual([]);
+      expect(r.packs[0]).toMatchObject({ statusAfter: 'active', pulled: [], poolSizeAfter: 5 });
+      const items = await env.ctx.db.select().from(schema.items).where(inArray(schema.items.id, [ids[4]!, loose]));
+      expect(items.map((i) => i.fmvCents)).toEqual([cents, cents]);
+      expect(Math.abs(r.packs[0]!.ratioBpsAfter! - 9000)).toBeLessThanOrEqual(1);
+    }
+    expect((await packRow(packId)).status).toBe('active');
+  });
+
+  it('onlyListed corrects the products in the feed and leaves the rest where they are', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    // k0 was taken out as held: a correction to another product doesn't bring it back.
+    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 900n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }) });
+    const r = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k3: 1200n }), onlyListed: true });
+    expect(r.aborted).toBeNull();
+    expect(r.packs[0]).toMatchObject({ statusAfter: 'active', pricesChanged: 1, pulled: [], restored: [], poolSizeAfter: 4 });
+    expect(await entryOf(packId, ids[0]!)).toMatchObject({ status: 'removed', removedReason: 'held' });
+    const values = await env.ctx.db.select().from(schema.items).where(inArray(schema.items.id, ids));
+    expect(values.map((i) => i.fmvCents).sort((a, b) => Number(a! - b!))).toEqual([400n, 600n, 900n, 1200n, 3000n]);
+    // Without it, the same short feed is refused.
+    expect((await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k3: 1200n }) })).aborted).toMatch(/quotes only/);
+  });
+
   it('aborts without writing when the feed covers too little', async () => {
     const { ids } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
     const r = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 999n, k1: 999n, k2: 999n }) });

@@ -79,11 +79,12 @@
  *                                             stock every catalog pack the database doesn't have yet (new category or
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
  *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles
- *   reprice (--feed <csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]
+ *   reprice (--feed <csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves] [--only-listed]
  *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
  *                                             unpriced ones, and re-solve every pack's odds to its target. --accept-moves
- *                                             applies price moves over ±50% (otherwise those bottles are held out)
+ *                                             applies price moves over ±50% (otherwise those bottles are held out).
+ *                                             --only-listed: a few corrections; products not in the file stay as they are
  *   rebalance [--dry-run]                      re-solve every pack's odds on current prices (no feed)
  *   price:override <product_key> <usd> <reason...>   price every unit of a product by hand (vintage, testers); then rebalance
  *   pools:restore [--dry-run]                  refill pools emptied by the old depleting draw: reactivate pulled entries
@@ -776,7 +777,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (at >= 0 && skuAt >= 0) throw new Error('Pass either --feed or --sku-feed, not both');
       if (args.filter((a) => a === '--feed' || a === '--sku-feed').length > 1) throw new Error('Pass --feed or --sku-feed only once');
       const file = at >= 0 ? args[at + 1] : skuAt >= 0 ? args[skuAt + 1] : undefined;
-      if (!file) throw new Error('Usage: reprice (--feed <our csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
+      if (!file) throw new Error('Usage: reprice (--feed <our csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves] [--only-listed]');
       const text = await readTextFile(file);
       const rows =
         skuAt >= 0
@@ -789,6 +790,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         feed: { name: basename(file).replace(/\.csv$/, ''), rows, categories },
         dryRun: args.includes('--dry-run'),
         acceptMoves: args.includes('--accept-moves'),
+        onlyListed: args.includes('--only-listed'),
       });
       io.out(summarize(report).text);
       if (report.aborted) process.exitCode = 1;

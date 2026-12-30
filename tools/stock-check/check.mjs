@@ -34,6 +34,8 @@ const CATALOGS = [
   'packages/categories/bags/data/wallets.json',
 ];
 const CATEGORIES = ['tech', 'golf', 'lego', 'makeup', 'wallets'];
+/** Golf and LEGO are worth what their store sells them for today; the rest, its regular price (decided 2026-12-30). */
+const SALE_PRICED = ['golf.json', 'lego.json'];
 /** Apple products listed by a page ("imac"), not by a part we can look up: kept as they are. */
 const isFixed = (p) => p.retailer === 'apple' && !p.sku.endsWith('/A');
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -54,7 +56,7 @@ const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
 // ---- The products ----------------------------------------------------------------------------
 const products = CATALOGS.flatMap((file) => {
   const json = JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
-  return Object.entries(json.products).map(([key, p]) => ({ key, retailer: p.retailer, sku: String(p.retailerSku ?? ''), valueCents: p.valueCents })).map((p) => ({ ...p, fixed: isFixed(p) }));
+  return Object.entries(json.products).map(([key, p]) => ({ key, retailer: p.retailer, sku: String(p.retailerSku ?? ''), valueCents: p.valueCents, salePriced: SALE_PRICED.some((f) => file.endsWith(`/${f}`)) })).map((p) => ({ ...p, fixed: isFixed(p) }));
 });
 const byStore = {};
 for (const p of products) (byStore[p.retailer] ??= []).push(p);

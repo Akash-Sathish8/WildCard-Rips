@@ -4,8 +4,8 @@
  * Tested by lib.test.mjs (node --test tools/stock-check).
  */
 
-/** A read that worked. Prices are cents. `regularCents` is the store's list price (the item's value),
- * `currentCents` what we'd pay today (a sale), `inStock` whether it can be ordered for delivery
+/** A read that worked. Prices are cents. `regularCents` is the store's list price,
+ * `currentCents` what it sells for today (a sale). An item's value is one or the other (buildFeed), `inStock` whether it can be ordered for delivery
  * (null: the page didn't say). */
 export const ok = (regularCents, currentCents, inStock) => ({ status: 'ok', regularCents, currentCents: currentCents ?? regularCents, inStock });
 /** The store has no page for it any more (a search that lands nowhere, a 404). */
@@ -69,6 +69,8 @@ export function readLd(blocks, sku) {
 export function readApple(blocks, sku) {
   // Only an offer that names our part: a page for a whole family has a "from" price, not ours.
   const offers = ldOffers(blocks);
+  // An iPhone's page prices it per carrier (financed, so lower) and unlocked: a win is bought unlocked.
+  if (offers.some((o) => o.sku === `${sku}+unlocked`)) return readApple([JSON.stringify({ '@type': 'Product', offers: offers.filter((o) => o.sku === `${sku}+unlocked`).map((o) => ({ ...o, sku })) })], sku);
   if (offers.length && !offers.some((o) => String(o.sku) === String(sku))) return failed(`the page is for ${offers[0].sku ? `sku ${offers[0].sku}` : 'no one part'}, not ${sku}`);
   const r = readLd(blocks, sku);
   return r.status === 'ok' ? { ...r, inStock: r.inStock ?? true } : r;
@@ -194,9 +196,18 @@ export const CARRY_DAYS = 3;
 export const MIN_READ_SHARE = 0.7;
 /** A store saying more than this share is sold out today is not believed for stock (a misread page). */
 export const MAX_SOLD_OUT_SHARE = 0.4;
+/** A sale is believed at any depth while the regular price is within this share of its last reading... */
+const HOLD_SHARE = 0.5;
+/** ...and the sale price is at least this share of it (a $3 driver is a misread). */
+const SALE_FLOOR = 0.25;
 
 /**
  * A day's reads -> feed rows, the next state, and what happened per store.
+ *
+ * A product with `salePriced: true` (golf, LEGO) is worth what its store sells it for today, sale
+ * included; any other is worth the store's regular price. A big move of a sale-priced one is marked
+ * `saleMove` when the store's regular price is still about what it was: a sale started or ended, so the
+ * reprice applies it instead of holding the item out of its packs. A misread moves both, and is held.
  *
  * products: [{ key, retailer, valueCents }]; reads: key -> read; state: key -> { regularCents,
  * currentCents, inStock, readAt (ISO) } from earlier days. A product with `fixed: true`, or of a
@@ -211,6 +222,9 @@ export const MAX_SOLD_OUT_SHARE = 0.4;
 export function buildFeed({ products, reads, state, today, fixed = [] }) {
   const now = new Date(today);
   const isFixed = (p) => p.fixed === true || fixed.includes(p.retailer);
+  const worth = (p, e) => (p.salePriced ? Math.min(e.currentCents, e.regularCents) : e.regularCents);
+  const isSaleMove = (p, before, e) =>
+    !!p.salePriced && !!before && Math.abs(e.regularCents - before.regularCents) <= before.regularCents * HOLD_SHARE && e.currentCents >= e.regularCents * SALE_FLOOR;
   const stores = {};
   for (const p of products) {
     const s = (stores[p.retailer] ??= { products: 0, fixed: 0, read: 0, soldOut: 0, notFound: 0, failed: 0, failures: [], trusted: true, stockTrusted: true });
@@ -250,8 +264,8 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
       entry = { regularCents: r.regularCents, currentCents: r.currentCents, inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null), readAt: now.toISOString() };
       if (entry.inStock === false && before?.inStock !== false) changes.soldOut.push(p.key);
       if (entry.inStock === true && before?.inStock === false) changes.back.push(p.key);
-      const was = before?.regularCents ?? p.valueCents;
-      if (Math.abs(entry.regularCents - was) >= 100) changes.prices.push({ key: p.key, from: was, to: entry.regularCents });
+      const was = before ? worth(p, before) : p.valueCents;
+      if (Math.abs(worth(p, entry) - was) >= 100) changes.prices.push({ key: p.key, from: was, to: worth(p, entry) });
     } else {
       // A product its store didn't give us today, while the store gave us the rest: after CARRY_DAYS
       // it leaves the feed. A whole store we couldn't read (blocked, changed) keeps every reading,
@@ -268,12 +282,12 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
     }
     next[p.key] = entry;
     // as_of is when it was read, so an old reading looks old.
-    rows.push({ key: p.key, retailCents: entry.regularCents, costCents: entry.currentCents, inStock: entry.inStock, source: `store-check:${p.retailer}${p.fixed && !fixed.includes(p.retailer) ? '-fixed' : ''}`, asOf: entry.readAt.slice(0, 10) });
+    rows.push({ key: p.key, retailCents: worth(p, entry), costCents: entry.currentCents, inStock: entry.inStock, source: `store-check:${p.retailer}${p.fixed && !fixed.includes(p.retailer) ? '-fixed' : ''}`, asOf: entry.readAt.slice(0, 10), ...(isSaleMove(p, before, entry) ? { saleMove: true } : {}) });
   }
   return { rows, state: next, stores, changes };
 }
 
 export function feedCsv(rows) {
   const cell = (v) => (v === null || v === undefined ? '' : String(v));
-  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...rows.map((r) => [r.key, r.retailCents, r.costCents, cell(r.inStock), r.source, r.asOf].map(cell).join(','))].join('\n') + '\n';
+  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of,sale_move', ...rows.map((r) => [r.key, r.retailCents, r.costCents, cell(r.inStock), r.source, r.asOf, r.saleMove ? 'true' : ''].map(cell).join(','))].join('\n') + '\n';
 }

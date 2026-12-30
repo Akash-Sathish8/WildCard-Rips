@@ -1151,6 +1151,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       const theirs = await refused(other.token);
       const mine = await refused(token);
       await refused(token, { confirmsName: randomUUID() });
+      // Theirs, even for the very same bank.
+      await handle.db.update(schema.withdrawals).set({ payoutAddress: (await row(mine)).payoutAddress }).where(eq(schema.withdrawals.id, theirs));
       await refused(token, { confirmsName: theirs });
       await refused(token, { confirmsName: mine, amountCents: '1001' });
       // One that was paid was never asked about.

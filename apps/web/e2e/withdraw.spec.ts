@@ -103,7 +103,7 @@ test('one speed: the fee and 1 to 5 days before the tap, and the withdrawal asks
   await sheet.screenshot({ path: test.info().outputPath('withdraw-sheet.png') });
   await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
   await expect(sheet.getByRole('status')).toHaveText('On its way. Expected in 3–7 days.');
-  expect(asked).toEqual({ amountCents: '2000', userId: user.id });
+  expect(asked).toEqual({ amountCents: '2000', userId: user.id, asksName: true });
   expect(quoted.every((u) => !new URL(u).searchParams.has('speed'))).toBe(true);
 });
 

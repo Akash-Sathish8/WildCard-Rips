@@ -21,7 +21,7 @@ below are proposed targets for us, not promises. Don't quote them to players.
 today is answered first. **Every Monday:** count last week's cases, and how many first replies took
 longer than two business days. Write both numbers in the thread the team uses.
 
-**Never ask for, by email:** a full card or bank number, a photo of an ID, a Social Security number, a password or a
+**Never ask for, by email:** card details (not even the last digits), a bank account number, a photo of an ID, a Social Security number, a password or a
 sign-in code. If a player sends one, don't forward or quote it: delete the message and ask again without it.
 ID checks happen only on Whop's page, opened from Withdraw in the app.
 
@@ -51,7 +51,7 @@ Who holds each role is in `docs/gaps.md`. One person can hold several.
 ## What to do
 
 ### Paid, not in the balance
-1. Ask for the amount, the day and the last four digits of the card at most.
+1. Ask for what Help asks for: the amount, the date and the payment reference. Tell them not to pay again.
 2. `ops deposit:check --dry-run`, then runbook 4.1. Crediting can't happen twice.
 3. Close when the deposit shows in their balance.
 
@@ -59,7 +59,7 @@ Who holds each role is in `docs/gaps.md`. One person can hold several.
 1. Find both payments in Whop. One of them may be a bank's pending line that drops off by itself: Whop shows one payment.
 2. Two payments, one credited: read the alert (`DEPOSIT_PAID_TWICE`, runbook 4.4). "Refunded" means it's done; tell them.
 3. Both credited: both are in the balance. If they want one back and haven't used it, Money decides and refunds it in Whop.
-   The refund comes off the balance and holds the account by itself: check, then `ops user:release <email>`.
+   The refund comes off the balance and puts the account on hold by itself. Lift that with "Lifting a hold" below.
 
 ### Refund asked for
 1. Opened packs are final (Terms; Help). Point to the sell-back offer on the item in Collection.
@@ -68,8 +68,8 @@ Who holds each role is in `docs/gaps.md`. One person can hold several.
 4. If they say they'll dispute it with the bank, tell Money the same day (runbook 4.4).
 
 ### Withdrawal late or missing
-1. `ops wd:list all`: requested, paid, arrived or returned. Bank transfers take 1 to 5 business days.
-2. Requested: runbook 4.5. Paid and past its date: `ops wd:check --dry-run`, 4.6, and give them the bank's trace number.
+1. `ops wd:list all`: requested, paid, arrived or returned. Bank transfers usually take 1 to 5 business days once sent.
+2. Requested: runbook 4.5. Paid and past its date: `ops wd:check --dry-run`, 4.6. If it shows a bank trace, give it to them; not every payout has one.
 3. Never pay by hand while Whop has a payout for it.
 
 ### ID check
@@ -78,9 +78,19 @@ Who holds each role is in `docs/gaps.md`. One person can hold several.
 3. Their balance stays theirs, and they can still play and ship.
 
 ### Account on hold or blocked
-1. Read the reason in the alert that placed it (`DEPOSIT_REVERSED`, or whoever ran `user:hold` or `user:block`).
-2. Say a payment is under review and when they'll hear next. Don't say how it was noticed.
-3. A mistake: `ops user:release <email>` or `ops user:unblock <email>`, then say sorry and that it's open again.
+These are two restrictions, and an account can have both. *On hold*: no withdrawals, payouts, shipments or card charges;
+they can sign in and play. *Blocked*: no sign-in at all, and blocking adds a hold too.
+
+1. `ops user:identity <email>` says whether it's blocked, and lists every reason it's on hold.
+2. Tell them the account is under review and when they'll hear next. Don't say how it was noticed.
+3. Blocked by mistake: `ops user:unblock <email>`. **The hold stays.** Lift it separately, below.
+4. Check with `ops user:identity <email>`: "Not blocked" and "No payments hold". Only then say it's open again.
+
+**Lifting a hold.** `ops user:release <email>` lifts the whole hold, whatever it was placed for.
+1. Read every reason in `ops user:identity <email>`, and settle each one: a refund or dispute (runbook 4.4), a suspicion
+   (whoever ran `user:hold`), a block. One still open: leave the hold on and tell the player it's still under review.
+2. A hold placed before the API with `--reasons` was deployed lists only its first reason: look through the player's payments in Whop for refunds and disputes too.
+3. All settled: `ops user:release <email>`. With more than one reason it refuses and lists them; run it again with `--reasons=<how many>`.
 
 ### Parcel late
 1. `ops ship:list`: not sent yet. Say so, with the day it goes (runbook 5.2).
@@ -102,9 +112,16 @@ Who holds each role is in `docs/gaps.md`. One person can hold several.
 4. Lost the email address itself: pass to Tech. Support never moves an account to another address.
 
 ### Account taken over
-1. `ops user:hold <email> <reason>` first. It stops withdrawals, payouts and shipments. Then ask questions.
-2. `ops wd:list` and `ops ship:list`: anything the player didn't ask for goes to Money.
-3. Have them reset their password. Release the hold only once they're back in and the bank and address are theirs.
+1. **At once:** `ops user:block <email> <reason>`. It ends every session and holds payouts and shipments. `user:hold` is not
+   enough: whoever is in stays signed in and can open packs and sell items. Ask questions after.
+2. `ops wd:list` and `ops ship:list`: anything the player didn't ask for goes to Money (`wd:reject`, `ship:cancel`).
+3. Have the owner secure their email first (or their Apple or Google account, if they sign in with it): new password, other devices
+   signed out. Until they say that's done, or if they've lost that email, keep the block and pass to Tech.
+4. While blocked they can't reset their password: no code is sent. So agree a time, run `ops user:unblock <email>`, and have them
+   use "Forgot password" right then. That ends every session again. Old sessions don't come back, and the hold stays.
+   With Apple or Google they just sign in.
+5. Something moves on the account that isn't them: block again and pass to Tech.
+6. They're in, and the bank, the address and what's waiting are theirs: lift the hold, above.
 
 ### Accessibility
 Ask what they were doing, on what device and with what assistive tool. Do the task for them if ops can, and pass the problem to Tech.

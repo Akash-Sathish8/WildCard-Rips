@@ -92,7 +92,7 @@ import {
   updateProfile,
 } from './profile';
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable } from './providers';
-import { rateLimitIp } from './network';
+import { rateLimitIp } from '../deploy/src/network';
 import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_PER_NETWORK, QUARTER_HOUR_MS, RollingLimit, SIGNINS_PER_NETWORK, STARTS_PER_EMAIL, longestWait, refusedCrowdAlert, signInRefused, type OtherWay } from './signin-limits';
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';

@@ -1,4 +1,5 @@
-// Used by the API and by the Worker in front of it (deploy/src/index.ts): nothing from Node here.
+// Used by the Worker and by the API behind it (src/): nothing from Node or Workers here. It lives in this
+// folder because the preview publishes the Worker from this folder alone.
 
 /**
  * The address a rate limit counts against. IPv4 as is; IPv6 cut to its /64, since one

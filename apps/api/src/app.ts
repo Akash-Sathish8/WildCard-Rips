@@ -10,7 +10,7 @@ import { SigninUnavailable, type AppleTokenClient, type IdentityVerifier } from 
 import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
-import { rateLimitIp } from './network';
+import { rateLimitIp } from '../deploy/src/network';
 import { LIMIT_KEYS } from './signin-limits';
 import { recordLaneCompletion } from './jobs';
 import { registerRoutes, type RouteHooks } from './routes';

@@ -1,4 +1,4 @@
-import { rateLimitIp } from '../../src/network';
+import { rateLimitIp } from './network';
 
 /**
  * Which per-IP limit a request counts against (pure, so it is tested without the Workers runtime).

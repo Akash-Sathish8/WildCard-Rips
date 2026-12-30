@@ -5,8 +5,8 @@ wallet product from the store that sells it, and the site follows:
 
 - **Sold out** at the store: the item stays in its packs at its last good price and can still be
   won (decided 2026-12-27). A win of it, or of an item whose stock reading is stale or unverified,
-  triggers a `SOLD_OUT_WIN` alert so ops can buy it from another site and ship it (no wallet credit
-  or substitute). An item an earlier run took out as sold out comes back on the next reprice if it
+  triggers a `SOLD_OUT_WIN` alert so ops can buy that exact item from another site and ship it (last
+  resort: [runbook 5.2](runbook.md)). An item an earlier run took out as sold out comes back on the next reprice if it
   still has a price.
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
   Golf and LEGO follow what the store sells it for today, sale included (decided 2026-12-30). A sale

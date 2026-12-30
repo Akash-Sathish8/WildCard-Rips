@@ -968,6 +968,10 @@
   will-change: transform;
 }
 
+.pk-ships {
+  text-align: center;
+}
+
 .pk-detail-head {
   display: flex;
   flex-direction: column;

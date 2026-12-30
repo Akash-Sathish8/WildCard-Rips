@@ -191,7 +191,7 @@ interface PackSummary {
     evRatioBps: number; chanceAtLeastPricePpm: number;
     oddsVersion: string | null;  // sha256 hex of the level's `itemId:weight\n` lines in ascending itemId order; null when not offered
     offerVersion: string | null; // sha256 hex of `offer-v1\nprice:<priceCents>\n` then the level's `itemId:weight:fmvCents\n` lines in the same order (empty value when unpriced): everything shown, not only the odds; null when not offered
-    chaseOneIn: number | null;   // fixed published chance of any chase item at this level ("1 in N"), split equally between the chase items; null: no fixed chase
+    chaseGroups: Array<{ group: 'new' | 'retro'; oneIn: number; items: number }>;  // fixed published chance of any item of each chase group at this level ("1 in N"), split equally between its `items`; shown one line per group, never added up; empty: no fixed chase
   }[];
 }
 
@@ -201,7 +201,7 @@ interface OddsRow {
   weight: number;
   probabilityPpm: number;        // Classic
   probabilityPpmBy: Record<Volatility, number | null>;  // null where the level isn't offered
-  chase: boolean;               // shares the level's chaseOneIn equally with the other chase items
+  chaseGroup: 'new' | 'retro' | null;  // shares that group's chaseGroups odds equally with its other items; null: everyday
 }
 
 interface PackDetail extends PackSummary {

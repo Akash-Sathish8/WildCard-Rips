@@ -56,11 +56,13 @@ purchases) until a `category:<id>` flag row turns it on; admins, per-user flag r
 accounts still see it. Without it a new category is on as soon as it is deployed. A category
 that must not open yet sets both.
 
-Fixed chase odds: a catalog pack may set `chaseOneIn: { steady, classic, wild }` (a published
-"1 in N" for any of its chase products) and mark products `chase: true`. The chase products share
-that chance equally; the rest of the pool is solved to the pack's payout target as usual
-(`packages/core/src/packs/chase.ts`). If a chase product is repriced or removed the chance stays
-the same; with none left the price job pauses the pack (`rebalance:chase_unavailable`).
+Fixed chase odds: a catalog pack may set `chaseOneIn: { new: { steady, classic, wild }, retro: { … } }`
+(a published "1 in N" for any product of each group, one group or both) and mark products
+`chase: 'new'` or `chase: 'retro'`. Each group's products share its chance equally; the rest of the
+pool is solved to the pack's payout target as usual (`packages/core/src/packs/chase.ts`). If a chase
+product is repriced or removed its group's chance stays the same; with a published group empty the
+price job pauses the pack (`rebalance:chase_unavailable`). `offerWild: false` leaves a pack without
+Wild (its Wild weights stay null).
 Switch it off per region without a deploy with the `category:<id>` feature flag. In production,
 stock its packs with `ops catalog:stock --images https://img.ripwildcard.com/bottles` (it runs in
 the API, through OPS_URL).

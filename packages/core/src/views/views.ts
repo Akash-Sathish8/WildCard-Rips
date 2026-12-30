@@ -16,7 +16,8 @@ import { getActiveSeed, type PublicSeedState } from '../fairness/seeds';
 import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
 import type { Cents } from '../money';
 import { chanceAtLeastPpm, expectedValue, oddsFor, type EvEntry } from '../packs/ev';
-import { packChaseOdds, type PoolRow } from '../packs/pool';
+import { CHASE_GROUPS, levelChaseOdds, type ChaseGroup } from '../packs/chase';
+import { packChaseGroups, type PoolRow } from '../packs/pool';
 import { poolAt, VOLATILITIES, VOLATILITY_LABEL, type Volatility } from '../packs/volatility';
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
@@ -154,8 +155,16 @@ export interface VolatilityDto {
   oddsVersion: string | null;
   /** sha256 of the price and this level's `itemId:weight:value` lines (offerVersionOf): what the player is shown; null when not offered. Send it back with a purchase. */
   offerVersion: string | null;
-  /** The pack's fixed published chance of any chase item at this level ("1 in N"); null when it has none. */
-  chaseOneIn: number | null;
+  /** The pack's fixed published chances at this level, one per chase group ("Any new console: 1 in 500"), each split equally between its items; empty when it has none. */
+  chaseGroups: ChaseGroupDto[];
+}
+
+export interface ChaseGroupDto {
+  group: ChaseGroup;
+  /** "1 in N" for any item of the group. */
+  oneIn: number;
+  /** Items sharing it equally (each: 1 in oneIn * items). */
+  items: number;
 }
 
 export interface OddsRowDto {
@@ -165,8 +174,8 @@ export interface OddsRowDto {
   probabilityPpm: number;
   /** This item's chance at each level (null where the level isn't offered). */
   probabilityPpmBy: Record<Volatility, number | null>;
-  /** Shares the pack's fixed chase odds (VolatilityDto.chaseOneIn), split equally between chase items. */
-  chase: boolean;
+  /** The chase group whose fixed odds (VolatilityDto.chaseGroups) it shares equally; null: an everyday item. */
+  chaseGroup: ChaseGroup | null;
 }
 
 export interface RarityOddsDto {
@@ -257,6 +266,15 @@ function shelfOf(ctx: CoreContext, pack: Pick<PackRow, 'categoryId' | 'shelf'>):
   return { shelf: pack.shelf, shelfLabel: shelf?.label ?? manifest?.displayName ?? '', palette: shelf?.palette ?? 'standard' };
 }
 
+function chaseGroupsAt(pack: PackRow, pool: readonly PoolRow[], level: Volatility): ChaseGroupDto[] {
+  const odds = levelChaseOdds(packChaseGroups(pack), level);
+  return CHASE_GROUPS.flatMap((group) => {
+    const oneIn = odds?.[group];
+    const items = pool.filter((p) => p.chaseGroup === group).length;
+    return oneIn && items > 0 ? [{ group, oneIn, items }] : [];
+  });
+}
+
 function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatility): VolatilityDto {
   const odds = poolAt(pool, level);
   const entries: EvEntry[] = (odds ?? []).map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
@@ -269,7 +287,7 @@ function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatilit
     chanceAtLeastPricePpm: ev ? chanceAtLeastPpm(entries, pack.priceCents) : 0,
     oddsVersion: ev ? oddsVersionOf(entries) : null,
     offerVersion: ev ? offerVersionOf(pack.priceCents, entries) : null,
-    chaseOneIn: ev ? packChaseOdds(pack)?.[level] ?? null : null,
+    chaseGroups: ev ? chaseGroupsAt(pack, pool, level) : [],
   };
 }
 
@@ -336,7 +354,7 @@ function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[], elsewhere?:
   const ev = expectedValue(entries);
   const evRatioBps = ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0;
   // Fixed-odds chase items (consoles) stay off the pack card, which has no room for their odds.
-  const top = showcase(pool.filter((p) => !p.chase), elsewhere, 3, (row) => productName(ctx, row));
+  const top = showcase(pool.filter((p) => !p.chaseGroup), elsewhere, 3, (row) => productName(ctx, row));
   return {
     id: pack.id,
     slug: pack.slug,
@@ -371,7 +389,7 @@ async function loadPools(db: DbOrTx, packIds: string[]): Promise<Map<string, Poo
       weight: pe.weight,
       weightSteady: pe.weightSteady,
       weightWild: pe.weightWild,
-      chase: pe.chase,
+      chaseGroup: pe.chaseGroup,
       title: i.title,
       categoryId: i.categoryId,
       itemStatus: i.status,
@@ -511,7 +529,7 @@ async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<
       weight: p.weight,
       probabilityPpm: rows[idx]!.probabilityPpm,
       probabilityPpmBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelRows[level]?.[idx]?.probabilityPpm ?? null])) as Record<Volatility, number | null>,
-      chase: p.chase,
+      chaseGroup: p.chaseGroup,
       fmv: p.fmvCents ?? 0n,
     }))
     .sort((a, b) => (b.fmv > a.fmv ? 1 : b.fmv < a.fmv ? -1 : 0))

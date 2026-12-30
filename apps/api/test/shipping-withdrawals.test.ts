@@ -196,7 +196,7 @@ const ship = (app: FastifyInstance, token: string, pullId: string, idem = key(),
 
 it.each([
   ['tech', 'mac-studio', '36 GB memory · 512 GB storage'],
-  ['makeup', '2637215', 'Denim Dimension · Palette · 9 shades'],
+  ['makeup', '2637215', 'Denim Dimension · 9 shades'],
 ] as const)('adds missing %s facts once to stock and old wins, including the buying email', async (categoryId, sku, detail) => {
   const catalog = (await lookupCatalogs(ctx.registry)).find((c) => c.categoryId === categoryId)!;
   const product = Object.values(catalog.pools).flat().find((p) => (p.unitAttributes(0) as Record<string, unknown>).retailerSku === sku)!;

@@ -1005,7 +1005,9 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       await refused(token);
       // Support corrects the verified name; the player saves the bank again.
       const out: string[] = [];
-      const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} });
+      const operator = `${randomUUID()}@rip.local`;
+      await handle.db.insert(schema.users).values({ email: operator, role: 'admin' });
+      const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, operator);
       const { email } = await userRow(token);
       await ops['user:legal-name']!([email, 'Tess', 'User', '--dry-run']);
       await ops['user:legal-name']!([email, 'Tess', 'User', / ([0-9a-f]{8}) --checked/.exec(out.at(-1)!)![1]!, '--checked', 'same as the ID']);
@@ -1019,6 +1021,10 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
 
     it('confirmed by the player it goes once, however often they tap, and the next one asks again', async () => {
       const { token } = await verifiedWithBank();
+      // Another win: a pull can sell for as little as $13.50, and this withdraws $10 twice.
+      await deposit(app, token, 2500);
+      const pullId = await buy(app, token, cheapPack);
+      expect((await app.inject({ method: 'POST', url: `/pulls/${pullId}/sell`, headers: auth(token, { 'idempotency-key': key() }), payload: {} })).statusCode).toBe(200);
       await refused(token);
       const before = BigInt(await balance(token));
       const k = key();
@@ -1036,7 +1042,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       const old = key();
       expect((await withdraw(token, {}, old)).json().withdrawal.status).toBe('rejected');
       expect((await withdraw(token, { nameConfirmed: true }, old)).json().withdrawal.status).toBe('rejected');
-      if (before >= 2000n) await refused(token);
+      await refused(token);
       expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
     });
 

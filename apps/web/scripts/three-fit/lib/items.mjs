@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 export const HERE = new URL('..', import.meta.url).pathname;
 export const OUT = new URL('../../../three-items/', import.meta.url).pathname;
-export const PHOTOS = process.env.THREE_PHOTOS ?? '/Users/akashsathish/Code/wildcard/rip-platform-fixes/apps/ios/Rip/Resources/BottlesDev/';
+export const PHOTOS = process.env.THREE_PHOTOS ?? new URL('../../../../ios/Rip/Resources/BottlesDev/', import.meta.url).pathname;
 const CACHE = process.env.THREE_CATALOG ?? join(tmpdir(), 'wildcard-three-catalog.json');
 const API = 'https://api.ripwildcard.com';
 

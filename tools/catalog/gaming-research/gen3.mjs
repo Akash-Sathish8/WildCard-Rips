@@ -46,7 +46,7 @@ for (const url of urls) {
           prices: [...main.matchAll(/\$\s?([\d,]+\.\d{2})/g)].map(m => m[1]).slice(0, 6),
           offText: (main.slice(0, 700).match(/\d+% off|save \$[\d.]+|was \$[\d.,]+|\bsale\b|msrp|regular price/gi) || []).slice(0, 4),
           stockText: (main.match(/(sold out|out of stock|currently unavailable|notify me|coming soon|pre-?order|back-?order|add to cart|in stock|buy now|usually ships[^.]{0,30})/gi) || []).slice(0, 6),
-          skuText: (t.match(/\b(SKU|UPC|Model|Part)(?: Number| #|#)?:\s*[\w\-\[\]./]{3,40}/gi) || []).slice(0, 4),
+          skuText: (t.match(/\b(SKU|UPC|Model|Part)(?: Number| #|#)?:\s*[\w\-[\]./]{3,40}/gi) || []).slice(0, 4),
           condText: (t.match(/condition:?\s*(brand )?(new|used|pre-?owned|refurbished|open box)[^ ]*/gi) || []).slice(0, 2),
           brandText: (t.match(/\b(brand|manufacturer|publisher|developer|made by):?\s+[A-Z][\w&.' -]{1,30}/g) || []).slice(0, 3),
           ogImage: document.querySelector('meta[property="og:image"]')?.content || null,

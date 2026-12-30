@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { schema, type Tx } from '@rip/db';
+import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { DomainError } from './errors';
 import { stableStringify } from './json';
 
@@ -22,6 +22,20 @@ export function assertIdempotencyKey(key: string): void {
   }
 }
 
+const hashOf = (request: unknown) => createHash('sha256').update(stableStringify(request)).digest('hex');
+
+/** What a committed request with this key was answered, or null: never made, or still being made. */
+export async function idempotentResult<T>(db: DbOrTx, scope: IdempotencyScope): Promise<{ result: T } | null> {
+  assertIdempotencyKey(scope.key);
+  const k = schema.idempotencyKeys;
+  const [existing] = await db.select().from(k).where(and(eq(k.principal, scope.principal), eq(k.scope, scope.scope), eq(k.key, scope.key)));
+  if (!existing) return null;
+  if (existing.requestHash !== hashOf(scope.request)) {
+    throw new DomainError('IDEMPOTENCY_CONFLICT', 'This idempotency key was already used for a different request');
+  }
+  return { result: existing.responseBody as T };
+}
+
 /**
  * Claim an idempotency key inside `tx`, run `fn`, and store its JSON result.
  *
@@ -36,7 +50,6 @@ export async function withIdempotency<T>(
   fn: () => Promise<T>,
 ): Promise<{ result: T; replayed: boolean }> {
   assertIdempotencyKey(scope.key);
-  const requestHash = createHash('sha256').update(stableStringify(scope.request)).digest('hex');
 
   const claimed = await tx
     .insert(schema.idempotencyKeys)
@@ -44,7 +57,7 @@ export async function withIdempotency<T>(
       principal: scope.principal,
       scope: scope.scope,
       key: scope.key,
-      requestHash,
+      requestHash: hashOf(scope.request),
       responseStatus: 0,
       responseBody: {},
     })
@@ -52,21 +65,9 @@ export async function withIdempotency<T>(
     .returning({ id: schema.idempotencyKeys.id });
 
   if (claimed.length === 0) {
-    const [existing] = await tx
-      .select()
-      .from(schema.idempotencyKeys)
-      .where(
-        and(
-          eq(schema.idempotencyKeys.principal, scope.principal),
-          eq(schema.idempotencyKeys.scope, scope.scope),
-          eq(schema.idempotencyKeys.key, scope.key),
-        ),
-      );
+    const existing = await idempotentResult<T>(tx, scope);
     if (!existing) throw new Error('idempotency row vanished after conflict');
-    if (existing.requestHash !== requestHash) {
-      throw new DomainError('IDEMPOTENCY_CONFLICT', 'This idempotency key was already used for a different request');
-    }
-    return { result: existing.responseBody as T, replayed: true };
+    return { result: existing.result, replayed: true };
   }
 
   const result = await fn();

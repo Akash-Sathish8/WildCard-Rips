@@ -26,6 +26,8 @@ import { decodeAppleRefreshToken, deleteAccount, normalizeEmail, removeSignIns, 
 import { DEMO_EMAIL_DOMAIN } from './demo';
 import { closeOpenDeposits } from './deposit-credit';
 import type { AppleTokenClient } from './identity';
+import { NamePart } from './profile';
+import { RENAMED_BANK } from './whop';
 
 interface AppleDeps {
   appleTokens?: AppleTokenClient | null;
@@ -178,4 +180,62 @@ export async function moveAccountEmail(
     data: { userId: input.userId },
   });
   return moved;
+}
+
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/['’]/g, '').toLowerCase();
+const wordsOf = (text: string) => plain(text).split(/[^\p{L}]+/u).filter(Boolean);
+/** Whether `text` has any part of these names in it as a word (not a lone initial), or a whole name run together. */
+export function mentionsName(text: string, names: string[]): boolean {
+  const said = new Set([...wordsOf(text), ...wordsOf(text.replace(/['’]/g, ' '))]);
+  const parts = names.flatMap((n) => [...wordsOf(n), ...wordsOf(n.replace(/['’]/g, ' '))]).filter((w) => !/^[a-z]$/.test(w));
+  return parts.some((w) => said.has(w)) || names.some((n) => wordsOf(n).length > 1 && wordsOf(text).join('').includes(wordsOf(n).join('')));
+}
+
+/**
+ * Ops (user:legal-name): a verified name is wrong, and a person compared it with the name on the ID
+ * Whop checked (`checked` says how). Players can't change a verified name themselves: banks are saved
+ * under it. A typed-in bank saved before was given to Whop under the old name, so it stops being where
+ * withdrawals go: the player saves it again, and waits 48 hours. (One linked with Plaid has no name of ours.)
+ * Not for an account blocked or on hold: that is settled first. The names stay out of the audit log and the alert.
+ */
+export async function correctLegalName(
+  ctx: CoreContext,
+  actor: Actor,
+  input: { userId: string; first: string; last: string; checked: string; reserved: string[] },
+  deps: { dryRun?: boolean; /** From the dry run. */ code?: string },
+): Promise<{ email: string; from: string; to: string; first: string; last: string; /** The typed-in bank they have to save again. */ bank: string | null; code: string }> {
+  const [first, last] = [NamePart.safeParse(input.first), NamePart.safeParse(input.last)];
+  if (!first.success || !last.success) throw new DomainError('VALIDATION', 'Give the first and the last name as on the ID: letters only, 60 at most each.');
+  const corrected = await inTransactionOrDryRun(ctx.db, deps.dryRun === true, async (tx) => {
+    const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, input.userId)).for('update');
+    if (!user || user.deletedAt) throw new DomainError('NOT_FOUND', 'No such account.');
+    assertPlayersAccount(user, input.reserved);
+    await assertNotDemoAccount(tx, user.id);
+    if (user.kycStatus !== 'verified') throw new DomainError('INVALID_STATE', "Their ID isn't verified, so the name isn't locked. Nothing was done.");
+    if (user.blockedAt || user.paymentsHoldAt) throw new DomainError('INVALID_STATE', 'The account is blocked or on hold: settle that first. Nothing was done.');
+    const w = schema.withdrawals;
+    const [waiting] = await tx.select({ id: w.id }).from(w).where(and(eq(w.userId, user.id), eq(w.status, 'requested'), eq(w.payoutMethod, 'whop_bank'))).limit(1);
+    if (waiting) throw new DomainError('INVALID_STATE', `Withdrawal ${waiting.id} is waiting to go to the bank saved under the old name: let it go out, or wd:reject it, first. Nothing was done.`);
+    const [from, to] = [`${user.legalFirstName ?? ''} ${user.legalLastName ?? ''}`.trim(), `${first.data} ${last.data}`];
+    if (user.legalFirstName === first.data && user.legalLastName === last.data) throw new DomainError('VALIDATION', `The name is already ${to}`);
+    const code = confirmationCode('legal-name', user.id, user.legalFirstName, user.legalLastName, first.data, last.data, user.kycReference);
+    if (!deps.dryRun) assertConfirmed(deps.code, code, 'account');
+    if (mentionsName(input.checked, [from, to])) throw new DomainError('VALIDATION', 'Leave names out of how you checked: it is kept, and emailed to the team. Nothing was done.');
+    const saved = user.payoutProviderAccountId?.startsWith('potk_') ? user.payoutProviderAccountId : null;
+    await tx
+      .update(schema.users)
+      .set({ legalFirstName: first.data, legalLastName: last.data, ...(saved ? { payoutProviderAccountId: `${RENAMED_BANK}${saved}` } : {}) })
+      .where(eq(schema.users.id, user.id));
+    await writeAudit(tx, { actor, action: 'ops.legal_name_corrected', entityType: 'user', entityId: user.id, reason: input.checked });
+    return { email: user.email, from, to, first: first.data, last: last.data, bank: saved ? saved.split('|').slice(1).join('|') || 'Bank' : null, code };
+  });
+  if (!deps.dryRun) {
+    await ctx.alerts.send({
+      severity: 'warning',
+      code: 'ACCOUNT_NAME_CORRECTED',
+      message: `The verified name on account ${input.userId} was corrected. Identity check: ${input.checked}. If this wasn't expected, hold the account (user:hold) and look.`,
+      data: { userId: input.userId },
+    });
+  }
+  return corrected;
 }

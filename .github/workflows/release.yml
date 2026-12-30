@@ -7,6 +7,10 @@ on:
         description: Publish after the checks pass (leave off for rehearsal)
         type: boolean
         default: false
+      skip_keep_previous:
+        description: Skip keeping previous assets (emergency repair only, open tabs may break)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -101,11 +105,13 @@ jobs:
       - run: pnpm --filter @rip/web early-boxes
       - name: Build the site
         env:
+          SKIP_KEEP_PREVIOUS: ${{ inputs.skip_keep_previous && '1' || '0' }}
           VITE_MAPKIT_TOKEN: ${{ secrets.VITE_MAPKIT_TOKEN }}
         run: |
           unset VITE_API_BASE_URL
           pnpm --filter @rip/web three:assets check
           pnpm --filter @rip/web build
+          node apps/web/scripts/deploy-assets.mjs
       - name: Sign in through this build
         env: &signin
           SIGNIN_LOGINS: ${{ secrets.SIGNIN_LOGINS }}

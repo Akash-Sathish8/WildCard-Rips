@@ -25,6 +25,10 @@
  *   user:move-email <username|email> <new email> <code> --checked <how identity was checked...>
  *                                             the player lost the old address: ends every session, code, password and
  *                                             Apple or Google link, blocks and holds the account, emails both addresses
+ *   user:legal-name <username|email> <first> <last> --dry-run, then
+ *   user:legal-name <username|email> <first> <last> <code> --checked <how the ID was checked, no names...>
+ *                                             correct a verified name that isn't the one on their ID (they can't themselves);
+ *                                             they save their bank again after
  *   user:identity <username|email>           legal name, birthday, address, ID-check status, and whether blocked or on hold (every reason)
  *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (KYC_PROVIDER=manual); also revokes one; errors if nothing changed
  *   user:kyc-sync <username|email>            read the ID check's result back from the provider (KYC_PROVIDER=whop) and record it
@@ -174,7 +178,7 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
+import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
@@ -187,7 +191,7 @@ import { lockUser, setUsername } from '../community';
 import type { Env } from '../env';
 import { shellWord } from '../shell';
 import type { AccountNotice, EmailSender } from '../providers';
-import { closeAccount, moveAccountEmail, waitingToLeave, type WaitingToLeave } from '../accounts';
+import { closeAccount, correctLegalName, moveAccountEmail, waitingToLeave, type WaitingToLeave } from '../accounts';
 import { deleteAccount } from '../auth';
 import { appleTokensFromEnv, type AppleTokenClient } from '../identity';
 import { verifyLedger } from '../database';
@@ -746,6 +750,24 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       }
       await tellPlayer(m.from, { kind: 'email_moved_from' });
       await tellPlayer(m.to, { kind: 'email_moved_to' });
+    },
+
+    async 'user:legal-name'(args) {
+      const usage = 'user:legal-name <username|email> <first> <last> --dry-run, then user:legal-name <username|email> <first> <last> <code> --checked <how the ID was checked, no names...>';
+      const at = args.indexOf('--checked');
+      const { rest, dryRun } = dryRunOf(at < 0 ? args : args.slice(0, at), usage);
+      const checked = at < 0 ? '' : wordsArg(args.slice(at + 1).join(' ').trim(), usage);
+      if (rest.length !== (dryRun ? 3 : 4)) throw new Error(`usage: ${usage}`);
+      const code = dryRun ? undefined : codeArg(rest[3], usage);
+      if (/(^|\s)--/.test(checked)) throw new Error(`Put --checked last. usage: ${usage}`);
+      if (!dryRun && checked.split(/\s+/).length < 3) throw new Error(`Say how you checked the name, in a few words. usage: ${usage}`);
+      const u = await findUser(rest[0]!);
+      const n = await correctLegalName(ctx, await adminActor(), { userId: u.id, first: rest[1]!, last: rest[2]!, checked, reserved: reservedEmails }, { dryRun, code });
+      io.out(`${dryRun ? 'Would change' : 'Changed'} the verified name on ${n.email} from ${n.from} to ${n.to}.`);
+      if (n.bank) io.out(`  ${n.bank} was saved under the old name, so it is removed: they enter it again in Withdraw, and it can be used 48 hours after.`);
+      if (!dryRun) return io.out('Now tell the player.');
+      io.out("Nothing was done. Compare it letter by letter with the name on the ID in Whop's dashboard, then:");
+      io.out(`  ops user:legal-name ${shellWord(n.email)} ${shellWord(n.first)} ${shellWord(n.last)} ${n.code} --checked "HOW YOU CHECKED THE ID, NO NAMES"`);
     },
 
     async 'user:identity'(args) {
@@ -1332,8 +1354,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (region !== '*' && !REGION_RE.test(region)) throw new Error(`Bad region "${args[1]}": use "*", a country (US) or a state (US-WA)`);
       if (!['on', 'off', 'clear'].includes(value)) throw new Error('Value must be on, off or clear');
       if (flag.startsWith('category:') && !ctx.registry.has(flag.slice('category:'.length))) throw new Error(`No installed category "${flag.slice(9)}"`);
-      // Payouts aren't per region: only the "*" row is read (payouts.ts payoutsStopped).
-      if (flag === PAYOUTS_FLAG && region !== '*') throw new Error(`${PAYOUTS_FLAG} is for every payout at once: flag:set ${PAYOUTS_FLAG} '*' off`);
+      // Payouts aren't per region: only the "*" row is read (payouts.ts).
+      if (PAYOUT_FLAGS.includes(flag) && region !== '*') throw new Error(`${flag} is for every payout at once: flag:set ${flag} '*' ${value}`);
       const actor = await adminActor();
       await inTransaction(db, async (tx) => {
         const where = and(eq(schema.featureFlags.flag, flag), eq(schema.featureFlags.region, region));
@@ -1348,6 +1370,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       });
       io.out(`${flag} for ${region}: ${value}.`);
       if (flag === PAYOUTS_FLAG) io.out((await payoutsStopped(ctx)) ? 'Every payout is stopped: withdrawals wait, nothing leaves Whop.' : 'Payouts go out again (queued ones at the next 5-minute tick).');
+      if (flag === BANK_NAME_CHECK_FLAG) io.out((await bankNameCheckOn(ctx)) ? 'Typed-in banks are asked to confirm the name. Watch the first withdrawal: runbook 4.5.' : 'Typed-in banks are paid without the name check.');
     },
 
     async 'flag:user'(args) {
@@ -1355,6 +1378,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const u = await findUser(args[0]!);
       const [flag, value] = [args[1]!, args[2]!];
       if (!['on', 'off', 'clear'].includes(value)) throw new Error('Value must be on, off or clear');
+      if (PAYOUT_FLAGS.includes(flag)) throw new Error(`${flag} is for every payout at once: flag:set ${flag} '*' ${value}`);
       const actor = await adminActor();
       await inTransaction(db, async (tx) => {
         const where = and(eq(schema.featureFlagUsers.flag, flag), eq(schema.featureFlagUsers.userId, u.id));

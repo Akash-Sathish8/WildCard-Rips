@@ -48,24 +48,45 @@ const THIN_MIN = 0.25;
  * few hundred items (a pack's "Show all") draws only the photos it gets near, not all of them in
  * the frame the list opens; two screens ahead, a photo is usually in before its row scrolls in.
  */
+type NearObserver = { io: IntersectionObserver; callbacks: WeakMap<Element, () => void> };
+const nearObservers = new Map<string, NearObserver>();
+function getNearObserver(rootMargin: string): NearObserver {
+  let entry = nearObservers.get(rootMargin);
+  if (entry) return entry;
+  const callbacks = new WeakMap<Element, () => void>();
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const cb = callbacks.get(e.target);
+        if (cb) {
+          callbacks.delete(e.target);
+          io.unobserve(e.target);
+          cb();
+        }
+      }
+    },
+    { rootMargin },
+  );
+  entry = { io, callbacks };
+  nearObservers.set(rootMargin, entry);
+  return entry;
+}
+
 function useNearScreen<T extends Element>(): [RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
   useEffect(() => {
     const el = ref.current;
     if (near || !el) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setNear(true);
-          io.disconnect();
-        }
-      },
-      // On Data Saver, only what is on screen (a row that runs off the side has the rest to come).
-      { rootMargin: holdBackPrefetch() ? '0px' : '200% 0px' },
-    );
+    // On Data Saver, only what is on screen (a row that runs off the side has the rest to come).
+    const { io, callbacks } = getNearObserver(holdBackPrefetch() ? '0px' : '200% 0px');
+    callbacks.set(el, () => setNear(true));
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      callbacks.delete(el);
+      io.unobserve(el);
+    };
   }, [near]);
   return [ref, near];
 }

@@ -36,6 +36,10 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [ ] A payout the bank sends back late, without a webhook
 - [ ] A replaced bank's wait
 - [ ] The state, fee and net amount shown in Activity, against Whop's record
+- [ ] A payout to a typed-in bank with `bank_name_check` on: `acknowledge_bank_warning` false, and one the player confirmed (true)
+- [ ] A payout Whop refuses with `bank_warning_not_acknowledged`: its docs give the code, not the HTTP status, and
+  don't say whether a payout record is left behind at Whop. Check that none is, or that it never pays
+- [ ] `user:legal-name` on a real account, then their bank saved again and paid
 
 ## Everything else
 

@@ -104,7 +104,8 @@ export const FRAGRANCE_SHIPPING = 'Fragrance ships by ground only within the con
 // Dates
 // ---------------------------------------------------------------------------
 
-const rtf = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' });
+let rtf: Intl.RelativeTimeFormat | null = null;
+const relativeFormatter = () => (rtf ??= new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' }));
 
 /**
  * SwiftUI `.relative(presentation: .named)`: "now", "3 minutes ago", "yesterday", "2 weeks ago".
@@ -116,11 +117,11 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
   const abs = Math.abs(seconds);
   // In `unit`, rounded half away from zero (Foundation's rounding), as a signed count.
   const inUnit = (size: number) => Math.sign(seconds) * Math.round(abs / size);
-  if (abs < 60) return seconds <= 0 && abs < 1 ? 'now' : rtf.format(seconds, 'second');
-  if (abs < 3600) return rtf.format(inUnit(60), 'minute');
-  if (abs < 86400) return rtf.format(inUnit(3600), 'hour');
-  if (abs < 7 * 86400) return rtf.format(inUnit(86400), 'day');
-  if (abs < 35 * 86400) return rtf.format(inUnit(7 * 86400), 'week');
-  if (abs < 365 * 86400) return rtf.format(inUnit(30 * 86400), 'month');
-  return rtf.format(inUnit(365 * 86400), 'year');
+  if (abs < 60) return seconds <= 0 && abs < 1 ? 'now' : relativeFormatter().format(seconds, 'second');
+  if (abs < 3600) return relativeFormatter().format(inUnit(60), 'minute');
+  if (abs < 86400) return relativeFormatter().format(inUnit(3600), 'hour');
+  if (abs < 7 * 86400) return relativeFormatter().format(inUnit(86400), 'day');
+  if (abs < 35 * 86400) return relativeFormatter().format(inUnit(7 * 86400), 'week');
+  if (abs < 365 * 86400) return relativeFormatter().format(inUnit(30 * 86400), 'month');
+  return relativeFormatter().format(inUnit(365 * 86400), 'year');
 }

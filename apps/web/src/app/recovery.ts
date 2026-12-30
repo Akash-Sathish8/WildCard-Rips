@@ -1,7 +1,6 @@
 /**
- * Recovering from a screen's code failing to load. Every screen is a lazy chunk with a hashed name;
- * after a deploy the old names are gone (the SPA fallback answers them with index.html), and on a
- * flaky network a chunk request can just drop. Without this the whole app would go blank.
+ * Recover from a missing lazy chunk. The last build's chunks stay available, but a tab can
+ * outlive several releases, or a new page can reach an edge before its scripts do.
  */
 import { createElement, lazy, useState, type ComponentProps, type ComponentType } from 'react';
 
@@ -22,11 +21,7 @@ function sessionStore(): SessionStore | null {
   }
 }
 
-/**
- * A reload this recent means the chunk is really missing (not a new build): don't reload again,
- * so it can't loop. Older, it was an earlier deploy: a tab left open across two deploys reloads
- * for the second too, instead of showing an error.
- */
+/** A tab left open across another deploy can recover again. */
 const RELOAD_AGAIN_AFTER_MS = 10 * 60_000;
 
 function reloadedRecently(store: SessionStore, now: number): boolean {

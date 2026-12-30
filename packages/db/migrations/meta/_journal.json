@@ -145,8 +145,15 @@
     {
       "idx": 20,
       "version": "7",
-      "when": 1798668871061,
-      "tag": "0020_fixed_chase",
+      "when": 1798665691707,
+      "tag": "0020_bank_name_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798671638119,
+      "tag": "0021_fixed_chase",
       "breakpoints": true
     }
   ]

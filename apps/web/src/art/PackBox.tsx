@@ -8,9 +8,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { stillOf } from './items3d';
 import type { ItemCard, PackSummary } from '../api/types';
 import { alpha, css, WHITE } from './color';
-import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, heroRim, PACK_ASPECT, packArtIsReady, packArtReady } from './drawPack';
+import { archPath, blitPackFace, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, heroRim, PACK_ASPECT, packArtIsReady, packArtReady, packFaceKey, renderCachedPackFace } from './drawPack';
 import { cachedImage, cx, loadImage, useImage, useReducedMotion, useSize } from './images';
-import { cachedFace, cachesFace, drawSoon, storeFace } from './faceCache';
+import { cachedFace, cachesFace, drawSoon } from './faceCache';
 import { EASE_OUT } from '../design/motion';
 import { prepare, SvgPath } from './paths';
 import { packTheme, type PackTheme } from './packTheme';
@@ -86,35 +86,6 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
   );
 }
 
-/** A theme's identity for the face cache (packTheme hands out one object per tier and palette). */
-const themeIds = new WeakMap<PackTheme, number>();
-let lastThemeId = 0;
-const themeId = (t: PackTheme) => {
-  let id = themeIds.get(t);
-  if (id === undefined) themeIds.set(t, (id = ++lastThemeId));
-  return id;
-};
-const dpr = () => Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
-
-/**
- * Everything a face is drawn from, as one string. The size to the whole point: the same box
- * measures 154.44 one time and 154 the next (the carousel's first layout), and a face a fraction
- * of a point off is shown scaled to fit.
- */
-function faceKey(theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): string {
-  return [themeId(theme), name, hero?.src ?? '', drawsHero ? 1 : 0, windowed ? 1 : 0, Math.round(w), Math.round(h), dpr()].join('|');
-}
-
-/** Draws a face offscreen and keeps it. */
-function renderFace(key: string, theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): HTMLCanvasElement | null {
-  const face = document.createElement('canvas');
-  const ctx = prepare(face, w, h);
-  if (!ctx) return null;
-  drawPackFace(ctx, w, h, { theme, name, hero, drawsHero, window: windowed });
-  storeFace(key, face);
-  return face;
-}
-
 /**
  * Draws a small box's face ahead of time, as a PackBox of width `w` would show it with its photo
  * in memory: a box mounted later shows it with one blit. Resolves when it is kept (or can't be).
@@ -128,8 +99,8 @@ export async function prewarmPackFace(pack: Pick<PackSummary, 'tier' | 'palette'
   const windowed = hero !== null;
   const theme = packTheme(pack.tier, pack.palette);
   const h = w / PACK_ASPECT;
-  const key = faceKey(theme, pack.name, hero, true, windowed, w, h);
-  if (!cachedFace(key)) renderFace(key, theme, pack.name, hero, true, windowed, w, h);
+  const key = packFaceKey(theme, pack.name, hero, true, windowed, w, h);
+  if (!cachedFace(key)) renderCachedPackFace(key, theme, pack.name, hero, true, windowed, w, h);
 }
 
 function PackFace({ theme, name, hero, drawsHero, windowed, w, h, defer }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; windowed: boolean; w: number; h: number; defer: boolean }) {
@@ -154,17 +125,14 @@ function PackFace({ theme, name, hero, drawsHero, windowed, w, h, defer }: { the
       el.dataset.drawn = '';
       return;
     }
-    const key = faceKey(theme, name, hero, drawsHero, windowed, w, h);
+    const key = packFaceKey(theme, name, hero, drawsHero, windowed, w, h);
     const show = (face: HTMLCanvasElement | null) => {
-      const ctx = face && prepare(el, w, h);
-      if (!ctx || !face) return;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(face, 0, 0, el.width, el.height);
+      if (!face || !blitPackFace(el, face, w, h)) return;
       el.dataset.drawn = '';
     };
     const kept = cachedFace<HTMLCanvasElement>(key);
     if (kept) return show(kept);
-    const draw = () => show(cachedFace<HTMLCanvasElement>(key) ?? renderFace(key, theme, name, hero, drawsHero, windowed, w, h));
+    const draw = () => show(renderCachedPackFace(key, theme, name, hero, drawsHero, windowed, w, h));
     if (defer) return drawSoon(draw);
     draw();
   }, [theme, name, hero, drawsHero, windowed, w, h, artReady, defer]);
@@ -173,10 +141,10 @@ function PackFace({ theme, name, hero, drawsHero, windowed, w, h, defer }: { the
   // coming back to this shelf (from the Vault) is a blit, not a draw.
   useEffect(() => {
     if (drawsHero || !hero || !artReady || !cachesFace(w)) return;
-    const key = faceKey(theme, name, hero, true, windowed, w, h);
+    const key = packFaceKey(theme, name, hero, true, windowed, w, h);
     if (cachedFace(key)) return;
     const run = () => {
-      if (!cachedFace(key)) renderFace(key, theme, name, hero, true, windowed, w, h);
+      if (!cachedFace(key)) renderCachedPackFace(key, theme, name, hero, true, windowed, w, h);
     };
     if (typeof requestIdleCallback !== 'function') {
       const t = window.setTimeout(run, 500);

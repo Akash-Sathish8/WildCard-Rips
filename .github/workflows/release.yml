@@ -106,6 +106,7 @@ jobs:
           unset VITE_API_BASE_URL
           pnpm --filter @rip/web three:assets check
           pnpm --filter @rip/web build
+          node apps/web/scripts/deploy-assets.mjs
       - name: Sign in through this build
         env: &signin
           SIGNIN_LOGINS: ${{ secrets.SIGNIN_LOGINS }}

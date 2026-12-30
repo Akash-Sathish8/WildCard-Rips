@@ -1,0 +1,102 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { carryOver } from '../scripts/deploy-assets.mjs';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const site = 'https://live.example/';
+const entry = '/assets/index-1234abcd.js';
+const lazy = '/assets/Screen-old_1234.js';
+const sheet = '/assets/Screen-1234abcd.css';
+const worker = '/assets/maps.worker-12345678.js';
+const manifest = '/build-assets.json';
+const stills = '/three-items/_stills.json';
+const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+const response = (body: string, type = 'application/json', status = 200) => new Response(body, { status, headers: { 'content-type': type } });
+const script = (body: string) => response(body, 'text/javascript; charset=utf-8');
+
+function build(files: Record<string, string>) {
+  const dist = mkdtempSync(join(tmpdir(), 'deploy-assets-'));
+  dirs.push(dist);
+  mkdirSync(join(dist, 'assets'));
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(dist, path), text);
+  return dist;
+}
+
+function live(files: Record<string, Response>, src = entry) {
+  const routes: Record<string, Response> = {
+    '/': response(`<script src="${src}"></script>`, 'text/html'),
+    [stills]: response('{}'),
+    ...files,
+  };
+  return async (url: string, init?: RequestInit) => {
+    expect(init?.redirect).toBe('error');
+    expect(init?.cache).toBe('no-store');
+    expect(new URL(url).origin).toBe(new URL(site).origin);
+    const path = new URL(url).pathname;
+    if (!routes[path]) throw new Error(`Unexpected request: ${path}`);
+    return routes[path];
+  };
+}
+
+it("keeps only the previous build, never overwrites a shared file or lists carried files as this build's", async () => {
+  const a = { [entry]: hash('shared'), [lazy]: hash('old') };
+  const b = build({ [entry]: 'shared', [worker]: 'worker', [entry + '.br']: 'compressed', [entry + '.map']: 'map' });
+  expect(await carryOver(b, site, live({ [manifest]: response(JSON.stringify(a)), [lazy]: script('old') }))).toBe(1);
+  expect(readFileSync(join(b, entry), 'utf8')).toBe('shared');
+  expect(readFileSync(join(b, lazy), 'utf8')).toBe('old');
+  const list = readFileSync(join(b, manifest), 'utf8');
+  expect(JSON.parse(list)).toEqual({ [entry]: hash('shared'), [worker]: hash('worker') });
+  await expect(carryOver(b, site, live({}))).rejects.toThrow('EEXIST');
+  const c = build({ [entry]: 'shared' });
+  await carryOver(c, site, live({ [manifest]: response(list), [worker]: script('worker') }));
+  expect(existsSync(join(c, worker))).toBe(true);
+  expect(existsSync(join(c, lazy))).toBe(false);
+});
+
+it('walks a page without a list through shared and nested imports, Vite preload lists, worker URLs and cycles', async () => {
+  const dist = build({ [entry]: 'import("./Screen-old_1234.js")' });
+  const get = live({
+    [manifest]: response('missing', 'text/html', 404),
+    [lazy]: script(`const deps=["${sheet.slice(1)}"]; import("./index-1234abcd.js"); new URL(\`${worker}\`,import.meta.url)`),
+    [sheet]: response('body {}', 'text/css'),
+    [worker]: script('worker'),
+    [stills]: response('{"cup":{"hash":"abc"}}'),
+    '/assets/stills/cup.abc.webp': response('RIFF0000WEBPdata', 'image/webp'),
+    '/assets/stills/cup.abc.s.webp': response('RIFF0000WEBPsmall', 'image/webp'),
+  });
+  expect(await carryOver(dist, site, get)).toBe(5);
+  expect(readFileSync(join(dist, worker), 'utf8')).toBe('worker');
+  expect(readFileSync(join(dist, sheet), 'utf8')).toBe('body {}');
+  expect(JSON.parse(readFileSync(join(dist, manifest), 'utf8'))).toEqual({ [entry]: hash('import("./Screen-old_1234.js")') });
+});
+
+it.each(['/outside-a1234567.js', '/assets/../file-a1234567.js', '/assets/script.js', '/assets/script-12345678.js?x', '/assets/script-12345678.js.br', '//elsewhere/index-12345678.js'])('rejects an unexpected name %s', async (path) => {
+  const list = { [entry]: hash('entry'), [path]: hash('bad') };
+  await expect(carryOver(build({}), site, live({ [manifest]: response(JSON.stringify(list)) }))).rejects.toThrow('Invalid asset listing');
+});
+
+it.each([
+  [404, 'text/javascript', 'gone'],
+  [200, 'text/html', '<html>'],
+  [200, 'text/javascript', ' \n<!doctype html>'],
+  [200, 'text/css', 'script'],
+  [200, 'text/javascript', 'different'],
+  [200, 'text/javascript', ''],
+] as const)('stops before saving an invalid script (%s %s %s)', async (status, type, text) => {
+  const dist = build({});
+  const get = live({ [manifest]: response(JSON.stringify({ [entry]: hash('script') })), [entry]: response(text, type, status) });
+  await expect(carryOver(dist, site, get)).rejects.toThrow(entry);
+  expect(existsSync(join(dist, entry))).toBe(false);
+});
+
+it('refuses a manifest from a different page or HTML in place of the list', async () => {
+  await expect(carryOver(build({}), site, live({ [manifest]: response('{}') }))).rejects.toThrow('disagree');
+  await expect(carryOver(build({}), site, live({ [manifest]: response('<html>', 'text/html') }))).rejects.toThrow('text/html');
+});

@@ -43,6 +43,7 @@ pnpm --filter @rip/web early-boxes || { echo "Refusing to deploy: the first pack
 # The exact skins, meshes and stills the commit lists (not in git): older ones left on this Mac don't ship.
 pnpm --filter @rip/web three:assets check || { echo "Refusing to deploy: the 3D files here aren't the ones this commit lists. Get them: pnpm --filter @rip/web three:assets pull <store>" >&2; exit 1; }
 pnpm --filter @rip/web build
+node apps/web/scripts/deploy-assets.mjs
 signin_check_build "$ROOT" || { echo "Refusing to deploy: this build fails the sign-in check (above)." >&2; exit 1; }
 cd apps/web/deploy
 pnpm exec wrangler deploy --tag "$(git -C "$ROOT" rev-parse --short HEAD)"

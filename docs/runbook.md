@@ -63,8 +63,8 @@ A `409 another ops command is running`: someone else's command hasn't finished. 
 
 ### 1.1 Switches, from the smallest to the biggest
 
-- One player: `ops user:hold <email> <reason>`, which stops their withdrawals, payouts, shipments and charges. Undo: `ops user:release <email>`
-  (it lifts every reason at once: `docs/support.md`, "Lifting a hold"). It doesn't sign them out.
+- One player: `ops user:hold <email> <reason>`, which stops their withdrawals, payouts, shipments and charges. Undo: `ops user:release <email> <code>`
+  (`ops user:identity <email>` shows the code; it lifts every reason at once: `docs/support.md`, "Lifting a hold"). It doesn't sign them out.
   Worse: `ops user:block <email> <reason>`, which also ends their sessions. Undo: `ops user:unblock <email>`, which leaves the hold on: `user:release` lifts that.
 - One pack: `ops pack:pause <slug> <reason>`. Undo: `ops pack:activate <slug>` (re-solves its odds on today's prices first; refused, and left paused, if they can't reach the target).
 - One category: `ops flag:set category:<id> '*' off`. Undo: `ops flag:set category:<id> '*' clear`. If
@@ -371,7 +371,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - **Whop balance too low** (the most likely one; `PAYOUTS_SHORT_OF_FUNDS`, once per shortfall, then daily):
   add money to Whop's balance. Payouts retry every tick by themselves, oldest first; players see
   "Payout in progress" meanwhile. Card money takes about 2 days to settle at Whop.
-- **Account on hold:** `ops user:identity <email>` lists why; once each is settled, `ops user:release <email>`, or `ops wd:reject <id> <reason>` (the money goes back to
+- **Account on hold:** `ops user:identity <email>` lists why; once each is settled, `ops user:release <email> <code>`, or `ops wd:reject <id> <reason>` (the money goes back to
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.
 - **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in

@@ -86,11 +86,12 @@ they can sign in and play. *Blocked*: no sign-in at all, and blocking adds a hol
 3. Blocked by mistake: `ops user:unblock <email>`. **The hold stays.** Lift it separately, below.
 4. Check with `ops user:identity <email>`: "Not blocked" and "No payments hold". Only then say it's open again.
 
-**Lifting a hold.** `ops user:release <email>` lifts the whole hold, whatever it was placed for.
+**Lifting a hold.** `ops user:release <email> <code>` lifts the whole hold, whatever it was placed for. The code names the
+hold you checked: if anything was added or released since, it's refused.
 1. Read every reason in `ops user:identity <email>`, and settle each one: a refund or dispute (runbook 4.4), a suspicion
    (whoever ran `user:hold`), a block. One still open: leave the hold on and tell the player it's still under review.
-2. A hold placed before the API with `--reasons` was deployed lists only its first reason: look through the player's payments in Whop for refunds and disputes too.
-3. All settled: `ops user:release <email>`. With more than one reason it refuses and lists them; run it again with `--reasons=<how many>`.
+2. A hold placed before the API with hold codes was deployed lists only its first reason: look through the player's payments in Whop for refunds and disputes too.
+3. All settled: run it with the code from step 1. Refused: read the list again from the start, don't just paste the new code.
 
 ### Parcel late
 1. `ops ship:list`: not sent yet. Say so, with the day it goes (runbook 5.2).

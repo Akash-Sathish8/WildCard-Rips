@@ -162,6 +162,7 @@ const key = () => `k-${randomUUID()}`;
 async function deposit(app: FastifyInstance, token: string, cents: number) {
   const res = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: String(cents) } });
   expect(res.statusCode).toBe(200);
+  return res.json().deposit.id as string;
 }
 
 async function buy(app: FastifyInstance, token: string, packId: string): Promise<string> {
@@ -193,6 +194,33 @@ async function destinationSettled(app: FastifyInstance, token: string) {
   const id: string = (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
   await handle.db.update(schema.users).set({ payoutChangedAt: new Date(Date.now() - 49 * 3_600_000) }).where(eq(schema.users.id, id));
 }
+
+it('only the owner can read a deposit or read, sell, vault, quote or ship a pull', async () => {
+  const owner = await signIn(closed);
+  const other = await signIn(closed);
+  await completeProfile(closed, owner);
+  await completeProfile(closed, other);
+  const depositId = await deposit(closed, owner, 5000);
+  await deposit(closed, other, 5000);
+  const pullId = await buy(closed, owner, cheapPack);
+  const pull = `/pulls/${pullId}`;
+  const snapshot = async () => ({
+    pull: await handle.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId)),
+    accounts: await handle.db.select().from(schema.ledgerAccounts).orderBy(schema.ledgerAccounts.id),
+    transactions: await handle.db.select().from(schema.ledgerTransactions).orderBy(schema.ledgerTransactions.id),
+    entries: await handle.db.select().from(schema.ledgerEntries).orderBy(schema.ledgerEntries.id),
+  });
+  const before = await snapshot();
+  for (const url of [pull, `${pull}/ship-quote`, `/wallet/deposits/${depositId}`]) {
+    expect((await closed.inject({ method: 'GET', url, headers: auth(owner) })).statusCode, url).toBe(200);
+    expect((await closed.inject({ method: 'GET', url, headers: auth(other) })).statusCode, url).toBe(404);
+  }
+  for (const action of ['sell', 'vault', 'ship']) {
+    const res = await closed.inject({ method: 'POST', url: `${pull}/${action}`, headers: auth(other, { 'idempotency-key': key() }), payload: {} });
+    expect(res.statusCode, action).toBe(404);
+  }
+  expect(await snapshot()).toEqual(before);
+});
 
 describe('Shipping', () => {
   it('asks for an address and a name, refuses air-only states, charges $9.99 under $100', async () => {

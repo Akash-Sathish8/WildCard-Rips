@@ -1,0 +1,25 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "wildcard-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "preview_urls": true,
+  "exports": { "ApiContainer": { "type": "durable-object", "storage": "sqlite" } },
+  "previews": {
+    "containers": [{ "class_name": "ApiContainer", "image": "../../../Dockerfile", "instance_type": "standard-1", "max_instances": 1 }],
+    "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+    "version_metadata": { "binding": "CF_VERSION_METADATA" },
+    "vars": {
+      "WORKER_PREVIEW": "true",
+      "NODE_ENV": "development",
+      "GEOIP_PROVIDER": "cloudflare",
+      "PAYMENTS_PROVIDER": "fake",
+      "PAYOUTS_PROVIDER": "fake",
+      "KYC_PROVIDER": "fake",
+      "WHOP_ENV": "sandbox",
+      "EMAIL_PROVIDER": "console",
+      "SPOT_PRICES": "off",
+      "LOG_LEVEL": "warn"
+    }
+  }
+}

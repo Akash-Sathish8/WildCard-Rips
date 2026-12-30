@@ -9,6 +9,8 @@ const optional = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === 
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  WORKER_PREVIEW: z.literal('true').optional(),
+  PREVIEW_BUILD: z.string().optional(),
   /** Postgres. Production: the provider's pooled connection string (sslmode=require). */
   DATABASE_URL: z.string().url().default('postgres://localhost:5432/rip_dev'),
   /** Connections this process keeps (Neon's pooler multiplexes them onto the server). */

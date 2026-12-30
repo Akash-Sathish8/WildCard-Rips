@@ -5,7 +5,7 @@
  *
  *   launch [--with-demo] [--json]             launch-day snapshot: deposits, first-time and repeat depositors,
  *                                             withdrawals waiting, sold-out wins, sign-ups, first deposits and rips
- *                                             per creator link, API errors/p95, and alerts today
+ *          [--pending-deposits]               per creator link, API errors/p95, and alerts today
  *   stats [days=7] [--with-demo]              the money: GMV (every pack opened, at its price), deposits, sell-backs,
  *                                             withdrawals and what the house kept, for today, the last <days> and all time.
  *                                             Demo accounts (play money) are left out unless --with-demo
@@ -373,14 +373,15 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async launch(args) {
-      const allowed = new Set(['--with-demo', '--json']);
+      const allowed = new Set(['--with-demo', '--pending-deposits', '--json']);
       const unknown = args.filter((a) => !allowed.has(a));
-      if (unknown.length) throw new Error('usage: launch [--with-demo] [--json]');
+      if (unknown.length) throw new Error('usage: launch [--with-demo] [--pending-deposits] [--json]');
       const withDemo = args.includes('--with-demo');
       const asJson = args.includes('--json');
       const now = ctx.now?.() ?? new Date();
       const metrics = await collectLaunchMetrics(db, now, {
         withDemo,
+        listPending: args.includes('--pending-deposits'),
         metrics: opts?.metrics,
         alertHistory: opts?.alertHistory,
       });
@@ -793,7 +794,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         onlyListed: args.includes('--only-listed'),
       });
       io.out(summarize(report).text);
-      if (report.aborted) process.exitCode = 1;
+      if (report.aborted) throw new Error(report.aborted);
     },
 
     async 'joker:draft'(args) {

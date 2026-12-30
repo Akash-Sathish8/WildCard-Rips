@@ -25,6 +25,7 @@ import {
   type PriceFeed,
 } from '@rip/core';
 import { buildApp } from '../src/app';
+import { collectLaunchMetrics, formatLaunchReport } from '../src/ops/launch';
 import { createJobStepRunner, feedFromConfig, runDbVerifyTick, runTick, summarize, watchSoldOutWins } from '../src/jobs';
 import { ALERT_EMAILS_PER_HOUR, emailAlerts, type DeliverableAlertSink } from '../src/providers';
 import { fakePayments, headerGeoProvider } from '../src/providers';
@@ -80,6 +81,42 @@ describe('POST /internal/jobs/tick', () => {
     expect(ok.statusCode).toBe(202);
     await new Promise((r) => setTimeout(r, 10));
     expect(ticks).toBe(1);
+  });
+
+  it('reports each lane only once it finishes, across ticks and restarts', async () => {
+    const verify = vi.fn(async () => ({ ok: true, problems: [], ms: 1 }));
+    const tick = () => runDbVerifyTick(ctx, verify);
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    const payouts = vi.fn().mockReturnValueOnce(promise).mockRejectedValueOnce(new Error('failed'));
+    const app = await appWith({ secret: SECRET, tick, lanes: { payouts } });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    const completions = async () => (await collectLaunchMetrics(handle.db, clock.now)).jobLanes;
+
+    expect((await cron()).statusCode).toBe(202);
+    const first = clock.now.toISOString();
+    await vi.waitFor(async () => expect(await completions()).toEqual({ tick: first, payouts: null }));
+    clock.now = new Date('2026-11-20T14:02:00Z');
+    resolve();
+    const payoutsAt = clock.now.toISOString();
+    await vi.waitFor(async () => expect(await completions()).toEqual({ tick: first, payouts: payoutsAt }));
+
+    clock.now = new Date('2026-11-20T14:05:00Z');
+    expect((await cron()).json().lanes).toEqual(['tick', 'payouts']);
+    await vi.waitFor(async () => expect(await completions()).toEqual({ tick: clock.now.toISOString(), payouts: payoutsAt }));
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(await handle.db.select().from(schema.jobRuns)).toHaveLength(3); // two lanes and the daily check
+    await app.close();
+
+    const reader = createTestDb();
+    try {
+      const metrics = await collectLaunchMetrics(reader.db, new Date('2026-11-21T00:01:00Z'));
+      const report = formatLaunchReport(metrics).join('\n');
+      expect(report).toMatch(/tick +2026-11-20 14:05Z/);
+      expect(report).toMatch(/payouts +2026-11-20 14:02Z/);
+    } finally {
+      await reader.close();
+    }
   });
 
   // Fix plan #5: payout retries against a stuck provider used to hold the one tick, so every cron
@@ -206,21 +243,21 @@ describe('runTick', () => {
     const price = { retailCents: 1000n, costCents: 1000n, inStock: true };
     await handle.db.insert(schema.productPrices).values([
       { productKey: 'lego-a', ...price, source: 'store-check:lego', asOf: new Date('2026-11-20T00:00:00.000Z') },
-      { productKey: 'lego-b', ...price, source: 'store-check:lego', asOf: new Date('2026-11-19T00:00:00.000Z') },
+      { productKey: 'lego-b', ...price, source: 'store-check:lego', asOf: new Date('2026-11-18T00:00:00.000Z') },
       { productKey: 'tech-a', ...price, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
       // Another feed's fresher price says nothing about the store check.
       { productKey: 'frag-a', ...price, source: 'fragrancenet', asOf: new Date('2026-11-24T00:00:00.000Z') },
     ]);
-    // One evening missed: fine (readings carry over), though lego-b (Nov 19 -> Nov 22 13:05, >3 days) is flagged as a stale product.
-    clock.now = new Date('2026-11-22T13:05:00.000Z');
+    // Yesterday's readings are current, though lego-b is already 3 days old.
+    clock.now = new Date('2026-11-21T13:05:00.000Z');
     await runTick(ctx, config, null);
     expect(alerts.filter((a) => a.code === 'store_check_stale')).toEqual([]);
     const staleProducts = alerts.filter((a) => a.code === 'store_check_stale_products');
     expect(staleProducts).toHaveLength(1);
     expect(staleProducts[0]!.message).toContain('lego-b');
 
-    // Two: say so.
-    clock.now = new Date('2026-11-23T13:05:00.000Z');
+    // One missed evening is enough to tell ops, even while individual readings carry.
+    clock.now = new Date('2026-11-22T13:05:00.000Z');
     await runTick(ctx, config, null);
     let stale = alerts.filter((a) => a.code === 'store_check_stale');
     expect(stale).toHaveLength(1);
@@ -236,7 +273,33 @@ describe('runTick', () => {
     expect(stale[0]!.message).toMatch(/^The store check can't read target .*\(last read: target 2026-11-20\)/);
   });
 
+  it('retries a missed check warning on the next tick without rerunning the daily reprice', async () => {
+    await handle.db.insert(schema.productPrices).values({ productKey: 'part', retailCents: 1000n, inStock: true, source: 'store-check:apple', asOf: new Date('2026-11-18') });
+    const send = vi.fn().mockRejectedValueOnce(new Error('mail down')).mockResolvedValue(undefined);
+    const tick = () => runTick({ ...ctx, alerts: { send: (a) => a.code === 'store_check_stale' ? send(a) : undefined } }, config, null);
+    expect((await tick()).daily.ran).toBe(true);
+    expect((await tick()).daily.ran).toBe(false);
+    await tick();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the last stock read per store, ignoring fixed prices and unverified catalog defaults', async () => {
+    const price = { retailCents: 1000n, inStock: true, asOf: clock.now };
+    await handle.db.insert(schema.productPrices).values([
+      { ...price, productKey: 'page', source: 'store-check:apple-fixed' },
+      { ...price, productKey: 'part', source: 'store-check:apple', asOf: new Date('2026-11-18') },
+      { ...price, productKey: 'unknown', source: 'store-check:apple', inStock: null },
+      { ...price, productKey: 'set', source: 'store-check:lego', inStock: false },
+      { ...price, productKey: 'bottle', source: 'fragrancenet' },
+    ]);
+    const metrics = await collectLaunchMetrics(handle.db, clock.now);
+    expect(metrics.storeReads).toEqual({ apple: '2026-11-18', lego: '2026-11-20' });
+    expect(formatLaunchReport(metrics).join('\n')).toMatch(/apple +2026-11-18/);
+  });
+
   it('retries a failed run on later ticks, at most six times a day, and alerts', async () => {
+    // A supplier outage must not hide a missed store check or repeat its alert on every retry.
+    await handle.db.insert(schema.productPrices).values({ productKey: 'set', retailCents: 1000n, inStock: true, source: 'store-check:lego', asOf: new Date('2026-11-18') });
     const broken: PriceFeed = { name: 'broken', load: async () => { throw new Error('feed is down'); } };
     for (let i = 0; i < 8; i++) {
       clock.now = new Date(clock.now.getTime() + 5 * 60_000);
@@ -245,6 +308,7 @@ describe('runTick', () => {
     const [run] = await handle.db.select().from(schema.jobRuns);
     expect(run).toMatchObject({ status: 'failed', attempts: 6, error: 'feed is down' });
     expect(alerts.filter((a) => a.code === 'daily_reprice_failed')).toHaveLength(6);
+    expect(alerts.filter((a) => a.code === 'store_check_stale')).toHaveLength(1);
   });
 
   it('reads a csv: feed over HTTPS', async () => {
@@ -588,7 +652,7 @@ describe('watchSoldOutWins', () => {
     }
   });
 
-  it('never drops SOLD_OUT_WIN under real emailAlerts after 41 routine warnings hit the hourly cap', async () => {
+  it('emails sold-out wins and missed store checks even at the hourly cap', async () => {
     await winProduct('prod-over-cap', 'overcap');
     await handle.db.insert(schema.productPrices).values({
       productKey: 'prod-over-cap',
@@ -617,6 +681,8 @@ describe('watchSoldOutWins', () => {
 
       await watchSoldOutWins(realCtx);
       expect(deliveredSubjects.some((s) => s.includes('SOLD_OUT_WIN'))).toBe(true);
+      await sink.send({ severity: 'warning', code: 'store_check_stale', message: 'missed store check' });
+      expect(deliveredSubjects.at(-1)).toContain('store_check_stale');
     } finally {
       console.warn = origWarn;
     }

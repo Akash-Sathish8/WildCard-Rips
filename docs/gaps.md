@@ -63,7 +63,7 @@ and the Whop payment, refund, dispute or payout id and its status were checked):
   logged as `[edge]` lines. The 5-minute rebalance locks only packs with work to do.
 - [ ] Alerts already told (payouts, payout and deposit watches) are remembered in Postgres. Still in memory:
   Whop's error alerts, the jobs' step failures, `KYC_REVIEW_REQUESTED`.
-- [x] O5: `tools/deploy/freeze.sh <hours>|off|status`; the evening store check skips while it lasts.
+- [x] O5: `tools/deploy/freeze.sh <hours>|off|status`. The evening store check now runs independently.
 
 Still open: R5, R6, R8. A card decline answered as HTTP 200 with status `failed` is now recorded as a
 decline (M15), but not proven live: the shape of that answer is assumed, not seen from Whop. A returned

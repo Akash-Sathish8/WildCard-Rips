@@ -16,4 +16,4 @@ export default {
     }
     return Response.redirect(APEX + url.pathname + url.search, 301);
   },
-};
+} satisfies ExportedHandler<Env>;

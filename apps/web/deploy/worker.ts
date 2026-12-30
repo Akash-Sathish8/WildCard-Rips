@@ -9,20 +9,7 @@
  */
 import OG_IMAGES from './og-images.json';
 
-/** The Workers runtime's streaming HTML rewriter (the parts used here; the app's tsconfig has no Workers types). */
-interface RewrittenElement {
-  setAttribute(name: string, value: string): void;
-  setInnerContent(content: string): void;
-  remove(): void;
-}
-declare class HTMLRewriter {
-  on(selector: string, handlers: { element(el: RewrittenElement): void }): HTMLRewriter;
-  transform(response: Response): Response;
-}
-
-interface Env {
-  ASSETS: { fetch(request: Request): Promise<Response> };
-}
+type IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
 const APPLE_FILES: Record<string, string> = {
   // Universal links: Apple reads it as JSON.
@@ -94,7 +81,7 @@ export const PREVIEW_BOT = /facebookexternalhit|Facebot|Twitterbot|Slackbot|Disc
 /** The shelf list, from the API through the edge cache (five minutes): a preview may lag a rename by that much. */
 async function previewPacks(): Promise<PreviewPack[] | null> {
   try {
-    const res = await fetch(`${API}/packs`, { cf: { cacheTtl: 300, cacheEverything: true } } as RequestInit);
+    const res = await fetch(`${API}/packs`, { cf: { cacheTtl: 300, cacheEverything: true } });
     if (!res.ok) return null;
     return ((await res.json()) as { packs: PreviewPack[] }).packs;
   } catch {
@@ -132,9 +119,9 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
       headers.set('etag', tag);
       return new Response(null, { status: 304, headers });
     }
-    const set = (attr: string, value: string) => ({ element: (el: RewrittenElement) => el.setAttribute(attr, value) });
+    const set = (attr: string, value: string): HTMLRewriterElementContentHandlers => ({ element(el) { el.setAttribute(attr, value); } });
     let rw = new HTMLRewriter()
-      .on('title', { element: (el: RewrittenElement) => el.setInnerContent(p.title) })
+      .on('title', { element(el) { el.setInnerContent(p.title); } })
       .on('meta[property="og:title"]', set('content', p.title))
       .on('meta[property="og:url"]', set('content', p.url))
       .on('link[rel="canonical"]', set('href', p.url))
@@ -142,7 +129,7 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
       .on('meta[property="og:image:alt"]', set('content', p.imageAlt))
       .on('meta[name="twitter:image"]', set('content', p.image));
     // The shelf's first packs, drawn into the page (scripts/early-boxes.mjs), are for the shelf only.
-    if (!shelf) rw = rw.on('.early-boxes', { element: (el: RewrittenElement) => el.remove() });
+    if (!shelf) rw = rw.on('.early-boxes', { element(el) { el.remove(); } });
     // Where the visitor is, so "Before you rip" starts on their state (src/lib/rules.ts likelyState).
     if (state) rw = rw.on('html', set('data-state', state));
     // Or that they're outside the US, so the sign-up sheet says it's US only (src/lib/rules.ts isAbroad).
@@ -161,14 +148,14 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
 }
 
 /** The visitor's US state as Cloudflare resolved it (the same source as the API's), or null. */
-export function stateOf(request: Request): string | null {
-  const cf = (request as Request & { cf?: { country?: string; regionCode?: string } }).cf;
+export function stateOf(request: IncomingRequest): string | null {
+  const cf = request.cf;
   return cf?.country === 'US' && /^[A-Z]{2}$/.test(cf.regionCode ?? '') ? cf.regionCode! : null;
 }
 
 /** Cloudflare puts the visit in another country. Not when it doesn't know (XX, or none) or can't (T1, Tor). */
-export function abroad(request: Request): boolean {
-  const country = (request as Request & { cf?: { country?: string } }).cf?.country ?? '';
+export function abroad(request: IncomingRequest): boolean {
+  const country: string = request.cf?.country ?? '';
   return /^[A-Z]{2}$/.test(country) && country !== 'US' && country !== 'XX';
 }
 
@@ -177,11 +164,11 @@ const COMPRESSED = /^\/assets\/[^/]+\.(js|css)$/;
 const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
 
 /** The well-compressed copy, for a browser that reads Brotli (all of today's do); null: send the file as usual. */
-async function smallest(request: Request, url: URL, env: Env): Promise<Response | null> {
+async function smallest(request: IncomingRequest, url: URL, env: Env): Promise<Response | null> {
   const kind = COMPRESSED.exec(url.pathname)?.[1];
   if (!kind || request.method !== 'GET' || request.headers.has('range')) return null;
   // Cloudflare rewrites Accept-Encoding on its way here; this is what the browser itself said.
-  const accepts = (request as Request & { cf?: { clientAcceptEncoding?: string } }).cf?.clientAcceptEncoding ?? request.headers.get('accept-encoding') ?? '';
+  const accepts = request.cf?.clientAcceptEncoding ?? request.headers.get('accept-encoding') ?? '';
   if (!/\bbr\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))/i.test(accepts)) return null;
   const res = await env.ASSETS.fetch(new Request(new URL(`${url.pathname}.br`, url)));
   // Not in this build: the asset server answers with index.html.
@@ -194,11 +181,11 @@ async function smallest(request: Request, url: URL, env: Env): Promise<Response 
   headers.set('content-encoding', 'br');
   headers.append('vary', 'accept-encoding');
   // `manual`: the body is compressed already.
-  return new Response(res.body, { status: 200, headers, encodeBody: 'manual' } as ResponseInit);
+  return new Response(res.body, { status: 200, headers, encodeBody: 'manual' });
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: IncomingRequest, env: Env): Promise<Response> {
     const url = new URL(request.url);
     // Plain http renders a blank page (the CSP upgrades the bundle to https, which is then
     // cross-origin and blocked): send every http visit to https first.
@@ -218,18 +205,18 @@ export default {
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
       return withPreview(res, url.pathname, bot, stateOf(request), abroad(request), request.headers.get('if-none-match'));
     }
-    // Apple's files have no extension, so the asset server would call them text/html (and the
-    // check below would 404 them); say what they are. A missing file is still a 404 below.
+    const type = res.headers.get('content-type') ?? '';
+    if (res.status === 404 || type.includes('text/html')) {
+      await res.body?.cancel();
+      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain' } });
+    }
+    // Set the type of an extensionless Apple file only after ruling out the SPA fallback.
     const appleType = APPLE_FILES[url.pathname];
     if (appleType && res.ok) {
       const headers = new Headers(res.headers);
       headers.set('content-type', appleType);
       return new Response(res.body, { status: res.status, headers });
     }
-    const type = res.headers.get('content-type') ?? '';
-    if (type.includes('text/html')) {
-      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain' } });
-    }
     return res;
   },
-};
+} satisfies ExportedHandler<Env>;

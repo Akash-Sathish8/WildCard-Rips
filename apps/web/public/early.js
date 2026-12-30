@@ -30,7 +30,7 @@
   /*
    * The first packs are in the page already (scripts/early-boxes.mjs): shown unless this visitor picked
    * another shelf, the rule of firstPack (app/earlyBox.ts). Once a visit they arrive as an intro
-   * (index.html): it runs over the page, never holds it up, and any tap or key ends it.
+   * (index.html), and any tap or key ends it.
    */
   function ready() {
     var intro = false;
@@ -54,12 +54,11 @@
     });
     if (!intro) return;
     root.setAttribute('data-intro', '');
+    // The app builds the page only when this is over (app/intro.ts): that work took frames from it.
     var end = function () {
+      if (root.getAttribute('data-intro') === null) return;
       root.removeAttribute('data-intro');
-      // The page took over meanwhile (app/EarlyPage.tsx): these are done.
-      if (root.getAttribute('data-early-over') === null) return;
-      root.removeAttribute('data-early-over');
-      root.removeAttribute('data-boxes');
+      window.dispatchEvent(new Event('wc:intro'));
     };
     window.addEventListener('pointerdown', end, { capture: true, once: true });
     window.addEventListener('keydown', end, { capture: true, once: true });

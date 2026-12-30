@@ -1,8 +1,6 @@
 # Launch-day runbook
 
-What to do when something breaks. Built from the code on `main` (0ad8e27, 2026-12-20: the instant
-fixes of 2026-12-19, E1, Resend on Pro, UptimeRobot) and checked against production and the code on
-2026-12-20. Every entry follows the same steps: **see** → **stop it now** → **fix** → **check** → **players**.
+What to do when something breaks. Every entry follows the same steps: **see** → **stop it now** → **fix** → **check** → **players**.
 
 When this disagrees with the code, the code wins: fix this file in the same change.
 
@@ -24,8 +22,7 @@ When this disagrees with the code, the code wins: fix this file in the same chan
    themselves once it's `on` again). One person: `user:hold`.
 5. **A switch turned off for the whole US tells players "Paused for a few minutes. Your balance is safe."**
    A state's own row still says "Not available in your state yet." Post a short status note too (section 6).
-6. **Alert emails, alert texts and sign-in codes all go through one Resend account.** It's on Pro since
-   2026-12-20 (no daily cap; 50,000 a month; 10 a second for the whole team, the API paces at 8). If Resend
+6. **Alert emails, alert texts and sign-in codes all go through Resend.** The API paces its sends. If Resend
    is down they all stop together. Only the DOWN alarm has a second way out: when Resend refuses it,
    Cloudflare's own email sends it to the alert inbox (not as a text).
 7. **Use the workspace Wrangler.** Run `pnpm install --frozen-lockfile` from the repo root first.
@@ -131,7 +128,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 
 ## 2. Where to look
 
-- **Alert inbox:** ripswildcard@gmail.com. Subjects start `[Wildcard critical]`, `[Wildcard warning]` or `[Wildcard info]`.
+- **Alert inbox:** the `ALERT_EMAIL` address. Subjects start `[Wildcard critical]`, `[Wildcard warning]` or `[Wildcard info]`.
   Critical alerts and money warnings (codes starting `WITHDRAWAL`, `DEPOSIT`, `CHARGEBACK`, `LEDGER`,
   `REFUND`) are also texted (`ALERT_SMS_EMAIL`): at most 3 per code and 12 in all an hour, but a code not
   texted yet this hour always goes. Info alerts are logged only, except `SHIPMENT_REQUESTED`,
@@ -151,8 +148,8 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   `ops stats 1`, `ops ship:list`.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
   `wildcard-prod` → branch `production` (compute, connections).
-- **Whop:** dashboard → Payments; Balance; Payouts; Developer → Webhooks → `hook_OzLjoLrxp0hWT` (deliveries).
-- **Resend:** dashboard → Emails and Usage (Pro: 50,000 a month, no daily cap).
+- **Whop:** dashboard → Payments; Balance; Payouts; Developer → Webhooks (deliveries).
+- **Resend:** dashboard → Emails and Usage.
 - **Edge cache:** `curl -sD - -o /dev/null https://api.ripwildcard.com/packs -H 'origin: https://ripwildcard.com' | grep -i x-edge-cache`
   `HIT` means the edge copy was fresh, `STALE` means an old copy was served while it refreshes, `RESCUE`
   means the API is down and an old copy was served, `MISS` means it went to the API. With no copy (or only a
@@ -257,12 +254,12 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   `company:create_child`, `identity:read`, `identity:write` and `webhook_receive:identity_profiles`.
   Subscribe `https://api.ripwildcard.com/webhooks/whop` to `identity_profile.updated` alongside
   payment, refund, dispute and payout events.
-- Before turning the ID check on, or after changing the key, ask Whop what the key may do. Every line
-  should say `"granted":true`:
+- Before turning the ID check on, or after changing the key, ask Whop what the key may do. Take the account id from
+  `wrangler.jsonc`. Every line should say `"granted":true`:
 
   ```sh
   curl -s -H "Authorization: Bearer $(grep -E '^WHOP_API_KEY=' ~/.config/wildcard/prod.env | cut -d= -f2-)" -H "api-version-date: 2026-12-04" \
-    "https://api.whop.com/api/v1/permissions?resource_id=biz_nBo93Zj6DK3APi&actions=company:create_child,identity:read,identity:write,webhook_receive:identity_profiles"
+    "https://api.whop.com/api/v1/permissions?resource_id=<WHOP_ACCOUNT_ID>&actions=company:create_child,identity:read,identity:write,webhook_receive:identity_profiles"
   ```
 
 - Apple Pay on the web needs `ripwildcard.com` registered with Whop.
@@ -426,12 +423,12 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   `ops ship:list` for the address, then `ops ship:mark <id> <carrier> <tracking>` (that emails the
   player). Always emailed (exempt from the hourly cap) and retried on delivery failure. A demo account's
   win sends nothing: a demo prize is never shipped.
-- Last resort only (if Akash confirms it truly cannot be had anywhere): `ops ship:cancel <id> <reason>`
+- Last resort only (if the owner confirms it truly cannot be had anywhere): `ops ship:cancel <id> <reason>`
   (refunds the $9.99 fee, item back in their collection), then `ops pull:buyout <shipment id> <reason>`:
   100% of its value at the reveal goes to their balance, booked like a sell-back. Tell the player first.
   Run the two commands one right after the other: in between, the item can be sold back at today's lower
   offer, and the buyout then answers `INVALID_STATE`. If that happens, the player is owed the rest of the
-  reveal value: tell Akash before replying to them.
+  reveal value: tell the owner before replying to them.
 - Confirm the request and address in `ops ship:list` before buying. When the carrier confirms delivery,
   run `ops ship:delivered <id>`. Daily cleanup clears delivered addresses for closed accounts.
 - `SHIPMENT_CANCELLED_BY_DELETION`: a player deleted their account with a shipment waiting. If you already
@@ -450,8 +447,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   you may not get it: see 5.7.
 - `WEB_SIGNIN_NOT_KEPT`: a browser dropped the session. If more follow from one browser, sign in on it and
   look at the cookie. In Instagram or TikTok: "Open in Safari".
-- `AUTH_CODE_GUESSING`: 20 wrong codes on one email in a day. The account still works (no lockout, by
-  decision). Look for a pattern; block an IP with a WAF rule (3.5).
+- `AUTH_CODE_GUESSING`: 20 wrong codes on one email in a day. Look for a pattern; block an IP with a WAF rule (3.5).
 - `SECURITY_NOTICE_NOT_SENT`: a player wasn't emailed about a change. Tell them some other way.
 - A VPN or iCloud Private Relay can place a player in a blocked state, or outside the US. Tell them to turn
   it off for the site.
@@ -471,11 +467,10 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   On a host we don't use it's usually a browser extension: ignore it.
 
 ### 5.6 Whop suspends the account
-No backup payment rail. **First** `ops flag:set payouts '*' off`: with Whop answering 401 or 403, every queued
+**First** `ops flag:set payouts '*' off`: with Whop answering 401 or 403, every queued
 withdrawal would otherwise be rejected one by one at the next tick. Then `withdrawals '*' off` and
 `deposits US off`, so nobody gets an error halfway, post the status note (section 6), and contact Whop.
 Expect `JOBS_FAILING` and `WHOP_REFUSED` (critical) while it lasts. Balances stay safe in the ledger.
-(Whop suspended this account once, 2026-11-15.)
 
 ### 5.7 Resend is down
 Sign-in codes, alert emails and alert texts all stop together (UptimeRobot doesn't use Resend; its emails
@@ -512,7 +507,7 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 ### Account closure requests
 
 Verify the request from the account email. Check holds, unsettled payments and transfers first.
-For unused funds, escalate to Akash for review of the original payment. Never ask for a purchase.
+For unused funds, escalate to the owner for review of the original payment. Never ask for a purchase.
 Explain the resolution and any remaining forfeiture before confirmation. Confirm closure only after
 the account is closed.
 
@@ -535,27 +530,26 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 
 ---
 
-## 7. Launch timeline (the post date isn't set yet)
+## 7. Before a busy day
 
-**T-24h**
-- [x] Resend on Pro (2026-12-20: no daily-quota header on a send any more). Send yourself a sign-in code.
-- [ ] Whop balance covers day-one withdrawals (suggested $1,000; $2,098.53 on 2026-12-23). Required actions are empty.
-- [x] Neon `wildcard-prod`: scale to zero off, 1 to 8 CU, 7 days of history (2026-12-20). After launch week, lower the minimum again.
+**The day before**
+- [ ] Send yourself a sign-in code.
+- [ ] Whop's balance covers expected withdrawals. Required actions are empty.
+- [ ] Neon `wildcard-prod`: scale to zero off and enough compute for the crowd. Lower the minimum again after.
 - [ ] `pnpm exec wrangler whoami` and `pnpm exec wrangler kv key get mode --binding MODE --remote` work in `apps/api/deploy`.
 - [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).
 - [ ] An alert text reaches the phone: `pnpm exec wrangler secret list` in `apps/api/deploy` shows
   `ALERT_SMS_EMAIL` is set; send a short email to that address from the alert inbox and see it arrive.
 - [ ] Confirm a backup operator can wake the stock Mac and see alerts. The 18:05 store check
   runs during deploy freezes. Verify each store's date in `ops launch`.
-- [x] An outside uptime check (H4, 2026-12-20): UptimeRobot (free, ripswildcard@gmail.com) on
-  `https://api.ripwildcard.com/health/ready` every 5 minutes, alerting by email and the UptimeRobot app
-  (SMS off: the free plan has 25 credits). Drilled with a monitor on a 404 path: the alert email arrived.
-- [ ] Practise once, with Akash there: `flag:set` and undo, `payouts '*' off` and `on`, `pack:pause` and undo,
+- [ ] The outside uptime monitor on `https://api.ripwildcard.com/health/ready` is running.
+- [ ] Practise once: `flag:set` and undo, `payouts '*' off` and `on`, `pack:pause` and undo,
   a `category:<id> '*' off` and `clear`, `readonly` and `open` (and a `flag:list` while it's `readonly`).
 - [ ] `ops db:verify` checks out; `ops flag:list` shows `deposits US on`, `packs US on`.
+- [ ] Decide who watches the inbox and who may run the switches in section 1.
 
-**T-2h to T+4h: no deploys** (and none 07:30 to 11:00 ET), unless it's the fix for an outage. At T-2h,
-on the deploy Mac: `tools/deploy/freeze.sh 6` (`status` says until when, `off` lifts it). `api.sh` and
+**No deploys from 2 hours before to 4 hours after**, unless it's the fix for an outage. On the deploy Mac:
+`tools/deploy/freeze.sh 6` (`status` says until when, `off` lifts it). `api.sh` and
 `web.sh` refuse while it lasts; only the fix for an outage runs with `FREEZE_OVERRIDE=1` (say why after).
 The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main` in that window either.
 
@@ -568,31 +562,5 @@ The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main
 6. Resend: Emails (sign-in codes delivered), Usage.
 7. `node apps/web/paycheck/live-signin.mjs` passes.
 
-**T0, every 15 minutes for the first 6 hours:** the alert inbox, `ops wd:list`, `ops deposit:check --dry-run`,
+**Then every 15 minutes for the first 6 hours:** the alert inbox, `ops wd:list`, `ops deposit:check --dry-run`,
 `/health/ready`, Whop's payments and balance, Resend usage.
-
-**Who is paged:** the alert inbox and the texts go to Akash's phone; UptimeRobot emails and pushes to its
-app. Decide before T0 who else watches the inbox, and who may run the switches in section 1.
-
-**T+3 days:** count the strangers who deposited, deposited twice, shipped and withdrew. `ops stats 3` gives
-totals only (not distinct or repeat depositors): count those in Neon's SQL editor. Write the numbers down.
-
----
-
-## 8. No instant fix yet
-
-Built on 2026-12-20 (were here): the refund and dispute watch (M5), the short-float wait (M3, oldest
-first, but a withdrawal the balance covers never waits behind a larger one), `KYC_REJECTED` (F2), deletion
-refused while a payout is on its way, `WITHDRAWAL_RETURNED_TO_REVENUE`, `SHIPMENT_CANCELLED_BY_DELETION`
-(F4), the wallet's "Payment processing" and the 20-second checkout timeout, one API call per catalog page
-under a crowd, the `[edge]` counts, the deploy freeze. **Not proven live.**
-
-Built on 2026-12-19 (were here): `deposit:credit` and `deposit:restore` (M9), `wd:reclaim` (M11),
-`pull:buyout` (E2's payout), the payouts switch, the "paused" message, ops in `readonly`/`closed`, the
-hung-API restart, the DOWN alarm through Cloudflare. **Not proven live** until each is used once in production.
-
-Still open:
-- Alert texts and the API's own alert emails go only through Resend (the DOWN alarm alone has a second way).
-  Resend is on Pro (2026-12-20), so a busy day no longer runs out of emails.
-- UptimeRobot checks from outside every 5 minutes (H4); it alerts by email and its app, not by text.
-- A hung container whose `/health` still answers isn't restarted: redeploy `main` (3.1).

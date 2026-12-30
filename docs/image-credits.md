@@ -12,18 +12,15 @@ CC BY-SA photo is an adaptation and is shared under the same license.
 | apps/ios/Rip/Resources/Bottles/versace-eros-edt.png | Versace Eros EDT | https://commons.wikimedia.org/wiki/File:VersaceEros121.jpg | Benny191 | CC BY-SA 4.0 |
 | apps/ios/Rip/Resources/Bottles/jpg-le-male-edt.png | Jean Paul Gaultier Le Male EDT | https://commons.wikimedia.org/wiki/File:Gaultier_Le_M%C3%A2le.jpg | Bruce The Deus | CC BY-SA 3.0 |
 
-These two are development fixtures from the only freely licensed photos that match the catalog.
+These two are development fixtures.
 
-## Dev placeholders (unlicensed)
+## Dev placeholders
 
-Every other catalog SKU currently shows a brand or retailer packshot pulled from the web
-(sources in `docs/dev-image-sources.json`, fetched and cut out with `tools/dev-images`). They
-live in `apps/ios/Rip/Resources/BottlesDev/`, which is gitignored and excluded from Release
-builds, and the app labels them "Placeholder image, not licensed" on the item sheet. They must
-be replaced with licensed or our own photos before any launch (see docs/image-permissions.md).
+Other catalog items use placeholder images during development, fetched and cut out with
+`tools/dev-images`. They live in `apps/ios/Rip/Resources/BottlesDev/`, which is gitignored and
+excluded from Release builds.
 
-Harvested catalog items (`"source": "fragrancenet"` in the catalog) use FragranceNet's bottle-only
-image for their size variant (`tools/dev-images/fragrancenet.py`, keyed by `sku`), under the same
-dev-placeholder rules. The CDN's "photo coming soon" graphic is detected and dropped; a size with no
-photo borrows a sibling size's photo of the same line, or falls back to the drawn bottle.
-
+Harvested catalog items (`"source": "fragrancenet"` in the catalog) use the bottle-only image for
+their size variant (`tools/dev-images/fragrancenet.py`, keyed by `sku`). The "photo coming soon"
+graphic is detected and dropped. A size with no photo borrows a sibling size's photo of the same
+line, or falls back to the drawn bottle.

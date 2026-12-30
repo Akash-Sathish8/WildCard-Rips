@@ -153,7 +153,7 @@ container and images, and the verified child.
 ## Production (Cloudflare Containers + Postgres)
 
 The API runs as a Cloudflare Container behind a Worker on `api.ripwildcard.com`
-(`apps/api/deploy`, ripswildcard Cloudflare account). The Worker sets the visitor's IP and
+(`apps/api/deploy`, the production Cloudflare account). The Worker sets the visitor's IP and
 location headers from Cloudflare and adds the origin secret; a 5-minute cron keeps the container
 warm. The database is managed Postgres on Neon (us-east-1), through its pooled connection string
 (`DATABASE_URL`). Transactions run in Postgres (READ COMMITTED, `FOR UPDATE` row locks, retried on
@@ -201,7 +201,7 @@ uploaded with `tools/images/upload.sh`.
 
 ## Payments
 
-Whop is the only processor (see [TODO-payments.md](TODO-payments.md)). `PAYMENTS_PROVIDER=fake`
+Whop is the only processor (settings: the [runbook](docs/runbook.md#4-money)). `PAYMENTS_PROVIDER=fake`
 settles deposits instantly; `none` closes them; `whop` makes a Whop checkout per deposit
 (`apps/api/src/whop.ts`): the web embeds it (`WhopCheckout.tsx`), iOS opens the hosted page in a web
 view (`HostedCheckout.swift`), and only Whop's signed `payment.succeeded` webhook
@@ -231,7 +231,16 @@ No Swift package resolution is tracked. Run the Rip tests in Debug on a simulato
 mock API (`RIP_API_MODE=mock`). See [Demo.swift](apps/ios/Rip/App/Demo.swift) for Debug
 launch options. Beta connects to production.
 
-The project lists Akash Sathish's Apple team.
+To upload a TestFlight build, bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then:
+
+```sh
+cd apps/ios && xcodegen generate
+xcodebuild -project Rip.xcodeproj -scheme Rip -configuration Beta -destination 'generic/platform=iOS' \
+  -derivedDataPath build-archive -archivePath build/Wildcard-Beta-<n>.xcarchive -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath build/Wildcard-Beta-<n>.xcarchive -exportPath build/export \
+  -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates
+```
+
 Signing settings live in `apps/ios/project.yml`, `apps/ios/Rip/Rip.entitlements` and
 `apps/ios/ExportOptions.plist`. Check the authorized Apple Developer account in Xcode Settings,
 the signing Mac's Keychain and the build history in App Store Connect before resuming distribution.

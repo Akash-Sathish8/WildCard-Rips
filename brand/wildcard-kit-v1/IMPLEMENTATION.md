@@ -1,6 +1,6 @@
 # Wildcard Brand Kit v1: how it maps onto the code
 
-Source: Robby's Dropbox kit (Nov 2026). Everything else in this folder is the kit itself, unedited
+Source: the brand kit (Nov 2026). Everything else in this folder is the kit itself, unedited
 (minus the social banners and the vault-timer badges, which the app has no use for yet). Read
 `00_START_HERE.pdf`, `04_Colors/RULES.txt`, `09_Voice_Copy/Wildcard_Voice_and_Copy.md` first.
 

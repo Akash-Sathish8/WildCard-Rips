@@ -1,9 +1,6 @@
 # Wildcard: the one-file overview
 
-As of 2026-12-20. Written from the code on `main` (ac04458 plus docs commits), the live API, and
-`docs/decisions.md`, `docs/launch-plan.md`, `docs/runbook.md`, `docs/gaps.md`, `docs/loop-log.md`.
 When this file and the code disagree, the code wins: fix this file in the same change.
-`docs/WILDCARD-CONTEXT.md` is a 2026-11-18 snapshot kept for history.
 
 ---
 
@@ -25,14 +22,6 @@ a retailer. After the reveal the player can:
   provably fair.
 - **Stock:** nothing is held. A won item is bought from its store when the player asks to ship it,
   or from another site when its store is sold out (sold-out items stay winnable).
-- **People:** founders Akash (engineering) and Robby.
-
-**Real money to date** (all time, demo accounts excluded, 2026-12-20; `ops stats`): 4 players,
-10 deposits for $135.00, 33 packs opened for $525.00 GMV, 32 sold back for $437.90, 1 kept,
-0 shipments, 2 withdrawals paid for $23.90.
-
-**Launch:** the site is live and taking real money. The creator launch post (planned for 2026-12-19)
-was set for Tue 2026-12-22, then delayed again on 2026-12-21 with no new date. Open launch tasks: `docs/launch-plan.md` (runbook rehearsal H9; the Whop float is in, $2,098.53 on 2026-12-23).
 
 ---
 
@@ -71,7 +60,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   (`chanceAtLeastPricePpm`).
 - **Odds levels:** the API still serves three per pack (`packages/core/src/packs/volatility.ts`):
   Steady (2 points under target, pulls near the price), Classic, and Wild (same target, more weight
-  on the top tiers). The web shows Classic only. Removing the other two is open (launch-plan E3).
+  on the top tiers). The web shows Classic only.
 
 ### Prices and stock
 
@@ -84,7 +73,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   Superstore, Ulta, Sephora, Nordstrom, Ekster, LEGO and Apple, then `ops reprice` applies it. A sold-out item stays
   in its packs; a win of it sends `SOLD_OUT_WIN`. Check dates in `ops launch`. The morning job flags missed stores with `store_check_stale`.
 - **Fragrances** are not in the store check: FragranceNet blocks automated reads. Their prices come
-  mostly from the 2026-11-09 FragranceNet harvest (`docs/catalog-prices.csv`). No supplier feed yet.
+  from `docs/catalog-prices.csv` ([refresh](fragrance-prices.md)).
 - **Sold out when won or at ship time:** buy it from another store by hand (`SOLD_OUT_WIN`). If it can't be had anywhere,
   `ops ship:cancel` then `ops pull:buyout` pays 100% of its value at the reveal (runbook 5.2).
 
@@ -119,14 +108,13 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
 - Fulfilment is by hand. Each request emails ops the item, its store, item number and link
   (`apps/api/src/buy-from.ts`). Ops buy it shipped to the player, then `ops ship:mark <id> <carrier>
   <tracking>`, which emails the player. `SHIPMENTS_WAITING` fires after a day unsent, then daily.
-- **Not proven live:** no shipment has ever gone through (0 shipments; launch-plan F5).
 
 ### Accounts and sign-in
 
 - **Ways in:** email with a password and a 6-digit emailed code; Google (web popup or redirect, iOS
   client); Sign in with Apple (iOS natively, web through Services ID `com.ripwildcard.web`).
-- **Limits:** 5 tries per code, 5 codes per 15 minutes per email. No lockout (Akash, 2026-12-17);
-  20 wrong codes on one email in a day raises `AUTH_CODE_GUESSING`. Password reset: an 8-digit code.
+- **Limits:** 5 tries per code, 5 codes per 15 minutes per email.
+  Password reset: an 8-digit code.
 - **Sessions:** web uses an httpOnly `__Host-rip_session` cookie (30 days); cookie writes must carry
   an allowed `Origin`. iOS uses Bearer tokens.
 - **Browse first:** shelves, pack pages and odds need no account (`GET /categories`, `/packs`,
@@ -162,7 +150,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
 
 ## 3. Payments (Whop is the only rail)
 
-Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/whop.ts`,
+Code: `apps/api/src/whop.ts`,
 `whop-webhook.ts`, `deposit-credit.ts`, `deposit-watch.ts`, `payouts.ts`, `payout-watch.ts`, `kyc.ts`.
 
 ### Deposits
@@ -173,16 +161,12 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
    wallet button whose quote is signed with the amount and player (`/wallet/deposit/quote`,
    `/wallet/deposits/:id/apple-pay`). iOS opens Whop's hosted page in a web view.
 3. Sales tax is on top: the player pays the amount plus their state's tax and is credited the amount
-   (`override_tax_type: 'exclusive'`, Akash 2026-12-11).
+   (`override_tax_type: 'exclusive'`).
 4. Only Whop's signed `payment.succeeded` webhook (`POST /webhooks/whop`) credits, once.
 5. If the webhook never comes, the 5-minute tick credits it from Whop's payment list after 10 minutes
    and alerts `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (`deposit-watch.ts`). A second payment for one deposit
    is refunded (`DEPOSIT_PAID_TWICE`).
 6. Add funds starts at $100 preselected (decision 2026-12-16).
-
-**Proven live:** card deposits (10 credited); Apple Pay on the web (Dec 10, 11 and 19, latest
-`pay_3fwPlUobxMSOX6`, $15, Whop paid, credited); a Google Pay payment on 2026-12-12.
-**Not proven live:** refunds and disputes from Whop, the no-webhook credit, clearing (section 6).
 
 ### Withdrawals
 
@@ -205,11 +189,6 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
 6. Stop switches: `ops flag:set payouts '*' off` (every payout, queued ones too),
    `ops flag:set withdrawals '*' off` (new requests only).
 
-**Proven live:** a typed-in bank payout (`wdrl_8JGiSO8ihpxWC`, $12.90, arrived; Whop recorded it
-2026-12-17); a Plaid sub-account payout (`wdrl_930wPqwfbPxu6`, $11, Whop `completed` 2026-12-16).
-**Not proven live:** a bounce, the launch-day ops fixes
-(section 6).
-
 ### ID checks (KYC)
 
 `KYC_PROVIDER=whop`, live since 2026-12-10. Tapping Withdraw makes a Whop sub-account for the player
@@ -217,17 +196,7 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
 selfie, and SSN typed only on Whop's page. Whop's `identity_profile.updated` webhook, or the player
 coming back, records the result. A rejection stands. `KYC_ACTION_REQUIRED` tells ops when Whop needs
 more; `ops user:kyc-sync` re-reads it; `ops user:kyc <email> verified` overrides after a person has
-seen the ID. Robby's sub-account came from this check. A stranger's check end to end is still open
-in `docs/gaps.md`.
-
-### Payments history
-
-- Stripe (dropped by 2026-11-10: its rules bar games of chance), then Coinflow (never got a merchant
-  account), then Whop's first try (account suspended 2026-11-15 as `mystery_box_gambling_site`).
-- NMI through PayKings (card fields) and an Altitude USDC rail on Solana were built in November.
-- 2026-12-07: Whop approved Wildcard in writing for deposits and payouts. NMI, Coinflow and USDC were
-  deleted from the code (their tables and records stay). Real Whop deposits since 2026-12-10.
-- There is no backup rail. If Whop suspends the account: runbook 5.6.
+seen the ID.
 
 ---
 
@@ -268,7 +237,7 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 - **Database:** Neon project `wildcard-prod` (AWS us-east-1, Postgres 18), branch `production`, pooled
   connection. READ COMMITTED with `FOR UPDATE` row locks, retried on serialization failures and
   deadlocks. Migrations run at boot under an advisory lock. Backups are Neon's point-in-time restore
-  (7 days of history). Compute: never scales to zero, 1 to 8 CU (set 2026-12-20 for launch week).
+  (7 days of history). Compute: never scales to zero, 1 to 8 CU.
   The old Neon project `wildcard` is archived and unused. Postgres since 2026-12-11; Cloudflare D1 before that (kept, untouched).
 - **Web:** Worker `wildcard-app` on ripwildcard.com. Terms, Privacy and Help are static pages of the
   app (`/terms`, `/privacy`, `/support`). There is no separate marketing site (since 2026-12-10).
@@ -278,15 +247,8 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 - **Code and CI:** GitHub `Akash-Sathish8/WildCard-Rips`. `main` is production; unmerged work lives in
   `archive/*` branches. CI on GitHub Actions: lint, typecheck, tests (Postgres 16), and web e2e on
   Chromium and WebKit. Green on main.
-- **Load test** (2026-12-19, soak copy `wildcard-api-soak`, 3x the expected peak): 366 requests/s,
-  0 errors, every endpoint p95 under 520 ms, ledger checks out (launch-plan R5).
 
 ### Deploys
-
-| | Last deploy | How |
-|---|---|---|
-| API | 2026-12-20 from ac04458 (E1), version 565c5792 | `tools/deploy/api.sh` |
-| Web | 2026-12-19 from 99adf06, version 79721d6e | `tools/deploy/web.sh` |
 
 - Both refuse anything but a clean, pushed `main` whose CI passed (`tools/deploy/guard.sh`).
 - `api.sh` needs Docker Desktop and waits for `/health/ready`. Never `wrangler rollback` the API.
@@ -298,11 +260,9 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 
 ## 5. Alerts and ops
 
-- **Alert inbox:** ripswildcard@gmail.com, subjects `[Wildcard critical]`, `[Wildcard warning]`,
-  `[Wildcard info]`. Critical alerts and money warnings are also texted (`ALERT_SMS_EMAIL`, at most
-  12 an hour). The DOWN alarm falls back to Cloudflare's own email when Resend refuses it.
-- **Outside check:** UptimeRobot on `https://api.ripwildcard.com/health/ready` every 5 minutes, by
-  email and its app (no SMS).
+- **Alert inbox:** `ALERT_EMAIL`, subjects `[Wildcard critical]`, `[Wildcard warning]`, `[Wildcard info]`.
+  Critical alerts and money warnings are also texted (`ALERT_SMS_EMAIL`).
+- **Outside check:** an uptime monitor on `/health/ready`.
 - **Money:** every refused or unanswered Whop call (`whopErrorAlerts`); a Whop payment uncredited
   after 10 minutes; `WITHDRAWALS_NOT_PAID` after 30; `DEPOSITS_DECLINING`, `DEPOSIT_REVERSED`,
   `CHARGEBACK_OPENED`, `LEDGER_DRIFT`.
@@ -326,20 +286,9 @@ from `~/.config/wildcard/prod.env`; it runs inside the API (`POST /ops/run`) and
 
 ---
 
-## 6. Not proven live (CLAUDE.md rule 5)
+## 6. Live checks
 
-Each item stays here and in `docs/gaps.md` until real money has gone through it in production and
-the Whop id and status were checked.
-
-- A payout bounced by the bank.
-- A real shipment: bought, shipped, delivered (F5).
-- A refund and a dispute coming from Whop's side.
-- The deposit watch crediting a payment whose webhook never came.
-- The clearing date on a real deposit, and a withdrawal once it has cleared.
-- `ops deposit:credit`, `deposit:restore`, `wd:reclaim`, `pull:buyout`, and the payouts switch.
-- Forfeiting under $10 when an account is deleted.
-- A stranger's Whop ID check end to end.
-- Apple Pay inside the iOS app; deposits from inside Instagram and TikTok.
+Paths still to be checked with real money are listed in [gaps.md](gaps.md).
 
 ---
 
@@ -359,19 +308,14 @@ the Whop id and status were checked.
 | Thing | Where |
 |---|---|
 | Rules for changing the repo | `CLAUDE.md` |
-| Engineering decisions (newest last) | `docs/decisions.md` |
-| Every known gap | `docs/gaps.md` |
-| Launch tasks and their order | `docs/launch-plan.md` |
+| Live checks still to record | `docs/gaps.md` |
 | What to do when something breaks | `docs/runbook.md` |
-| Recent work log | `docs/loop-log.md`, `CHANGELOG.md` |
+| Recent work log | `CHANGELOG.md` |
 | API contract | `docs/api-contract.md` |
 | Evening store check | `docs/stock-check.md`, `tools/stock-check/` |
 | Catalogs | `docs/fragrance-catalog.json`, `packages/categories/*/data/`, `docs/catalog-prices.csv` |
-| Photo sources | `docs/bottle-images.json`, `docs/image-permissions.md`, `docs/image-credits.md` |
+| Photo sources | `docs/bottle-images.json`, `docs/image-credits.md` |
 | Adding a category | `packages/categories/README.md`, `pnpm new:category` |
-| To-do lists (partly older) | `TODO.md`, `TODO-payments.md` |
 | Local setup | `README.md` |
 | Secrets | `~/.config/wildcard/prod.env` on the build Mac and Worker secrets; never in the repo |
-| Deploy sign-in logins | `~/.config/wildcard/livecheck.txt` |
-| 2026-11-18 snapshot (history) | `docs/WILDCARD-CONTEXT.md` |
 | Checks | `pnpm lint && pnpm typecheck && pnpm test`; web e2e `pnpm --filter @rip/web e2e`; `pnpm --filter @rip/web paycheck` |

@@ -19,49 +19,83 @@ second source with its price, stock and time, and the gap (flagged over 5%).
 
 | Store | robots.txt | How the page was read | Delivery to the winner |
 |---|---|---|---|
-| Nintendo Store | allows product pages | page data (UPC, price, stock) | $6.99 UPS Ground, free over $50 (store page) |
-| GameStop | allows product pages | browser page, condition=New forced | Ship to Home $7.99 (free only for paid Pro members, not used); consoles $15 each (store page) |
-| PlayStation Direct | allows product pages | browser page | not read: modeled $8.95 under $35 |
-| Xbox.com | allows product pages | browser page | not read: modeled $8.95 under $35 |
+| Nintendo Store | allows product pages | page data (UPC, price, stock) and the rendered page | $6.99 UPS Ground, free over $50 (store page) |
+| GameStop | allows product pages | browser page; only the New condition card counts (below) | Ship to Home $7.99 (free only for paid Pro members, not used); consoles $15 each (modeled) |
 | Logitech G | allows product pages | browser page | free shipping (store page) |
 | Funko | allows product pages (plain requests get 403; the browser page loads) | browser page | free over $65 (store page); $8.95 under is modeled |
+| Razer | allows product pages | browser page | modeled $8.95 |
+| PlayStation Direct, Xbox.com | allow product pages | browser page | not used: their terms bar resellers (below) |
 
-Not used: Target (search page unavailable to us), gear.xbox.com (rate limited; not retried around).
+**GameStop rule.** A GameStop page opens on whichever condition is in stock, and its top price and
+Add to Cart button belong to that card. The first pass read the page-wide price and button, so a
+Pre-Owned price or button could pass as New. Now a row counts only if the New card is selected,
+has its own price, is buyable, offers Ship to Home (not store pickup only) and Add to Cart is
+present, and the New price is not below the Pre-Owned price (clearance, no regular price shown).
+`tools/catalog/gaming-research/gs3.mjs` reads the cards; `curate.py` applies the rule.
+
+**Sale prices.** Every page is read for a strike-through, was or list price, and for "% off" and
+"save $" text next to the price; a higher price whose discount matches is the regular price.
+Funko's "FINAL SALE" is a return policy, not a discount.
+
+Not used: Target (search page returned no product links to us), Walmart (not tried), Pokémon
+Center (403 to us; not retried around), gear.xbox.com (rate limited).
 No logins, CAPTCHAs or blocks were bypassed.
 
 ## Resale and third-party shipping terms (each store's own page)
 
-| Store | Finding |
-|---|---|
-| PlayStation Direct | Terms of Use: "NO RESELLERS ... Resellers, as determined by us in our sole discretion, are not eligible to purchase." Buying prizes there is at least a terms risk. |
-| Microsoft Store (xbox.com) | Terms of Sale: products are "for use by end users only and are not available for purchase or use by resellers." Same risk. |
-| Nintendo Store | Terms of Use restrict commercial use of the site's services and materials; a clause about reselling goods bought there was not found. Unconfirmed. |
-| Logitech G | No goods-resale clause found in the terms read. Unconfirmed. |
-| GameStop, Funko | Terms pages not found at the URLs tried (404). Unconfirmed. |
+| Store | Finding | Used |
+|---|---|---|
+| PlayStation Direct | Terms of Use: "NO RESELLERS ... Resellers, as determined by us in our sole discretion, are not eligible to purchase." | no |
+| Microsoft Store (xbox.com) | Terms of Sale: products are "for use by end users only and are not available for purchase or use by resellers." | no |
+| Sega shop | Terms bar reselling and relisting site content. | no |
+| Turtle Beach / PDP | Products are for end users and not authorized for resale. | no |
+| HP / HyperX | Terms prohibit resale. | no |
+| Mattel Shop (Hot Wheels) | Mattel may refuse sales to dealers or resellers. Its gaming pages also showed no Add to Cart to us. | no |
+| Razer | [Terms of Sale](https://www.razer.com/legal/terms-of-sale): Razer may "decline to process or accept any Order ... at our absolute discretion" and "prohibit the re-sale of certain Products that are identified as \"not for resale\" at the time you place an Order"; an order may be cancelled if "you place an unusually large Order" or "there is a high volume (beyond the usual amounts) of Products sent to the shipping address". None of the 3 rows is marked "not for resale" on its page. | yes, with that caveat |
+| Nintendo Store | [Purchase Terms](https://www.nintendo.com/us/purchase-terms/) section 4: "Products are for personal use and may not be resold for commercial purposes." Also: "Nintendo may impose a limit on the quantity of a particular Product that you may purchase" and "Nintendo reserves the right to reject your order for any reason." This is the same kind of clause that excluded PlayStation Direct and Microsoft Store. It covers 150 of the 306 rows and the only console. Other sellers for the same items: `gaming-sourcing.csv`. | in the catalog until the owner decides |
+| GameStop | [Conditions of Use](https://www.gamestop.com/disclaimer.html): users may not "Reproduce, duplicate, copy, sell, resell or otherwise exploit for any commercial purposes any portion of, use of, or access to the Sites" or "Use a buying agent to conduct transactions on the Sites"; "GameStop reserves the right to refuse service, terminate accounts, remove or edit content, or cancel orders in its sole discretion." No clause on reselling goods bought there was found. | yes |
+| Funko | [Reseller portal](https://www.funko.com/reseller-portal): wholesale needs "a verifiable brick-and-mortar location or your company's own e-commerce site" and a "Minimum of $50,000 USD in invoiced goods directly through Funko per calendar year"; it does "NOT accept applications for online resellers selling only through 3rd party platforms". The consumer Terms & Conditions page (funko.com/terms-and-conditions/terms-conditions.html) rendered only its menu to us, so the consumer terms are unread. | yes, terms unread |
+| Logitech G | [Logitech Terms of Use](https://www.logitech.com/tos/terms.html) bar exploiting "any information, software, or other material obtained through this Website for commercial purposes"; nothing on reselling goods. The sale terms pages tried (logitechg.com and logitech.com `/legal/terms-of-sale`, `/legal/sales-terms.html`) rendered only menus to us, so the sale terms are unread. | yes, sale terms unread |
+| Walmart (other seller, not used yet) | [Terms of Use](https://www.walmart.com/help/article/walmart-com-terms-of-use/3b75080af40340d6bbd596f116fae5a0): "Walmart also reserves the right, at our sole discretion, to prohibit sales to dealers or resellers", defining reselling as "purchasing or intending to purchase any Product(s) from Walmart for the purpose of engaging in a commercial sale of the same Product(s) to a third party." | no |
 
 Shipping a prize straight from a store to a winner (a different name and address from the buyer)
 is not addressed by any terms read. Owner decision.
 
 ## Exclusions
 
-Banned by the brief and enforced by the build: used, refurbished, recertified and pre-owned stock
-(GameStop pages are read with condition=New), download codes, gift cards, memberships, old annual
-sports games (EA FC, Madden, NBA 2K, MLB, NHL, PGA, WWE 2K), off-brand or unlicensed items. Rows
-without a readable UPC, SKU or model number are out. Out-of-stock and pre-order items are out.
+Banned by the brief and enforced by the build or its tests: used, refurbished, recertified and
+pre-owned stock, download codes and code-in-box games, gift cards, memberships, old annual sports
+games (EA FC, Madden, NBA 2K, College Football, MLB, NHL, PGA, WWE 2K), off-brand or unlicensed
+items. From the review: spare parts (replacement eyeshades, brackets, stands, battery and pot
+covers, straps), cables, AC adapters, cable covers, baby items, clothing and other size variants,
+kitchen and personal items, and Funko items that are not from a game. The same game sold by two
+stores is one product; the other store is kept as its second source. Rows without a readable
+UPC, SKU or model number are out. Out-of-stock and pre-order items are out.
+
+`build_gaming.py` stops on any catalog row that is not New, has no regular or current price, a
+current price above regular, is not in stock, has no identifier, a game or console without a
+platform, a console or an item over $100 without an in-stock second source, or is in no pack.
+
+**Seasonal.** Christmas ornaments and the Super Mario Winter Collection are marked
+`seasonal=yes` in gaming-prices.csv; they will sell out or be cleared after the season, so the
+simulation is also run without them (`NO_SEASONAL=1`, results in `gaming-sim/no-seasonal`).
 
 ## Consoles
 
-Only the Nintendo Switch 2 family is in stock at a source we can use: the system ($499.99,
-Nintendo, GameStop second), and the Mario Kart World ($549.99) and Sports Resort ($529.99) bundles
-(GameStop, Nintendo second; Nintendo shows them sold out). Every PS5 and Xbox console is sold out
-or unavailable at both its maker's store and GameStop, and the makers' stores bar resellers
-anyway. They are listed, not used.
+Only one console qualifies today: the Nintendo Switch 2 System ($499.99 at Nintendo, GameStop
+in stock as the second source). The Switch 2 + Mario Kart World ($549.99) and + Nintendo Switch
+Sports ($529.99) bundles are in stock at GameStop but sold out at Nintendo, and no other store we
+can read has them, so they have no second source and stay out. The Zelda 40th Anniversary Edition
+is sold out at both. Every PS5 and Xbox console is sold out or unavailable at GameStop, and the
+makers' stores bar resellers anyway. They are listed, not used.
 
 ## Art
 
-Drawn fallback art only (`art: 'object'`). No product photos or 3D models were added. To show
-real images, licensed photos (or 3D models) are needed for every product in the catalog,
-consoles first.
+No product photos, store images or box art are in the repo. 3D models for every product are
+being built separately; [gaming-models.csv](gaming-models.csv) gives the modelers one row per
+catalog product: key, name, type, platform, model family, dimensions in mm with the page they came
+from (blank when the page does not state them), main colors and a short description, all from
+product-page text.
 
 ## Weekly routine (manual; no automation built)
 

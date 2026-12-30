@@ -21,7 +21,7 @@ function sessionStore(): SessionStore | null {
   }
 }
 
-/** Shared with boot-retry.js, which handles one last attempt on the reloaded page. */
+/** A tab left open across another deploy can recover again. */
 const RELOAD_AGAIN_AFTER_MS = 10 * 60_000;
 
 function reloadedRecently(store: SessionStore, now: number): boolean {

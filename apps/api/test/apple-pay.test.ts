@@ -1139,7 +1139,7 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     await ledgerOk();
   });
 
-  it('a closed deposit whose last decline was recorded in Whop\'s words: the alert and the ops command leave them out', async () => {
+  it('a closed deposit whose last decline was recorded in Whop\'s words: the alert leaves them out', async () => {
     const depositId = await openDeposit(await newPlayer(), '10000');
     const paymentId = newPaymentId();
     paidAtWhop = [payment(paymentId, depositId, '100.00', '0.00', 40)];

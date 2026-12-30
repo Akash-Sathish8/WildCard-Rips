@@ -953,6 +953,18 @@ describe('Production wiring', () => {
     await down.close();
   });
 
+  it.each(['development', 'test'])('keeps mail local and Whop in its sandbox in %s', (NODE_ENV) => {
+    const base = { NODE_ENV, SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k' };
+    const email = { RESEND_API_KEY: 'test-key', EMAIL_FROM: 'a@b.co' };
+    const whop = { WHOP_API_KEY: 'whop-api-key', WHOP_ACCOUNT_ID: 'biz_test123', WHOP_WEBHOOK_SECRET: 'ws_secret' };
+    expect(() => loadEnv({ ...base, ...email, EMAIL_PROVIDER: 'resend' })).toThrow(/Resend/);
+    expect(() => loadEnv({ ...base, ...email, ALERT_EMAIL: 'ops@b.co' })).toThrow(/Resend/);
+    expect(() => loadEnv({ ...base, ...whop, PAYMENTS_PROVIDER: 'whop', WHOP_ENV: 'production' })).toThrow(/WHOP_ENV/);
+    // Webhooks and jobs can use the account even with deposits closed.
+    expect(() => loadEnv({ ...base, ...whop, PAYMENTS_PROVIDER: 'none', WHOP_ENV: 'production' })).toThrow(/WHOP_ENV/);
+    expect(loadEnv({ ...base, ...whop, PAYMENTS_PROVIDER: 'whop' }).WHOP_ENV).toBe('sandbox');
+  });
+
   it('refuses to boot in production without real providers', () => {
     const base = { DATABASE_URL: 'postgres://u:p@db.example.com/wildcard', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', NODE_ENV: 'production', JOB_SECRET: 'j'.repeat(32), ALERT_EMAIL: 'ops@b.co', WHOP_ENV: 'production' };
     const apple = { APPLE_TEAM_ID: 'T', APPLE_KEY_ID: 'K', APPLE_PRIVATE_KEY: 'pem' };

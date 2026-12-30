@@ -3,7 +3,6 @@
 As of 2026-12-20. Written from the code on `main` (ac04458 plus docs commits), the live API, and
 `docs/decisions.md`, `docs/launch-plan.md`, `docs/runbook.md`, `docs/gaps.md`, `docs/loop-log.md`.
 When this file and the code disagree, the code wins: fix this file in the same change.
-`docs/WILDCARD-CONTEXT.md` is a 2026-11-18 snapshot kept for history.
 
 ---
 
@@ -373,5 +372,4 @@ the Whop id and status were checked.
 | Local setup | `README.md` |
 | Secrets | `~/.config/wildcard/prod.env` on the build Mac and Worker secrets; never in the repo |
 | Deploy sign-in logins | `~/.config/wildcard/livecheck.txt` |
-| 2026-11-18 snapshot (history) | `docs/WILDCARD-CONTEXT.md` |
 | Checks | `pnpm lint && pnpm typecheck && pnpm test`; web e2e `pnpm --filter @rip/web e2e`; `pnpm --filter @rip/web paycheck` |

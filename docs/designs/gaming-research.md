@@ -298,6 +298,7 @@ real markdown.
 | Stone Age Gamer | Retro85 Nintendo Switch Game Cases | $19.99 | $14.99 |
 | Stone Age Gamer | Ultimate Wired Controller for Xbox One | $44.99 | $39.99 |
 
-- **Stands the title rule rejects:** three whole display stands whose names don't say "display",
-  "charging" or "vertical" (Retro Frog Switch stand, Retro Frog Analogue Pocket stand, Humble
-  Bazooka Virtual Boy cartridge and box stand) are out until the owner decides.
+- **Stands the title rule rejects:** the Retro Frog Switch stand is a whole display stand whose
+  name doesn't say "display", "charging" or "vertical", so it is out until the owner decides. The
+  owner allowed the Retro Frog Analogue Pocket stand and the Humble Bazooka Virtual Boy cartridge
+  and box stand by name.

@@ -112,7 +112,10 @@ describe('gaming', () => {
   });
 
   // Charging, display and vertical stands are whole products; a bare stand is a console part.
+  // Whole display stands the owner allowed by name, though their titles don't say "display".
+  const allowedStands = new Set(['Retro Frog Analogue Pocket Stand - Retro Frog', 'Humble Bazooka Virtual Boy Cartridge and Box Stand - Humble Bazooka']);
   const notAPrize = (title: string) =>
+    !allowedStands.has(title) &&
     /replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|wrist strap/i.test(
       title.replace(/\b(charging|display|vertical) stand\b/gi, ''),
     );
@@ -125,6 +128,9 @@ describe('gaming', () => {
     expect(notAPrize('Solo Charging Stand for XBOX Series X|S')).toBe(false);
     expect(notAPrize('Display Stand for Super NES Cartridges (Trogg Tech)')).toBe(false);
     expect(notAPrize('3DO Xport ODE Vertical Stand')).toBe(false);
+    expect(notAPrize('Retro Frog Analogue Pocket Stand - Retro Frog')).toBe(false);
+    expect(notAPrize('Humble Bazooka Virtual Boy Cartridge and Box Stand - Humble Bazooka')).toBe(false);
+    expect(notAPrize('Retro Frog Nintendo Switch Stand - Retro Frog')).toBe(true);
     expect(notAPrize('Nintendo Virtual Boy Stand w/ Trogg Tech Medallion + Brace')).toBe(true);
     expect(notAPrize('Replacement Stand for Virtual Boy')).toBe(true);
     expect(notAPrize('Replacement Charging Stand')).toBe(true);

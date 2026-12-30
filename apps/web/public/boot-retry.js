@@ -1,18 +1,18 @@
 /*
- * Loaded before the app (index.html). In the seconds a new deploy takes to reach every edge, a
- * page from one version can ask for the other version's scripts and get 404s: the app never
- * starts and the page stays blank (2026-12-16, seen in Cloudflare's logs during two deploys).
- * Then reload once: a moment later the page and its scripts come from the same version. Only
- * before the app has drawn anything (after that, app/recovery.ts handles a missing chunk), and at
- * most once every 10 minutes, so a real outage is never a reload loop. Not a module, no imports:
- * it must work when the app's own scripts don't.
+ * Only for a page that never started. A second try gives a slow edge a few more seconds.
+ * Lazy chunks have their own single attempt in app/recovery.ts.
  */
 /* global addEventListener, document, location */
 (function () {
   var KEY = 'rip:boot-retry';
+  var FINAL = 'rip:boot-retry.final';
+  var pending = false;
+  var leaving = false;
+  addEventListener('beforeunload', function () { leaving = true; });
   addEventListener(
     'error',
     function (e) {
+      if (pending || leaving) return;
       var el = e.target;
       if (!el || (el.tagName !== 'SCRIPT' && el.tagName !== 'LINK')) return;
       if (el.tagName === 'LINK' && !/\b(stylesheet|modulepreload)\b/.test(el.rel)) return;
@@ -20,15 +20,30 @@
       if (src.indexOf(location.origin + '/') !== 0) return;
       var root = document.getElementById('root');
       if (root && root.hasChildNodes()) return;
+      var now = Date.now();
+      var first;
+      var again;
       try {
-        if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 600000) return;
-        sessionStorage.setItem(KEY, String(Date.now()));
+        first = sessionStorage.getItem(KEY);
+        again = first !== null && now - Number(first) < 600000;
+        if (again && (now - Number(first) > 30000 || sessionStorage.getItem(FINAL) === first)) return;
       } catch {
         return;
       }
+      pending = true;
       setTimeout(function () {
+        var root = document.getElementById('root');
+        if (leaving || !root || root.hasChildNodes() || !navigator.onLine) return;
+        if (Date.now() - (again ? Number(first) : now) > 30000) return;
+        try {
+          if (sessionStorage.getItem(KEY) !== first) return;
+          if (again) sessionStorage.setItem(FINAL, first);
+          else sessionStorage.setItem(KEY, String(now));
+        } catch {
+          return;
+        }
         location.reload();
-      }, 1500);
+      }, again ? 6000 : 1500);
     },
     true,
   );

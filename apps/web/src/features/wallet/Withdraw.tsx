@@ -8,7 +8,7 @@
  * to it (Plaid) or the account and routing number typed in (sent straight to the API, never
  * kept in the page). With manual payouts we confirm the bank by email and send the transfer by hand.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
@@ -16,6 +16,7 @@ import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
 import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
+import { LINKS } from '../auth/links';
 import { linkWithPlaid } from './plaid';
 import { openHosted } from './ui';
 import type { BankDetails, PayoutAccount, PayoutOption, Withdrawal, WithdrawalQuote } from '../../api/types';
@@ -85,8 +86,8 @@ function finalFigures(w: Withdrawal, quote: WithdrawalQuote | null): WithdrawalQ
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
 type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
 
-/** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. */
-type Step = 'amount' | 'choose' | 'bank';
+/** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. name: the bank couldn't confirm it. */
+type Step = 'amount' | 'choose' | 'bank' | 'name';
 
 function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false, onAccountChanged }: WithdrawSheetProps) {
   const app = useApp();
@@ -103,7 +104,10 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [key, setKey] = useState(() => newIdempotencyKey('withdraw'));
+  /** The withdrawal the bank couldn't confirm the name for: what "Yes" answers. */
+  const [refusedId, setRefusedId] = useState<string>();
+  /** The key each amount was asked for with, until it's answered (when storage is full, only here). */
+  const keys = useRef(new Map<string, string>());
   const [quotes, setQuotes] = useState<Quotes>({ status: 'none' });
   const [quoteTry, setQuoteTry] = useState(0);
   // Once saved here, the sign-in was fresh enough.
@@ -157,27 +161,39 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
     }
   };
 
-  const submit = async () => {
-    const what = withdrawalAttempt(app.user?.id ?? '');
+  const submit = async (confirmsName?: string) => {
+    const asked = amount.toString();
+    const what = withdrawalAttempt(app.user?.id ?? '', asked);
+    const answered = () => {
+      keys.current.delete(asked);
+      settleAttempt(what, app.user?.id, asked);
+    };
     setWorking(true);
     setError(null);
     try {
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
-      const before = readAttempt<string>(what, app.user?.id);
-      const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
-      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
-      const res = await api.withdraw(amount.toString(), use, app.user?.id);
-      settleAttempt(what, app.user?.id);
+      const before = readAttempt<string>(what, app.user?.id, Date.now(), asked);
+      const use = before && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : (keys.current.get(asked) ?? newIdempotencyKey('withdraw'));
+      keys.current.set(asked, use);
+      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: asked, since: Date.now() });
+      const res = await api.withdraw(asked, use, app.user?.id, confirmsName);
+      answered();
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
-        setKey(newIdempotencyKey('withdraw'));
-        setError(withdrawalNext(res.withdrawal).text);
+        if (res.withdrawal.nameUnconfirmed) {
+          setRefusedId(res.withdrawal.id);
+          setStep('name');
+        } else {
+          setStep('amount');
+          setError(withdrawalNext(res.withdrawal).text);
+        }
       } else {
+        setStep('amount');
         setOutcome({
           text: outcomeText(res.withdrawal),
           amount: cents(res.withdrawal.amountCents),
-          destination: account?.label ?? null,
+          destination: res.withdrawal.destination ?? account?.label ?? null,
           quote: finalFigures(res.withdrawal, quote),
         });
       }
@@ -195,9 +211,19 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
         setStep(addStep);
         return;
       }
-      // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
-      if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
-      if (e instanceof ApiError && neverHappened(e)) settleAttempt(what, app.user?.id);
+      // The same key is replayed on a retry, until the server says this one never happened: then the next try is new.
+      if (e instanceof ApiError && neverHappened(e)) answered();
+      // Another bank was saved elsewhere: show that one (and its wait), never ask for it again.
+      if (e instanceof ApiError && automatic && (e.details.bankChanged === true || e.details.readyAt)) {
+        const now = await api.payoutAccount().catch(() => null);
+        if (now?.account) setAccount(now.account);
+        // "Try again" means nothing until it's ready: say when that is.
+        const wait = destinationWait(now?.account);
+        if (wait) {
+          setError(`Your bank changed. ${wait}`);
+          return;
+        }
+      }
       setError(message(e));
     } finally {
       // Every way out, including back from the bank form: never a spinner that stays.
@@ -211,6 +237,42 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
     setAccount(a);
     setStep('amount');
   };
+
+  if (step === 'name') {
+    const name = app.user?.legalName ? `${app.user.legalName.first} ${app.user.legalName.last}` : null;
+    return (
+      <div className="sheet-step" key="name">
+        <SheetBar className="wallet-bar" title="Check the name" leading={<GlassButton disabled={working} onClick={() => (setError(null), setStep('amount'))}>Back</GlassButton>} />
+        <div className="ios-sheet-body">
+          <div role="alert">
+            <p className="t-headline" style={{ margin: 0 }}>
+              {name ? `Is this account in the name ${name}?` : 'Is this account in your name?'}
+            </p>
+            <p className="ios-sheet-note">Your bank couldn’t confirm it, so nothing was sent. The money is in your balance.</p>
+          </div>
+          <div className="wd-destination wd-destination--static">
+            <BankIcon size={18} />
+            <span className="t-body" style={{ flex: 1, minWidth: 0 }}>
+              {account?.label}
+            </span>
+          </div>
+          {error ? (
+            <p className="ios-sheet-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="sheet-cta">
+            <PrimaryButton type="button" disabled={working} onClick={() => (setError(null), setStep(addStep))}>
+              No, fix it
+            </PrimaryButton>
+            <SecondaryButton type="button" loading={working} onClick={() => void submit(refusedId)}>
+              Yes, send {formatMoney(amount)}
+            </SecondaryButton>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (editing && needsSignIn) {
     return (
@@ -317,7 +379,6 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
           disabled={working}
           onChange={(e) => {
             setText(e.target.value);
-            setKey(newIdempotencyKey('withdraw'));
             setError(null);
           }}
         />
@@ -557,7 +618,30 @@ function BankForm({
           if (valid && !working) void save();
         }}
       >
-        <div className="deposit-methods" role="radiogroup" aria-label="Account type">
+        <div
+          className="deposit-methods"
+          role="radiogroup"
+          aria-label="Account type"
+          onKeyDown={(e) => {
+            if (working) return;
+            const opts = ['checking', 'savings'] as const;
+            const idx = opts.indexOf(bank.accountType);
+            const next =
+              e.key === 'ArrowRight' || e.key === 'ArrowDown'
+                ? (idx + 1) % opts.length
+                : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+                  ? (idx - 1 + opts.length) % opts.length
+                  : e.key === 'Home'
+                    ? 0
+                    : e.key === 'End'
+                      ? opts.length - 1
+                      : -1;
+            if (next < 0) return;
+            e.preventDefault();
+            setBank((b) => ({ ...b, accountType: opts[next]! }));
+            e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+          }}
+        >
           {(['checking', 'savings'] as const).map((t) => (
             <SecondaryButton
               key={t}
@@ -565,6 +649,7 @@ function BankForm({
               compact
               role="radio"
               aria-checked={bank.accountType === t}
+              tabIndex={bank.accountType === t ? 0 : -1}
               disabled={working}
               onClick={() => setBank((b) => ({ ...b, accountType: t }))}
             >
@@ -616,7 +701,16 @@ function BankForm({
         ) : mismatch ? (
           <p className="ios-sheet-note">The account numbers don’t match.</p>
         ) : (
-          <p className="ios-sheet-note">{name ? `A US account in your name, ${name}.` : 'A US account in your name.'}</p>
+          <p className="ios-sheet-note">
+            {name ? `A US account in your name, ${name}.` : 'A US account in your name.'}
+            {/* A verified name is only changed by support (PUT /me/profile refuses it). */}
+            {replacing ? (
+              <>
+                {' '}
+                Name wrong? <a className="wd-retry" href={`mailto:${LINKS.email}?subject=${encodeURIComponent('Fix my name')}`}>Contact support</a>
+              </>
+            ) : null}
+          </p>
         )}
         <div className="sheet-cta">
           <PrimaryButton type="submit" loading={working} disabled={!valid}>

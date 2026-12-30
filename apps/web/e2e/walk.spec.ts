@@ -4,6 +4,7 @@
  * falls between them. Pictures of each screen are in the report (WALK_SHOTS=folder: there too).
  */
 import { expect, test, type Page } from '@playwright/test';
+import { watchLeaving } from '../paycheck/leaving.mjs';
 import { ops, uniqueEmail } from './support/backend';
 import { enterCode, expectPacks, gate, openTab, skipOpening, submitEmailAndPassword } from './support/ui';
 
@@ -20,14 +21,18 @@ test('a new player, from a creator’s link to money out', async ({ page }) => {
     await test.info().attach(file, { body, contentType: 'image/png' });
   };
   const broken: string[] = [];
-  page.on('pageerror', (e) => broken.push(e.message));
+  // Safari reports a request it dropped because the page was left as an error; only those are let go.
+  const leaving = watchLeaving(page);
+  page.on('pageerror', (e) => {
+    if (!leaving.isDropped(e.message)) broken.push(e.message);
+  });
 
   // A creator's link, to the home page and then to the pack in the video.
-  await page.goto('/?c=walk.creator');
+  await leaving.leave(() => page.goto('/?c=walk.creator'));
   await expectPacks(page);
   await expect(page.getByRole('button', { name: /^View pack, / }).first()).toBeVisible();
   await shot('home');
-  await page.goto('/packs/daily-wear?c=walk.creator');
+  await leaving.leave(() => page.goto('/packs/daily-wear?c=walk.creator'));
   await expect(page.getByRole('button', { name: 'Rip pack', exact: true })).toBeVisible();
   await shot('pack');
   await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
@@ -87,7 +92,7 @@ test('a new player, from a creator’s link to money out', async ({ page }) => {
 
   // Another, kept. Then rips sold back until there is $10 to withdraw after the $9.99 shipping, which
   // comes out of the same money.
-  await page.goto('/packs/daily-wear');
+  await leaving.leave(() => page.goto('/packs/daily-wear'));
   await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
   await skipOpening(stage);
   const kept = /^Vault open\. (.*), \w+$/.exec((await stage.getByRole('img', { name: /^Vault open\./ }).getAttribute('aria-label'))!)![1]!;
@@ -118,7 +123,7 @@ test('a new player, from a creator’s link to money out', async ({ page }) => {
   await expect(ship.getByText('On its way soon')).toBeVisible();
   await shot('shipped');
   await ship.getByRole('button', { name: 'Done' }).last().click();
-  await page.goto('/profile/shipments');
+  await leaving.leave(() => page.goto('/profile/shipments'));
   await expect(page.getByRole('listitem').filter({ hasText: 'Getting ready' })).toHaveCount(1);
   // No broken pictures: a photo that won't load (none do here) is a parcel instead.
   await expect.poll(() => page.locator('img').evaluateAll((all) => all.filter((i) => (i as HTMLImageElement).complete && !(i as HTMLImageElement).naturalWidth).length)).toBe(0);

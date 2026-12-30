@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * After a deploy, before anyone is signed in on it: the live site must be this build, whole. Its
- * page must load this build's entry scripts, and every script and stylesheet of the build must
- * answer 200. Run by tools/deploy/web.sh.
+ * Before sign-in, the live page must load this build's entry scripts. Every uploaded script
+ * and stylesheet must answer 200, including those kept for older pages. Run by tools/deploy/web.sh.
  *
  * Why: twice (2026-12-16, 709a8d1 and d4f9407) the first browser of a sign-in check found no
  * "Sign in" button on a fresh deploy and every browser after it was fine, with no page error.
@@ -54,7 +53,7 @@ for (let attempt = 0; attempt < 30; attempt++) {
   await new Promise((r) => setTimeout(r, 3000));
 }
 if (problems.length) {
-  console.error(`${url} is not serving this whole build after 90 s:\n  - ${problems.slice(0, 8).join('\n  - ')}`);
+  console.error(`${url} is not serving the new page and all uploaded scripts and stylesheets after 90 s:\n  - ${problems.slice(0, 8).join('\n  - ')}`);
   process.exit(1);
 }
-console.log(`${url} serves this build: its page and all ${all.length} scripts and stylesheets.`);
+console.log(`${url} serves the new page and all ${all.length} uploaded scripts and stylesheets, including any kept for older pages.`);

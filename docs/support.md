@@ -40,6 +40,7 @@ The owner decides who holds each role. One person can hold several.
 | Refund asked for | Support | 2 business days | 2 business days | Money, before any refund |
 | Withdrawal late or missing | Money | same business day | every 2 business days | Whop, once it is past Whop's window |
 | ID check | Support | 2 business days | 2 business days | Money, to read Whop's dashboard |
+| Bank couldn't confirm the name | Support | 1 business day | every 2 business days | Money, if our name for them is wrong |
 | Account on hold or blocked | Money | 1 business day | every 2 business days | The owner, if the player disputes it |
 | Parcel late | Support | 2 business days | every 2 business days | Money, if the carrier calls it lost |
 | Parcel damaged or wrong | Support | 1 business day | every 2 business days | The owner, for the remedy |
@@ -77,6 +78,14 @@ The owner decides who holds each role. One person can hold several.
 2. More needed: tell them what, and that they do it from Withdraw in the app. Rejected: runbook 5.4.
 3. Their balance stays theirs, and they can still play and ship.
 
+### The bank couldn't confirm the name
+Withdraw asks "Is this account in the name …?". Nothing was sent; the money is in their balance.
+Only the website asks, for a bank typed in, and only while the check is on (runbook 4.5). The iPhone app and a page opened before
+the check can't ask, so those withdrawals go without it, as they always did: a payout sent doesn't mean the bank confirmed the name.
+1. The name is right (a joint account, a short form at the bank): they tap "Yes, send" themselves. Never tell them to when the account is someone else's.
+2. The account isn't theirs: they add one that is ("No, fix it").
+3. The name we show is wrong: they can't change a verified one. Pass to Money: "Correct a verified name", below.
+
 ### Account on hold or blocked
 These are two restrictions, and an account can have both. *On hold*: no withdrawals, payouts, shipments or card charges;
 they can sign in and play. *Blocked*: no sign-in at all, and blocking adds a hold too.
@@ -104,13 +113,13 @@ hold you checked: if anything was added or released since, it's refused.
 1. Ask for a photo of the item and of the box and label, and ask them to keep both.
 2. Compare with the shipment: `ops ship:list shipped` (or `delivered`).
 3. Open the claim with the store or carrier the same day: they have deadlines.
-4. Don't promise a replacement or money. The owner decides each one. Then: "Commands for three cases", below.
+4. Don't promise a replacement or money. The owner decides each one. Then: "Commands for four cases", below.
 
 ### Can't sign in
 1. Ask how they signed up. Apple or Google: the same button again. Email: "Forgot password" sends a code; check spam.
 2. With Hide My Email the account's address is Apple's relay one: Sign in with Apple is the way in.
 3. Several people at once: runbook 5.3.
-4. Lost the email address itself: pass to Tech ("Commands for three cases", below).
+4. Lost the email address itself: pass to Tech ("Commands for four cases", below).
 
 ### Account taken over
 1. **At once:** `ops user:block <email> <reason>`. It ends every session and holds payouts and shipments. `user:hold` is not
@@ -133,7 +142,7 @@ Ask what they were doing, on what device and with what assistive tool. Do the ta
 2. Delete: Profile, then Delete account. Tell them first what they give up (Help says it). If they can't use the app, pass to Tech the same day.
 3. A copy or a correction: pass to Tech. Send it only to the account's address.
 
-## Commands for three cases
+## Commands for four cases
 
 Money paths unchecked in [gaps.md](gaps.md) are **not proven live**.
 
@@ -155,6 +164,18 @@ The owner decides: credit it or send another. Never both; the commands refuse th
   Pays the item's value at the pull plus the shipping fee into the balance, once, and emails the player.
 - **Another one sent:** `ops ship:replaced <shipment id> <lost|damaged|wrong> --dry-run` before you send it (an account on hold is
   refused: settle that first), and the line it printed the same day you do. Email them the new tracking yourself; a closed account has no address, so use the support thread.
+
+### Correct a verified name
+Only to match the ID Whop already checked, never to match a bank account.
+1. `ops user:identity <email>` shows our name for them and the check's ID (`idpf_…`). Open that check in Whop's dashboard and read the name
+   on the ID. Never ask for a photo of it by email.
+2. The ID says what we have: don't change it. They use an account in that name.
+   Their name has changed since that ID, or Whop doesn't show it: stop and ask the owner.
+3. `ops user:legal-name <email> <first> <last> --dry-run`, with quotes around a name of two words. Check it letter by letter, then run the line it printed.
+   Say what you compared, with no names (refused if there's one) and never an ID number. Blocked, on hold, or a withdrawal waiting to
+   go to their typed-in bank: refused, settle that first.
+4. A bank they typed in is removed, because Whop has it under the old name. Tell them it's fixed: open Withdraw and enter the bank
+   again. It can be used 48 hours later. A bank linked by signing in to it stays.
 
 ### Move an account to a new email
 Only when the old address is really gone. A person asking for this may be trying to take the account.

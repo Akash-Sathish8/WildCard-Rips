@@ -17,9 +17,9 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-type Fail = 'none' | 'redirect' | 'up' | 'assets' | 'headers' | 'signin';
+type Fail = 'overlap' | 'none' | 'redirect' | 'up' | 'assets' | 'headers' | 'signin';
 
-function deploy(fail: Fail): { code: number; log: string } {
+function deploy(fail: Fail, skip = '0'): { code: number; log: string } {
   const root = mkdtempSync(join(tmpdir(), 'web-sh-'));
   dirs.push(root);
   const log = join(root, 'calls.log');
@@ -33,20 +33,20 @@ function deploy(fail: Fail): { code: number; log: string } {
   file('tools/deploy/guard.sh', 'deploy_guard() { :; }\n');
   file(
     'tools/deploy/signin-check.sh',
-    'signin_check_build() { :; }\nsignin_check_live() { echo signin-live >> "$CALLS"; [ "$FAIL" != signin ]; }\n',
+    'signin_check_build() { echo signin-build >> "$CALLS"; }\nsignin_check_live() { echo signin-live >> "$CALLS"; [ "$FAIL" != signin ]; }\n',
   );
   mkdirSync(join(root, 'apps/web/deploy/redirect'), { recursive: true });
   file('home/.config/wildcard/prod.env', 'VITE_MAPKIT_TOKEN=test\n');
   const stub = (name: string, body: string) => file(`bin/${name}`, `#!/bin/bash\n${body}\n`, true);
   stub('pnpm', 'echo "pnpm $(basename "$PWD") $*" >> "$CALLS"; [[ "$*" == *rollback* && -c /dev/stdin ]] && echo "rollback cannot prompt" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
   stub('curl', '[ "$FAIL" = up ] && echo 503 || echo 200');
-  stub('node', 'echo "node $*" >> "$CALLS"; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
+  stub('node', '[[ "$1" == *deploy-assets* ]] && echo "keep-skip=$SKIP_KEEP_PREVIOUS" >> "$CALLS"; echo "node $*" >> "$CALLS"; [ "$FAIL" = overlap ] && [[ "$1" == *deploy-assets* ]] && exit 1; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
   stub('git', 'echo abc1234');
   stub('sleep', ':');
   let code = 0;
   try {
     execFileSync('bash', [join(root, 'tools/deploy/web.sh')], {
-      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, HOME: join(root, 'home'), CALLS: log, FAIL: fail },
+      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, HOME: join(root, 'home'), CALLS: log, FAIL: fail, SKIP_KEEP_PREVIOUS: skip },
       stdio: 'pipe',
     });
   } catch (err) {
@@ -56,10 +56,27 @@ function deploy(fail: Fail): { code: number; log: string } {
 }
 
 describe('the web deploy', () => {
+  it('stops before deploying if the previous files could not be kept', () => {
+    const { code, log } = deploy('overlap');
+    expect(code).toBe(1);
+    expect(log).toContain('keep-skip=0');
+    expect(log).not.toContain('wrangler');
+  });
+
+  it('passes the emergency switch to asset preparation and still checks sign-in twice', () => {
+    const { code, log } = deploy('none', '1');
+    expect(code).toBe(0);
+    expect(log).toContain('keep-skip=1');
+    expect(log).toContain('signin-build');
+    expect(log).toContain('signin-live');
+  });
+
   it('leaves a deploy that passes every check live', () => {
     const { code, log } = deploy('none');
     expect(code).toBe(0);
-    expect(log).toContain('pnpm deploy exec wrangler deploy');
+    expect(log.indexOf('deploy-assets.mjs')).toBeGreaterThan(log.indexOf('@rip/web build'));
+    expect(log.indexOf('signin-build')).toBeGreaterThan(log.indexOf('deploy-assets.mjs'));
+    expect(log.indexOf('pnpm deploy exec wrangler deploy')).toBeGreaterThan(log.indexOf('signin-build'));
     expect(log).toContain('pnpm redirect exec wrangler deploy');
     expect(log).not.toContain('rollback');
     // The whole build is checked as served before anyone signs in on it.

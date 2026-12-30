@@ -1,4 +1,5 @@
 import { and, eq, ne, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { schema, type DbOrTx } from '@rip/db';
 import { DomainError, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
 import { addressFor, type AddressRow, type UserRow } from './auth';
@@ -16,6 +17,9 @@ export const US_STATES = [
   'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC',
   'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
 ] as const;
+
+/** A first or last name, as on an ID. */
+export const NamePart = z.string().trim().min(1).max(60).regex(/^[\p{L}\p{M}' .’-]+$/u, 'Use letters as on your ID.');
 
 /** Five digits (plus four), and never 00000, which no address has. */
 export const POSTAL_CODE_RE = /^(?!00000)\d{5}(-\d{4})?$/;

@@ -88,6 +88,12 @@ export interface VaultHandle {
 export interface VaultOpeningProps {
   /** The pull. null while the purchase is in flight: the mines arm and hold their countdown. */
   item: ItemCard | null;
+  /** Retail value formatted for the screen-reader announcement after the reveal. */
+  retailValue?: string;
+  /** Sell-back offer formatted for the screen-reader announcement after the reveal. */
+  sellOffer?: string | null;
+  /** True once the visible value count-up has finished (defaults true when standalone). */
+  valueReady?: boolean;
   /** The vault's metal: the pack's (see vaultFinishFor). Steel when absent. */
   finish?: VaultFinish;
   /**
@@ -1662,6 +1668,26 @@ export function VaultOpening(props: VaultOpeningProps) {
     return `Vault open. ${fullItemLabel(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}`;
   }, [item, rarity, announced]);
 
+  const [announcement, setAnnouncement] = useState('');
+  const readyToAnnounce = announced && (props.valueReady ?? true);
+  const latestReveal = useRef({ item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer });
+  latestReveal.current = { item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer };
+  useEffect(() => {
+    if (!readyToAnnounce) {
+      setAnnouncement('');
+      return;
+    }
+    const { item: revealedItem, rarity: revealedRarity, retailValue, sellOffer } = latestReveal.current;
+    if (!revealedItem || !revealedRarity) {
+      setAnnouncement('');
+      return;
+    }
+    const parts = [`Vault open. ${fullItemLabel(revealedItem)}, ${revealedRarity[0]!.toUpperCase()}${revealedRarity.slice(1)}.`];
+    if (retailValue) parts.push(`Retail value ${retailValue}.`);
+    if (sellOffer) parts.push(`Sell back ${sellOffer}.`);
+    setAnnouncement(parts.join(' '));
+  }, [readyToAnnounce]);
+
   const R = Math.max(size.w, size.h) * 0.85;
   const brand = item ? brandOf(item) : null;
   // The name's brand line in the kit's glow, not the rarity hue (that stays on the chip).
@@ -1672,7 +1698,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     {/* Said once the reveal has played (a label change alone isn't announced). Outside the
         role="img" picture: screen readers skip everything inside an image, live regions too. */}
     <p className="visually-hidden" aria-live="polite">
-      {announced && item && rarity ? label : ''}
+      {readyToAnnounce ? announcement : ''}
     </p>
     <div
       ref={stageRef}

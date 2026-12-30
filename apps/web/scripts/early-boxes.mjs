@@ -15,10 +15,10 @@ const arg = (name, or) => (process.argv.includes(name) ? process.argv[process.ar
 const api = arg('--api', 'https://api.ripwildcard.com');
 const out = arg('--out', `${WEB}early-boxes.json`);
 /** Pixels across: the first is what everyone looks at; the next two are smaller, dimmer and up for a second. */
-const WIDTHS = [520, 250, 200];
-const QUALITY = 0.75;
+const WIDTHS = [460, 200, 160];
+const QUALITY = 0.7;
 /** All of them, as they are in the page. More than this and they hold up what they are there to speed up. */
-const MAX_KB = 48;
+const MAX_KB = 36;
 
 const res = await fetch(`${api}/packs`, { headers: { 'x-dev-region': 'US-NC' }, signal: AbortSignal.timeout(30_000) });
 if (!res.ok) throw new Error(`${api}/packs: HTTP ${res.status}`);

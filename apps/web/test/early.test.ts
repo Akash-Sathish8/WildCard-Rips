@@ -123,6 +123,7 @@ describe("the packs inside the page (public/early.js)", () => {
   function arrive(path: string, { search = '', local = {} as Record<string, string>, session = {} as Record<string, string>, calm = false, hidden = false, blocked = false } = {}) {
     const root: Record<string, string> = {};
     const on: Record<string, (e: unknown) => void> = {};
+    const said: string[] = [];
     const store = (kept: Record<string, string>) => ({
       getItem: (k: string) => {
         if (blocked) throw new Error('no storage');
@@ -132,7 +133,8 @@ describe("the packs inside the page (public/early.js)", () => {
     });
     const listen = (type: string, fn: (e: unknown) => void) => (on[type] = fn);
     runInNewContext(script, {
-      window: { matchMedia: () => ({ matches: calm }), addEventListener: listen },
+      window: { matchMedia: () => ({ matches: calm }), addEventListener: listen, dispatchEvent: (e: Event) => said.push(e.type) },
+      Event,
       location: { pathname: path, search },
       localStorage: store(local),
       sessionStorage: store(session),
@@ -144,7 +146,7 @@ describe("the packs inside the page (public/early.js)", () => {
         documentElement: { setAttribute: (k: string, v: string) => (root[k] = v), getAttribute: (k: string) => root[k] ?? null, removeAttribute: (k: string) => delete root[k] },
       },
     });
-    return { root, on, session };
+    return { root, on, session, said };
   }
 
   it('are shown where the shelf opens on them, and only there', () => {
@@ -173,17 +175,19 @@ describe("the packs inside the page (public/early.js)", () => {
     }
   });
 
-  it('any tap ends the intro; if the page has taken over, everything of it goes', () => {
-    const early = arrive('/');
-    early.on.pointerdown!({});
-    expect(early.root).toEqual({ 'data-early': 'shelf', 'data-boxes': '' });
-    const over = arrive('/');
-    delete over.root['data-early'];
-    over.root['data-early-over'] = '';
-    over.on.animationend!({ animationName: 'intro-drop' });
-    expect(over.root).toHaveProperty('data-intro');
-    over.on.animationend!({ animationName: 'intro-shine' });
-    expect(over.root).toEqual({});
+  it('says when the intro is over, once: its last movement, or any tap', () => {
+    const tapped = arrive('/');
+    tapped.on.pointerdown!({});
+    tapped.on.animationend!({ animationName: 'intro-shine' });
+    expect(tapped.root).toEqual({ 'data-early': 'shelf', 'data-boxes': '' });
+    expect(tapped.said).toEqual(['wc:intro']);
+    const played = arrive('/');
+    played.on.animationend!({ animationName: 'intro-drop' });
+    expect(played.root).toHaveProperty('data-intro');
+    expect(played.said).toEqual([]);
+    played.on.animationend!({ animationName: 'intro-shine' });
+    expect(played.root).not.toHaveProperty('data-intro');
+    expect(played.said).toEqual(['wc:intro']);
   });
 
   it('keeps a tap on the pack for the page, until the page is there', () => {

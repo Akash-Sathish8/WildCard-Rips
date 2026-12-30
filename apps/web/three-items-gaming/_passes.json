@@ -280,10 +280,6 @@
   "title": "ASUS ROG Strix Impact III Wireless Gaming Mouse Black"
  },
  {
-  "id": "g-estarland-57009",
-  "title": "Mega RetroN HD"
- },
- {
   "id": "g-estarland-63047",
   "title": "SupaRetroN HD Gaming Console Space Black"
  },
@@ -292,24 +288,8 @@
   "title": "RetroN 5 Gaming Console Hyper Beach"
  },
  {
-  "id": "g-estarland-64957",
-  "title": "RetroN 77 HD Gaming Console Retro Amber"
- },
- {
-  "id": "g-estarland-68099",
-  "title": "RetroN 2 HD 2-in-1 Retro Gaming Console Gray"
- },
- {
   "id": "g-estarland-77830",
   "title": "RetroN 3 AV Gaming Console Hyper Beach"
- },
- {
-  "id": "g-estarland-80839",
-  "title": "RetroN GX HD Retro Gaming Console Black Yellow"
- },
- {
-  "id": "g-estarland-84183",
-  "title": "SupaBoy Portable Pocket SNES Console Crimson"
  },
  {
   "id": "g-microcenter-695288",
@@ -1180,6 +1160,10 @@
   "title": "6-Button Controller for Sega Genesis Clear Red - Retro-Bit"
  },
  {
+  "id": "g-stoneagegamer-sag0031317o",
+  "title": "RetroN 77 HD Gaming Console Retro Amber"
+ },
+ {
   "id": "g-stoneagegamer-sag0031470",
   "title": "Sega Genesis Style 8-Button Arcade USB Pad Black - Officially Licensed - Retro-Bit"
  },
@@ -1238,6 +1222,10 @@
  {
   "id": "g-stoneagegamer-sag00375usb-black",
   "title": "Legacy16 Wired USB Controller Onyx Black - Retro-Bit"
+ },
+ {
+  "id": "g-stoneagegamer-sag008843",
+  "title": "SupaBoy Portable Super NES Console Crimson"
  },
  {
   "id": "g-stoneagegamer-sag00a26tp-bb-2c",
@@ -1398,6 +1386,10 @@
  {
   "id": "g-stoneagegamer-sag0dutchess-bxshlf",
   "title": "DuchesS Wired Controller - Xbox Series X|S, Xbox One"
+ },
+ {
+  "id": "g-stoneagegamer-sag0megaretron",
+  "title": "MegaRetroN HD Gaming Console"
  },
  {
   "id": "g-stoneagegamer-sag0nexusctr-ss-5b",
@@ -1564,12 +1556,20 @@
   "title": "External Controller Battery for PlayStation 5 - XYAB"
  },
  {
+  "id": "g-stoneagegamer-sagretrongxhd",
+  "title": "RetroN GX HD Retro Gaming Console"
+ },
+ {
   "id": "g-stoneagegamer-sagrfrmorpvs-mm-4g",
   "title": "Vertical Stand for Morph 4K - Retro Frog"
  },
  {
   "id": "g-stoneagegamer-sagrfrtvstd-hb-k6",
   "title": "RetroTINK 4K Vertical Stand - Retro Frog"
+ },
+ {
+  "id": "g-stoneagegamer-sagrtrnhd",
+  "title": "RetroN 2 HD 2-in-1 Gaming Console Space Black"
  },
  {
   "id": "g-stoneagegamer-sagsggn6",

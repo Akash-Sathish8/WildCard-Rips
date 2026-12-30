@@ -381,7 +381,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const withDemo = args.includes('--with-demo');
       const asJson = args.includes('--json');
       const now = ctx.now?.() ?? new Date();
-      const metrics = await collectLaunchMetrics(db, now, {
+      const metrics = await collectLaunchMetrics(ctx, now, {
         withDemo,
         listPending: args.includes('--pending-deposits'),
         metrics: opts?.metrics,

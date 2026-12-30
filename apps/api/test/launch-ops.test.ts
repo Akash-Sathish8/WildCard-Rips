@@ -128,20 +128,32 @@ describe('pack mix', () => {
     const rows = [row('1', 'A', 4, 500n), row('2', 'A', 1, 1000n), row('3', 'B', 3, 999n), row('4', 'C', 2, 1400n)];
     expect(packMix(1000n, rows, now)).toMatchObject({
       mostLikely: 'A', topPpm: 500000, repeatPpm: 380000, belowPpm: 700000, medianShortfallCents: 500n,
-      evCents: 879n, evPpm: 879700, grossMarginPpm: 50000, review: ['repeat', 'concentration', 'shortfall'],
+      evCents: 879n, evPpm: 879700, grossMarginPpm: 50000, review: [],
     });
   });
 
   it('flags low margin and a three-day-old quote right at the freshness cutoff', () => {
     const rows = [{ ...row('1', 'A', 1, 1000n), costCents: 960n, asOf: new Date(now.getTime() - STORE_CHECK_STALE_MS) }];
-    expect(packMix(1000n, rows, now)).toMatchObject({ grossMarginPpm: 40000, review: ['repeat', 'concentration', 'stale price', 'margin'] });
+    expect(packMix(1000n, rows, now)).toMatchObject({ grossMarginPpm: 40000, review: ['stale price', 'margin'] });
+  });
+
+  it('compares each level with its design and weights stale prices by chance, skipping fixed prices', () => {
+    const old = new Date(now.getTime() - STORE_CHECK_STALE_MS);
+    const a = { ...row('1', 'A', 9, 900n), asOf: old };
+    const b = { ...row('2', 'B', 91, 1010n), pinned: true, asOf: old };
+    const design = packMix(1000n, [a, b], now)!;
+    expect(design).toMatchObject({ stalePpm: 90000, pinnedPpm: 910000, review: [] });
+    expect(packMix(1000n, [a, b], now, design)?.review).toEqual([]);
+    expect(packMix(1000n, [{ ...a, weight: 10 }, { ...b, weight: 90 }], now, design)?.review).toEqual(['stale price']);
+    const broken = packMix(1000n, [{ ...a, weight: 99, fmvCents: 700n }, { ...b, weight: 1 }], now, design);
+    expect(broken?.review).toEqual(['repeat', 'below price', 'shortfall', 'stale price']);
   });
 
   it('keeps tiny positive weights and handles no loss, missing costs and unpriced pools', () => {
     const rows = [row('1', 'A', 2_000_000_000, 1000n), { ...row('2', 'B', 1, 1001n), costCents: null, asOf: null }];
     expect(packMix(1000n, rows, now)).toMatchObject({
       repeatPpm: 999999, belowPpm: 0, medianShortfallCents: null, grossMarginPpm: null, missingPriceDates: 1,
-      review: ['repeat', 'concentration', 'missing price date', 'missing cost'],
+      review: ['missing cost'],
     });
     expect(packMix(1000n, [{ ...rows[0]!, fmvCents: null }], now)).toBeNull();
     expect(packMix(1000n, [], now)).toBeNull();
@@ -377,8 +389,8 @@ describe('ops launch (O6)', () => {
 
     expect(data.packMix).toContainEqual(expect.objectContaining({
       level: 'classic', priceCents: '2500', mix: expect.objectContaining({
-        mostLikely: 'Stale Scent', grossMarginPpm: 400000, medianShortfallCents: '250',
-        review: ['repeat', 'concentration', 'below price', 'stale price'],
+        mostLikely: 'House Stale Scent · Eau de Parfum · 100 ml', grossMarginPpm: 400000, medianShortfallCents: '250',
+        review: ['stale price'],
       }),
     }));
     expect(data.soldOutWins.openTotal).toBe(2);
@@ -396,7 +408,7 @@ describe('ops launch (O6)', () => {
     expect(text).toContain('Withdrawals waiting');
     expect(text).toContain('$45.00');
     expect(text).toContain('Sold-out wins');
-    expect(text).toContain('top Stale Scent 100.0000%, below 100.0000%, median gap $2.50');
+    expect(text).toContain('top House Stale Scent · Eau de Parfum · 100 ml 100.0000%, below 100.0000%, median gap $2.50');
     expect(text).toContain('Sold Out Scent');
     expect(text).toContain('unavailable locally');
 

@@ -1,12 +1,13 @@
 import { and, eq } from 'drizzle-orm';
-import { expectedValue, formatUsd, offerVersionOf, poolAt, STORE_CHECK_STALE_MS, VOLATILITIES, type CoreContext, type EvEntry } from '@rip/core';
+import { bandFor, checkEvBand, expectedValue, itemCard, formatUsd, offerVersionOf, poolAt, STORE_CHECK_STALE_MS, VOLATILITIES, type CoreContext, type EvEntry } from '@rip/core';
 import { schema } from '@rip/db';
 
-type MixRow = EvEntry & { productKey: string | null; title: string; asOf: Date | null; costCents: bigint | null };
+type MixRow = EvEntry & { productKey: string | null; title: string; asOf: Date | null; costCents: bigint | null; pinned?: boolean };
+type Design = { repeatPpm: number; topPpm: number; belowPpm: number; medianShortfallCents: bigint | null };
 const ppm = (part: bigint, total: bigint) => Number(part * 1_000_000n / total);
 
 /** Two independent draws on one offer. Combine units before squaring, even at different values. */
-export function packMix(price: bigint, rows: MixRow[], now: Date) {
+export function packMix(price: bigint, rows: MixRow[], now: Date, design?: Design | null) {
   const ev = expectedValue(rows);
   if (!ev) return null;
   const { weightedSum, totalWeight: total } = ev;
@@ -15,6 +16,8 @@ export function packMix(price: bigint, rows: MixRow[], now: Date) {
   let below = 0n;
   let oldest: Date | null = null;
   let missing = 0;
+  let stale = 0n;
+  let pinned = 0n;
   for (const row of rows) {
     const weight = BigInt(row.weight);
     const key = row.productKey ?? row.title;
@@ -25,8 +28,14 @@ export function packMix(price: bigint, rows: MixRow[], now: Date) {
       below += weight;
       losses.push({ cents: price - row.fmvCents!, weight });
     }
-    if (!row.asOf) missing++;
-    else if (!oldest || row.asOf < oldest) oldest = row.asOf;
+    if (row.pinned) pinned += weight;
+    else if (!row.asOf) {
+      missing++;
+      stale += weight;
+    } else {
+      if (!oldest || row.asOf < oldest) oldest = row.asOf;
+      if (now.getTime() - row.asOf.getTime() >= STORE_CHECK_STALE_MS) stale += weight;
+    }
   }
   let squares = 0n;
   let top = { title: '', weight: 0n };
@@ -48,42 +57,66 @@ export function packMix(price: bigint, rows: MixRow[], now: Date) {
   const cost = expectedValue(rows.map((r) => ({ ...r, fmvCents: r.costCents })));
   const grossMarginPpm = cost ? ppm(ticket - cost.weightedSum, ticket) : null;
   const review: string[] = [];
-  if (repeatPpm >= 100_000) review.push('repeat');
-  if (topPpm >= 250_000) review.push('concentration');
-  if (belowPpm >= 800_000) review.push('below price');
-  if (medianShortfallCents !== null && 2n * medianShortfallCents >= price) review.push('shortfall');
-  if (missing) review.push('missing price date');
-  if (oldest && now.getTime() - oldest.getTime() >= STORE_CHECK_STALE_MS) review.push('stale price');
+  if (design) {
+    if (repeatPpm - design.repeatPpm >= 50_000) review.push('repeat');
+    if (topPpm - design.topPpm >= 100_000) review.push('concentration');
+    if (belowPpm - design.belowPpm >= 100_000) review.push('below price');
+    if (medianShortfallCents !== null && 5n * (medianShortfallCents - (design.medianShortfallCents ?? 0n)) >= price) review.push('shortfall');
+  }
+  if (10n * stale >= total) review.push('stale price');
   if (grossMarginPpm === null) review.push('missing cost');
   else if (grossMarginPpm < 50_000) review.push('margin');
   return {
     offerVersion: offerVersionOf(price, rows), evCents: ev.evCents, evPpm: ppm(weightedSum, ticket),
     repeatPpm, mostLikely: top.title, topPpm, belowPpm, medianShortfallCents,
-    oldestPrice: oldest?.toISOString() ?? null, missingPriceDates: missing, grossMarginPpm, review,
+    stalePpm: ppm(stale, total), pinnedPpm: ppm(pinned, total), oldestPrice: oldest?.toISOString() ?? null, missingPriceDates: missing, grossMarginPpm, review,
   };
 }
 
-export async function collectPackMix(db: CoreContext['db'], now: Date) {
-  const { packs: p, poolEntries: e, items: i, productPrices: q } = schema;
+export async function collectPackMix(ctx: CoreContext, now: Date) {
+  const { db } = ctx;
+  const { packs: p, poolEntries: e, items: i, productPrices: q, packOddsRevisions: r } = schema;
+  // Compare like offers, using the first active revision with today's pack terms.
+  const revisions = await db.selectDistinctOn([r.packId], { slug: p.slug, revision: r.revision, entries: r.entries })
+    .from(r).innerJoin(p, eq(p.id, r.packId))
+    .where(and(eq(p.status, 'active'), eq(r.status, 'active'), eq(r.priceCents, p.priceCents),
+      eq(r.targetEvBps, p.targetEvBps), eq(r.classicShape, p.classicShape)))
+    .orderBy(r.packId, r.revision);
+  const designs = new Map(revisions.map((r) => [r.slug, r]));
   const entries = await db.select({
-    slug: p.slug, price: p.priceCents, itemId: i.id, productKey: i.productKey, title: i.title,
+    slug: p.slug, priceCents: p.priceCents, targetEvBps: p.targetEvBps, evBandLowBps: p.evBandLowBps, evBandHighBps: p.evBandHighBps,
+    itemId: i.id, productKey: i.productKey, title: i.title, categoryId: i.categoryId, attributes: i.attributes,
     weight: e.weight, weightSteady: e.weightSteady, weightWild: e.weightWild, fmvCents: i.fmvCents,
-    asOf: q.asOf, costCents: q.costCents, override: i.fmvOverrideCents, overrideAt: i.fmvOverrideAt,
+    asOf: q.asOf, costCents: q.costCents, source: q.source, override: i.fmvOverrideCents,
+    intakeAt: i.oracleFmvAt, intakeCost: i.costBasisCents,
   }).from(p)
     .innerJoin(e, and(eq(e.packId, p.id), eq(e.status, 'active')))
     .innerJoin(i, eq(i.id, e.itemId))
     .leftJoin(q, eq(q.productKey, i.productKey))
     .where(eq(p.status, 'active')).orderBy(p.slug, i.title);
-  const pools = new Map<string, typeof entries>();
+  const pools = new Map<string, (typeof entries[number] & { pinned: boolean })[]>();
   for (const row of entries) {
     const pool = pools.get(row.slug) ?? [];
-    pool.push({ ...row, asOf: row.override === null ? row.asOf : row.overrideAt });
+    pool.push({
+      ...row, title: itemCard(ctx, { ...row, id: row.itemId, photos: [], photoCredit: null }).display.fullLabel,
+      pinned: row.override !== null || !!row.source?.endsWith('-fixed'),
+      asOf: row.asOf ?? row.intakeAt, costCents: row.source === null ? row.intakeCost : row.costCents,
+    });
     pools.set(row.slug, pool);
   }
   return [...pools].flatMap(([slug, pool]) => VOLATILITIES.flatMap((level) => {
     const rows = poolAt(pool, level);
-    const priceCents = pool[0]!.price;
-    return rows ? [{ slug, level, priceCents, mix: packMix(priceCents, rows, now) }] : [];
+    if (!rows) return [];
+    const pack = pool[0]!;
+    const { priceCents } = pack;
+    const revision = designs.get(slug);
+    const original = revision && poolAt(revision.entries, level);
+    const design = original && packMix(priceCents, original.map((e) => ({
+      ...e, productKey: null, fmvCents: e.fmvCents === null ? null : BigInt(e.fmvCents), asOf: null, costCents: null,
+    })), now);
+    const mix = packMix(priceCents, rows, now, design);
+    if (mix && !checkEvBand(bandFor(pack, level), rows).ok) mix.review.push('outside EV band');
+    return [{ slug, level, priceCents, designRevision: design ? revision!.revision : null, mix }];
   }));
 }
 
@@ -93,8 +126,9 @@ const pct = (value: number) => (value / 10_000).toFixed(4) + '%';
 export function formatPackMix(report: PackMixReport): string[] {
   return [
     'Pack mix by offer (gross margin before fees and delivery, median shortfall on below-price pulls)',
-    '  Review at repeat ≥10%, top ≥25%, below ≥80%, shortfall ≥50% of price, price age ≥3 days, margin <5% or missing data.',
-    ...report.map(({ slug, level, priceCents, mix: m }) => {
+    '  Review increases from the first matching revision: repeat ≥5 points, top or below ≥10 points, median gap ≥20% of price.',
+    '  Also review outside the EV band, missing cost, margin <5%, or ≥10% chance of an undated or ≥3-day-old price (excluding pinned prices).',
+    ...report.map(({ slug, level, priceCents, designRevision, mix: m }) => {
       const pack = `  ${slug} ${level} ${formatUsd(priceCents)}`;
       if (!m) return pack + ' REVIEW unpriced';
       const gap = m.medianShortfallCents === null ? 'n/a' : formatUsd(m.medianShortfallCents);
@@ -102,7 +136,7 @@ export function formatPackMix(report: PackMixReport): string[] {
       const review = m.review.length ? ' REVIEW ' + m.review.join(', ') : '';
       return `${pack} [${m.offerVersion.slice(0, 10)}] EV ${pct(m.evPpm)}, repeat ${pct(m.repeatPpm)}, ` +
         `top ${m.mostLikely} ${pct(m.topPpm)}, below ${pct(m.belowPpm)}, median gap ${gap}, ` +
-        `oldest ${m.oldestPrice ?? 'unknown'}, margin ${margin}${review}`;
+        `stale ${pct(m.stalePpm)}, pinned ${pct(m.pinnedPpm)}, margin ${margin}, baseline ${designRevision ?? 'unavailable'}${review}`;
     }),
   ];
 }

@@ -83,10 +83,11 @@ const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 const fmtTs = (iso: string) => iso.slice(0, 16).replace('T', ' ') + 'Z';
 
 export async function collectLaunchMetrics(
-  db: CoreContext['db'],
+  ctx: CoreContext,
   now: Date,
   opts: CollectLaunchOptions = {},
 ): Promise<LaunchMetrics> {
+  const db = ctx.db;
   const withDemo = opts.withDemo ?? false;
   const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const utcDay = startOfDay.toISOString().slice(0, 10);
@@ -191,7 +192,7 @@ export async function collectLaunchMetrics(
       .from(schema.withdrawals)
       .innerJoin(schema.users, eq(schema.users.id, schema.withdrawals.userId))
       .where(and(eq(schema.withdrawals.status, 'requested'), realUser(schema.withdrawals.userId))),
-    findSoldOutWins(db, now, { includeDemo: withDemo }),
+    findSoldOutWins(ctx, now, { includeDemo: withDemo }),
     db
       .select({
         creator: schema.users.signupCreator,
@@ -214,7 +215,7 @@ export async function collectLaunchMetrics(
       .where(and(like(schema.jobRuns.job, LANE_PREFIX + '%'), isNotNull(schema.jobRuns.finishedAt)))
       .groupBy(schema.jobRuns.job),
     lastStoreReads(db),
-    collectPackMix(db, now),
+    collectPackMix(ctx, now),
   ]);
 
   const jobLanes: LaunchMetrics['jobLanes'] = { tick: null, payouts: null };

@@ -62,4 +62,39 @@ function headset() {
   };
 }
 
-export default { [g('sag034643')]: cartStand(), [g('sag8bdkypadfc-ii-2b')]: numpad(), [g('sagheadset-ppp-3c')]: headset() };
+/** Evercade's Activision Collection 2: the white cartridge with its rainbow wave, and its black case with a red spine standing behind. */
+function evercade() {
+  const W = 1.5, H = 1.34, white = 'f1f2f4', lo = 'd3d6dd', [y0, y1] = [0.36, 1.2], half = 0.68, z = 0.105;
+  const wave = (x) => 0.1 * Math.sin((x / half) * 2.3 + 2.6);
+  const stripe = (k, c) => { const at = range(17, (i) => -half + (i / 16) * 2 * half), y = (x, n) => Math.max(y0, 0.72 - n * 0.075 + wave(x)); return cut([...at.map((x) => [x, y(x, k + 1)]), ...[...at].reverse().map((x) => [x, y(x, k) + 0.001])], 0.008, c, [0, 0, z + 0.006], { e: 0, f: 'satin' }); };
+  const cart = [
+    cut(rounded([[-W / 2, 0, 0.03], [W / 2, 0, 0.03], [W / 2, H, 0.05], [-W / 2, H, 0.05]]), 0.2, white, [0, 0, 0], { e: 0.02, f: 'satin' }), ...[-1, 1].map((s) => box([0.05, 0.34, 0.206, 0.01], lo, [s * (W / 2 - 0.03), 0.17, 0], { f: 'satin' })),
+    cut(oblong(half * 2, y1 - y0, 0.06, [0, (y0 + y1) / 2]), 0.012, '15161a', [0, 0, z - 0.004], { e: 0.003, f: 'satin' }), cut(rounded([[-half, 1.02], [half, 1.02], [half, y1, 0.06], [-half, y1, 0.06]]), 0.01, 'c4183c', [0, 0, z + 0.002], { e: 0, f: 'satin' }),
+    ...['e63a34', 'f28a2c', 'f7d53a', '3fa84a', '2f9fe0'].map((c, k) => stripe(k, c)),
+    // The contacts under the foot.
+    ...range(10, (i) => box([0.07, 0.02, 0.09, 0.003], 'e0b04a', [-0.5 + i * 0.111, -0.003, 0], { f: 'metal' })),
+  ];
+  return {
+    parts: [
+      ...pose(cart, [-6, 0, 0], [0.32, 0.02, 0.4]),
+      box([1.56, 2.16, 0.28, 0.03], '17181b', [-0.28, 1.08, -0.3], { f: 'gloss' }), box([0.05, 2.12, 0.286, 0.012], 'c4183c', [-1.045, 1.08, -0.3], { f: 'satin' }), box([1.44, 2.02, 0.012, 0.01], '8f1530', [-0.26, 1.08, -0.157], { f: 'gloss' }), box([1.34, 1.52, 0.012, 0.01], '15161a', [-0.26, 0.86, -0.152], { f: 'gloss' }),
+    ],
+    view: [0.38, 0.14],
+  };
+}
+
+/** Retro Frog's stand for a Neo Geo CD pad, black: a trough with a wavy lip in front, a high back, a hook behind for the lead. Empty. */
+function padStand() {
+  const c = '2f3037', hi = '3a3c44', W = 2.0, wave = range(21, (i) => { const x = -W / 2 + (i / 20) * W; return [x, 0.36 + 0.07 * (Math.abs(x) / (W / 2)) ** 2 - 0.05 * Math.cos((x / (W / 2)) * 3.1)]; });
+  return {
+    parts: [
+      box([W, 0.12, 0.62, 0.03], c, [0, 0.06, 0], { f: 'satin' }), cut([[-W / 2, 0.02], [W / 2, 0.02], ...[...wave].reverse()], 0.09, c, [0, 0, 0.265], { e: 0.014, f: 'satin' }), cut(rounded([[-W / 2, 0.02, 0.02], [W / 2, 0.02, 0.02], [W / 2, 0.68, 0.16], [-W / 2, 0.68, 0.16]]), 0.09, c, [0, 0, -0.265], { r: [-5, 0, 0], e: 0.014, f: 'satin' }),
+      ...[-1, 1].map((s) => cut([[-0.31, 0.02], [0.31, 0.02], [0.31, 0.42], [-0.31, 0.6]].map(([q, y]) => [-q, y]).reverse(), 0.09, c, [s * (W / 2 - 0.045), 0, 0], { r: [0, -90, 0], e: 0.012, f: 'satin' })),
+      // The foot behind, and the ribbed post the lead winds on.
+      box([0.62, 0.14, 0.3, 0.05], c, [0, 0.07, -0.44], { f: 'satin' }), box([0.2, 0.52, 0.11, 0.02], hi, [0, 0.38, -0.5], { f: 'satin' }), ...range(4, (i) => box([0.204, 0.012, 0.114, 0.003], '1b1c20', [0, 0.24 + i * 0.1, -0.5])),
+    ],
+    view: [-0.6, 0.4],
+  };
+}
+
+export default { [g('sageveractv2')]: evercade(), [g('sag035959')]: padStand(), [g('sag034643')]: cartStand(), [g('sag8bdkypadfc-ii-2b')]: numpad(), [g('sagheadset-ppp-3c')]: headset() };

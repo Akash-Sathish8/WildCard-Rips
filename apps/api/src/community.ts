@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema, type Tx } from '@rip/db';
 import { DomainError, getVault, inTransaction, isDemoAccount, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
@@ -129,18 +130,19 @@ export async function reportUser(ctx: CoreContext, reporter: UserRow, raw: strin
   const target = await findByUsername(ctx, raw);
   if (!target?.collectionPublic) throw new DomainError('NOT_FOUND', 'No public collection with that username.');
   if (target.id === reporter.id) throw new DomainError('INVALID_STATE', 'You can’t report yourself.');
+  const reportId = randomUUID().slice(0, 8);
   await writeAudit(ctx.db, {
     actor: { type: 'user', userId: reporter.id },
     action: 'user.reported',
     entityType: 'user',
     entityId: target.id,
-    after: { username: target.username, reason, note: note ?? null },
+    after: { username: target.username, reason, note: note ?? null, reportId },
   });
   await ctx.alerts.send({
     severity: 'warning',
     code: 'USER_REPORTED',
-    message: `@${target.username} was reported (${reason})`,
-    data: { targetUserId: target.id, reporterUserId: reporter.id, reason, note: note ?? null },
+    message: `@${target.username} was reported (${reason}). ${note ? `The note is in \`ops reports\`, under ${reportId}.` : 'No note.'}`,
+    data: { targetUserId: target.id, reporterUserId: reporter.id, reason, reportId, noteLength: note?.length ?? 0 },
   });
 }
 

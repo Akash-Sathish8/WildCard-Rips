@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gte, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { ACCOUNT_DELETED_REASON, depositReversalCount, depositShareOfCharge, disputedChargeCents, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Alert, type Cents, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, depositReversalCount, depositShareOfCharge, disputedChargeCents, failDeposit, formatUsd, isDomainError, settleDeposit, settleCharge, settleDepositNetOfRefunds, type Alert, type Cents, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { forgetReminders, reminderDue, SENDING_MS, sendAlertSafely } from './reminders';
 
 /**
@@ -24,7 +24,7 @@ export async function creditDepositPayment(
   ctx: CoreContext,
   payments: PaymentsProvider,
   log: FastifyBaseLogger,
-  p: { depositId: string; paymentId: string; amountCents: bigint | null; currency: string; settlesAt?: Date | null },
+  p: { depositId: string; /** The wallet charge that made it, when it was one. */ chargeId?: string | null; paymentId: string; amountCents: bigint | null; currency: string; settlesAt?: Date | null },
 ): Promise<DepositRow | null> {
   const read = async () => (await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, p.depositId)))[0] ?? null;
   const dep = await read();
@@ -38,6 +38,8 @@ export async function creditDepositPayment(
     });
     return null;
   }
+  // Taken, whatever becomes of the deposit below.
+  await settleCharge(ctx, { depositId: dep.id, chargeId: p.chargeId, status: 'paid' });
 
   if (p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents) {
     await ctx.alerts.send({

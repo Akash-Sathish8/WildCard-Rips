@@ -134,7 +134,7 @@
  * Over HTTP that is the API's own OPS_ACTOR_EMAIL, the one identity OPS_SECRET proves: a caller
  * can't name another admin (app.ts /ops/run).
  */
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, ne, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
@@ -359,11 +359,19 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     return label ? `  ${label}` : '';
   };
 
+  /**
+   * By email, username or whole id (alerts name players by id). A username that is also the start of
+   * another player's id could mean either: `@name` always means the username.
+   */
   async function findUser(handle: string) {
     const h = handle.replace(/^@/, '').toLowerCase();
-    const where = h.includes('@') ? eq(schema.users.email, h) : sql`lower(${schema.users.username}) = ${h}`;
+    const where = h.includes('@') ? eq(schema.users.email, h) : /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(h) ? eq(schema.users.id, h) : sql`lower(${schema.users.username}) = ${h}`;
     const [u] = await db.select().from(schema.users).where(and(where, isNull(schema.users.deletedAt)));
     if (!u) throw new Error(`No user ${handle}`);
+    if (/^[0-9a-f-]+$/.test(handle.toLowerCase()) && h !== u.id) {
+      const [other] = await db.select({ id: schema.users.id }).from(schema.users).where(and(like(sql`${schema.users.id}::text`, `${h}%`), ne(schema.users.id, u.id))).limit(1);
+      if (other) throw new Error(`${handle} is a username and also the start of another player's id. Give the whole id, the email, or @${h} for the username.`);
+    }
     return u;
   }
 
@@ -650,8 +658,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         .orderBy(desc(schema.auditLog.createdAt));
       if (!rows.length) return io.out('No reports.');
       for (const r of rows) {
-        const a = (r.after ?? {}) as { username?: string; reason?: string; note?: string };
-        io.out(`${day(r.createdAt)}  @${a.username}  ${a.reason}${a.note ? `  "${a.note}"` : ''}  (target ${r.entityId}, by ${r.actorUserId})`);
+        const a = (r.after ?? {}) as { username?: string; reason?: string; note?: string; reportId?: string };
+        io.out(`${day(r.createdAt)}  @${a.username}  ${a.reason}${a.note ? `  "${a.note}"` : ''}  (target ${r.entityId}, by ${r.actorUserId}${a.reportId ? `, report ${a.reportId}` : ''})`);
       }
     },
 

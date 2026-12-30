@@ -7,7 +7,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { API_PORT } from './env';
 import { apiCall, createSession, createUser, deposit, revokeSession, ripPack, signIn, sql, type TestUser } from './support/backend';
-import { skipOpening } from './support/ui';
+import { hear, skipOpening, taken } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
@@ -282,6 +282,320 @@ test.describe('the answer is lost everywhere else', () => {
     await expect(sheet.getByRole('status')).toContainText(/Withdrawal in progress|On its way/);
     expect(count('withdrawals', user)).toBe(1);
     expect(await balance(user)).toBe(8_000);
+  });
+});
+
+/** The opening's code, on its way until the returned call. */
+async function holdStage(page: Page): Promise<() => void> {
+  let arrive = () => {};
+  const held = new Promise<void>((r) => (arrive = r));
+  await page.route(/\/features\/rip\/RipStage\.tsx/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  return arrive;
+}
+
+const packId = () => sql(`select id from packs where slug = '${PACK.slug}'`);
+
+/** The pack as this page shows it at a price it no longer has; the returned call lets the real one through. */
+async function oldPrice(page: Page, priceCents: number): Promise<() => void> {
+  let old = true;
+  await page.route(onPath(`/packs/${packId()}`), async (r) => {
+    if (!old || r.request().method() !== 'GET') return r.fallback();
+    const response = await r.fetch();
+    await r.fulfill({ response, json: { ...((await response.json()) as object), priceCents: String(priceCents) } });
+  });
+  return () => (old = false);
+}
+
+/** What a Pay and rip notes down as the offer it was tapped at (lib/volatility.ts, offerOf). */
+async function offerNow(user: TestUser): Promise<string> {
+  const pack = await apiCall<{ priceCents: string; volatilities?: { id: string; oddsVersion?: string | null; offerVersion?: string | null }[] }>(user, 'GET', `/packs/${packId()}`);
+  const classic = pack.volatilities?.find((v) => v.id === 'classic');
+  return [pack.priceCents, classic?.oddsVersion ?? '', classic?.offerVersion ?? ''].join(' ');
+}
+
+/** Back on the pack from a hosted checkout that was paid and credited. */
+async function backFromCheckout(page: Page, user: TestUser, offer: string) {
+  await page.goto('/terms.html');
+  await page.evaluate((token) => sessionStorage.setItem('wallet.resumeOpen', JSON.stringify(token)), { depositId: 'dep', path: `/packs/${PACK.slug}`, credited: true, userId: user.id, offer });
+  await page.goto(`/packs/${PACK.slug}?resume=open`);
+}
+
+test.describe('the offer is the one that was tapped', () => {
+  // The page asks for the pack again once it is 15 s old.
+  const STALE_MS = 15_500;
+  test.slow();
+
+  test('a rip whose screen was still loading as the price went up: nothing bought, and it says so', async ({ page }) => {
+    const user = await ready('offer-rip', 100, page);
+    const arrive = await holdStage(page);
+    const change = await oldPrice(page, 1_500);
+    await openPack(page);
+    await ripButton(page).click();
+    change();
+    await page.waitForTimeout(STALE_MS);
+    const fresh = page.waitForResponse((r) => onPath(`/packs/${packId()}`)(new URL(r.url())));
+    await hear(page);
+    await fresh;
+    await page.waitForTimeout(300);
+    arrive();
+    await expect(stageOf(page).getByRole('alert')).toBeVisible();
+    expect(pulls(user)).toBe(0);
+    expect(await balance(user)).toBe(10_000);
+    await stageOf(page).getByRole('button', { name: 'Back to pack' }).click();
+    // At the price it has now, with a tap of its own.
+    await ripButton(page).click();
+    await skipOpening(stageOf(page));
+    expect(await balance(user)).toBe(10_000 - PACK.price);
+  });
+
+  test('Pay and rip, and the price goes up on the payment: the money stays in the balance', async ({ page }) => {
+    const user = await ready('offer-pay', 20, page);
+    const change = await oldPrice(page, 2_100);
+    await page.goto(`/packs/${PACK.slug}`);
+    await page.getByRole('button', { name: 'Add funds and rip' }).click();
+    const pay = page.getByRole('dialog', { name: PACK.name, exact: true }).getByRole('button', { name: /^Pay/ });
+    await expect(pay).toBeEnabled();
+    change();
+    await page.waitForTimeout(STALE_MS);
+    const fresh = page.waitForResponse((r) => onPath(`/packs/${packId()}`)(new URL(r.url())));
+    await hear(page);
+    await fresh;
+    await pay.click();
+    await expect(stageOf(page).getByRole('alert')).toBeVisible();
+    expect(pulls(user)).toBe(0);
+    expect(await balance(user)).toBe(3_000);
+  });
+
+  test('back from the checkout: opens by itself at the same offer, and not at a changed one', async ({ page }) => {
+    const user = await ready('offer-resume', 100, page);
+    const offer = await offerNow(user);
+    await backFromCheckout(page, user, offer.replace(/^\d+/, '1500'));
+    const said = page.getByRole('alertdialog', { name: PACK.name });
+    await expect(said).toContainText('It changed while you paid, so it wasn’t opened. Your money is in your balance.');
+    await said.getByRole('button', { name: 'OK' }).click();
+    expect(pulls(user)).toBe(0);
+    await backFromCheckout(page, user, offer);
+    await skipOpening(stageOf(page));
+    expect(pulls(user)).toBe(1);
+  });
+});
+
+test.describe('someone else signs in meanwhile', () => {
+  /** A rip the server did, whose answer never came; the pack page can't say it is waiting either. */
+  async function lostRip(page: Page, a: TestUser) {
+    await openPack(page);
+    const net = await loseAnswers(page, '/purchase');
+    await page.route(onPath('/pulls'), (r) => r.abort());
+    await ripButton(page).click();
+    await expect.poll(() => pulls(a)).toBe(1);
+    return net;
+  }
+  /** Back as the first one: Rip pack is that same rip, not another. */
+  async function onceFor(page: Page, a: TestUser) {
+    await signIn(page.context(), a);
+    await openPack(page);
+    await ripButton(page).click();
+    await skipOpening(stageOf(page));
+    expect(pulls(a), 'one pull for one tap').toBe(1);
+    expect(await balance(a)).toBe(10_000 - PACK.price);
+  }
+
+  for (const theirs of ['goes through', 'is refused'] as const) {
+    test(`their rip of the same pack in this tab ${theirs}: the first one's lost rip is still charged once`, async ({ page }) => {
+      const [b, a] = [await ready('swap-b', 30, page), await ready('swap-a', 100, page)];
+      const net = await lostRip(page, a);
+      net.restore();
+      await signIn(page.context(), b);
+      await openPack(page);
+      // Spent elsewhere since the page loaded.
+      if (theirs === 'is refused') await ripPack(b, PACK.slug);
+      await ripButton(page).click();
+      if (theirs === 'is refused') await expect(stageOf(page).getByRole('button', { name: 'Add funds' })).toBeVisible();
+      else await skipOpening(stageOf(page));
+      expect(pulls(b)).toBe(1);
+      await onceFor(page, a);
+    });
+  }
+
+  test('a rip saved before a new version of the page: still charged once', async ({ page }) => {
+    const a = await ready('swap-old', 100, page);
+    const net = await lostRip(page, a);
+    // The page before 2026-12-31, and after a rollback, looks under one name per pack: it's there too.
+    const kept = await page.evaluate((id) => {
+      const own = Object.keys(sessionStorage).find((k) => k.startsWith('attempt.purchase.') && k.endsWith(`.${id}`))!;
+      const both = [own, own.slice(0, -id.length - 1)].map((k) => sessionStorage.getItem(k));
+      // As that page leaves it.
+      sessionStorage.removeItem(own);
+      return both;
+    }, a.id);
+    expect(kept[1]).toBe(kept[0]);
+    expect(JSON.parse(kept[1]!)).toMatchObject({ key: sql(`select key from idempotency_keys where principal = 'user:${a.id}' and scope like '%purchase%'`), userId: a.id });
+    net.restore();
+    await onceFor(page, a);
+  });
+
+  test('their newer pull, seen by this page before it hears of the switch, is not taken for this rip’s answer', async ({ page }) => {
+    const [b, a] = [await ready('swap-seen-b', 30, page), await ready('swap-seen-a', 100, page)];
+    const net = await lostRip(page, a);
+    await page.reload();
+    await expect(ripButton(page)).toBeEnabled();
+    await signIn(page.context(), b);
+    await ripPack(b, PACK.slug);
+    await page.route(onPath('/me'), (r) => r.abort());
+    await page.unroute(onPath('/pulls'));
+    await page.route(onPath('/pulls'), (r) => r.continue());
+    const seen = page.waitForResponse((r) => onPath('/pulls')(new URL(r.url())));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+    expect(await (await seen).json()).toMatchObject({ pulls: [{ status: 'revealed' }] });
+    await page.waitForTimeout(500);
+    await page.unrouteAll();
+    await page.route(onPath('/pulls'), (r) => r.abort());
+    net.restore();
+    await onceFor(page, a);
+  });
+
+  test('Try again on the first one’s failed rip buys nothing for them', async ({ page }) => {
+    const [b, a] = [await ready('swap-try-b', 100, page), await ready('swap-try-a', 100, page)];
+    await openPack(page);
+    let down = true;
+    await page.route(onPath('/purchase'), (r) => (down ? r.abort() : r.fallback()));
+    await ripButton(page).click();
+    const stage = stageOf(page);
+    await expect(stage.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 20_000 });
+    down = false;
+    await signIn(page.context(), b);
+    await stage.getByRole('button', { name: 'Try again' }).click();
+    await taken(page, 'Another account is signed in now. Sign back in and check your collection.');
+    expect([pulls(a), pulls(b)]).toEqual([0, 0]);
+    expect(await balance(b)).toBe(10_000);
+    await onceFor(page, a);
+  });
+
+  test('a rip tapped before they signed in, whose screen was still loading: bought for neither', async ({ page }) => {
+    const [b, a] = [await ready('swap-chunk-b', 100, page), await ready('swap-chunk-a', 100, page)];
+    const arrive = await holdStage(page);
+    await openPack(page);
+    await ripButton(page).click();
+    await signIn(page.context(), b);
+    await hear(page);
+    arrive();
+    await taken(page);
+    await expect(stageOf(page)).toHaveCount(0);
+    await page.waitForTimeout(1_500);
+    expect([pulls(a), pulls(b)]).toEqual([0, 0]);
+    await expect(ripButton(page)).toBeEnabled();
+  });
+
+  test('a Pay and rip waiting for its money never opens a pack with theirs', async ({ page }) => {
+    const [b, a] = [await ready('swap-resume-b', 100, page), await ready('swap-resume-a', 10, page)];
+    await backFromCheckout(page, a, await offerNow(a));
+    await expect(page.getByRole('button', { name: 'Add funds and rip' })).toBeEnabled();
+    await signIn(page.context(), b);
+    await hear(page);
+    await taken(page);
+    await expect(ripButton(page)).toBeEnabled();
+    await page.waitForTimeout(1_500);
+    expect([pulls(a), pulls(b)]).toEqual([0, 0]);
+  });
+
+  test('a rip that came up short, and an open payment: both close, and neither is theirs to pay', async ({ page }) => {
+    const [b, a] = [await ready('swap-short-b', 10, page), await ready('swap-short-a', 30, page)];
+    await openPack(page);
+    await ripPack(a, PACK.slug);
+    await ripButton(page).click();
+    await expect(stageOf(page).getByRole('button', { name: 'Add funds' })).toBeVisible();
+    await signIn(page.context(), b);
+    await hear(page);
+    await taken(page);
+    await expect(stageOf(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Balance \$10\.00/ })).toBeVisible();
+
+    // The payment itself, from a link.
+    await page.goto(`/packs/${PACK.slug}?sheet=pay`);
+    const pay = page.getByRole('dialog', { name: PACK.name, exact: true });
+    await expect(pay.getByRole('button', { name: /^Pay/ })).toBeEnabled();
+    await signIn(page.context(), a);
+    await hear(page);
+    await taken(page);
+    await page.waitForTimeout(700);
+    await expect(pay).toHaveCount(0);
+    expect([await balance(a), await balance(b)]).toEqual([500, 1_000]);
+  });
+
+  test('an answer that comes after the switch opens nothing and leaves their balance alone', async ({ page }) => {
+    const [b, a] = [await ready('swap-late-b', 40, page), await ready('swap-late-a', 100, page)];
+    await openPack(page);
+    let answer = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    await page.route(onPath('/purchase'), async (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      const response = await r.fetch();
+      await held;
+      await r.fulfill({ response });
+    });
+    await ripButton(page).click();
+    await expect.poll(() => pulls(a)).toBe(1);
+    await signIn(page.context(), b);
+    await hear(page);
+    answer();
+    await taken(page);
+    await page.waitForTimeout(700);
+    await expect(page.getByRole('button', { name: /^Balance \$40\.00/ })).toBeVisible();
+    expect([pulls(a), pulls(b)]).toEqual([1, 0]);
+  });
+
+  for (const choice of ['Keep', 'Sell back'] as const) {
+    test(`${choice} on the first one's pull: says who is signed in, not that it isn't found`, async ({ page }) => {
+      const [b, a] = [await ready('swap-pull-b', 40, page), await ready('swap-pull-a', 100, page)];
+      await openPack(page);
+      await ripButton(page).click();
+      await skipOpening(stageOf(page));
+      await signIn(page.context(), b);
+      await stageOf(page).getByRole('button', { name: new RegExp(`^${choice}`) }).click();
+      await taken(page);
+      await expect(stageOf(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Balance \$40\.00/ })).toBeVisible();
+      expect(sql(`select status from pulls where user_id = '${a.id}'`)).toBe('revealed');
+    });
+  }
+
+  for (const choice of ['Sell back', 'Ship it'] as const) {
+    test(`${choice} from the first one's collection: the same`, async ({ page }) => {
+      const [b, a] = [await ready('swap-shelf-b', 40, page), await ready('swap-shelf-a', 100, page)];
+      await ripPack(a, PACK.slug);
+      const id = sql(`select id from pulls where user_id = '${a.id}'`);
+      await page.goto(`/collection?pull=${id}${choice === 'Ship it' ? '&sheet=ship' : ''}`);
+      const button = page.getByRole('dialog').last().getByRole('button', { name: new RegExp(`^${choice}`) });
+      if (choice === 'Ship it') await expect(page.getByRole('dialog', { name: 'Ship to me' })).toBeVisible();
+      await expect(button).toBeEnabled();
+      await signIn(page.context(), b);
+      await button.click();
+      await taken(page);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      expect(sql(`select status from pulls where user_id = '${a.id}'`)).toBe('revealed');
+      expect([await balance(a), await balance(b)]).toEqual([7_500, 4_000]);
+    });
+  }
+
+  test('Add funds opened by the first one adds nothing to theirs', async ({ page }) => {
+    const [b, a] = [await ready('swap-funds-b', 10, page), await ready('swap-funds-a', 10, page)];
+    await page.goto('/wallet?sheet=deposit');
+    const sheet = page.getByRole('dialog', { name: 'Add funds' });
+    await sheet.getByRole('button', { name: '$25', exact: true }).click();
+    await signIn(page.context(), b);
+    await sheet.getByRole('button', { name: 'Add $25.00' }).click();
+    await taken(page, 'Another account is signed in now. Sign back in to add funds.');
+    await expect(sheet).toHaveCount(0);
+    expect([await balance(a), await balance(b)]).toEqual([1_000, 1_000]);
+    await signIn(page.context(), a);
+    await page.goto('/wallet?sheet=deposit');
+    await sheet.getByRole('button', { name: '$25', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Add $25.00' }).click();
+    await expect(sheet).toBeHidden();
+    expect([await balance(a), await balance(b)]).toEqual([3_500, 1_000]);
   });
 });
 

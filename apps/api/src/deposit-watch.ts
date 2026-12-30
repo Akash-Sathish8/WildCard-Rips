@@ -11,14 +11,17 @@
  * through the same creditDepositPayment the webhook uses (same amount check, credited once however
  * many times it runs), and ops get a critical alert, because the webhook needs fixing. One that
  * can't be credited (the amount differs, the deposit was closed) is never touched: critical alert.
+ *
+ * A wallet charge that never got an answer and that Whop's list doesn't settle either is told to ops once.
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Alert, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
 import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts } from './deposit-credit';
 import type { DeliverableAlertSink } from './providers';
-import { forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { ONCE_MS, forgetReminders, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { recordedReason } from './provider-said';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -30,6 +33,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** Which missed payments were acted on, kept in Postgres (reminders.ts): a restart neither repeats nor forgets them. */
 const missedKey = (paymentId: string) => `deposit_missed:${paymentId}`;
+/** A wallet charge open this long won't settle by itself: its webhook and this watch have both had their time. */
+export const CHARGE_STUCK_MS = 30 * 60_000;
+/** Told together, this many a tick (oldest first), so an outage is a few emails and not one a player. */
+const STUCK_PER_TICK = 20;
+const STUCK_PREFIX = 'charge_stuck:';
 /** A credit that threw is tried again next tick; ops hear of it this often, not every tick. */
 const failedKey = (paymentId: string) => `deposit_credit_failed:${paymentId}`;
 
@@ -83,7 +91,7 @@ async function settleRefundedAway(ctx: CoreContext, payments: PaymentsProvider, 
     const askedAt = ctx.now();
     if (!(await reminderDue(ctx.db, refundedKey(p.paymentId), askedAt, AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the refunded-payment reminder; acting on it anyway')))) continue;
     try {
-      if (dep.status === 'pending') await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
+      if (dep.status === 'pending') await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
       else await refundRestOfClosed(ctx, payments, log, dep, p.paymentId, p.refundedCents);
       await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
     } catch (err) {
@@ -109,13 +117,55 @@ async function settleRefundedAway(ctx: CoreContext, payments: PaymentsProvider, 
   }
 }
 
+/** Wallet charges still open after half an hour, on deposits nobody has paid: ops hear of each once. */
+async function tellStuckCharges(ctx: CoreContext, provider: string, log: FastifyBaseLogger): Promise<void> {
+  const { depositCharges: c, deposits: d, alertReminders: r } = schema;
+  const now = ctx.now();
+  const stuck = await ctx.db
+    .select({ chargeId: c.id, depositId: c.depositId, createdAt: c.createdAt })
+    .from(c)
+    .innerJoin(d, eq(d.id, c.depositId))
+    .where(
+      and(
+        inArray(c.status, ['in_flight', 'unknown']),
+        lte(c.createdAt, new Date(now.getTime() - CHARGE_STUCK_MS)),
+        eq(d.status, 'pending'),
+        eq(d.provider, provider),
+        sql`NOT EXISTS (SELECT 1 FROM ${r} WHERE ${r.key} = ${STUCK_PREFIX}::text || ${c.id}::text)`,
+      ),
+    )
+    .orderBy(asc(c.createdAt))
+    .limit(STUCK_PER_TICK);
+  const keys = await remindersDue(ctx.db, stuck.map((s) => STUCK_PREFIX + s.chargeId), now, ONCE_MS, (err) => log.error({ err }, 'could not read the stuck-charge reminders; telling anyway'));
+  const charges = stuck
+    .filter((s) => keys.includes(STUCK_PREFIX + s.chargeId))
+    .map((s) => ({ depositId: s.depositId, chargeId: s.chargeId, minutes: Math.floor((now.getTime() - s.createdAt.getTime()) / 60_000) }));
+  if (!charges.length) return;
+  await sendReminderAlert(
+    ctx.db,
+    ctx.alerts,
+    keys,
+    now,
+    {
+      severity: 'warning',
+      code: 'DEPOSIT_CHARGE_UNSETTLED',
+      message: `Apple Pay or Google Pay charges with no answer from ${provider} yet: ${charges.map((s) => `deposit ${s.depositId}, charge ${s.chargeId}, ${s.minutes} minutes old`).join('; ')}. Look each deposit up in the ${provider} dashboard (its id is in the payment's metadata). Paid in the last 48 hours: \`ops deposit:check\`. Older: \`ops deposit:credit <pay_…>\`. No payment, or a failed one: nothing was taken, nothing to do. Each is told once.`,
+      data: { charges },
+    },
+    (err) => log.error({ err }, 'could not send the stuck-charge alert'),
+  );
+}
+
 /** `dryRun`: look and report only; nothing is credited and nobody is alerted (`ops deposit:check --dry-run`). */
 export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, opts: { dryRun?: boolean } = {}): Promise<DepositWatchResult> {
   try {
     return await checkPaidDeposits(ctx, payments, log, opts);
   } finally {
     // After the money, and whether or not the processor answered: the payment may be off its list by now.
-    if (!opts.dryRun) await retryPaidTwiceAlerts(ctx, payments.name, log).catch((err: unknown) => log.error({ err }, 'could not retry the deposit-paid-twice alerts'));
+    if (!opts.dryRun) {
+      await retryPaidTwiceAlerts(ctx, payments.name, log).catch((err: unknown) => log.error({ err }, 'could not retry the deposit-paid-twice alerts'));
+      await tellStuckCharges(ctx, payments.name, log).catch((err: unknown) => log.error({ err }, 'could not look for stuck wallet charges'));
+    }
   }
 }
 
@@ -166,7 +216,7 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       let threw = false;
       let why = 'it could not be credited (see the alert before this one, if any)';
       try {
-        credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
+        credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
       } catch (err) {
         threw = true;
         why = `crediting it failed (${err instanceof Error ? err.message : String(err)})`;
@@ -228,7 +278,7 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       };
       const alerts: DeliverableAlertSink = { sendDelivered, send: async (alert) => void (await sendDelivered(alert)) };
       const trackedCtx: CoreContext = { ...ctx, alerts };
-      await creditDepositPayment(trackedCtx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
+      await creditDepositPayment(trackedCtx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not refund a second payment for a credited deposit');
         await sendReminderAlert(
           ctx.db,
@@ -261,8 +311,8 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
         message: p.refunded && dep.failureReason === REFUNDED_BEFORE_CREDIT && dep.providerRef === p.paymentId
           ? `A player paid ${formatUsd(dep.amountCents)} ${minutes} minutes ago for a deposit that was closed as refunded, but ${payments.name} shows only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment refunded: the rest is theirs and is not credited. Run \`ops deposit:credit ${p.paymentId}\` to credit what is left, or refund the rest in the ${payments.name} dashboard.`
           : p.refunded
-            ? `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment has been refunded. Refund the rest of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`
-            : `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
+            ? `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${recordedReason(dep.failureReason)})` : ''}, and only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment has been refunded. Refund the rest of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`
+            : `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${recordedReason(dep.failureReason)})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
         data,
       },
       (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send closed-deposit alert'),
@@ -311,12 +361,12 @@ export async function creditPaymentByHand(
       .from(schema.depositRefunds)
       .where(and(eq(schema.depositRefunds.provider, payments.name), eq(schema.depositRefunds.paymentRef, paymentId)))
       .limit(1);
-    if (ours) throw new Error(`We already refunded ${paymentId} (deposit ${dep.id} was closed${dep.failureReason ? `: ${dep.failureReason}` : ''}): not credited`);
+    if (ours) throw new Error(`We already refunded ${paymentId} (deposit ${dep.id} was closed${dep.failureReason ? `: ${recordedReason(dep.failureReason)}` : ''}): not credited`);
     await reopenDeposit(ctx, actor, dep.id, paymentId, `ops deposit:credit ${paymentId}`);
   }
-  const settled = await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
+  const settled = await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
   if (settled?.status !== 'succeeded' || settled.providerRef !== paymentId) {
-    throw new Error(`Not credited: deposit ${dep.id} is ${settled?.status ?? 'missing'}${settled?.failureReason ? ` (${settled.failureReason})` : ''}. See the alert emails.`);
+    throw new Error(`Not credited: deposit ${dep.id} is ${settled?.status ?? 'missing'}${settled?.failureReason ? ` (${recordedReason(settled.failureReason)})` : ''}. See the alert emails.`);
   }
   await writeAudit(ctx.db, { actor, action: 'deposit.credited_by_hand', entityType: 'deposit', entityId: dep.id, after: { paymentId } });
   return { outcome: 'credited', ...done, refundedCents: before.kind === 'partial' ? before.refundedCents : 0n };

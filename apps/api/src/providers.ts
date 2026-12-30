@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { DomainError, consoleAlerts, formatUsd, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
+import { DomainError, formatUsd, logAlert, maskAlert, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 import { INVITE_ONLY_MESSAGE } from './auth';
+import { inWords, whatWasSaid, whyNoAnswer } from './provider-said';
 
 // ---------------------------------------------------------------------------
 // Geolocation
@@ -348,6 +349,18 @@ function retryDelay(res: Response | null, defaultMs: number): number {
   return base + Math.floor(Math.random() * Math.max(1, defaultMs / 2));
 }
 
+/** What Resend answered: its status and code. Its words can repeat the address, the subject or the code in it (provider-said.ts). */
+function resendSaid(res: Response, text: string): string {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = { message: text };
+  }
+  const said = inWords(`Resend error ${res.status}`, whatWasSaid(body));
+  return res.status === 401 || res.status === 403 ? `${said}: check the API key and the sending domain in Resend` : said;
+}
+
 export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000, pacer?: SendPacer): EmailSender {
   type Attempt = { ok: true } | { ok: false; retry: boolean; why: string; res: Response | null; turnInMs?: number };
   const attempt = async (to: string, subject: string, text: string, maxWaitMs: number): Promise<Attempt> => {
@@ -360,9 +373,10 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
         signal: AbortSignal.timeout(8_000),
       });
       if (res.ok) return { ok: true };
-      return { ok: false, retry: res.status === 429 || res.status >= 500, why: `Resend error ${res.status}: ${(await res.text()).slice(0, 200)}`, res };
+      return { ok: false, retry: res.status === 429 || res.status >= 500, why: resendSaid(res, await res.text()), res };
     } catch (err) {
-      return { ok: false, retry: true, why: `Resend unreachable: ${(err as Error).message}`, res: null };
+      // Its answer breaking off counts too, whatever its status.
+      return { ok: false, retry: true, why: `Resend didn't answer (${whyNoAnswer(err)})`, res: null };
     }
   };
   const send = async (to: string, subject: string, text: string, maxWaitMs = EMAIL_TURN_WAIT_MS) => {
@@ -487,9 +501,12 @@ const ALERT_EMAIL_TIMEOUT_MS = 10_000;
 export interface DeliverableAlertSink extends AlertSink {
   /**
    * Send an alert and report whether delivery succeeded or was intentionally skipped/throttled
-   * (false only on provider refusal/error or send-pacer exhaustion).
+   * (false only on provider refusal/error or send-pacer exhaustion). `recorded`: `record` was
+   * called for it already.
    */
-  sendDelivered(alert: Parameters<AlertSink['send']>[0]): Promise<boolean>;
+  sendDelivered(alert: Parameters<AlertSink['send']>[0], recorded?: boolean): Promise<boolean>;
+  /** Log and count an alert now, for one whose email waits its turn: it is known even if the process ends first. */
+  record?(alert: Parameters<AlertSink['send']>[0]): void;
 }
 
 /**
@@ -531,11 +548,11 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
           if (news) newsFailures = 0;
           return true;
         }
-        why = `Resend ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`;
+        why = resendSaid(res, await res.text().catch(() => ''));
         // A refusal for good (a bad key, a bad address) won't change on a retry.
         if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
       } catch (err) {
-        why = err instanceof Error ? err.message : String(err);
+        why = `Resend didn't answer (${whyNoAnswer(err)})`;
       }
       if (news) {
         newsHoldUntil = now() + NEWS_RETRY_MS[Math.min(newsFailures++, NEWS_RETRY_MS.length - 1)]!;
@@ -575,8 +592,10 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   let sentAt: { at: number }[] = [];
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
-  const sendDelivered = async (alert: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
-    consoleAlerts.send(alert);
+  const sendDelivered = async (given: Parameters<AlertSink['send']>[0], recorded = false): Promise<boolean> => {
+    // Players are named by id. Words typed by a person or sent by a browser may hold an email.
+    const alert = maskAlert(given);
+    if (!recorded) logAlert(alert);
     await text(alert);
     if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return true;
     // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
@@ -624,6 +643,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   };
   return {
     sendDelivered,
+    record: (alert) => logAlert(maskAlert(alert)),
     async send(alert) {
       await sendDelivered(alert);
     },

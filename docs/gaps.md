@@ -13,6 +13,8 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [ ] Deposits from inside the Instagram and TikTok browsers
 - [ ] First payment with the details step
 - [ ] A payment whose answer from Whop was unclear (a timeout or an error after it was taken)
+- [ ] An Apple Pay or Google Pay charge across a reload: declined, and paid
+- [ ] A wallet charge settled by Whop's `payment.failed` and `payment.succeeded` webhooks (`charge_id`)
 - [ ] A deposit credited by the deposit watch, without its webhook
 - [ ] Clearing dates
 

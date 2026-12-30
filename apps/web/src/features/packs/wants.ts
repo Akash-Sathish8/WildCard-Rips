@@ -25,12 +25,12 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 }
 
 /** The account's list, after anything saved in this browser before signing in has joined it. */
-async function loadWants(): Promise<WantList> {
+async function loadWants(userId: string): Promise<WantList> {
   const mine = [...browserWants()];
   if (mine.length === 0) return api.wants();
   let list: WantList | null = null;
   for (let i = 0; i < mine.length; i += LOT) {
-    list = await api.changeWants({ add: mine.slice(i, i + LOT) });
+    list = await api.changeWants({ add: mine.slice(i, i + LOT), userId });
     // Only what the account now holds leaves the browser: a full list or a dropped request loses nothing.
     dropBrowserWants(list.keys);
   }
@@ -56,7 +56,7 @@ export function useWants(): Wants {
   const id = useApp().user?.id ?? null;
   const qc = useQueryClient();
   const mine = useSyncExternalStore(subscribeWants, browserWants);
-  const query = useQuery({ queryKey: ['wants', id], queryFn: () => inTurn(loadWants), enabled: id !== null, staleTime: 60_000 });
+  const query = useQuery({ queryKey: ['wants', id], queryFn: () => inTurn(() => loadWants(id!)), enabled: id !== null, staleTime: 60_000 });
   // No answer (offline, an API from before want lists): saves stay in the browser and join later.
   const account = id === null ? undefined : query.data;
   const keys = useMemo<ReadonlySet<string>>(() => (account ? new Set(account.keys) : mine), [account, mine]);
@@ -74,7 +74,7 @@ export function useWants(): Wants {
       inTurn(async () => {
         // Signed out (or in as someone else) before its turn came: not this account's change to make.
         if (!qc.getQueryData(queryKey)) return null;
-        return api.changeWants(want ? { add: [key] } : { remove: [key] });
+        return api.changeWants({ ...(want ? { add: [key] } : { remove: [key] }), userId: id ?? undefined });
       }).then(
         (list) => {
           if (!list) return;

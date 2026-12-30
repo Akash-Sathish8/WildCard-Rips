@@ -9,6 +9,7 @@ import type {
   CategoryManifest,
   Volatility,
   Deposit,
+  DepositCharge,
   FairnessState,
   BankDetails,
   PayoutAccount,
@@ -70,10 +71,29 @@ export function setTermsRequiredHandler(fn: (() => void) | null): void {
   onTermsRequired = fn;
 }
 
+/** Called when the server refuses a write because another account is signed in now (another tab). */
+let onAccountChanged: ((message: string) => void) | null = null;
+export function setAccountChangedHandler(fn: ((message: string) => void) | null): void {
+  onAccountChanged = fn;
+}
+
+/**
+ * Whose page this is. Every signed-in write says so (`userId`), and the server refuses it when someone
+ * else is signed in by then. A write that follows another (link a bank, then save it) passes the player
+ * who started it: by then the page may be someone else's.
+ */
+let pageUser: string | null = null;
+export function setPageUser(id: string | null): void {
+  pageUser = id;
+}
+
 /** "scope-uuid", the shape RipModel uses. Reuse a key across retries until the server refuses. */
 export function newIdempotencyKey(scope: string): string {
   return `${scope}-${uuid()}`;
 }
+
+/** Names one wallet charge, so its outcome can be asked for after a reload. */
+export const newChargeId = (): string => uuid();
 
 /** A random v4 UUID. iOS 15.0-15.3 Safari has no `crypto.randomUUID` (it came in 15.4). */
 function uuid(): string {
@@ -172,6 +192,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * before showing an error.
  */
 async function send<T>(method: string, path: string, opts: SendOptions = {}): Promise<T> {
+  if (method !== 'GET' && opts.authed !== false) {
+    const body = opts.body as { userId?: string } | undefined;
+    // Once, before any retry.
+    opts = { ...opts, body: { ...body, userId: body?.userId ?? pageUser ?? undefined } };
+  }
   for (let attempt = 0; ; attempt++) {
     try {
       return await sendOnce<T>(method, path, opts);
@@ -244,6 +269,7 @@ async function sendOnce<T>(method: string, path: string, opts: SendOptions = {})
     const e = (json as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | undefined)?.error;
     if (res.status === 401 && opts.authed !== false) onUnauthenticated?.();
     if (e?.code === 'TERMS_REQUIRED') onTermsRequired?.();
+    if (e?.details?.accountChanged === true) onAccountChanged?.(e.message ?? '');
     const code = e?.code ?? 'INTERNAL';
     const message = code === 'INTERNAL' && res.status >= 500 ? SERVER_MESSAGE : (e?.message ?? 'Something went wrong. Try again.');
     throw new ApiError(res.status, code, message, e?.details ?? {});
@@ -272,23 +298,23 @@ export const api = {
 
   // Me
   /** Once more on a busy API: a failed first /me is the "can't connect" screen (launch traffic, 2026-12-15). */
-  me: () => send<Me>('GET', '/me', { retryBusy: true, timeoutMs: READ_TIMEOUT_MS }),
+  me: () => send<Me>('GET', '/me', { retryBusy: true, timeoutMs: READ_TIMEOUT_MS, /* The session model reads its 401 itself, in the order asked. */ authed: false }),
   /** Sends back what the confirmation showed; the server answers BALANCE_CHANGED if it changed. */
   deleteAccount: (expected: { expectedBalanceCents: string; expectedItems: number }) =>
     send<{ ok: true; forfeitedCents: string; forfeitedItems: number }>('DELETE', '/me', { body: expected }),
   deletionPreview: () => send<DeletionPreview>('GET', '/me/deletion'),
   saveEligibility: (region: string, acceptTerms: boolean) => send<{ user: User }>('PUT', '/me/eligibility', { body: { region, acceptTerms } }),
-  saveAddress: (a: { line1: string; line2: string | null; city: string; region: string; postalCode: string; recipientName?: string | null }) =>
+  saveAddress: (a: { line1: string; line2: string | null; city: string; region: string; postalCode: string; recipientName?: string | null; userId?: string }) =>
     send<{ user: User }>('PUT', '/me/address', { body: a }),
   /** Legal name and birthday (YYYY-MM-DD), asked before the first ID check. Locked once verified. */
   updateProfile: (p: { legalFirstName: string; legalLastName: string; dateOfBirth: string }) => send<{ user: User }>('PUT', '/me/profile', { body: p }),
   acceptTerms: () => send<{ user: User }>('POST', '/me/terms', { body: {} }),
   completeOnboarding: () => send<{ user: User }>('POST', '/me/onboarding/complete', { body: {} }),
   setUsername: (username: string) => send<{ user: User }>('PUT', '/me/username', { body: { username } }),
-  setCollectionPublic: (isPublic: boolean) => send<{ user: User }>('PUT', '/me/collection/visibility', { body: { public: isPublic } }),
+  setCollectionPublic: (isPublic: boolean, userId?: string) => send<{ user: User }>('PUT', '/me/collection/visibility', { body: { public: isPublic, userId } }),
   wants: () => send<WantList>('GET', '/me/wants', { timeoutMs: READ_TIMEOUT_MS }),
   /** Answers with the whole list as it now stands. The same change twice does nothing the second time. */
-  changeWants: (change: { add?: string[]; remove?: string[] }) => send<WantList>('PUT', '/me/wants', { body: change, repeatable: true, timeoutMs: WRITE_TIMEOUT_MS }),
+  changeWants: (change: { add?: string[]; remove?: string[]; userId?: string }) => send<WantList>('PUT', '/me/wants', { body: change, repeatable: true, timeoutMs: WRITE_TIMEOUT_MS }),
   publicCollection: (username: string) => send<PublicCollection>('GET', `/users/${encodeURIComponent(username)}/collection`),
   report: (username: string, reason: ReportReason, note?: string) =>
     send<{ ok: true }>('POST', `/users/${encodeURIComponent(username)}/report`, { body: { reason, note } }),
@@ -298,7 +324,8 @@ export const api = {
   packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[]; features?: { vault?: boolean } }>('GET', '/packs', { catalog: true }),
   /** Its `fairness` is null when the catalog is shared (asked without the cookie): GET /me has the player's own. */
   pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`, { catalog: true }),
-  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null, expectedOfferVersion?: string | null) =>
+  /** `userId`: whose rip this is. Refused if someone else is signed in by now (another tab). */
+  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null, expectedOfferVersion?: string | null, userId?: string | null) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {
       // Classic goes unsent: the same request as before volatility, so older servers accept it.
       // The odds version the player saw: the server refuses with ODDS_CHANGED if they moved since.
@@ -308,6 +335,7 @@ export const api = {
         ...(expectedOddsVersion ? { expectedOddsVersion } : {}),
         // The price, odds and item values the player saw: refused the same way if any of them moved.
         ...(expectedOfferVersion ? { expectedOfferVersion } : {}),
+        ...(userId ? { userId } : {}),
       },
       idempotencyKey,
       timeoutMs: WRITE_TIMEOUT_MS,
@@ -317,7 +345,7 @@ export const api = {
     }),
 
   // Pulls
-  pulls: (limit: number) => send<{ pulls: PullView[] }>('GET', `/pulls?limit=${limit}&include=pool`),
+  pulls: (limit: number) => send<{ /** Whose. Absent from an API older than 2026-12-31. */ userId?: string; pulls: PullView[] }>('GET', `/pulls?limit=${limit}&include=pool`),
   pull: (id: string) => send<PullView>('GET', `/pulls/${id}`),
   sell: (pullId: string, expectedOfferCents: string, idempotencyKey: string) =>
     send<{ pull: PullView; balanceCents: string; soldForCents: string }>('POST', `/pulls/${pullId}/sell`, {
@@ -343,18 +371,19 @@ export const api = {
   /** Activity older than the wallet's own page, from its `nextCursor`. */
   olderActivity: (cursor: string, limit: number) => send<WalletActivityPage>('GET', `/wallet/transactions?limit=${limit}&cursor=${cursor}`),
   /** A deposit and its Whop checkout: `checkoutId` is embedded on the page (`checkoutUrl` is the hosted page). */
-  deposit: (amountCents: string, idempotencyKey: string) =>
+  deposit: (amountCents: string, idempotencyKey: string, userId?: string) =>
     send<{ deposit: Deposit; checkoutUrl: string | null; checkoutId?: string | null; balanceCents: string }>('POST', '/wallet/deposit', {
-      body: { amountCents },
+      body: { amountCents, userId },
       idempotencyKey,
     }),
-  depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
+  /** `charge`: its latest Apple Pay / Google Pay charge. An API older than 2026-12-31 doesn't say. */
+  depositStatus: (id: string) => send<{ deposit: Deposit; charge?: DepositCharge | null; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
   /** Apple Pay / Google Pay: the total for this amount (plus the sales tax for the player’s address), priced before the tap opens the sheet. */
   depositQuote: (amountCents: string) =>
     send<{ quoteId: string; totalCents: string; accountId: string; environment: 'production' | 'sandbox' }>('POST', '/wallet/deposit/quote', { body: { amountCents } }),
   /** Charge the wallet sheet's token for this deposit at that quote; Whop's webhook credits it. */
-  payDepositWithWallet: (depositId: string, quoteId: string, confirmationToken: string) =>
-    send<{ status: string; clientSecret: string | null }>('POST', `/wallet/deposits/${depositId}/apple-pay`, { body: { quoteId, confirmationToken } }),
+  payDepositWithWallet: (depositId: string, quoteId: string, confirmationToken: string, chargeId: string) =>
+    send<{ status: string; clientSecret: string | null }>('POST', `/wallet/deposits/${depositId}/apple-pay`, { body: { quoteId, confirmationToken, chargeId } }),
   /**
    * `userId`: whose withdrawal this is. Refused if someone else is signed in by now (another tab).
    * `asksName`: this page can ask about the name when the bank can't confirm it. `confirmsName`: the refused
@@ -366,7 +395,7 @@ export const api = {
   withdrawalQuote: async (amountCents: string) =>
     (await send<{ quote: WithdrawalQuote | null }>('GET', `/wallet/withdrawals/quote?amountCents=${encodeURIComponent(amountCents)}`)).quote,
   /** Ask for the ID check before the first withdrawal (people check it; the answer is pending until then). */
-  startIdentityCheck: () => send<IdentitySession>('POST', '/me/identity/session', { body: {} }),
+  startIdentityCheck: (userId?: string) => send<IdentitySession>('POST', '/me/identity/session', { body: { userId } }),
   /**
    * The bank withdrawals go to, and whether saving one now needs a fresh sign-in first (asked before
    * the bank form, not after it). An API older than 2026-12-15 doesn't say: false.
@@ -383,7 +412,7 @@ export const api = {
   /** A Plaid Link token: Plaid opens on this page with it (Whop's Plaid, for the player's own Whop account). */
   plaidLinkToken: async () => (await send<{ linkToken: string }>('POST', '/me/payout-account/plaid/token', { body: {} })).linkToken,
   /** Save the bank the player just linked in Plaid (Plaid's one-time public token). */
-  savePlaid: async (publicToken: string) => (await send<{ account: PayoutAccount }>('PUT', '/me/payout-account/plaid', { body: { publicToken } })).account,
+  savePlaid: async (publicToken: string, userId?: string) => (await send<{ account: PayoutAccount }>('PUT', '/me/payout-account/plaid', { body: { publicToken, userId } })).account,
   /** Manual payouts: where to send bank details (a mailto: link). */
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 
@@ -392,8 +421,8 @@ export const api = {
   setClientSeed: (clientSeed: string, serverSeedHash?: string) =>
     send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed, serverSeedHash } }),
   /** This device's automatic seed for a new pair: never replaces one the player's side already set. */
-  setDeviceClientSeed: (clientSeed: string, serverSeedHash: string) =>
-    send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed, serverSeedHash, onlyIfServerPicked: true } }),
+  setDeviceClientSeed: (clientSeed: string, serverSeedHash: string, userId?: string) =>
+    send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed, serverSeedHash, onlyIfServerPicked: true, userId } }),
   rotateSeed: () =>
     send<{ revealed: { serverSeed: string; serverSeedHash: string; clientSeed: string; noncesUsed: number }; next: FairnessState }>(
       'POST',

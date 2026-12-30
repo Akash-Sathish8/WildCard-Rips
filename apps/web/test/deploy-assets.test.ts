@@ -167,13 +167,19 @@ it.each(['0', '1'])('reports a broken site or an explicit emergency override and
   mkdirSync(join(root, 'dist/assets'), { recursive: true });
   writeFileSync(join(root, 'dist', entry), 'new');
   const stub = 'globalThis.fetch = async () => { console.log("requested"); return new Response(null, { status: 503 }); };';
+  const summary = join(root, 'summary.md');
   const result = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(stub), script], {
-    env: { SKIP_KEEP_PREVIOUS: skip }, encoding: 'utf8',
+    env: { SKIP_KEEP_PREVIOUS: skip, GITHUB_STEP_SUMMARY: summary }, encoding: 'utf8',
   });
   expect(result.status).toBe(skip === '1' ? 0 : 1);
   expect(result.stderr).toContain('SKIP_KEEP_PREVIOUS=1');
   expect(result.stderr).toContain(skip === '1' ? 'WARNING' : 'Refusing to deploy');
-  if (skip === '1') expect(result.stdout).toBe('');
-  else expect(result.stderr).toContain('HTTP 503 after 3 attempts');
+  if (skip === '1') {
+    expect(result.stdout).toBe('');
+    expect(readFileSync(summary, 'utf8')).toMatch(/WARNING: SKIP_KEEP_PREVIOUS=1.*Open tabs/);
+  } else {
+    expect(existsSync(summary)).toBe(false);
+    expect(result.stderr).toContain('HTTP 503 after 3 attempts');
+  }
   expect(JSON.parse(readFileSync(join(root, 'dist', manifest), 'utf8'))).toEqual({ [entry]: hash('new') });
 });

@@ -8,7 +8,7 @@
  * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { frontOf } from '../../art/items3d';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +26,7 @@ import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { FRAGRANCE_SHIPPING } from '../../lib/rules';
 import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
+import { offerOf } from '../../lib/volatility';
 import { PackExplorer } from './PackExplorer';
 import { BeforeYouPay } from '../trust/BeforeYouPay';
 import { packKind } from './choices';
@@ -34,6 +35,7 @@ import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import type { PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
+import { Alert } from '../wallet/ui';
 import { BackChevron, ErrorState, loadMessage, NoPacks, NotFound, rememberPackFocus } from './shared';
 import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
@@ -84,7 +86,12 @@ export default function PackDetailView() {
   const [showFairness, setShowFairness] = useState(linked === 'fairness');
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
-  const [ripping, setRipping] = useState(false);
+  /**
+   * The rip on the stage: the pack as it was shown and who tapped, both taken at the tap. The stage's
+   * code can come later, and by then the offer or the account may have changed.
+   */
+  const [opening, setOpening] = useState<{ pack: PackDetail; userId: string | null; n: number } | null>(null);
+  const ripping = opening !== null;
   // The opening's code comes as soon as the page is up, well before a tap.
   const loaded = detail != null;
   useEffect(() => {
@@ -92,15 +99,15 @@ export default function PackDetailView() {
   }, [loaded]);
   /** The stage stays for its fade out after it's closed. */
   const ripStage = usePresence(ripping);
-  // Reopened while the last one is still fading: a fresh stage, not the old pull.
-  const ripKey = useRef(0);
-  const wasRipping = useRef(false);
-  if (ripping && !wasRipping.current) ripKey.current++;
-  wasRipping.current = ripping;
+  const onStage = useRef(opening);
+  if (opening) onStage.current = opening;
+  // Reopened while the last one is still fading: a fresh stage (its key), not the old pull.
+  const rips = useRef(0);
   // The bar's title stays hidden while the big pack-name heading is on screen.
   const [headOnScreen, setHeadOnScreen] = useState(true);
   // Only a "Pay and rip" this tab started, and /wallet/return saw credited, opens the box by itself.
-  const [resume, setResume] = useState(() => params.get('resume') === 'open' && resumeAllowed(`/packs/${slug}`));
+  const [resume, setResume] = useState(() => (params.get('resume') === 'open' ? resumeAllowed(`/packs/${slug}`, app.user?.id) : null));
+  const [changed, setChanged] = useState<string | null>(null);
 
   /** Drop a one-shot query parameter once it has done its job. */
   const clearParam = useCallback(
@@ -121,6 +128,11 @@ export default function PackDetailView() {
   const affordable = app.balance >= (detail ? price : cents(summary?.priceCents ?? '0'));
   const ready = useAccountReady();
   const requireAccount = useRequireAccount();
+  // The link has been read: left there, it would open again for the next account on this page.
+  // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.
+  useLayoutEffect(() => {
+    if (ready && linked === 'pay') clearParam('sheet');
+  }, [ready, linked, clearParam]);
   // Rip tapped before there was an account: once the gate is done (balance loaded), carry on to
   // the step the tap meant. Pay-and-rip opens its sheet; with enough balance, Rip pack is a tap
   // away (nothing is bought without one).
@@ -134,6 +146,11 @@ export default function PackDetailView() {
   // The same, when signing in took this page away and brought it back.
   useGateReturn('rip', detail ? () => requireAccount(() => setAfterGate(true), 'rip', detail) : undefined);
 
+  const openRip = useCallback((pack: PackDetail, userId: string | null) => {
+    setResume(null);
+    setOpening({ pack, userId, n: ++rips.current });
+  }, []);
+
   // Back from Whop's checkout: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
     // A bare ?resume=open (a shared link, or a payment that wasn't credited here): drop it; Rip pack is a tap.
@@ -143,38 +160,46 @@ export default function PackDetailView() {
     }
     // One use: captured in state, so the token goes now.
     clearResumeToken();
-    if (!detail || detail.status === 'paused' || !rippable) return;
-    if (app.balance >= price) {
-      setResume(false);
-      clearParam('resume');
-      setRipping(true);
+    if (!detail || detail.status === 'paused' || !rippable || app.user?.id !== resume.userId) return;
+    if (offerOf(detail) !== resume.offer) {
+      setResume(null);
+      setChanged('It changed while you paid, so it wasn’t opened. Your money is in your balance.');
+      return;
     }
-  }, [resume, detail, rippable, app.balance, price, params, clearParam]);
+    if (app.balance >= price) {
+      clearParam('resume');
+      openRip(detail, resume.userId);
+    }
+  }, [resume, detail, rippable, app.balance, app.user?.id, price, params, clearParam, openRip]);
 
-  const openRip = () => {
-    setResume(false);
-    setRipping(true);
-  };
+  const payOpen = paying && ready && rippable && detail !== null;
+  // What Pay and rip pays for and then opens: as it was when the sheet opened, like a rip's tap.
+  const payFor = useRef<{ pack: PackDetail; userId: string } | null>(null);
+  const wasPaying = useRef(false);
+  if (payOpen && !wasPaying.current) payFor.current = { pack: detail, userId: app.user!.id };
+  wasPaying.current = payOpen;
+  const payPack = payFor.current?.pack ?? detail;
+  const payPrice = payPack ? cents(payPack.priceCents) : 0n;
 
   /** What's missing for this box, at least the $10 minimum payment. */
   const payAmount: Cents = (() => {
-    const short = price - app.balance;
+    const short = payPrice - app.balance;
     return short > MIN_DEPOSIT ? short : MIN_DEPOSIT;
   })();
   /** How "Pay $X and rip" splits: the pack, what the balance puts in, the card; and what's left over. */
-  const payBreakdown: PayBreakdown | undefined = detail
+  const payBreakdown: PayBreakdown | undefined = payPack
     ? (() => {
-        const fromBalance = price > payAmount ? price - payAmount : 0n;
-        const left = app.balance + payAmount - price;
+        const fromBalance = payPrice > payAmount ? payPrice - payAmount : 0n;
+        const left = app.balance + payAmount - payPrice;
         return {
           rows: [
-            { label: `${detail.name} pack`, value: formatMoney(price) },
+            { label: `${payPack.name} pack`, value: formatMoney(payPrice) },
             ...(fromBalance > 0n ? [{ label: 'From balance', value: `−${formatMoney(fromBalance)}` }] : []),
             { label: 'Card', value: formatMoney(payAmount) },
           ],
           footnote: [
             left > 0n ? `Card minimum is ${formatMoney(MIN_DEPOSIT)}. ${formatMoney(left)} stays in your balance.` : '',
-            detail.categoryId === 'fragrances' ? FRAGRANCE_SHIPPING : '',
+            payPack.categoryId === 'fragrances' ? FRAGRANCE_SHIPPING : '',
           ].filter(Boolean).join(' '),
         };
       })()
@@ -192,7 +217,7 @@ export default function PackDetailView() {
   const payExited = () => {
     if (!paidRef.current) return;
     paidRef.current = false;
-    openRip();
+    openRip(payFor.current!.pack, payFor.current!.userId);
   };
   const closePay = () => {
     setPaying(false);
@@ -245,7 +270,7 @@ export default function PackDetailView() {
               rippable={rippable}
               affordable={affordable}
               signedIn={app.phase !== 'signedOut'}
-              onOpen={() => rip(openRip)}
+              onOpen={() => rip(() => openRip(detail!, app.user!.id))}
               onPay={() => rip(() => setPaying(true))}
             />
             </>
@@ -275,27 +300,31 @@ export default function PackDetailView() {
       {detail && (
         <DepositSheet
           // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).
-          open={paying && ready && rippable}
+          open={payOpen}
           onClose={closePay}
           fixedAmount={payAmount}
           breakdown={payBreakdown}
           onPaid={onPaid}
           onExited={payExited}
           resumeTo={`/packs/${detail.slug}?resume=open`}
+          offer={offerOf(payPack!)}
           title={detail.name}
         />
       )}
       </Suspense>
 
-      {ripStage.present && detail && (
+      <Alert title={detail?.name ?? 'Pack changed'} message={changed} onDismiss={() => setChanged(null)} />
+
+      {ripStage.present && onStage.current && (
         <Suspense fallback={<div className="pk-stage-wait" role="status" aria-label="Loading" />}>
         <RipStage
-          key={ripKey.current}
-          pack={detail}
+          key={onStage.current.n}
+          pack={onStage.current.pack}
+          userId={onStage.current.userId}
           leaving={ripStage.leaving}
           onAnimationEnd={ripStage.onAnimationEnd}
           onClose={() => {
-            setRipping(false);
+            setOpening(null);
             void detailQuery.refetch();
             void qc.invalidateQueries({ queryKey: ['packs'] });
             // The rip just decided is not "waiting": ask afresh, don't show the old answer.
@@ -306,7 +335,7 @@ export default function PackDetailView() {
             const available = e?.details.availableCents;
             if (typeof available === 'string' && /^\d+$/.test(available)) app.setBalance(cents(available));
             else if (e) void app.refresh();
-            setRipping(false);
+            setOpening(null);
             window.setTimeout(() => setPaying(true), 450);
           }}
         />
@@ -462,14 +491,16 @@ function WaitingPull() {
   // Asked again when what they own changes: a rip left while it was still buying lands after this is up.
   const { holdingsVersion, user } = useApp();
   const latest = useQuery({ queryKey: ['pulls', 'latest', holdingsVersion], queryFn: () => api.pulls(1), staleTime: 0, placeholderData: (was) => was });
-  const pull = latest.data?.pulls[0];
+  // Theirs: an answer from around a switch of accounts may be the other one's.
+  const mine = user && (latest.data?.userId ?? user.id) === user.id;
+  const pull = mine ? latest.data?.pulls[0] : undefined;
   // They can see it now: Rip pack is a new pack again, not that one's answer (useRipModel.ts).
   useEffect(() => {
-    if (pull?.status !== 'revealed') return;
-    const what = purchaseAttempt(pull.packId);
-    const tried = readAttempt(what, user?.id);
+    if (pull?.status !== 'revealed' || !user) return;
+    const what = purchaseAttempt(pull.packId, user.id);
+    const tried = readAttempt(what, user.id);
     // That very try, not an older pull still undecided (a minute's grace for the phone's clock).
-    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(what);
+    if (tried && new Date(pull.createdAt).getTime() > tried.since - 60_000) settleAttempt(what, user.id);
   }, [pull, user?.id]);
   const noun = useCategoryNoun(pull?.item.categoryId);
   if (!pull || pull.status !== 'revealed' || Date.now() - new Date(pull.createdAt).getTime() > WAITING_WINDOW_MS) return null;

@@ -214,7 +214,6 @@ describe('ID check session per KYC provider', () => {
     const whopApp = await appWith(kyc);
     const { headers, userId } = await signUp(whopApp);
     await addDetails(whopApp, headers);
-    const email = (await handle.db.select({ e: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)))[0]!.e;
     const session = () => whopApp.inject({ method: 'POST', url: '/me/identity/session', headers, payload: {} }).then((r) => r.json());
 
     check.session_url = 'https://verify.whop.com/session/idpf_k1';
@@ -225,8 +224,8 @@ describe('ID check session per KYC provider', () => {
     Object.assign(check, { status: 'action_required', requested_information: [{ id: 'inrqi_1', requirement: 'proof_of_address' }] });
     expect(await session()).toEqual({ status: 'pending', verificationUrl: 'https://verify.whop.com/session/idpf_k1' });
     expect(await kycOf(userId)).toBe('pending');
-    expect(alerts).toEqual([expect.objectContaining({ severity: 'warning', code: 'KYC_ACTION_REQUIRED', data: expect.objectContaining({ userId, email, verificationId: 'idpf_k1', requested: ['proof_of_address'] }) })]);
-    expect(alerts[0]!.message).toContain(email);
+    expect(alerts).toEqual([expect.objectContaining({ severity: 'warning', code: 'KYC_ACTION_REQUIRED', data: expect.objectContaining({ userId, verificationId: 'idpf_k1', requested: ['proof_of_address'] }) })]);
+    expect(alerts[0]!.message).toContain(userId);
     expect(alerts[0]!.message).toContain('idpf_k1');
     // Asked again (the player taps again, a webhook, another container): not told twice that day.
     await session();
@@ -239,8 +238,8 @@ describe('ID check session per KYC provider', () => {
     await kyc.refresh!(userId);
     expect(await session()).toEqual({ status: 'rejected', verificationUrl: null });
     expect(alerts.map((a) => a.code)).toEqual(['KYC_ACTION_REQUIRED', 'KYC_REJECTED']);
-    expect(alerts[1]).toMatchObject({ severity: 'warning', data: { userId, email, verificationId: 'idpf_k1' } });
-    expect(alerts[1]!.message).toContain(email);
+    expect(alerts[1]).toMatchObject({ severity: 'warning', data: { userId, verificationId: 'idpf_k1' } });
+    expect(alerts[1]!.message).toContain(userId);
     expect(alerts[1]!.message).toContain('idpf_k1');
   });
 

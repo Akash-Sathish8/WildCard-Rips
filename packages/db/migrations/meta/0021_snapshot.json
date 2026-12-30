@@ -1,5 +1,5 @@
 {
-  "id": "73c64698-2a09-497c-bc63-a49175f27fcf",
+  "id": "d999711e-1c91-4871-be9d-a41b97ef302f",
   "prevId": "4b0703a2-15bc-43a5-9b7e-2a363275e058",
   "version": "7",
   "dialect": "postgresql",
@@ -2345,49 +2345,6 @@
           "notNull": true,
           "default": "'standard'"
         },
-        "wild_offered": {
-          "name": "wild_offered",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "chase_one_in_steady": {
-          "name": "chase_one_in_steady",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chase_one_in_classic": {
-          "name": "chase_one_in_classic",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chase_one_in_wild": {
-          "name": "chase_one_in_wild",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chase_retro_one_in_steady": {
-          "name": "chase_retro_one_in_steady",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chase_retro_one_in_classic": {
-          "name": "chase_retro_one_in_classic",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chase_retro_one_in_wild": {
-          "name": "chase_retro_one_in_wild",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ev_band_low_bps": {
           "name": "ev_band_low_bps",
           "type": "integer",
@@ -2464,10 +2421,6 @@
         "packs_classic_shape": {
           "name": "packs_classic_shape",
           "value": "\"packs\".\"classic_shape\" IN ('standard', 'centered')"
-        },
-        "packs_chase_one_in_valid": {
-          "name": "packs_chase_one_in_valid",
-          "value": "(\"packs\".\"chase_one_in_steady\" IS NULL OR \"packs\".\"chase_one_in_steady\" >= 2) AND (\"packs\".\"chase_one_in_classic\" IS NULL OR \"packs\".\"chase_one_in_classic\" >= 2) AND (\"packs\".\"chase_one_in_wild\" IS NULL OR \"packs\".\"chase_one_in_wild\" >= 2) AND (\"packs\".\"chase_retro_one_in_steady\" IS NULL OR \"packs\".\"chase_retro_one_in_steady\" >= 2) AND (\"packs\".\"chase_retro_one_in_classic\" IS NULL OR \"packs\".\"chase_retro_one_in_classic\" >= 2) AND (\"packs\".\"chase_retro_one_in_wild\" IS NULL OR \"packs\".\"chase_retro_one_in_wild\" >= 2)"
         },
         "packs_price_positive": {
           "name": "packs_price_positive",
@@ -2697,12 +2650,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "chase_group": {
-          "name": "chase_group",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "pool_entry_status",
@@ -2819,10 +2766,6 @@
         "pool_entries_weight_wild_positive": {
           "name": "pool_entries_weight_wild_positive",
           "value": "\"pool_entries\".\"weight_wild\" IS NULL OR \"pool_entries\".\"weight_wild\" > 0"
-        },
-        "pool_entries_chase_group": {
-          "name": "pool_entries_chase_group",
-          "value": "\"pool_entries\".\"chase_group\" IS NULL OR \"pool_entries\".\"chase_group\" IN ('new', 'retro')"
         }
       },
       "isRLSEnabled": false
@@ -4589,6 +4532,112 @@
         }
       },
       "isRLSEnabled": false
+    },
+    "public.deposit_charges": {
+      "name": "deposit_charges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "deposit_id": {
+          "name": "deposit_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "charge_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'in_flight'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "deposit_charges_deposit_idx": {
+          "name": "deposit_charges_deposit_idx",
+          "columns": [
+            {
+              "expression": "deposit_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "deposit_charges_open_uq": {
+          "name": "deposit_charges_open_uq",
+          "columns": [
+            {
+              "expression": "deposit_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"deposit_charges\".\"status\" IN ('in_flight', 'unknown')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "deposit_charges_deposit_id_deposits_id_fk": {
+          "name": "deposit_charges_deposit_id_deposits_id_fk",
+          "tableFrom": "deposit_charges",
+          "tableTo": "deposits",
+          "columnsFrom": [
+            "deposit_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -4715,6 +4764,16 @@
         "paid",
         "rejected",
         "returned"
+      ]
+    },
+    "public.charge_status": {
+      "name": "charge_status",
+      "schema": "public",
+      "values": [
+        "in_flight",
+        "declined",
+        "unknown",
+        "paid"
       ]
     }
   },

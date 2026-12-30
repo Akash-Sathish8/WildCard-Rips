@@ -282,7 +282,7 @@ test('Bank account: Plaid opens with the token from our API, and the linked bank
   await sheet.locator('.wd-option', { hasText: 'Bank account' }).click();
   await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Chase ••1234');
   expect(await page.evaluate(() => (window as unknown as { __plaidToken: string }).__plaidToken)).toBe('link-production-abc');
-  expect(saved).toEqual({ publicToken: 'public-production-11111111-2222-4333-8444-555555555555' });
+  expect(saved).toEqual({ publicToken: 'public-production-11111111-2222-4333-8444-555555555555', userId: user.id });
   await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
   await expect(sheet.getByTestId('withdraw-quote')).toContainText('Arrives in 1 to 5 business days.');
 });

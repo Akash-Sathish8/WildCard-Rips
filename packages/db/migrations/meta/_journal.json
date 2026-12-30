@@ -152,8 +152,15 @@
     {
       "idx": 21,
       "version": "7",
-      "when": 1798671638119,
-      "tag": "0021_fixed_chase",
+      "when": 1798670312919,
+      "tag": "0021_deposit_charges",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798674493080,
+      "tag": "0022_fixed_chase",
       "breakpoints": true
     }
   ]

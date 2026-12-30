@@ -1,8 +1,10 @@
 import { createHash, createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Payer } from '@rip/core';
+import { AlertHistory, trackAlerts } from '../src/metrics';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
-import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
+import { emailAlerts } from '../src/providers';
+import { bankFields, centsFromDecimal, idempotencyHeader, readRefusal, verifyWhopWebhook, whopClient, WHOP_ALERT_KINDS_AT_MOST, WHOP_ALERTS_AT_MOST, WHOP_ALERTS_LIMIT, WHOP_CRITICAL_LIMIT, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WhopError, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -55,8 +57,8 @@ describe('Whop checkout', () => {
   });
 
   it('uses the production host in production and surfaces Whop errors', async () => {
-    const { requests, doFetch } = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'bad price' } }), { status: 400 }));
-    await expect(whopPayments(cfg(doFetch, { env: 'production' })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 400: bad price/);
+    const { requests, doFetch } = fakeFetch(() => new Response(JSON.stringify({ error: { code: 'parameter_missing', message: 'bad price' } }), { status: 400 }));
+    await expect(whopPayments(cfg(doFetch, { env: 'production' })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/^Whop error 400 \(parameter_missing, 9 characters not shown\)$/);
     expect(requests[0]!.url).toBe('https://api.whop.com/api/v1/checkout_configurations');
   });
 
@@ -73,7 +75,7 @@ describe('Whop checkout', () => {
     const variant = { title: 'Wildcard balance', billing_type: 'one_time', currency: 'usd', initial_price: 10, override_tax_type: 'exclusive' };
     expect(requests[0]!.body).toMatchObject({ account_id: 'biz_ours', variant, shipping_address: where });
 
-    const paid = await payments.payWallet!({ depositId: 'dep-1', userId: 'user-1', amount: 1000n, payer: home, quoteId: 'pq_1', confirmationToken: 'ctok_abc' });
+    const paid = await payments.payWallet!({ depositId: 'dep-1', chargeId: 'charge-1', userId: 'user-1', amount: 1000n, payer: home, quoteId: 'pq_1', confirmationToken: 'ctok_abc' });
     expect(paid).toEqual({ paymentId: 'pay_1', status: 'pending', clientSecret: 'pay_1_secret', declineReason: null });
     const r = requests[1]!;
     expect(path(r)).toBe('/payments');
@@ -282,7 +284,7 @@ describe("Whop payouts to a player's bank", () => {
   it('says whether a failure is for good (refused) or worth retrying', async () => {
     const account = { token: 'potk_abc', label: 'Bank' };
     const failing = (status: number) =>
-      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? { data: [] } : new Response(JSON.stringify({ error: { message: 'no' } }), { status }))).doFetch), memoryStore());
+      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? { data: [] } : new Response(JSON.stringify({ error: { type: 'bad_request', message: 'no' } }), { status }))).doFetch), memoryStore());
     await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
     await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
     await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
@@ -337,13 +339,65 @@ describe("Whop payouts to a player's bank", () => {
     const short = whopWith(['9.99'], null);
     forFunds(await send(short), 999n);
     expect(short.requests.some((r) => r.method === 'POST')).toBe(false);
-    // Whop documents no code for "insufficient balance": a 400 while our balance has dropped short
-    // (another payout spent it) waits for funds.
+    // A 400 with no code for it, while our balance has dropped short (another payout spent it), waits for funds.
     const noCode = () => new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
     forFunds(await send(whopWith(['50.00', '5.00'], noCode())), 500n);
-    // Should Whop send a code for it, that is read too.
+    // Whop's code for it, exactly, decides on its own: here the balance read again still covers it. Near misses, and a limit, don't.
+    const over = (code: string, message = 'x') => new Response(JSON.stringify({ error: { type: 'bad_request', code, message } }), { status: 400 });
+    forFunds(await send(whopWith(['50.00'], over('withdrawal_amount_over_available'))));
+    for (const code of ['withdrawal_amount_over_available_limit', 'WITHDRAWAL_AMOUNT_OVER_AVAILABLE', 'payout_amount_above_method_maximum']) {
+      expect(await send(whopWith(['50.00'], over(code, 'withdrawal_amount_over_available'))), code).toBeInstanceOf(PayoutRefused);
+    }
     const coded = new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'insufficient_balance', message: 'x' } }), { status: 400 });
     forFunds(await send(whopWith(['50.00'], coded)));
+    // Whop's code decides as it came, whatever may be shown of it: one with a value of ours in it,
+    // and one that reads like the payout method we named.
+    const answer = (code: unknown) => new Response(JSON.stringify({ error: { type: 'invalid_request', code, message: `${code} potk_abc` } }), { status: 400 });
+    const unclear = await send(whopWith(['50.00'], answer('idempotency_key_mismatch:potk_abc')));
+    expect(unclear).not.toBeInstanceOf(PayoutRefused);
+    expect(unclear).not.toBeInstanceOf(PayoutWaiting);
+    expect((unclear as Error).message).toMatch(/^Whop idempotency answer, retrying later: Whop error 400 \(a code we don't list, invalid_request, \d+ characters not shown\)$/);
+    // Shaped as Whop never documents: a list of codes is read as before, and nothing odd is a refusal.
+    const tried = (body: unknown) => send(whopWith(['50.00'], new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 400 })));
+    forFunds(await tried({ error: { code: ['insufficient_balance'] } }));
+    expect(((await tried({ error: { code: ['idempotency_key_mismatch'] } })) as Error).message).toMatch(/^Whop idempotency answer, retrying later/);
+    const deep = `{"error":{"code":${'['.repeat(7_000)}${']'.repeat(7_000)}}}`;
+    for (const odd of [{ error: { code: ['payout_method_invalid'] } }, { error: { code: { insufficient_balance: true } } }, { error: { code: 7 } }, { error: { code: false } }, { error: [{ code: 'x' }] }, { error: 'x' }, { error: null }, [], 'null', '<html>', '', deep]) {
+      const e = await tried(odd);
+      expect(e, JSON.stringify(odd).slice(0, 60)).toBeInstanceOf(Error);
+      expect(e).not.toBeInstanceOf(PayoutRefused);
+      expect(e).not.toBeInstanceOf(PayoutWaiting);
+      expect((e as Error).message).toMatch(/^Whop's answer isn't one we can read as a refusal, retrying later: Whop error 400/);
+    }
+    // An error that names no code in text and no type we know as a no: open, not refunded.
+    for (const vague of [{}, { message: 'x' }, { type: 42 }, { type: '' }, { type: 'api_error' }, { type: 'something_new' }, { type: ['bad_request'] }, { code: null }, { code: '' }, { code: ' ' }, { code: '', type: 'conflict' }]) {
+      const e = await tried({ error: vague });
+      expect(e, JSON.stringify(vague)).not.toBeInstanceOf(PayoutRefused);
+      expect((e as Error).message, JSON.stringify(vague)).toMatch(/^Whop's answer isn't one we can read as a refusal, retrying later: Whop error 400/);
+    }
+    for (const type of ['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']) for (const code of [undefined, null, '']) {
+      expect(await tried({ error: { type, code, message: 'x' } }), type).toBeInstanceOf(PayoutRefused);
+    }
+    expect(await tried({ error: { code: 'a_code_whop_adds_later' } })).toBeInstanceOf(PayoutRefused);
+    // A type alone counts only with the statuses it comes with; a code says no with any.
+    const as = (status: number, error: object) => send(whopWith(['50.00'], Response.json({ error }, { status })));
+    for (const status of [400, 404, 422]) expect(await as(status, { type: 'not_found' }), String(status)).toBeInstanceOf(PayoutRefused);
+    for (const status of [408, 409, 425, 429, 500, 503]) for (const error of [{ type: 'not_found' }, { type: 'bad_request', code: 'payout_method_invalid' }]) {
+      const e = await as(status, error);
+      expect(e, `${status} ${JSON.stringify(error)}`).toBeInstanceOf(WhopError);
+      expect(readRefusal(status, { error }).clear).toBe(false);
+    }
+    for (const status of [402, 405, 410, 418, 451]) {
+      const e = await as(status, { type: 'not_found' });
+      expect(e, String(status)).not.toBeInstanceOf(PayoutRefused);
+      expect((e as Error).message).toMatch(/^Whop's answer isn't one we can read as a refusal/);
+      expect(await as(status, { code: 'payout_method_invalid' }), String(status)).toBeInstanceOf(PayoutRefused);
+    }
+    // As documented, with a code or with only a type: a refusal, as before.
+    expect(await tried({ error: { type: 'invalid_request', code: 'payout_method_invalid', message: 'x' } })).toBeInstanceOf(PayoutRefused);
+    expect(await tried({ error: { type: 'invalid_request', message: 'x' } })).toBeInstanceOf(PayoutRefused);
+    const named = whopWith(['50.00'], answer('insufficient_funds')).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account: { ...account, token: 'insufficient_funds' } });
+    forFunds(await named.catch((e: unknown) => e));
     // The same words with our balance still covering it are a refusal like any other 400: never read as a wait.
     expect(await send(whopWith(['50.00'], noCode()))).toBeInstanceOf(PayoutRefused);
     expect(await whopWith(['10.00'], null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'po_1' });
@@ -406,7 +460,7 @@ describe("Whop payouts to a player's bank", () => {
     for (const [status, phase] of [['requested', 'on_its_way'], ['in_review', 'on_its_way'], ['completed', 'arrived'], ['reversed', 'bounced'], ['canceled', 'bounced'], ['failed', 'bounced'], ['denied', 'bounced'], ['on_hold_forever', 'unknown']] as const) {
       expect(whopPayoutState({ id: 'wdrl_1', status })?.phase).toBe(phase);
     }
-    expect(whopPayoutState({ id: 'wdrl_1', status: 'failed', failure: { code: 'account_closed', message: 'The account is closed' } })?.failure).toBe('account_closed: The account is closed');
+    expect(whopPayoutState({ id: 'wdrl_1', status: 'failed', failure: { code: 'account_closed', message: 'The account is closed' } })?.failure).toBe('account_closed');
     expect(whopPayoutState({ id: 'wdrl_1' })).toBeNull();
   });
 });
@@ -428,6 +482,7 @@ describe('Whop idempotency keys', () => {
     const { requests, doFetch } = fakeFetch(() => ({ id: 'pay_1', status: 'paid' }));
     await whopPayments(cfg(doFetch)).payWallet!({
       depositId: 'dep-1',
+      chargeId: 'charge-1',
       userId: 'user-1',
       amount: 1000n,
       payer: { ...payer, address: { line1: '1 Main St', city: 'Durham', region: 'NC', postalCode: '27701', country: 'US' } },
@@ -439,6 +494,14 @@ describe('Whop idempotency keys', () => {
   });
 });
 
+describe('reading a refusal', () => {
+  it('a type on its own says no only with the statuses it comes with; invalid_parameters is one, as in Whop\'s API overview', () => {
+    const body = { error: { type: 'invalid_parameters', message: 'initial_price must be greater than 0' } };
+    for (const status of [400, 404, 422]) expect(readRefusal(status, body), String(status)).toEqual({ codes: [], clear: true });
+    for (const status of [402, 409, 425, 429, 500]) expect(readRefusal(status, body), String(status)).toEqual({ codes: [], clear: false });
+  });
+});
+
 describe("Whop's list of paid payments", () => {
   it('reads every page, newest first, with what the webhook would have said', async () => {
     // As a real payment lists (seen live): settlement_time_at is when Whop settles it.
@@ -446,7 +509,7 @@ describe("Whop's list of paid payments", () => {
     const { requests, doFetch } = fakeFetch((r) =>
       r.url.includes('after=cur_2')
         ? { data: [row(3, { refunded_amount: { amount: '5.00', currency: 'usd' } }), row(4, { status: 'open' }), row(5, { metadata: null, paid_at: null, settlement_time_at: null, created_at: '2026-12-11T00:00:00.000Z' })], page_info: { has_next_page: false } }
-        : { data: [row(1), row(2)], page_info: { has_next_page: true, end_cursor: 'cur_2' } },
+        : { data: [row(1, { metadata: { deposit_id: 'dep-1', charge_id: 'charge-1' } }), row(2)], page_info: { has_next_page: true, end_cursor: 'cur_2' } },
     );
     const since = new Date('2026-12-10T00:00:00.000Z');
     const paid = await whopPayments(cfg(doFetch)).paidPayments!(since);
@@ -455,11 +518,11 @@ describe("Whop's list of paid payments", () => {
       '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=created_at&direction=desc&first=100&after=cur_2',
     ]);
     expect(paid).toEqual([
-      { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
-      { paymentId: 'pay_2', depositId: 'dep-2', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
-      { paymentId: 'pay_3', depositId: 'dep-3', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true, refundedCents: 500n },
+      { paymentId: 'pay_1', depositId: 'dep-1', chargeId: 'charge-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_2', depositId: 'dep-2', chargeId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_3', depositId: 'dep-3', chargeId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), settlesAt: new Date('2026-12-16T00:00:00.000Z'), refunded: true, refundedCents: 500n },
       // Not paid: left out. No paid time: its creation time. No metadata: no deposit. No settlement time: null.
-      { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false, refundedCents: 0n },
+      { paymentId: 'pay_5', depositId: null, chargeId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), settlesAt: null, refunded: false, refundedCents: 0n },
     ]);
   });
   /** Whop's list as the real one answers: the window asked for, newest created first, 100 a page at most, by cursor. */
@@ -521,10 +584,10 @@ describe('Whop refusals reach a person', () => {
   it('reports every refused or unanswered call, whatever the caller makes of it, with ids out of the path', async () => {
     const failures: WhopFailure[] = [];
     const onError = (f: WhopFailure) => void failures.push(f);
-    // Refused: the caller turns it into its own error; the report carries Whop's status and words.
+    // Refused: the caller turns it into its own error; the report carries Whop's status and codes.
     const refused = fakeFetch(() => new Response(JSON.stringify({ error: { type: 'bad_request', code: 'invalid_key', message: 'Idempotency-Key must be 1-255 non-blank bytes' } }), { status: 400 }));
     await expect(whopPayments(cfg(refused.doFetch, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 400/);
-    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 400, type: 'bad_request', code: 'invalid_key', message: 'Whop error 400: Idempotency-Key must be 1-255 non-blank bytes' }]);
+    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 400, type: 'bad_request', code: 'invalid_key', about: [], hidden: 0, message: 'Whop error 400: Idempotency-Key must be 1-255 non-blank bytes (invalid_key, bad_request)' }]);
     // A refund that fails names the payment in its path: reported as the kind of call, not the id.
     failures.length = 0;
     const down = fakeFetch(() => new Response('<html>bad gateway</html>', { status: 502 }));
@@ -535,40 +598,46 @@ describe('Whop refusals reach a person', () => {
     const dead = (async () => {
       throw new TypeError('fetch failed');
     }) as unknown as typeof fetch;
-    await expect(whopPayments(cfg(dead, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow('fetch failed');
-    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 0, type: null, code: null, message: 'TypeError: fetch failed' }]);
+    await expect(whopPayments(cfg(dead, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow("Whop didn't answer (TypeError)");
+    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 0, type: null, code: null, message: 'TypeError' }]);
     // A reporter that throws changes nothing for the caller.
     const ok = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'no' } }), { status: 422 }));
     const broken = () => {
       throw new Error('reporter broke');
     };
-    await expect(whopPayments(cfg(ok.doFetch, { onError: broken })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 422: no/);
+    await expect(whopPayments(cfg(ok.doFetch, { onError: broken })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/^Whop error 422 \(2 characters not shown\)$/);
   });
 
   it('emails ops once per kind of refusal, again after six hours, and critical when our key is refused', async () => {
     const sent: { severity: string; code: string; message: string }[] = [];
     let now = 1_000_000;
+    const sentAll = () => new Promise((r) => setTimeout(r, 0));
     const tell = whopErrorAlerts({ send: (a) => void sent.push(a) }, () => now);
     const refusal = (over: Partial<WhopFailure> = {}): WhopFailure => ({ method: 'POST', path: '/payouts', status: 400, type: 'bad_request', code: null, message: 'Whop error 400: Idempotency-Key must be 1-255 non-blank bytes', ...over });
     // The night of 2026-12-11: the same refusal every ten minutes. One email, with Whop's words.
     for (let i = 0; i < 30; i++) {
       tell(refusal());
+      await sentAll();
       now += 10 * 60_000;
     }
     expect(sent.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WHOP_REFUSED']);
     expect(sent[0]!.message).toBe('Whop answered 400 to POST /payouts: Whop error 400: Idempotency-Key must be 1-255 non-blank bytes');
     // Still refusing six hours on: said again.
     now += 60 * 60_000;
+    await sentAll();
     tell(refusal());
+    await sentAll();
     expect(sent).toHaveLength(2);
-    // The same words about another payment or amount are the same kind; a new refusal is a new email.
-    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402: Payment pay_1AbCdEfG2 of 15.90 was declined' }));
-    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402: Payment pay_9ZyXwVuT8 of 21.20 was declined' }));
+    // The same refusal of another request is the same kind; a new refusal is a new email.
+    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402 (card_declined, 41 characters not shown)' }));
+    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402 (card_declined, 39 characters not shown)' }));
+    await sentAll();
     expect(sent).toHaveLength(3);
     // Our key lost a permission: nobody can pay or be paid, so critical. Whop down or silent: said too.
-    tell(refusal({ status: 403, message: 'Whop error 403: missing permission payout:create' }));
-    tell(refusal({ status: 503, message: 'Whop error 503: unavailable' }));
-    tell(refusal({ status: 0, message: 'TimeoutError: The operation was aborted due to timeout' }));
+    tell(refusal({ status: 403, message: 'Whop error 403 (about payout:withdraw_funds)' }));
+    tell(refusal({ status: 503, message: 'Whop error 503' }));
+    tell(refusal({ status: 0, message: 'TimeoutError' }));
+    await sentAll();
     expect(sent.slice(3).map((a) => `${a.severity} ${a.code}`)).toEqual(['critical WHOP_REFUSED', 'warning WHOP_ERROR', 'warning WHOP_NO_ANSWER']);
   });
 
@@ -579,6 +648,268 @@ describe('Whop refusals reach a person', () => {
       },
     });
     expect(() => tell({ method: 'GET', path: '/accounts/:id', status: 500, type: null, code: null, message: 'Whop error 500: x' })).not.toThrow();
+  });
+
+  describe('the outbox', () => {
+    const HOUR = 60 * 60_000;
+    /** Whop answering what each test says, through whopClient, to a sink whose email can be down. Time is the test's. */
+    function world() {
+      const w = { up: true, tries: 0, sent: [] as { code: string; severity: string; message: string; data?: unknown }[] };
+      let answer: { error: unknown; status: number } = { error: {}, status: 400 };
+      const tell = whopErrorAlerts({ send: (a) => { w.tries++; if (!w.up) throw new Error('email down'); w.sent.push(a); } });
+      const call = whopClient({ ...cfg((async () => Response.json({ error: answer.error }, { status: answer.status })) as unknown as typeof fetch), onError: tell });
+      const refuse = async (error: unknown, path = '/payouts', status = 400) => {
+        answer = { error, status };
+        await expect(call('POST', path)).rejects.toThrow();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      return Object.assign(w, { refuse, summaries: () => w.sent.filter((a) => a.code === 'WHOP_REFUSED_MANY') });
+    }
+    const letters = (n: number) => [...String(n)].map((d) => 'abcdefghij'[Number(d)]).join('');
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.UTC(2026, 11, 30, 12) }));
+    afterEach(() => void vi.useRealTimers());
+
+    it('past the cap: one summary every six hours with counts, and a new kind still gets its own', async () => {
+      const w = world();
+      const variants = async () => { for (let n = 1000; n < 1501; n++) await w.refuse({ type: 'bad_request', message: `Problem ${letters(n)}` }); };
+      await variants();
+      await variants();
+      expect(w.sent).toHaveLength(WHOP_ALERTS_AT_MOST + 1);
+      expect(w.summaries()).toHaveLength(1);
+      // Another code, listed or not, another type, another call, our key refused: each its own, once.
+      for (const [error, path, as] of [[{ type: 'bad_request', code: 'payout_method_invalid' }], [{ type: 'bad_request', code: 'never_seen_1' }], [{ type: 'bad_request', code: 'never_seen_2' }], [{ type: 'never_seen' }], [{ type: 'bad_request', message: 'x' }, '/transfers'], [{ type: 'forbidden', message: 'x' }, '/payouts', 403]] as [object, string?, number?][]) {
+        const before = w.sent.length;
+        await w.refuse(error, path, as);
+        expect(w.sent.length, JSON.stringify(error)).toBe(before + 1);
+        await w.refuse(error, path, as);
+        expect(w.sent.length).toBe(before + 1);
+      }
+      expect(w.sent.at(-1)!.severity).toBe('critical');
+      // Codes made up as they go are bounded too, and one we list still gets through.
+      for (let n = 0; n < 300; n++) await w.refuse({ type: 'bad_request', code: `made_up_${n}` });
+      // (and the summary, and the critical one, which has its own room.)
+      expect(w.sent).toHaveLength(WHOP_ALERT_KINDS_AT_MOST + 2);
+      await w.refuse({ type: 'bad_request', code: 'new_payout_method_hold' });
+      expect(w.sent.at(-1)!.message).toContain('new_payout_method_hold');
+      expect(w.summaries()).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(1);
+      // Six hours on, with nothing new said: every one held back since. Each run of 501 held back all
+      // but the 50 told; the first summary took one; the 5 new kinds of warning left room for 20 made up.
+      const total = 2 * (501 - WHOP_ALERTS_AT_MOST) - 1 + 300 - (WHOP_ALERT_KINDS_AT_MOST - WHOP_ALERTS_AT_MOST - 5);
+      await vi.advanceTimersByTimeAsync(6 * HOUR);
+      expect(w.summaries()).toHaveLength(2);
+      expect(w.summaries()[1]!.data).toEqual({ total, calls: { 'POST /payouts 400': total } });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('email down: a bounded outbox, at most one try of each sort a round on one timer, and all of it goes once email works, counts too', async () => {
+      const w = world();
+      w.up = false;
+      // Every id its own, none with a digit or a capital; then codes and types made up as they go; then every status.
+      for (let n = 1000; n < 1501; n++) await w.refuse({ type: 'bad_request', message: 'x' }, `/payments/pay_${letters(n)}/refund`);
+      for (let n = 0; n < 513; n++) await w.refuse({ type: `type_${n}`, code: `code_${n}` });
+      for (let status = 402; status < 600; status++) await w.refuse({ type: 'bad_request' }, '/transfers', status);
+      // Two failed: email is down. The 403 is critical, so tried at once all the same.
+      expect(w.tries).toBe(3);
+      expect(vi.getTimerCount()).toBe(1);
+      // Down for a day: a round each ten minutes (the critical one, the summary, a warning), and still one timer.
+      await vi.advanceTimersByTimeAsync(24 * HOUR);
+      expect(w.tries).toBeGreaterThan(3 * 140);
+      expect(w.tries).toBeLessThan(3 * 150);
+      expect(vi.getTimerCount()).toBe(1);
+      expect(w.sent).toEqual([]);
+      // Back, with nothing more refused: everything goes, once, and every refusal is in it.
+      w.up = true;
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(w.sent).toHaveLength(WHOP_ALERTS_LIMIT + 2);
+      expect(w.sent[0]!.message).toContain('Whop answered 403 to POST /transfers');
+      expect(w.sent.filter((a) => a.message.includes('POST /payments/:id/refund'))).toHaveLength(1);
+      expect((w.summaries()[0]!.data as { total: number }).total).toBe(513 + 197 + 1 - WHOP_ALERTS_LIMIT);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('a summary that did not go out is sent with its counts once email works, with no other refusal', async () => {
+      const w = world();
+      for (let n = 1000; n < 1000 + WHOP_ALERTS_AT_MOST; n++) await w.refuse({ type: 'bad_request', message: letters(n) });
+      expect(w.sent).toHaveLength(WHOP_ALERTS_AT_MOST);
+      w.up = false;
+      for (let n = 2000; n < 2901; n++) await w.refuse({ type: 'bad_request', message: letters(n) });
+      await vi.advanceTimersByTimeAsync(3 * HOUR);
+      expect(w.summaries()).toEqual([]);
+      w.up = true;
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(w.summaries().map((a) => (a.data as { total: number }).total)).toEqual([901]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    describe('through the real email sink', () => {
+      /** Resend answering `answer(subject)`: null takes the email. */
+      function real() {
+        const w = { asked: [] as string[], emails: [] as { subject: string; text: string }[], logged: [] as string[], history: new AlertHistory(), answer: (_subject: string): Response | Promise<Response> | null => null };
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation((line: string) => void w.logged.push(line));
+        const resend = (async (_url: string, init: RequestInit) => {
+          const { subject, text } = JSON.parse(String(init.body));
+          w.asked.push(subject);
+          const no = await w.answer(subject);
+          if (no) return no;
+          w.emails.push({ subject, text });
+          return new Response('{}');
+        }) as unknown as typeof fetch;
+        const tell = whopErrorAlerts(trackAlerts(emailAlerts('key', 'from@x', 'ops@x', resend), w.history));
+        const settle = () => vi.advanceTimersByTimeAsync(0);
+        const fail = async (over: Partial<WhopFailure>) => { tell({ method: 'POST', path: '/payouts', status: 400, type: 'bad_request', code: null, message: 'Whop error', ...over }); await settle(); };
+        return Object.assign(w, { fail, settle, emailed: (part: string) => w.emails.filter((e) => e.subject.includes(part)) });
+      }
+      const down = () => new Response('{"name":"internal_server_error"}', { status: 500 });
+      const refusedForGood = () => new Response('{"name":"validation_error"}', { status: 422 });
+      const MINUTE = 60_000;
+      afterEach(() => void vi.restoreAllMocks());
+
+      it('one send at a time; the same refusal is not told twice, and one that never goes holds up no other', async () => {
+        const w = real();
+        let first!: () => void;
+        const slow = new Promise<void>((r) => (first = r));
+        w.answer = async (s) => { await slow; return s.includes('/payouts') ? refusedForGood() : (null as never); };
+        await w.fail({});
+        await w.fail({});
+        await w.fail({ path: '/transfers' });
+        expect(w.asked).toHaveLength(1);
+        first();
+        await w.settle();
+        expect(w.emails.map((e) => e.subject)).toEqual([expect.stringContaining('POST /transfers')]);
+        await w.fail({ path: '/transfers' });
+        await w.fail({});
+        // A later one doesn't wait for it either.
+        await vi.advanceTimersByTimeAsync(HOUR);
+        await w.fail({ path: '/payments' });
+        expect(w.emails).toHaveLength(2);
+        expect(vi.getTimerCount()).toBe(1);
+      });
+
+      it('the process ending while email is down loses no alert: each was logged and counted as it came, once', async () => {
+        const w = real();
+        w.answer = () => new Promise(() => {}); // the first never gets its answer, and the process ends here
+        await w.fail({});
+        await w.fail({ status: 403, type: 'forbidden', message: 'Whop error 403 (forbidden)' });
+        expect(w.asked).toHaveLength(1);
+        expect(w.logged).toEqual([expect.stringContaining('[alert:warning] WHOP_REFUSED: Whop answered 400'), expect.stringContaining('[alert:critical] WHOP_REFUSED: Whop answered 403')]);
+        expect(w.history.summary()).toMatchObject({ total: 2, critical: 1, warning: 1 });
+        // Another, failing and then sent: still once each.
+        const x = real();
+        x.answer = down;
+        await x.fail({});
+        await x.fail({ status: 403 });
+        await vi.advanceTimersByTimeAsync(HOUR);
+        x.answer = () => null;
+        await vi.advanceTimersByTimeAsync(10 * MINUTE);
+        expect(x.emails).toHaveLength(2);
+        expect(x.logged).toHaveLength(2);
+        expect(x.history.summary()).toMatchObject({ total: 2, critical: 1, warning: 1 });
+      });
+
+      it('a refusal that joins a summary already waiting is logged as it comes, the first of each call and status, and no retry logs it again', async () => {
+        const w = real();
+        for (let n = 0; n < WHOP_ALERTS_LIMIT; n++) await w.fail({ path: `/p${n}` });
+        expect(w.emails).toHaveLength(WHOP_ALERTS_LIMIT);
+        w.answer = down;
+        await w.fail({});
+        const account = { method: 'GET', path: '/accounts/:id', status: 500 };
+        const logged = () => w.logged.filter((l) => l.includes('GET /accounts/:id: ')).length;
+        await w.fail(account);
+        expect(logged()).toBe(1);
+        // The same call again, while the summary waits and while it is on its way; then its retries.
+        await w.fail({ ...account, message: 'another' });
+        let answer!: () => void;
+        w.answer = () => new Promise((r) => (answer = () => r(refusedForGood())));
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        await w.fail({ ...account, message: 'a third' });
+        w.answer = down;
+        answer();
+        await vi.advanceTimersByTimeAsync(45 * MINUTE);
+        expect(logged()).toBe(1);
+        // Another status of it is new. The process may end here: all of it is in the log.
+        await w.fail({ ...account, status: 503 });
+        expect(logged()).toBe(2);
+        expect(w.logged.filter((l) => l.includes('WHOP_REFUSED_MANY'))).toHaveLength(1);
+        expect(w.logged).toHaveLength(WHOP_ALERTS_LIMIT + 1 + 1 + 2);
+        w.answer = () => null;
+        await vi.advanceTimersByTimeAsync(10 * MINUTE);
+        expect(w.emailed('WHOP_REFUSED_MANY')[0]!.text).toContain('"total": 5');
+        expect(w.logged).toHaveLength(WHOP_ALERTS_LIMIT + 1 + 1 + 2);
+      });
+
+      it('an email refused for good keeps neither the summary nor the others back', async () => {
+        const w = real();
+        w.answer = (s) => (s.includes('GET /accounts') ? refusedForGood() : null);
+        await w.fail({ method: 'GET', path: '/accounts/:id' });
+        for (let n = 0; n < 150; n++) await w.fail({ code: `made_up_${n}`, message: `Whop error ${letters(n)}` });
+        expect(w.emailed('WHOP_REFUSED_MANY')).toHaveLength(1);
+        expect(w.emailed('POST /payouts')).toHaveLength(WHOP_ALERTS_LIMIT - 1 + 1);
+        // The next one too, on time, though that email is still refused.
+        await vi.advanceTimersByTimeAsync(6 * HOUR + 10 * MINUTE);
+        expect(w.emailed('WHOP_REFUSED_MANY')).toHaveLength(2);
+        expect(w.emailed('GET /accounts')).toEqual([]);
+        // A summary refused for good holds up no other either.
+        w.answer = (s) => (s.includes('WHOP_REFUSED_MANY') ? refusedForGood() : null);
+        await vi.advanceTimersByTimeAsync(10 * MINUTE);
+        expect(w.emailed('GET /accounts')).toHaveLength(1);
+      });
+
+      it('critical refusals have their own room, go first, are tried at once though email was down, and are named when only counted', async () => {
+        const w = real();
+        w.answer = down;
+        for (let n = 0; n < 150; n++) await w.fail({ code: `made_up_${n}`, message: `Whop error ${letters(n)}` });
+        // Email is back, and nobody knows yet: a new critical one goes now, not in the next round.
+        w.answer = () => null;
+        const before = w.asked.length;
+        await w.fail({ status: 403, path: '/transfers', type: 'forbidden' });
+        expect(w.emails[0]!.subject).toContain('403 to POST /transfers');
+        expect(w.asked.length).toBe(before + 1);
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        expect(w.emails).toHaveLength(1 + 1 + WHOP_ALERTS_LIMIT);
+        // Down again, with a critical one and a warning waiting: the critical one is first when it is back.
+        await vi.advanceTimersByTimeAsync(7 * HOUR);
+        w.emails.length = 0;
+        w.answer = down;
+        await w.fail({ path: '/payments' });
+        await w.fail({ status: 401, path: '/payments', type: 'unauthorized' });
+        w.answer = () => null;
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        expect(w.emails.map((e) => /(\d+) to/.exec(e.subject)![1])).toEqual(['401', '400']);
+        // More kinds of critical than there is room for: every one of the rest is named, and logged.
+        await vi.advanceTimersByTimeAsync(7 * HOUR);
+        w.emails.length = w.logged.length = 0;
+        const codes = ['insufficient_scope', 'invalid_api_key', 'recipient_payout_requires_platform', 'restricted_api_key', 'suspended_api_key'];
+        for (const path of ['/payouts', '/payments', '/refunds', '/disputes', '/transfers']) for (const code of codes) await w.fail({ status: 403, path, type: 'forbidden', code });
+        const own = w.emails.filter((e) => e.subject.includes('WHOP_REFUSED:'));
+        expect(own).toHaveLength(WHOP_CRITICAL_LIMIT);
+        expect(w.logged.filter((l) => l.includes('403 to'))).toHaveLength(25);
+        await vi.advanceTimersByTimeAsync(6 * HOUR);
+        const summaries = w.emailed('WHOP_REFUSED_MANY');
+        expect(summaries.every((e) => e.subject.startsWith('[Wildcard critical]'))).toBe(true);
+        for (const code of codes) expect(summaries.some((e) => e.text.includes(`POST /transfers 403 (${code}, forbidden)`)), code).toBe(true);
+        expect(w.logged.filter((l) => l.includes('WHOP_REFUSED_MANY'))).toHaveLength(summaries.length);
+      });
+
+      it('six hours are counted from when it was told, not from when it happened', async () => {
+        const w = real();
+        w.answer = down;
+        const all = async () => { for (let n = 0; n < WHOP_ALERTS_LIMIT; n++) await w.fail({ path: `/p${n}` }); };
+        await all();
+        await vi.advanceTimersByTimeAsync(7 * HOUR);
+        w.answer = () => null;
+        await vi.advanceTimersByTimeAsync(10 * MINUTE);
+        expect(w.emails).toHaveLength(WHOP_ALERTS_LIMIT);
+        await all();
+        await vi.advanceTimersByTimeAsync(5 * HOUR);
+        await all();
+        expect(w.emails).toHaveLength(WHOP_ALERTS_LIMIT);
+        await vi.advanceTimersByTimeAsync(HOUR);
+        await all();
+        expect(w.emails).toHaveLength(2 * WHOP_ALERTS_LIMIT);
+      });
+    });
   });
 });
 

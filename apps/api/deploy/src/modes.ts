@@ -5,7 +5,7 @@
  *   closed    everything answers 503 MAINTENANCE except Whop webhooks, health checks, Sign out and ops
  *   frozen    closed, and Whop's webhooks too (Whop retries them: 30 s, 2, 8, 30 min, ...), and the
  *             5-minute jobs tick is skipped, and ops commands: nothing writes at all. For moving the database.
- *   npx wrangler kv key put mode readonly --binding MODE --remote   (from apps/api/deploy)
+ *   pnpm exec wrangler kv key put mode readonly --binding MODE --remote   (from apps/api/deploy)
  */
 export type Mode = 'open' | 'readonly' | 'closed' | 'frozen';
 

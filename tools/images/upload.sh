@@ -20,11 +20,11 @@ for (const i of Object.values(m.images)) console.log(i.source + "\t" + i.path);
   src="$0"; path="$1"
   case "$src" in *.png) type=image/png ;; *.jpg|*.jpeg) type=image/jpeg ;; *.webp) type=image/webp ;; *) type=application/octet-stream ;; esac
   for attempt in 1 2 3; do
-    if pnpm exec wrangler r2 object put "$BUCKET/bottles/$path" --remote --file "$src" \
-        --content-type "$type" --cache-control "public, max-age=31536000, immutable" >/dev/null 2>&1; then
+    if out="$(pnpm exec wrangler r2 object put "$BUCKET/bottles/$path" --remote --file "$src" \
+        --content-type "$type" --cache-control "public, max-age=31536000, immutable" 2>&1)"; then
       echo "ok $path"; exit 0
     fi
     sleep $attempt
   done
-  echo "FAILED $path" >&2; exit 1
+  printf "FAILED %s\n%s\n" "$path" "$out" >&2; exit 1
 '

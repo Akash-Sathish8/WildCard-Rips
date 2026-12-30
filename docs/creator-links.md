@@ -11,6 +11,7 @@ Give each creator one short name and use it everywhere:
   in front is ignored. Their Instagram or TikTok name works. Example: `https://ripwildcard.com/?c=maya.scents`.
 - **One spelling per creator.** `maya` and `maya.scents` count as two people.
 - Any page works: open it, copy its address, add `?c=name`. If the address already has a `?`, add `&c=name`.
+- Capitals in the pack's address are fine: `/packs/Daily-Wear?c=name` goes to `/packs/daily-wear?c=name`.
 - Test a new link before sending it: open it, and check the name is still at the end of the address.
 
 ## What it counts

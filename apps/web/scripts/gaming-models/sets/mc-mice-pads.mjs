@@ -805,4 +805,4 @@ const pads = {
 };
 export default { ...mice, ...pads, 'g-microcenter-501774': tartarus(), 'g-microcenter-631397': bungee() };
 
-export { cord, feet, flank, FLAT, flatMat, form, g203, g403, lay, lights, onSide, over, port, press, print, roll, rolled, seam, skates, stroke, strip, topAt, VIEW, wheel };
+export { cord, feet, flank, FLAT, flatMat, form, g203, g403, lay, lights, onSide, over, port, press, print, ringOf, roll, rolled, seam, skates, slab, stroke, strip, topAt, VIEW, wheel };

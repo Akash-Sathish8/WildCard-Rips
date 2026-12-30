@@ -22,7 +22,7 @@ Layout:
 
 ## Local setup (macOS)
 
-Use Node 22 LTS (22.12+), pnpm 10.34.9 (pinned in `package.json`) and local Postgres 16+.
+Use Node 22 LTS (22.19+), pnpm 10.34.9 (pinned in `package.json`) and local Postgres 16+.
 If needed, install pnpm and start one local Postgres server on port 5432. The example purchase uses jq.
 
 ```sh
@@ -69,7 +69,8 @@ pnpm --filter @rip/web build --mode test --outDir node_modules/.vite/local-build
 
 Docker is needed for container work, including the API deploy. Download Playwright browsers for
 browser tests. Private skins, meshes and rendered stills are needed for full visual checks and
-the production web build. Local setup uses fake payments and console mail and needs no Xcode.
+the production web build: `pnpm --filter @rip/web three:assets pull <store>` restores them from the
+private store and checks every file. Local setup uses fake payments and console mail and needs no Xcode.
 
 ## Buy a pack locally
 
@@ -202,7 +203,7 @@ No Swift package resolution is tracked. Run the Rip tests in Debug on a simulato
 mock API (`RIP_API_MODE=mock`). See [Demo.swift](apps/ios/Rip/App/Demo.swift) for Debug
 launch options. Beta connects to production.
 
-The project lists Akash Sathish's Apple team. The current release owner and backup access are unknown.
+The project lists Akash Sathish's Apple team.
 Signing settings live in `apps/ios/project.yml`, `apps/ios/Rip/Rip.entitlements` and
 `apps/ios/ExportOptions.plist`. Check the authorized Apple Developer account in Xcode Settings,
 the signing Mac's Keychain and the build history in App Store Connect before resuming distribution.

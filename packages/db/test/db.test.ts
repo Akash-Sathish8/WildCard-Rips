@@ -102,6 +102,14 @@ describe('Postgres runtime', () => {
     expect(await fails(db.insert(schema.users).values({ email: 'r@t.t', role: 'root' as never }))).toBeTruthy();
   });
 
+  it('names the statement that failed, not the values it was given', async () => {
+    const person = { email: 'someone@synthetic.test' };
+    await db.insert(schema.users).values(person);
+    const said = (await fails(db.insert(schema.users).values(person)))?.message;
+    expect(said).toMatch(/insert into "users".*duplicate key/s);
+    expect(said).not.toContain(person.email);
+  });
+
   it('runs transactions concurrently and keeps every balance exact', async () => {
     const { capital, inventory } = await accounts(db);
     await Promise.all(Array.from({ length: 40 }, (_, i) => post(db, inventory.id, capital.id, BigInt(i + 1))));

@@ -137,7 +137,19 @@ export class Runtime {
     }
     this.sql.options.serializers[114] = transparent;
     this.sql.options.serializers[3802] = transparent;
-    this.db = drizzle(async (text, params, method) => ({ rows: (await this.route(text, params, method === 'all' ? 'array' : 'object')) as unknown[] }), { schema });
+    this.db = drizzle(
+      async (text, params, method) => {
+        try {
+          return { rows: (await this.route(text, params, method === 'all' ? 'array' : 'object')) as unknown[] };
+        } catch (err) {
+          // Drizzle writes this same list into its error's message, which logs and alerts repeat:
+          // the statement says enough there, without a player's values. (A list made for this one call.)
+          params.fill('?');
+          throw err;
+        }
+      },
+      { schema },
+    );
     runtimes.set(this.db, this);
   }
 

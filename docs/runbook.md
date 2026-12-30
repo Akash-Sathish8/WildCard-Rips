@@ -619,6 +619,10 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
   Set it (4.3).
 - `DEPOSIT_WALLET_PAY_FAILED`: Apple Pay or Google Pay failed without a refusal from Whop. If Whop took the
   money, the webhook or the watch credits it; check with `ops deposit:check --dry-run` after 10 minutes.
+- `DEPOSIT_CHARGE_UNSETTLED`: an Apple Pay or Google Pay charge still has no answer after 30 minutes (Whop never
+  answered, or the API stopped mid-charge). It names each deposit, charge and age, once. Look the deposit up in Whop
+  (its id is in the payment's metadata). Paid: `ops deposit:check` (last 48 hours) or `ops deposit:credit <pay_…>`.
+  No payment, or a failed one: nothing was taken, and the player can pay again with a new deposit.
 - `KYC_REVIEW_REQUESTED`: only with `KYC_PROVIDER=manual` (production uses Whop). Follow the steps in the alert.
 - `APPLE_REVOKE_FAILED`: the Apple token of an account that was deleted or moved to a new email wasn't revoked. Nothing for players.
 - `ACCOUNT_EMAIL_MOVED`: someone ran `user:move-email`. Check it was meant. If not, leave it blocked and on hold (it already is)

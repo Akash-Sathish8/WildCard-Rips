@@ -11,14 +11,16 @@
  * through the same creditDepositPayment the webhook uses (same amount check, credited once however
  * many times it runs), and ops get a critical alert, because the webhook needs fixing. One that
  * can't be credited (the amount differs, the deposit was closed) is never touched: critical alert.
+ *
+ * A wallet charge that never got an answer and that Whop's list doesn't settle either is told to ops once.
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Alert, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
 import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts } from './deposit-credit';
 import type { DeliverableAlertSink } from './providers';
-import { forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { ONCE_MS, forgetReminders, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -30,6 +32,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** Which missed payments were acted on, kept in Postgres (reminders.ts): a restart neither repeats nor forgets them. */
 const missedKey = (paymentId: string) => `deposit_missed:${paymentId}`;
+/** A wallet charge open this long won't settle by itself: its webhook and this watch have both had their time. */
+export const CHARGE_STUCK_MS = 30 * 60_000;
+/** Told together, this many a tick (oldest first), so an outage is a few emails and not one a player. */
+const STUCK_PER_TICK = 20;
+const STUCK_PREFIX = 'charge_stuck:';
 /** A credit that threw is tried again next tick; ops hear of it this often, not every tick. */
 const failedKey = (paymentId: string) => `deposit_credit_failed:${paymentId}`;
 
@@ -109,13 +116,55 @@ async function settleRefundedAway(ctx: CoreContext, payments: PaymentsProvider, 
   }
 }
 
+/** Wallet charges still open after half an hour, on deposits nobody has paid: ops hear of each once. */
+async function tellStuckCharges(ctx: CoreContext, provider: string, log: FastifyBaseLogger): Promise<void> {
+  const { depositCharges: c, deposits: d, alertReminders: r } = schema;
+  const now = ctx.now();
+  const stuck = await ctx.db
+    .select({ chargeId: c.id, depositId: c.depositId, createdAt: c.createdAt })
+    .from(c)
+    .innerJoin(d, eq(d.id, c.depositId))
+    .where(
+      and(
+        inArray(c.status, ['in_flight', 'unknown']),
+        lte(c.createdAt, new Date(now.getTime() - CHARGE_STUCK_MS)),
+        eq(d.status, 'pending'),
+        eq(d.provider, provider),
+        sql`NOT EXISTS (SELECT 1 FROM ${r} WHERE ${r.key} = ${STUCK_PREFIX}::text || ${c.id}::text)`,
+      ),
+    )
+    .orderBy(asc(c.createdAt))
+    .limit(STUCK_PER_TICK);
+  const keys = await remindersDue(ctx.db, stuck.map((s) => STUCK_PREFIX + s.chargeId), now, ONCE_MS, (err) => log.error({ err }, 'could not read the stuck-charge reminders; telling anyway'));
+  const charges = stuck
+    .filter((s) => keys.includes(STUCK_PREFIX + s.chargeId))
+    .map((s) => ({ depositId: s.depositId, chargeId: s.chargeId, minutes: Math.floor((now.getTime() - s.createdAt.getTime()) / 60_000) }));
+  if (!charges.length) return;
+  await sendReminderAlert(
+    ctx.db,
+    ctx.alerts,
+    keys,
+    now,
+    {
+      severity: 'warning',
+      code: 'DEPOSIT_CHARGE_UNSETTLED',
+      message: `Apple Pay or Google Pay charges with no answer from ${provider} yet: ${charges.map((s) => `deposit ${s.depositId}, charge ${s.chargeId}, ${s.minutes} minutes old`).join('; ')}. Look each deposit up in the ${provider} dashboard (its id is in the payment's metadata). Paid in the last 48 hours: \`ops deposit:check\`. Older: \`ops deposit:credit <pay_…>\`. No payment, or a failed one: nothing was taken, nothing to do. Each is told once.`,
+      data: { charges },
+    },
+    (err) => log.error({ err }, 'could not send the stuck-charge alert'),
+  );
+}
+
 /** `dryRun`: look and report only; nothing is credited and nobody is alerted (`ops deposit:check --dry-run`). */
 export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, opts: { dryRun?: boolean } = {}): Promise<DepositWatchResult> {
   try {
     return await checkPaidDeposits(ctx, payments, log, opts);
   } finally {
     // After the money, and whether or not the processor answered: the payment may be off its list by now.
-    if (!opts.dryRun) await retryPaidTwiceAlerts(ctx, payments.name, log).catch((err: unknown) => log.error({ err }, 'could not retry the deposit-paid-twice alerts'));
+    if (!opts.dryRun) {
+      await retryPaidTwiceAlerts(ctx, payments.name, log).catch((err: unknown) => log.error({ err }, 'could not retry the deposit-paid-twice alerts'));
+      await tellStuckCharges(ctx, payments.name, log).catch((err: unknown) => log.error({ err }, 'could not look for stuck wallet charges'));
+    }
   }
 }
 

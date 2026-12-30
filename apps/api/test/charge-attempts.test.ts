@@ -8,9 +8,9 @@ import type { FastifyInstance } from 'fastify';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { schema } from '@rip/db';
 import { eq } from 'drizzle-orm';
-import { CHARGE_ANSWER_MS, beginCharge, checkLedgerInvariants, ensureSystemAccounts, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { CHARGE_ANSWER_MS, beginCharge, checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { buildApp } from '../src/app';
-import { creditMissedDeposits } from '../src/deposit-watch';
+import { CHARGE_STUCK_MS, creditMissedDeposits } from '../src/deposit-watch';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { whopPayments } from '../src/whop';
@@ -21,11 +21,19 @@ import { whopSignedHeaders } from './whop-sign';
 const handle = createTestDb();
 let clockSkewMs = 0;
 const alerts: string[] = [];
+const sent: Alert[] = [];
+let emailDown = false;
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
   seedKey: randomBytes(32),
-  alerts: { send: (a) => void alerts.push(a.code) },
+  alerts: {
+    send: (a) => {
+      if (emailDown) throw new Error('email is down');
+      alerts.push(a.code);
+      sent.push(a);
+    },
+  },
   now: () => new Date(Date.now() + clockSkewMs),
 };
 const SECRET = 'ws_test_webhook_secret_for_tests';
@@ -42,6 +50,8 @@ interface Payment {
 let atWhop: Payment[] = [];
 /** How Whop answers the next charges: a payment in this status, an HTTP refusal, or no answer at all. */
 let answer: { status: string } | { http: number; body?: string } | 'never' = { status: 'pending' };
+/** Whop's list of payments is down (a 500). */
+let listDown = false;
 /** Whop takes this long over a charge: until it is let go. */
 let hold: Promise<void> | null = null;
 
@@ -78,6 +88,7 @@ const whopFetch = withWhopContract(
       if ('http' in now) return json({ error: { type: 'invalid_request', message: DECLINE_WORDS } }, now.http);
       return json(asWhop(p));
     }
+    if (path.startsWith('/payments?') && listDown) return json({ error: { type: 'api_error', message: 'Something went wrong' } }, 500);
     if (path.startsWith('/payments?')) return json({ data: atWhop.filter((p) => p.status === 'paid').map(asWhop), page_info: { has_next_page: false, end_cursor: null } });
     const one = atWhop.find((p) => path === `/payments/${p.id}`);
     return one ? json(asWhop(one)) : json({ error: { type: 'not_found', message: 'Not found' } }, 404);
@@ -110,6 +121,9 @@ afterEach(() => {
   hold = null;
   clockSkewMs = 0;
   alerts.length = 0;
+  sent.length = 0;
+  emailDown = false;
+  listDown = false;
 });
 afterAll(async () => {
   expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
@@ -315,6 +329,58 @@ describe('a wallet charge is written down before Whop is asked', () => {
     go();
     await lost;
     expect(await chargeOf(p)).toMatchObject({ status: 'paid' });
+  });
+
+  it('a charge that never settles is told to ops once, after half an hour, with what to do and nothing private', async () => {
+    // Whatever earlier tests left open is told first.
+    clockSkewMs = CHARGE_STUCK_MS + 60_000;
+    await creditMissedDeposits(ctx, whop, quiet);
+    clockSkewMs = 0;
+    sent.length = 0;
+    const told = () => sent.filter((a) => a.code === 'DEPOSIT_CHARGE_UNSETTLED');
+
+    const [crashed, silent, declined, paid] = [await newPlayer(), await newPlayer(), await newPlayer(), await newPlayer()];
+    const first = await beginCharge(ctx, { depositId: crashed.id });
+    const second = randomUUID();
+    answer = 'never';
+    await silent.pay(second);
+    answer = { http: 400 };
+    await declined.pay(randomUUID());
+    answer = { status: 'paid' };
+    await paid.pay(randomUUID());
+
+    clockSkewMs = CHARGE_STUCK_MS - 60_000;
+    await creditMissedDeposits(ctx, whop, quiet);
+    expect(told()).toEqual([]);
+
+    clockSkewMs = CHARGE_STUCK_MS + 60_000;
+    // Looking only tells nobody; an email that never went out is tried again; Whop being down doesn't hide it.
+    await creditMissedDeposits(ctx, whop, quiet, { dryRun: true });
+    emailDown = true;
+    await creditMissedDeposits(ctx, whop, quiet);
+    emailDown = false;
+    expect(told()).toEqual([]);
+    listDown = true;
+    await expect(creditMissedDeposits(ctx, whop, quiet)).rejects.toThrow();
+    listDown = false;
+    expect(told()).toHaveLength(1);
+    const [alert] = told();
+    const minutes = expect.any(Number) as number;
+    expect(alert!.data).toEqual({ charges: [{ depositId: crashed.id, chargeId: first, minutes }, { depositId: silent.id, chargeId: second, minutes }] });
+    expect(alert!.message).toContain(`deposit ${crashed.id}, charge ${first}, 31 minutes old`);
+    expect(alert!.message).toContain('ops deposit:check');
+    expect(alert!.message).toContain('ops deposit:credit');
+    expect(JSON.stringify(alert)).not.toMatch(/ctok_|@|Franklin/);
+
+    // Quiet from then on, a day later too; a new one is still told, alone.
+    clockSkewMs = 24 * 60 * 60_000;
+    await creditMissedDeposits(ctx, whop, quiet);
+    expect(told()).toHaveLength(1);
+    const third = await beginCharge(ctx, { depositId: (await newPlayer()).id });
+    clockSkewMs += CHARGE_STUCK_MS;
+    await creditMissedDeposits(ctx, whop, quiet);
+    expect(told()).toHaveLength(2);
+    expect((told()[1]!.data as { charges: { chargeId: string }[] }).charges.map((c) => c.chargeId)).toEqual([third]);
   });
 
   it("a charge whose end can't be written changes nothing for the player, and is never read as declined", async () => {

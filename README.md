@@ -6,62 +6,117 @@ https://ripwildcard.com. Money moves through Whop (deposits, payouts, ID checks)
 Postgres on Neon; the API and web run on Cloudflare.
 
 - What Wildcard is, today: [`docs/WILDCARD.md`](docs/WILDCARD.md)
+- [API contract](docs/api-contract.md) and [creator links](docs/creator-links.md)
 - What to do when something breaks: [`docs/runbook.md`](docs/runbook.md)
 - Rules for changing this repo (deploys, money paths): [`CLAUDE.md`](CLAUDE.md)
 
 Layout:
 
-- `apps/web`: the web app (Vite + React), ripwildcard.com. The product; iOS follows it
-- `apps/ios`: SwiftUI iOS app (TestFlight only)
+- `apps/web`: the web app (Vite + React), ripwildcard.com. The main client
+- `apps/ios`: SwiftUI iOS app (paused)
 - `apps/api`: Fastify API server. The contract is [`docs/api-contract.md`](docs/api-contract.md)
 - `packages/fairness`: the provably-fair draw steps and a WebCrypto verifier (browsers and Node)
 - `packages/core`: ledger, pack engine, fairness, buyback, compliance, payments, shipping (no category code)
 - `packages/categories/*`: one plug-in per category (`fragrances`, `makeup`, `bags` with wallets, `retail` with tech, golf and LEGO, `gold`); `_template` to start a new one ([guide](packages/categories/README.md))
 - `packages/db`: Drizzle schema (Postgres), migrations, the SQL ledger guards, and the runtime (postgres.js, transactions with row locks and retries)
 
-## Setup (macOS)
+## Local setup (macOS)
 
-Needs Node 22+, pnpm 10 and Postgres 16 or newer (production runs 18 on Neon). Development uses fake
-payments (`PAYMENTS_PROVIDER=fake`), so no Whop keys are needed.
-
-```sh
-npm i -g pnpm@10 --prefix ~/.local     # corepack can't write /usr/local here; ~/.local/bin is on PATH
-brew install postgresql@16 && brew services start postgresql@16 && createdb rip_dev
-pnpm install
-cp .env.example .env                    # then fill SESSION_SECRET and SEED_ENCRYPTION_KEY:
-node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"   # SESSION_SECRET
-node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"   # SEED_ENCRYPTION_KEY
-pnpm db:seed                            # migrates DATABASE_URL (default rip_dev), then seeds
-pnpm --filter @rip/api dev              # http://localhost:4000
-```
-
-Start over: `dropdb rip_dev && createdb rip_dev && pnpm db:seed`.
-
-## Try it
+Use Node 22 LTS (22.12+), pnpm 10.34.9 (pinned in `package.json`) and local Postgres 16+.
+If needed, install pnpm and start one local Postgres server on port 5432. The example purchase uses jq.
 
 ```sh
-API=http://localhost:4000; R='X-Dev-Region: US-NC'
-CODE=$(curl -s -XPOST $API/auth/email/start -H "$R" -H 'content-type: application/json' -d '{"email":"demo@rip.local","password":"wildcard-demo"}' | jq -r .devCode)
-TOKEN=$(curl -s -XPOST $API/auth/email/verify -H "$R" -H 'content-type: application/json' -d "{\"email\":\"demo@rip.local\",\"code\":\"$CODE\"}" | jq -r .token)
-PACK=$(curl -s $API/packs -H "$R" | jq -r '.packs[0].id')
-curl -s -XPOST $API/packs/$PACK/purchase -H "$R" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(uuidgen)" -H 'content-type: application/json' -d '{}' | jq .pull.item
+export PATH="$HOME/.local/bin:$PATH"
+npm install --global --prefix "$HOME/.local" pnpm@10.34.9
+brew install postgresql@16 jq
+export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
+brew services start postgresql@16
 ```
 
-The seed creates `admin@rip.local`, `demo@rip.local` with $1,000 (fake money), and every installed
-category's catalog and packs, each solved to its payout target (85% to 90%). Fragrances are Deuce $15,
-Jack $25, King $100 and Ace $250, For Him and For Her; their contents come from
-[`docs/fragrance-catalog.json`](docs/fragrance-catalog.json), shared with the iOS mock server. The
-other catalogs are in `packages/categories/*/data`. Bags and Gold & Silver show "Not available yet".
-In development the login code comes back in the response (`devCode`), and location comes
-from the `X-Dev-Region` header (refused in production).
+From the repo root, use a local Postgres role with `CREATEDB`. Set `PGUSER` and `PGPASSWORD` if
+needed. Start with a fresh database and generate the two keys once. Keep this checkout's `.env`
+for as long as you use the database.
 
-**Prices.** The app shows each bottle's retail (list) price; what we pay stays on the server. Both live in
-[`docs/catalog-prices.csv`](docs/catalog-prices.csv), one row per bottle: fill in `retail_cents` (whole cents,
-e.g. `12500` for $125). `cost_cents` is prefilled with the FragranceNet price from the 11/9 harvest; correct it
-when you buy for less. Then `python3 tools/catalog/prices.py apply` copies retail into the catalog and
-re-solves the mock's weights (packs stay at 90% EV on the shown value), and the next seed reads both. Bottles
-with no retail keep showing the old guide price. `prices.py export` adds rows for new catalog bottles and
-keeps what's filled in.
+```sh
+pnpm install --frozen-lockfile
+createdb -h localhost -p 5432 rip_dev
+cp .env.example .env
+echo "SESSION_SECRET=$(openssl rand -base64 48)" >> .env
+echo "SEED_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
+pnpm db:seed
+pnpm --filter @rip/api dev
+```
+
+The seed migrates Postgres, loads the catalogs and creates `admin@rip.local` and
+`demo@rip.local` (password `wildcard-demo`, $1,000 in fake funds). Running it again skips
+existing packs and users. The API listens on http://localhost:4000. In another terminal at the
+repo root, start the web app and open http://localhost:5173.
+
+```sh
+pnpm --filter @rip/web dev
+```
+
+For a local compile without private art or release keys, run this from the repo root.
+The output stays outside the release directory.
+
+```sh
+pnpm --filter @rip/web build --mode test --outDir node_modules/.vite/local-build
+```
+
+Docker is needed for container work, including the API deploy. Download Playwright browsers for
+browser tests. Private skins, meshes and rendered stills are needed for full visual checks and
+the production web build. Local setup uses fake payments and console mail and needs no Xcode.
+
+## Buy a pack locally
+
+With the API running, sign in as the seeded demo user. The local API returns the email code in
+`devCode` and reads the location from `X-Dev-Region`. Send the purchase twice with the same key.
+
+```sh
+API=http://localhost:4000
+REGION='X-Dev-Region: US-NC'
+LOGIN='{"email":"demo@rip.local","password":"wildcard-demo"}'
+CODE=$(curl -fsS "$API/auth/email/start" -H "$REGION" --json "$LOGIN" | jq -er .devCode)
+TOKEN=$(curl -fsS "$API/auth/email/verify" -H "$REGION" \
+  --json "$(jq -c --arg code "$CODE" '. + {code: $code}' <<< "$LOGIN")" | jq -er .token)
+PACK=$(curl -fsS "$API/packs" -H "$REGION" | jq -er '.packs[] | select(.slug == "minis") | .id')
+KEY=$(uuidgen)
+for attempt in 1 2; do
+  curl -fsS "$API/packs/$PACK/purchase" -H "$REGION" -H "Authorization: Bearer $TOKEN" \
+    -H "Idempotency-Key: $KEY" --json '{}' | jq '{replayed, pull: .pull.id, balanceCents}'
+done
+```
+
+Expect `replayed` to change from `false` to `true` with the same pull ID and balance.
+The demo account pays once.
+
+## Checks and second checkouts
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+```
+
+Tests drop and recreate local `rip_test_*` databases. Use a disposable local role with `CREATEDB`.
+For parallel full runs, give each checkout an isolated Postgres instance and leave
+`TEST_DATABASE_URL` unset so the API, core and DB suites keep their own names.
+**One `TEST_DATABASE_URL` overrides every suite's name.** On a shared local server, set it
+per suite and checkout, for example
+`TEST_DATABASE_URL=postgres://localhost:5432/rip_test_second_api pnpm --filter @rip/api test`.
+
+For a second dev server, create a separate database, change `DATABASE_URL`, `API_PORT` (say
+4001) and `WEB_ORIGINS` (`http://localhost:5174`) in that checkout's `.env` before seeding.
+Start the API as above and run `VITE_API_BASE_URL=http://localhost:4001 pnpm --filter @rip/web dev --port 5174`.
+
+Playwright starts its own servers and resets its own database. Pick two unused ports and a
+different disposable database for each checkout.
+
+```sh
+pnpm --filter @rip/web exec playwright install chromium webkit
+E2E_API_PORT=4201 E2E_WEB_PORT=5191 E2E_DATABASE_URL=postgres://localhost:5432/rip_test_second_e2e \
+  pnpm --filter @rip/web e2e --project=chromium-desktop e2e/rip.spec.ts
+```
 
 ## Production (Cloudflare Containers + Postgres)
 
@@ -73,18 +128,14 @@ warm. The database is managed Postgres on Neon (us-east-1), through its pooled c
 serialization failures and deadlocks; `packages/db/src/runtime.ts`). The API migrates at boot under
 an advisory lock. Neon's point-in-time restore is the backup. The Workers KV switch `MODE`
 (`open`, `readonly`, `closed`) pauses writes or the whole API without a deploy.
-`wildcard-api-soak` (`deploy --env soak`, its own database) is the throwaway test deployment;
-`src/scripts/soak.ts` and `load.ts` drive synthetic traffic at it.
+The separate `wildcard-api-soak` deployment uses its own database for synthetic traffic.
 
-```sh
-cd apps/api/deploy
-npx -y wrangler@4.156.0 secret put DATABASE_URL            # and the other secrets listed in wrangler.jsonc
-npx -y wrangler@4.156.0 deploy                             # production (api.ripwildcard.com)
-```
+Deploy from clean, pushed `main` with `tools/deploy/api.sh` or `tools/deploy/web.sh` as
+described in [CLAUDE.md](CLAUDE.md). For provider changes and secrets see the
+[runbook](docs/runbook.md#4-money).
 
 Deploying needs Docker running (Docker Desktop: put `/Applications/Docker.app/Contents/Resources/bin`
-first on `PATH`) and the Workers Paid plan on the account. The API refuses to start with
-`NODE_ENV=production` unless these are real:
+first on `PATH`) and the Workers Paid plan on the account. The API validates production settings in [env.ts](apps/api/src/env.ts).
 
 | Setting | Why |
 |---|---|
@@ -97,24 +148,11 @@ first on `PATH`) and the Workers Paid plan on the account. The API refuses to st
 | `INVITE_ONLY` | `true` for the invite-only launch: only emails added with `ops invite:add` / `invite:import` can sign up. |
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
 
-Also set `DATABASE_URL`, `OPS_SECRET`, `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`. The D1 data
+Also set `DATABASE_URL`, `OPS_SECRET`, `JOB_SECRET`, `ALERT_EMAIL`, `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`. The D1 data
 moved over once on 2026-12-11 (the importer is in git history before 2026-12-21). Ops in production: `OPS_URL=https://api.ripwildcard.com OPS_SECRET=… pnpm
 --filter @rip/api ops <command>` (the command runs inside the API). `ops db:verify` recomputes the
 ledger's invariants (also daily); `ops db:stats` shows transaction counters. Bottle photos are
 uploaded with `tools/images/upload.sh`.
-
-## Web app (`apps/web`)
-
-```sh
-pnpm --filter @rip/api dev        # API on :4000
-pnpm --filter @rip/web dev        # app on http://localhost:5173 (signs in against the local API)
-```
-
-## Checks
-
-```sh
-pnpm lint && pnpm typecheck && pnpm test   # needs local Postgres; each suite makes its own rip_test_* database
-```
 
 ## Money and fairness rules
 
@@ -125,7 +163,7 @@ pnpm lint && pnpm typecheck && pnpm test   # needs local Postgres; each suite ma
 - Every money-moving endpoint takes an `Idempotency-Key`.
 - Draws are commit-reveal: `roll = BigInt(HMAC_SHA256(serverSeed, clientSeed:nonce)) mod totalWeight`
   over the pool sorted by item id. Rotate the seed to reveal it and re-verify every past pull.
-- One pack row lock serializes pulls from that pack, so an item can never be pulled twice.
+- Draws are with replacement. Each pull awards a new unit and leaves the product in the pool, so the same product can come up again.
 
 ## Payments
 
@@ -144,24 +182,21 @@ sub-account (`PAYOUT_LINKING`). `KYC_PROVIDER=whop` (production) runs Whop's hos
 `manual` has ops record it with `ops user:kyc`. `PAYOUTS_PROVIDER=manual`: ops pay by hand and record
 it with `ops wd:pay`. Details: [`docs/WILDCARD.md`](docs/WILDCARD.md) section 3.
 
-## iOS app (`apps/ios`)
+## iOS app (paused in place)
 
-SwiftUI, iOS 18+, Swift 6. The Xcode project is generated with XcodeGen (`brew install xcodegen`).
-The vault opening's smoke and light are Metal shaders, which need Xcode's Metal Toolchain once:
-`xcodebuild -downloadComponent MetalToolchain`.
+Features, builds and TestFlight distribution are paused. The last recorded internal TestFlight
+build was **1.0 (21)** on 2026-12-13. Commit `628af22c05bb97d6a9ee302aa52adf3445e65901`
+records the build. Git alone cannot confirm the exact uploaded binary's source or signing identity.
+The source in `apps/ios` has changed since then.
 
-```sh
-cd apps/ios && xcodegen generate && open Rip.xcodeproj
-# or headless:
-xcodebuild -project Rip.xcodeproj -scheme Rip -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
-```
+If work resumes, use a clean checkout of that commit to inspect the snapshot. For continued
+development use the current branch. Install Xcode with the iOS 18+ SDK, Swift 6 and the Metal
+Toolchain, then run `brew install xcodegen` and `cd apps/ios && xcodegen generate && open Rip.xcodeproj`.
+[project.yml](apps/ios/project.yml) declares GoogleSignIn from 10.1.0 and WhopElements at 0.1.4.
+No Swift package resolution is tracked. Run the Rip tests in Debug on a simulator with the default
+mock API. Beta connects to production.
 
-- The Debug scheme runs against an in-memory mock server (`RIP_API_MODE=mock`) that follows the same
-  rules as the API: real HMAC draws, integer cents, buyback decay, idempotent purchases.
-- Point it at the real server with `RIP_API_MODE=live` (and optionally `RIP_API_BASE_URL`), after
-  `pnpm --filter @rip/api dev`. Sign in as `demo@rip.local`; the dev code comes back in the response.
-- Screenshot/QA launch flags (Debug + mock only): `DEMO_SCREEN=packs|pack|rip|collection|wallet|profile|fairness|…`,
-  `DEMO_PACK=<slug>`, `DEMO_RARITY=common|uncommon|rare|epic|legendary`, `DEMO_SHEET=…`; the full list
-  is at the top of `apps/ios/Rip/App/Demo.swift`. Pass them with `SIMCTL_CHILD_` prefixes to
-  `xcrun simctl launch`. Every screen at once: the screen tour (`RipUITests/ScreenTourUITests.swift`).
-- `FairnessVerifier.swift` re-runs the server's draw with CryptoKit; tests pin it to vectors from node:crypto.
+Akash recorded the last build. The current release owner and backup access are unconfirmed.
+Signing settings live in `apps/ios/project.yml`, `apps/ios/Rip/Rip.entitlements` and
+`apps/ios/ExportOptions.plist`. Check the authorized Apple Developer account in Xcode Settings,
+the signing Mac's Keychain and the build history in App Store Connect before resuming distribution.

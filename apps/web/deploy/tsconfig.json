@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [],
+    // Web tests import this module. Give them its declarations without loading Worker globals.
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "outDir": ".wrangler/types"
+  },
+  "include": ["worker.ts", "og-images.json", ".wrangler/worker-configuration.d.ts"]
+}

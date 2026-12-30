@@ -8,7 +8,7 @@
     "start": "tsx --env-file-if-exists=../../.env src/server.ts",
     "seed": "tsx --env-file-if-exists=../../.env src/scripts/seed.ts",
     "ops": "tsx --env-file-if-exists=../../.env src/scripts/ops.ts",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "WRANGLER_LOG=warn pnpm exec wrangler types --cwd deploy .wrangler/worker-configuration.d.ts && tsc -p deploy && tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {

@@ -482,4 +482,4 @@ export default {
   [g(84227)]: supaboy({ shell: 'c3c5cc', rim: '7b7f8b', face: '34363d', dish: 'aaadb8', channel: '8f929d', keys: ['6f9fe0', 'e8757a', 'f0d07a', '7cc49a'], dpad: '4d505a', pills: '5b5f6a', accent: '9a9daa', top: 'a5a8b3' }),
 };
 
-export { captain, cross, disc, even, lead, oblong, plug, pose, range, skins };
+export { captain, cross, disc, even, four, lead, oblong, plug, pose, range, round, scaled, scout, skins };

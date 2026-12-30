@@ -611,8 +611,13 @@ describe('ops launch (O6)', () => {
     });
     await reverseDeposit(ctx, actor, refunded, 'refund', { amountCents: 500n, eventKey: 'rfnd_1' });
     const [asked] = await handle.db.insert(schema.withdrawals).values({ userId: ann.id, amountCents: 1500n, idempotencyKey: randomUUID() }).returning();
-    await inTransaction(handle.db, (tx) => postWithdrawalRequested(tx, { withdrawalId: asked!.id, userId: ben.id, amount: 1500n }));
+    await inTransaction(handle.db, (tx) => postWithdrawalRequested(tx, { withdrawalId: asked!.id, userId: ann.id, amount: 1500n }));
     await markWithdrawalPaid(ctx, actor, asked!.id, 'po_1');
+    // Posted now, which is after the report's clock: not in it yet.
+    lines.splice(0, Infinity, ...(await runAdmin('stats', ['7'])));
+    for (const label of ['Today (UTC)', 'Last 7 days', 'All time']) expect(section(label)).toMatch(label === 'All time' ? /disputes +\$21\.00 {2}3/ : label === 'Last 7 days' ? /disputes +\$12\.00 {2}2/ : /disputes +\$5\.00 {2}1/);
+    expect(section('All time')).toMatch(/Withdrawals sent +\$50\.00 {2}4/);
+    clock.now = new Date(Date.now() + 1000);
     lines.splice(0, Infinity, ...(await runAdmin('stats', ['7'])));
     expect(section('All time')).toMatch(/Refunds and disputes +\$26\.00 {2}4/);
     expect(section('All time')).toMatch(/Withdrawals sent +\$65\.00 {2}5/);

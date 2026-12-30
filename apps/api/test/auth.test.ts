@@ -226,7 +226,7 @@ describe('A taken-over account, by the steps in docs/support.md', () => {
     await askReset(email);
     await new Promise((done) => setTimeout(done, 100));
     expect(mail.length).toBe(sent);
-    expect(await run('user:identity', email)).toMatch(/Blocked since[^]*Payments hold, 2 reason\(s\):[^]*refund under review[^]*blocked: taken over/);
+    expect(await run('user:identity', email)).toMatch(/Blocked since[^]*Payments hold, 2 reason\(s\), code [0-9a-f]{8}:[^]*refund under review[^]*blocked: taken over/);
 
     // Unblocked: the old session stays dead, and the payments hold stays.
     await run('user:unblock', email);
@@ -238,15 +238,23 @@ describe('A taken-over account, by the steps in docs/support.md', () => {
     expect(reset.statusCode, reset.body).toBe(200);
     expect(await me(reset.json().token)).not.toBeNull();
 
-    // Releasing lifts every reason, so it is refused until all of them were checked.
-    await expect(run('user:release', email)).rejects.toThrow(/2 reason\(s\)[^]*refund under review[^]*blocked: taken over[^]*--reasons=2/);
-    await expect(run('user:release', email, '--reasons=3')).rejects.toThrow('2 reason(s)');
-    await expect(run('user:release', email, '--all')).rejects.toThrow('usage');
-    expect(await run('user:release', email, '--reasons=2')).toContain('Released');
+    // Releasing needs the code of the hold that was checked.
+    const codeOf = async () => /code ([0-9a-f]{8}):/.exec(await run('user:identity', email))![1]!;
+    const checked = await codeOf();
+    await expect(run('user:release', email)).rejects.toThrow(new RegExp(`refund under review[^]*blocked: taken over[^]*${checked}`));
+    expect(await codeOf()).toBe(checked);
+    // B releases those two; two new ones arrive; A's old command must not clear them.
+    expect(await run('user:release', email, checked)).toContain('Released');
     expect(await run('user:identity', email)).toMatch(/Not blocked\nNo payments hold/);
-    // A later hold starts afresh: the reasons already released don't count again.
-    await run('user:hold', email, 'something new');
-    expect(await run('user:release', email)).toContain('Released');
+    await run('user:hold', email, 'new one');
+    await run('user:hold', email, 'new two');
+    await expect(run('user:release', email, checked)).rejects.toThrow(/is for another hold[^]*new one[^]*new two/);
+    expect(await run('user:identity', email)).toMatch(/2 reason\(s\)[^]*new one[^]*new two/);
+    // Nor a reason that came after the check.
+    const two = await codeOf();
+    await run('user:hold', email, 'new three');
+    await expect(run('user:release', email, two)).rejects.toThrow('new three');
+    expect(await run('user:release', email, await codeOf())).toContain('Released');
   });
 });
 

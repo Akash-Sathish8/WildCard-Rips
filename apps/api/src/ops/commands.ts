@@ -50,9 +50,9 @@
  *   invite:revoke <email>                     take an invite back (an account already made stays)
  *   invite:requests                           uninvited emails that tried to sign up, oldest first (invite with invite:add)
  *   user:hold <username|email> <reason...>   payments hold: no withdrawal, payout, shipment or card charge
- *   user:release <username|email> [--reasons=<n>]  lift a payments hold (a blocked user stays blocked). It lifts every
- *                                            reason at once: with more than one it lists them and refuses, until
- *                                            --reasons says how many you checked (user:identity shows them too)
+ *   user:release <username|email> <code>     lift a payments hold (a blocked user stays blocked). It lifts every reason
+ *                                            at once, so it needs the code of the hold you checked: user:identity shows
+ *                                            the reasons and the code (so does this without one, and it lifts nothing)
  *   user:collect <username|email>            let the balance pay down what a reversed deposit left owed
  *   deposit:check [--dry-run]                 check every payment Whop took in the last 48 hours has its deposit credited;
  *                                             credits one whose webhook never came (the 5-minute tick does this too)
@@ -116,7 +116,7 @@
  * Over HTTP that is the API's own OPS_ACTOR_EMAIL, the one identity OPS_SECRET proves: a caller
  * can't name another admin (app.ts /ops/run).
  */
-import { and, desc, eq, gte, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
@@ -125,7 +125,7 @@ import {
   cancelShipment,
   collectReceivable,
   holdLabel,
-  holdReasons,
+  openHold,
   holdUser,
   inTransaction,
   releaseHold,
@@ -410,12 +410,13 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       ];
       // Players only: demo accounts play with $10,000 that was never paid in, and staff test.
       const real = (userId: PgColumn) => (withDemo ? undefined : playersOnly(userId));
-      const since = (col: PgColumn, from: Date | null) => (from ? gte(col, from) : undefined);
+      // Every period ends at the report's own clock.
+      const since = (col: PgColumn, from: Date | null) => and(from ? gte(col, from) : undefined, lte(col, now));
       const n = (v: unknown) => BigInt(String(v ?? 0));
 
       io.out(withDemo ? 'Including demo accounts (play money) and staff.' : 'Real money only (demo and staff accounts left out).');
       // One read of each table for all the windows: `n0`, `c0` are the first window's count and cents.
-      const inWindow = (at: PgColumn, from: Date | null) => (from ? sql`${at} >= ${from}` : sql`${at} IS NOT NULL`);
+      const inWindow = (at: PgColumn | SQL, from: Date | null) => (from ? sql`${at} >= ${from} AND ${at} <= ${now}` : sql`${at} <= ${now}`);
       const perWindow = (key: string, value: (from: Date | null) => SQL) =>
         Object.fromEntries(windows.map(([, from], i) => [`${key}${i}`, sql<string>`coalesce(${value(from)}, 0)`]));
       const countAndSum = (at: PgColumn, cents: PgColumn | SQL) => ({
@@ -440,7 +441,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         .groupBy(d.userId)
         .as('per_player');
       const col = (name: string) => sql`${sql.identifier('per_player')}.${sql.identifier(name)}`;
-      const isFirst = (from: Date | null) => (from ? sql`${col('first_at')} >= ${from}` : sql`true`);
+      const isFirst = (from: Date | null) => inWindow(col('first_at'), from);
       const [dep] = await db
         .select(
           Object.fromEntries(
@@ -564,9 +565,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (u.whopAccountId || u.kycReference) io.out(`Whop: sub-account ${u.whopAccountId ?? '-'}  check ${u.kycReference ?? '-'}`);
       // Two separate restrictions: user:unblock lifts one, user:release the other.
       io.out(u.blockedAt ? `Blocked since ${day(u.blockedAt)}` : 'Not blocked');
-      const reasons = await holdReasons(db, u.id);
-      io.out(reasons.length ? `Payments hold, ${reasons.length} reason(s):` : 'No payments hold');
-      for (const r of reasons) io.out(`  ${day(r.at)}  ${r.reason}`);
+      const hold = await openHold(db, u.id);
+      io.out(hold.code ? `Payments hold, ${hold.reasons.length} reason(s), code ${hold.code}:` : 'No payments hold');
+      for (const r of hold.reasons) io.out(`  ${day(r.at)}  ${r.reason}`);
     },
 
     async 'user:kyc-sync'(args) {
@@ -989,12 +990,11 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'user:release'(args) {
-      const usage = 'user:release <username|email> [--reasons=<how many you checked>]';
+      const usage = 'user:release <username|email> <code>  (the hold\'s code, from user:identity)';
       need(args, 1, usage);
-      const flag = args.slice(1).join(' ');
-      if (flag && !/^--reasons=[1-9]\d*$/.test(flag)) throw new Error(`usage: ${usage}`);
+      if (args.length > 2) throw new Error(`usage: ${usage}`);
       const u = await findUser(args[0]!);
-      const released = await releaseHold(ctx, await adminActor(), u.id, { reasons: flag ? Number(flag.split('=')[1]) : 1 });
+      const released = await releaseHold(ctx, await adminActor(), u.id, { code: args[1] ?? null });
       io.out(released ? `Released ${u.email}.${u.blockedAt ? ' Still blocked; user:unblock to lift that.' : ''}` : `${u.email} had no payments hold.`);
     },
 

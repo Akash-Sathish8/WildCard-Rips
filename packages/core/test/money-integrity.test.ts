@@ -19,14 +19,15 @@ import {
   forfeitHoldings,
   getUserCashBalance,
   getUserReceivable,
-  holdReasons,
   holdUser,
   inTransaction,
   isDomainError,
   lockUserCash,
   markShipmentShipped,
   markWithdrawalPaid,
+  openHold,
   pausePack,
+  placeHold,
   postTransaction,
   postWithdrawalRequested,
   purchasePack,
@@ -557,17 +558,48 @@ describe('payments holds and blocks (#22)', () => {
     await expectInvariants();
   });
 
-  it('a refund on a held account adds its reason, and a release that checked only one is refused', async () => {
+  it('a refund on a held account adds its reason, and the code checked before it no longer releases', async () => {
     const user = await verifiedUser(5_000n);
     const [dep] = await env.ctx.db.insert(schema.deposits).values({ userId: user, provider: 'fake', amountCents: 2_000n, idempotencyKey: idem() }).returning();
     await settleDeposit(env.ctx, dep!.id);
     await holdUser(env.ctx, env.admin, user, 'looks odd');
+    const { code } = await openHold(env.ctx.db, user);
     await reverseDeposit(env.ctx, env.admin, dep!.id, 'refund');
-    expect((await holdReasons(env.ctx.db, user)).map((r) => r.reason)).toEqual(['looks odd', 'deposit reversed: refund']);
-    await expectCode(releaseHold(env.ctx, env.admin, user, { reasons: 1 }), 'INVALID_STATE');
+    const now = await openHold(env.ctx.db, user);
+    expect(now.reasons.map((r) => r.reason)).toEqual(['looks odd', 'deposit reversed: refund']);
+    await expectCode(releaseHold(env.ctx, env.admin, user, { code }), 'INVALID_STATE');
+    await expectCode(releaseHold(env.ctx, env.admin, user, { code: null }), 'INVALID_STATE');
     await expectCode(requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC }), 'PAYMENTS_HOLD');
-    expect(await releaseHold(env.ctx, env.admin, user, { reasons: 2 })).toBe(true);
-    expect(await holdReasons(env.ctx.db, user)).toEqual([]);
+    expect(await releaseHold(env.ctx, env.admin, user, { code: now.code })).toBe(true);
+    expect(await openHold(env.ctx.db, user)).toEqual({ reasons: [], code: null });
+  });
+
+  it('a release waiting on a reason being added right now sees it, and is refused', async () => {
+    const user = await verifiedUser(1_000n);
+    await holdUser(env.ctx, env.admin, user, 'first');
+    const { code } = await openHold(env.ctx.db, user);
+    // Set up out here, so it is its own transaction, and started once the other one has added its reason.
+    let added!: () => void;
+    const release: Promise<unknown> = new Promise<void>((r) => (added = r)).then(() => releaseHold(env.ctx, env.admin, user, { code })).catch((e: unknown) => e);
+    await inTransaction(env.ctx.db, async (tx) => {
+      await placeHold(tx, env.admin, user, 'second', new Date());
+      added();
+      // It must still be waiting for this transaction, not done.
+      expect(await Promise.race([release, new Promise((r) => setTimeout(() => r('waiting'), 200))])).toBe('waiting');
+    });
+    expect(isDomainError(await release)).toBe(true);
+    expect((await openHold(env.ctx.db, user)).reasons.map((r) => r.reason)).toEqual(['first', 'second']);
+  });
+
+  it('a hold with no audit entry keeps its stored reason when another is added', async () => {
+    const user = await verifiedUser(1_000n);
+    await env.ctx.db.update(schema.users).set({ paymentsHoldAt: new Date(), holdReason: 'from before' }).where(eq(schema.users.id, user));
+    const alone = await openHold(env.ctx.db, user);
+    expect(alone.reasons.map((r) => r.reason)).toEqual(['from before']);
+    await holdUser(env.ctx, env.admin, user, 'second');
+    const both = await openHold(env.ctx.db, user);
+    expect(both.reasons.map((r) => r.reason)).toEqual(['from before', 'second']);
+    expect(both.code).not.toBe(alone.code);
   });
 
   it('blocking holds the user and leaves their queue entries held in place', async () => {

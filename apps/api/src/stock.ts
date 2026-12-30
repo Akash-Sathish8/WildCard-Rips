@@ -113,8 +113,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       for (const catalog of joker) {
         for (const { key } of Object.values(catalog.pools).flat()) {
           const hash = hashes[key];
-          if (draftOnly && !hash) throw Error('Missing Joker still for ' + key);
-          if (!hash || (!draftOnly && photos.has(key))) continue;
+          if (!hash) throw Error('Missing Joker still for ' + key);
           const url = new URL(`/assets/stills/${key}.${hash}.webp`, opts.imageBaseUrl);
           photos.set(key, { url: url.href, credit: null });
         }

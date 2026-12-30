@@ -184,7 +184,6 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       // Signed in as someone else in another tab: the app starts over as them. The key stays for
       // when this player is back: an earlier try with it may have gone.
       if (e instanceof ApiError && e.details.accountChanged === true) {
-        await app.refresh(message(e));
         setError(message(e));
         return;
       }
@@ -445,6 +444,7 @@ function ChooseDestination({
   onSignIn: () => void;
   onSaved: (a: PayoutAccount) => void;
 }) {
+  const userId = useApp().user?.id;
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -459,7 +459,7 @@ function ChooseDestination({
         if (result.error) setError('Your bank didn’t link. Try again, or enter your account and routing number.');
         return;
       }
-      onSaved(await api.savePlaid(result.publicToken));
+      onSaved(await api.savePlaid(result.publicToken, userId));
     } catch (e) {
       if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') onSignIn();
       else setError(e instanceof ApiError ? e.message : 'Couldn’t open your bank’s sign-in. Try again.');

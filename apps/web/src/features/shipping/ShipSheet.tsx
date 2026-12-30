@@ -109,8 +109,6 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
             await load();
             break;
           default:
-            // Not found: someone else's session, most likely.
-            if (e.code === 'NOT_FOUND') void refresh();
             setError(e.message);
         }
       } else {

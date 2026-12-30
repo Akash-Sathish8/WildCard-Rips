@@ -5,7 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
+import { ApiError, api, setAccountChangedHandler, setCatalogShared, setPageUser, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
 import { forgetCreator } from '../lib/creator';
 import { confirmSignOut } from '../lib/signOut';
@@ -89,6 +89,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   inFlightRef.current = inFlight;
   const userRef = useRef(user);
   userRef.current = user;
+  // Before any screen's effects can send something.
+  setPageUser(user?.id ?? null);
   const qc = useQueryClient();
 
   // Signing in or out changes what the catalog shows: an admin or a flagged tester sees more
@@ -149,7 +151,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);
       // A new pair is on the server's stand-in seed: send this device's own for the hash just shown.
-      void ensureDeviceClientSeed(me.fairness, api.setDeviceClientSeed).then((own) => {
+      void ensureDeviceClientSeed(me.fairness, (seed, hash) => api.setDeviceClientSeed(seed, hash, me.user.id)).then((own) => {
         if (own) setFairness((cur) => (cur?.serverSeedHash === own.serverSeedHash ? own : cur));
       });
       setPhase(phaseFor(me.user));
@@ -181,6 +183,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     // The Terms changed under an open app: refresh the user, and App shows the update screen.
     setTermsRequiredHandler(() => void refresh());
+    // Something this page sent was refused: someone else is signed in now, and the page becomes theirs.
+    setAccountChangedHandler((message) => void refresh(message));
     void refresh();
     // Back in the foreground: the balance may have moved (a deposit credited late).
     const onVisible = () => {
@@ -190,6 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       setUnauthenticatedHandler(null);
       setTermsRequiredHandler(null);
+      setAccountChangedHandler(null);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refresh]);
@@ -249,6 +254,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if ((userRef.current?.id ?? null) === userId) setBalanceState(b);
   }, [userId]);
 
+  // Likewise a saved name or address, answered late.
+  const updateUser = useCallback((u: User) => setUser((now) => (now?.id === u.id ? u : now)), []);
+
   const model = useMemo<AppModel>(
     () => ({
       phase,
@@ -281,8 +289,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setPhase(phaseFor(u));
         }
       },
-      updateUser: setUser,
+      updateUser,
       finishOnboarding(u) {
+        if (userRef.current?.id !== u.id) return;
         setUser(u);
         setPhase('signedIn');
       },
@@ -323,7 +332,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       depositInFlight: inFlight?.id ?? null,
     }),
-    [phase, user, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, clearSession, applyMe, inFlight?.id, watch],
+    [phase, user, updateUser, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, clearSession, applyMe, inFlight?.id, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

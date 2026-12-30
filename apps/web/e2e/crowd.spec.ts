@@ -7,7 +7,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { API_PORT } from './env';
 import { apiCall, createSession, createUser, deposit, revokeSession, ripPack, signIn, sql, type TestUser } from './support/backend';
-import { skipOpening } from './support/ui';
+import { hear, skipOpening } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
@@ -284,13 +284,6 @@ test.describe('the answer is lost everywhere else', () => {
     expect(await balance(user)).toBe(8_000);
   });
 });
-
-/** The page hears who is signed in now, as it does on coming back to the tab. */
-async function hear(page: Page) {
-  const me = page.waitForResponse((r) => onPath('/me')(new URL(r.url())));
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
-  await me;
-}
 
 /** Someone else has the page now: it says so, and nothing the first one opened is left. */
 async function taken(page: Page, says = 'Another account is signed in now. Sign back in to carry on.') {
@@ -600,9 +593,12 @@ test.describe('someone else signs in meanwhile', () => {
     await sheet.getByRole('button', { name: '$25', exact: true }).click();
     await signIn(page.context(), b);
     await sheet.getByRole('button', { name: 'Add $25.00' }).click();
-    await expect(sheet.getByRole('alert')).toHaveText('Another account is signed in now. Sign back in to add funds.');
+    await taken(page, 'Another account is signed in now. Sign back in to add funds.');
+    await expect(sheet).toHaveCount(0);
     expect([await balance(a), await balance(b)]).toEqual([1_000, 1_000]);
     await signIn(page.context(), a);
+    await page.goto('/wallet?sheet=deposit');
+    await sheet.getByRole('button', { name: '$25', exact: true }).click();
     await sheet.getByRole('button', { name: 'Add $25.00' }).click();
     await expect(sheet).toBeHidden();
     expect([await balance(a), await balance(b)]).toEqual([3_500, 1_000]);

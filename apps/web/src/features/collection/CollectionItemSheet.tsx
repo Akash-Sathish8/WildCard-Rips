@@ -88,8 +88,6 @@ export function CollectionItemSheet({
       const fresh = await api.pull(pull.id).catch(() => null);
       if (fresh) setPull(fresh);
       // Sold or shipped elsewhere (another tab): the status line says so; no error on top.
-      // Not found: someone else's session, most likely.
-      if (err instanceof ApiError && err.code === 'NOT_FOUND') void app.refresh();
       const moved = fresh !== null && fresh.status !== pull.status;
       setError(moved ? null : err instanceof Error ? err.message : 'Something went wrong. Try again.');
     } finally {

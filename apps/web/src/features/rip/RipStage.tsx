@@ -93,7 +93,6 @@ function useMedia(query: string): boolean {
 export function RipStage({ pack: packProp, userId: userIdProp, volatility: volatilityProp = 'classic', leaving = false, onAnimationEnd, onClose, onNeedFunds }: RipStageProps) {
   const requireAccount = useRequireAccountIfAny();
   const app = useApp();
-  const { refresh } = app;
   // Frozen as the stage opens: a background refetch of the pack (new price, odds or level) must
   // never change what this rip buys. A changed price or odds is refused, then Back to pack.
   const [pack] = useState(() => packProp);
@@ -147,16 +146,9 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
     // Mount only: `buy` is stable for the frozen pack, and must not re-run when it isn't.
   }, []);
 
-  const undecided = model.decision.kind === 'failed' ? model.decision.error : null;
   useEffect(() => {
     if (error) Haptics.error();
-    // The page behind is still the last account's.
-    if (error?.details.accountChanged === true) void refresh(error.message);
-  }, [error, refresh]);
-  useEffect(() => {
-    // A pull that was just here and isn't found: someone else's session, most likely.
-    if (undecided?.code === 'NOT_FOUND') void refresh();
-  }, [undecided, refresh]);
+  }, [error]);
 
   // The page under the stage stays put; focus comes to the stage for the keyboard.
   useEffect(() => {

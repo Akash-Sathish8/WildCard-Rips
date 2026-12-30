@@ -5,7 +5,7 @@ vi.hoisted(() => {
   (globalThis as { location?: unknown }).location ??= new URL('https://ripwildcard.com/');
 });
 
-import { ApiError, LOGOUT_TIMEOUT_MS, READ_TIMEOUT_MS, SLOW_READ_TIMEOUT_MS, api, retryDelayMs, setCatalogShared } from '../src/api/client';
+import { ApiError, LOGOUT_TIMEOUT_MS, READ_TIMEOUT_MS, SLOW_READ_TIMEOUT_MS, api, retryDelayMs, setAccountChangedHandler, setCatalogShared, setPageUser } from '../src/api/client';
 import { PREFETCH_MAX, packsToPrefetch } from '../src/features/packs/prefetch';
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -234,5 +234,39 @@ describe('signing out', () => {
     );
     await vi.advanceTimersByTimeAsync(LOGOUT_TIMEOUT_MS + 10);
     expect(await out).toBe('NETWORK');
+  });
+});
+
+describe('whose page a write came from', () => {
+  const bodyOf = (call: { init: RequestInit }) => JSON.parse(call.init.body as string) as Record<string, unknown>;
+  afterEach(() => {
+    setPageUser(null);
+    setAccountChangedHandler(null);
+  });
+
+  it('every signed-in write says it; one that follows another keeps the player who started it; signing in says nothing', async () => {
+    const calls = fakeFetch(() => ok({ account: {}, user: {}, ok: true }));
+    setPageUser('u1');
+    await api.saveBank({ routingNumber: '1', accountNumber: '2', accountType: 'checking' });
+    await api.acceptTerms();
+    await api.deleteAccount({ expectedBalanceCents: '0', expectedItems: 0 });
+    setPageUser('u2');
+    await api.savePlaid('public-x', 'u1');
+    await api.verifyEmailAuth('a@b.co', '123456', '');
+    await api.logout();
+    setPageUser(null);
+    await api.acceptTerms();
+    expect(calls.map((c) => bodyOf(c).userId)).toEqual(['u1', 'u1', 'u1', 'u1', undefined, undefined, undefined]);
+    // In the body: a new header would need its own CORS permission from the API first.
+    expect(Object.keys(calls[0]!.init.headers as object).filter((h) => h !== 'x-dev-region').sort()).toEqual(['accept', 'content-type', 'x-rip-client']);
+  });
+
+  it('refused because someone else is signed in: the app hears it, whichever write it was', async () => {
+    const message = 'Another account is signed in now. Sign back in to carry on.';
+    fakeFetch(() => new Response(JSON.stringify({ error: { code: 'INVALID_STATE', message, details: { accountChanged: true } } }), { status: 409 }));
+    const heard = vi.fn();
+    setAccountChangedHandler(heard);
+    await expect(api.setUsername('someone')).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    expect(heard).toHaveBeenCalledExactlyOnceWith(message);
   });
 });

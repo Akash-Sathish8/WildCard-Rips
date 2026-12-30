@@ -289,6 +289,51 @@ describe('API main flow', () => {
     expect((await pulls()).pulls).toHaveLength(2);
   });
 
+  it('every write made on another account\'s page is refused before it stores anything; one that says no account, or its own, is not', async () => {
+    const [a, b] = [await signIn(), await signIn()];
+    const me = async (token: string) => (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json();
+    const [aId, bId] = [(await me(a)).user.id as string, (await me(b)).user.id as string];
+    const id = '6f1c2c0e-58f5-4f0b-9d3a-1d2f3e4a5b6c';
+    const writes: ['POST' | 'PUT' | 'DELETE', string, object][] = [
+      ['PUT', '/me/address', { line1: '9 Other St', city: 'Durham', region: 'NC', postalCode: '27701' }],
+      ['PUT', '/me/profile', { legalFirstName: 'Other', legalLastName: 'Person', dateOfBirth: '1990-04-12' }],
+      ['PUT', '/me/eligibility', { region: 'SC', acceptTerms: true }],
+      ['PUT', '/me/username', { username: 'other.person' }],
+      ['PUT', '/me/collection/visibility', { public: true }],
+      ['PUT', '/me/wants', { add: ['other'] }],
+      ['PUT', '/me/payout-account/bank', { routingNumber: '021000021', accountNumber: '000123456789', accountType: 'checking' }],
+      ['PUT', '/me/payout-account/plaid', { publicToken: 'public-production-11111111' }],
+      ['POST', '/me/payout-account/plaid/token', {}],
+      ['POST', '/me/payout-account/link', {}],
+      ['POST', '/me/identity/session', {}],
+      ['POST', '/me/terms', {}],
+      ['POST', '/me/onboarding/complete', {}],
+      ['POST', '/fairness/client-seed', { clientSeed: 'other-seed' }],
+      ['POST', '/fairness/rotate', {}],
+      ['POST', '/users/someone/report', { reason: 'spam' }],
+      ['POST', `/pulls/${id}/sell`, {}],
+      ['POST', `/pulls/${id}/vault`, {}],
+      ['POST', `/pulls/${id}/ship`, {}],
+      ['POST', '/wallet/deposit/quote', { amountCents: '5000' }],
+      ['POST', `/wallet/deposits/${id}/apple-pay`, { quoteId: 'q', confirmationToken: 't' }],
+      ['DELETE', '/me', { expectedBalanceCents: '0', expectedItems: 0 }],
+    ];
+    const before = [await me(b), (await app.inject({ method: 'GET', url: '/me/wants', headers: auth(b) })).json()];
+    for (const [method, url, body] of writes) {
+      const res = await app.inject({ method, url, headers: auth(b), payload: { ...body, userId: aId } });
+      expect(res.statusCode, `${method} ${url}`).toBe(409);
+      expect(res.json().error, `${method} ${url}`).toEqual({ code: 'INVALID_STATE', message: 'Another account is signed in now. Sign back in to carry on.', details: { accountChanged: true } });
+    }
+    expect([await me(b), (await app.inject({ method: 'GET', url: '/me/wants', headers: auth(b) })).json()]).toEqual(before);
+
+    // An older page or the iPhone app says nothing; the web app says its own.
+    const save = async (line1: string, who: object) => (await app.inject({ method: 'PUT', url: '/me/address', headers: auth(b), payload: { line1, city: 'Durham', region: 'NC', postalCode: '27701', ...who } })).json().user.address.line1;
+    expect(await save('1 Main St', {})).toBe('1 Main St');
+    expect(await save('2 Main St', { userId: bId })).toBe('2 Main St');
+    // Signed out, it is still "sign in", not "someone else".
+    expect((await app.inject({ method: 'PUT', url: '/me/username', payload: { username: 'nobody', userId: aId } })).statusCode).toBe(401);
+  });
+
   it('fairness: concurrent first purchases from an app that sends no seed claim nonces 0..n-1 on one pair', async () => {
     const token = await signIn();
     await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-first-race' }), payload: { amountCents: '10000' } });

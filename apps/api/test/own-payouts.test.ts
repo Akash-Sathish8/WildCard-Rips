@@ -566,6 +566,19 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(transfersOf(res.json().withdrawal.id)).toEqual([]);
   });
 
+  it('a bank typed or linked on another account\'s page is not saved to this one', async () => {
+    const [a, b] = [await verifiedPlayer(), await verifiedPlayer()];
+    const account = async (token: string) => (await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json().account;
+    const put = (kind: string, payload: object) => app.inject({ method: 'PUT', url: `/me/payout-account/${kind}`, headers: auth(b.token), payload });
+    for (const res of [await put('bank', { ...BANK, userId: a.userId }), await put('plaid', { publicToken: `public-production-${randomUUID()}`, userId: a.userId })]) {
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.details).toEqual({ accountChanged: true });
+    }
+    expect([await account(a.token), await account(b.token)]).toEqual([null, null]);
+    expect((await put('bank', { ...BANK, userId: b.userId })).statusCode).toBe(200);
+    expect(await account(b.token)).toMatchObject({ kind: 'bank' });
+  });
+
   it('a withdrawal racing a change of destination sees the new destination\'s wait, never the new destination without it', async () => {
     const { token, sub } = await verifiedPlayer();
     expect((await saveBank(token)).statusCode).toBe(200);

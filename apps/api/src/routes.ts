@@ -200,13 +200,23 @@ const withdrawalDto = (holds: Holds, now: Date) => (w: WithdrawalRow) => {
   };
 };
 
+/** What to do about it, where an earlier try may have gone; anything else: "to carry on". */
+const SIGN_BACK_IN: Record<string, string> = {
+  'POST /packs/:id/purchase': 'and check your collection',
+  'POST /wallet/withdrawals': 'and check your withdrawals',
+  'POST /wallet/deposit': 'to add funds',
+};
+
 /**
- * Money asked for on a page opened as someone else, before they switched accounts in another tab.
- * Checked before anything else, and says nothing about an earlier try with this key: that one may
- * have gone. `claimed` is absent from older pages and the iOS app.
+ * A write made on a page opened as someone else, before they switched accounts in another tab. The
+ * page says whose it is (`userId` in the body of every signed-in write). Says nothing about an earlier
+ * try with the same key: that one may have gone. Absent from older pages and the iOS app: not checked.
  */
-function requireSameAccount(user: UserRow, claimed: string | undefined, next: string): void {
-  if (claimed && claimed !== user.id) throw new DomainError('INVALID_STATE', `Another account is signed in now. Sign back in ${next}.`, { accountChanged: true });
+function requireSameAccount(req: FastifyRequest): void {
+  const claimed = (req.body as { userId?: unknown } | null | undefined)?.userId;
+  if (!req.user || typeof claimed !== 'string' || claimed === req.user.id) return;
+  const next = SIGN_BACK_IN[`${req.method} ${req.routeOptions.url}`] ?? 'to carry on';
+  throw new DomainError('INVALID_STATE', `Another account is signed in now. Sign back in ${next}.`, { accountChanged: true });
 }
 
 function requireUser(req: FastifyRequest): UserRow {
@@ -261,6 +271,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     'GET /wallet/withdrawals/quote',
     'POST /wallet/deposit',
   ]);
+  // Whose page it came from, before anything else: every route, present and future.
+  app.addHook('preValidation', async (req) => requireSameAccount(req));
   // preValidation: refused before the body is even checked.
   app.addHook('preValidation', async (req) => {
     if (!req.user || !DEMO_LOCKED_ROUTES.has(`${req.method} ${req.routeOptions.url}`)) return;
@@ -851,10 +863,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const PACK_MOVED = new Set(['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']);
   app.post(
     '/packs/:id/purchase',
-    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), expectedOfferVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), userId: Uuid.optional() }) } },
+    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), expectedOfferVersion: z.string().regex(/^[0-9a-f]{64}$/).optional() }) } },
     async (req) => {
       const user = requireUser(req);
-      requireSameAccount(user, req.body.userId, 'and check your collection');
       if (!(await demoTopUp(req))) {
         await requireProfile(ctx.db, user);
         requireCurrentTerms(user);
@@ -1067,9 +1078,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (speed === 'instant') throw new DomainError('VALIDATION', 'Instant payouts are off. Choose 1–5 days.');
   };
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional() }) } }, async (req) => {
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed }) } }, async (req) => {
     const user = requireUser(req);
-    requireSameAccount(user, req.body.userId, 'and check your withdrawals');
     await withdrawPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -1298,9 +1308,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     ip: clientIp(req),
   });
 
-  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.literal('card').optional(), userId: Uuid.optional() }) } }, async (req) => {
+  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.literal('card').optional() }) } }, async (req) => {
     const user = requireUser(req);
-    requireSameAccount(user, req.body.userId, 'to add funds');
     await depositPerUser(req);
     if (!depositsOpen()) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
     const provider = deps.payments;

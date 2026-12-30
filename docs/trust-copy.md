@@ -22,7 +22,7 @@ Check the support inbox daily to meet the reply time.
 
 1. Confirm when sourcing ends and how to notify the player before the fee refund and buyout.
 2. Confirm that alternate suppliers can deliver the exact item, new, from a US retailer.
-3. Approve remedies for damaged or wrong items and missing credits. Help asks for the order or payment reference. The [refund draft](legal-drafts/refunds.html) is unpublished.
+3. Approve remedies for damaged or wrong items and missing credits. Help asks for the item name, and the tracking number and a photo if there are any. The [refund draft](legal-drafts/refunds.html) is unpublished.
 4. Confirm how support resolves unused funds and small balances when closing an account.
 5. Review state eligibility, brand names and the company address.
 6. Confirm notice and retention periods for financial, audit, support and provider records. See [creator links](creator-links.md) for how attribution ends.

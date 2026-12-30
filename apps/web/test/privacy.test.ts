@@ -30,7 +30,7 @@ describe('the privacy page', () => {
     expect(collected).toMatch(/<strong>Want list\.<\/strong>[^<]*your browser[^<]*your account once you sign in/);
   });
 
-  it('names the page counter the site loads', () => {
+  it('names the page counter that the site’s headers allow', () => {
     expect(read('../public/_headers')).toContain('https://static.cloudflareinsights.com');
     expect(read('../public/privacy.html')).toContain('The website uses Cloudflare Web Analytics');
   });

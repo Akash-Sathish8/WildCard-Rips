@@ -74,6 +74,7 @@ A `409 another ops command is running`: someone else's command hasn't finished. 
 - Every payout (queued ones too): `ops flag:set payouts '*' off`. Undo: `ops flag:set payouts '*' on`; the
   waiting ones go at the next 5-minute tick. Players see "Processing" meanwhile, and
   `WITHDRAWALS_NOT_PAID` (after 30 minutes) names the switch as the reason.
+- The bank name check on typed-in banks: `ops flag:set bank_name_check '*' off` (off unless someone turned it on: 4.5).
 - Sell-back: `ops flag:set buyback '*' off`. Undo: `clear`. Players lose the 2-minute window while it's off, so use it only if sell-back itself is broken.
 - Shipping requests: `ops flag:set shipping '*' off`. Undo: `clear`.
 - Check what's set: `ops flag:list`.
@@ -416,6 +417,19 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - **Stop it now:** a suspicious account gets `ops user:hold <email> <reason>`. Every payout, queued ones
   too: `ops flag:set payouts '*' off`. New requests: `ops flag:set withdrawals '*' off`.
 
+**The bank name check** (`bank_name_check`, off by default). On, a withdrawal from the website to a typed-in bank is sent to Whop
+with `acknowledge_bank_warning`: false first, true once the player says the name is right. Off, the field is left out and the name
+isn't checked. Linked banks and the iPhone app never send it.
+- **Turn it on** only with someone watching the next typed-in withdrawal, after the web and the API are both deployed:
+  `ops flag:set bank_name_check '*' on`. Then make one from the website, to a typed-in bank.
+- **Good:** `ops wd:list` no longer shows it, there's no `WHOP_REFUSED`, and the payout is in Whop's dashboard.
+- **The bank couldn't confirm the name:** `WHOP_REFUSED` for `/payouts` with code `bank_warning_not_acknowledged`, then
+  `WITHDRAWAL_PAYOUT_REFUSED`. The money is back in the balance and the page asks the player. Look in Whop's dashboard for a payout
+  left behind by the refusal, and write down what you find in `docs/gaps.md`.
+- **Turn it off at once** if Whop refuses with any other code or a 400 or 422 about the field: every typed-in withdrawal from the
+  website would be returned. `ops flag:set bank_name_check '*' off`. It applies to the next payout, waiting ones too. Money already
+  returned is in the balance: the player withdraws again.
+
 ### 4.6 Withdrawals sent but not arriving, bounced, stuck
 - `WITHDRAWALS_LATE`: past the first window Whop gave, even if it has moved the days since. `ops wd:check --dry-run` shows Whop's status and the bank trace;
   give the player the trace number.
@@ -625,6 +639,7 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
   money, the webhook or the watch credits it; check with `ops deposit:check --dry-run` after 10 minutes.
 - `KYC_REVIEW_REQUESTED`: only with `KYC_PROVIDER=manual` (production uses Whop). Follow the steps in the alert.
 - `APPLE_REVOKE_FAILED`: the Apple token of an account that was deleted or moved to a new email wasn't revoked. Nothing for players.
+- `ACCOUNT_NAME_CORRECTED`: someone ran `user:legal-name`. Check it was meant. If not, `ops user:hold <email> <reason>`, then look.
 - `ACCOUNT_EMAIL_MOVED`: someone ran `user:move-email`. Check it was meant. If not, leave it blocked and on hold (it already is)
   and move it back with the same command. "Already belongs to an account": the old address has signed in again and opened a new one.
   `ops user:close <old email> --dry-run`: only if that shows $0.00 and 0 items, run the line it prints, then move back.

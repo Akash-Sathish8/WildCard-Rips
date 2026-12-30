@@ -281,6 +281,8 @@ export interface Withdrawal {
   expectedAt?: IsoDate | null;
   expectedBy?: IsoDate | null;
   arrivedAt?: IsoDate | null;
+  /** The bank it goes to, as it was asked for: not always the one saved now. */
+  destination?: string | null;
   /** 'funds': not sent yet because our payout balance is short. */
   waitingFor?: 'funds' | null;
   /** Where it is, in one word. This and the rest are absent from an API older than 2026-12-30. */
@@ -291,6 +293,8 @@ export interface Withdrawal {
   /** The transfer fee and what reaches the bank. Null until it's sent. */
   feeCents?: CentsString | null;
   receiveCents?: CentsString | null;
+  /** Not sent: the bank couldn't confirm the account is in their name. They fix or confirm it. */
+  nameUnconfirmed?: boolean;
 }
 
 export type WithdrawalState = 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';

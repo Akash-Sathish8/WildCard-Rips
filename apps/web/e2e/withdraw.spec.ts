@@ -4,7 +4,7 @@
  * Only money that has been played can go: the sell-back is withdrawable, the unplayed deposit isn't.
  */
 import { expect, test } from '@playwright/test';
-import { apiCall, createUser, deposit, signIn } from './support/backend';
+import { apiCall, createUser, deposit, signIn, sql } from './support/backend';
 import { expectPacks, expectSignedOut, openTab } from './support/ui';
 
 test('withdraw a sell-back: ID check, then the amount, then it shows in activity', async ({ page, context }) => {
@@ -103,7 +103,7 @@ test('one speed: the fee and 1 to 5 days before the tap, and the withdrawal asks
   await sheet.screenshot({ path: test.info().outputPath('withdraw-sheet.png') });
   await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
   await expect(sheet.getByRole('status')).toHaveText('On its way. Expected in 3–7 days.');
-  expect(asked).toEqual({ amountCents: '2000', userId: user.id });
+  expect(asked).toEqual({ amountCents: '2000', userId: user.id, asksName: true });
   expect(quoted.every((u) => !new URL(u).searchParams.has('speed'))).toBe(true);
 });
 
@@ -413,4 +413,161 @@ test('full-balance withdrawal shows a clean confirmation state instead of $0.00 
   await page.screenshot({ path: test.info().outputPath('withdraw-confirmation.png') });
   await done.click();
   await expect(sheet).toBeHidden();
+});
+
+/**
+ * The bank couldn't confirm the name on a typed-in account (Whop's `bank_warning_not_acknowledged`):
+ * nothing was sent, and the player fixes it or confirms it. Whop's side is played here.
+ */
+test.describe('the bank can’t confirm the name', () => {
+  async function refused(page: import('@playwright/test').Page, context: import('@playwright/test').BrowserContext) {
+    const user = createUser({ tag: 'bankname' });
+    sql(`update users set legal_first_name = 'Maximiliana', legal_last_name = 'Featherstonehaugh-Smith' where id = '${user.id}'`);
+    await signIn(context, user);
+    await whopWallet(page, user, { payoutAccount: { label: 'Chase ••6789' } });
+    await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: { label: 'Chase ••6789' }, signInFirst: false } }));
+    await page.route('**/wallet/withdrawals/quote?*', (route) => route.fulfill({ json: { quote: { amountCents: '2000', feeCents: '270', receiveCents: '1730' } } }));
+    const asked: { key: string; confirmed: unknown }[] = [];
+    await page.route('**/wallet/withdrawals', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const { asksName, confirmsName: confirmed } = route.request().postDataJSON();
+      // This page can show the question, and says so every time.
+      expect(asksName).toBe(true);
+      asked.push({ key: route.request().headers()['idempotency-key']!, confirmed });
+      const now = new Date().toISOString();
+      const w = { id: 'w1', amountCents: '2000', createdAt: now, decidedAt: now, arrivedAt: null };
+      await route.fulfill({
+        json: confirmed
+          ? { withdrawal: { ...w, status: 'paid', state: 'sent', nameUnconfirmed: false }, balanceCents: '3000' }
+          : { withdrawal: { ...w, status: 'rejected', state: 'declined', nameUnconfirmed: true }, balanceCents: '5000' },
+      });
+    });
+    await openWallet(page);
+    await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+    await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    await expect(sheet.getByRole('alert')).toContainText('Your bank couldn’t confirm it, so nothing was sent.');
+    await expect(sheet.getByRole('alert')).toContainText('Is this account in the name Maximiliana Featherstonehaugh-Smith?');
+    return { sheet, asked };
+  }
+
+  test('fix it: the bank form, with who to ask when the name is wrong, and nothing confirmed', async ({ page, context }) => {
+    const { sheet, asked } = await refused(page, context);
+    const [fix, send] = [sheet.getByRole('button', { name: 'No, fix it' }), sheet.getByRole('button', { name: 'Yes, send $20.00' })];
+    for (const b of [fix, send]) await expect(b).toBeInViewport({ ratio: 1 });
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath('bank-name.png'), animations: 'disabled' });
+    await fix.click();
+    await expect(sheet.getByRole('textbox', { name: 'Routing number' })).toBeVisible();
+    await expect(sheet.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', /^mailto:/);
+    await expect(sheet.getByRole('button', { name: 'Save bank' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('bank-name-fix.png'), animations: 'disabled' });
+    expect(asked.map((a) => a.confirmed)).toEqual([undefined]);
+  });
+
+  test('confirm it: sent only on their tap, and two taps are one request', async ({ page, context }) => {
+    const { sheet, asked } = await refused(page, context);
+    await sheet.getByRole('button', { name: 'Yes, send $20.00' }).evaluate((b: HTMLButtonElement) => (b.click(), b.click()));
+    await expect(sheet.getByRole('status')).toContainText('On its way');
+    const [first, ...confirmed] = asked;
+    expect(first!.confirmed).toBeUndefined();
+    expect(confirmed.length).toBeGreaterThan(0);
+    expect(confirmed.every((a) => a.confirmed === 'w1')).toBe(true);
+    // One key, and not the refused one: the server does it once.
+    expect(new Set(confirmed.map((a) => a.key)).size).toBe(1);
+    expect(confirmed[0]!.key).not.toBe(first!.key);
+  });
+});
+
+test.describe('the bank changed since', () => {
+  const made = (user: ReturnType<typeof createUser>) => sql(`select coalesce(string_agg(amount_cents::text, ',' order by created_at), '') from withdrawals where user_id = '${user.id}'`);
+  const kept = (page: import('@playwright/test').Page) => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('attempt.withdraw')));
+  async function form(page: import('@playwright/test').Page) {
+    await openWallet(page);
+    await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+    return page.getByRole('dialog', { name: 'Withdraw' });
+  }
+  /** $20 asked for: the real API makes it, and its answer never arrives. */
+  async function lost(page: import('@playwright/test').Page, context: import('@playwright/test').BrowserContext, tag: string) {
+    const user = createUser({ tag });
+    await deposit(user, 50);
+    sql(`update users set kyc_status = 'verified', kyc_verified_at = now(), unplayed_deposit_cents = 0 where id = '${user.id}'`);
+    sql(`update deposits set clears_at = null where user_id = '${user.id}'`);
+    await signIn(context, user);
+    const sheet = await form(page);
+    await page.route('**/wallet/withdrawals', async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    await expect(sheet.getByRole('alert')).toBeVisible();
+    await page.unroute('**/wallet/withdrawals');
+    expect(made(user)).toBe('2000');
+    return { user, sheet };
+  }
+
+  test('the answer was lost, the bank changed, tried again: one withdrawal', async ({ page, context }) => {
+    const { user, sheet } = await lost(page, context, 'lostbank');
+    // Elsewhere: a new request would be refused for 48 hours.
+    sql(`update users set payout_changed_at = now() where id = '${user.id}'`);
+    const answer = page.waitForResponse((r) => r.url().endsWith('/wallet/withdrawals') && r.request().method() === 'POST');
+    await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    expect((await answer).status()).toBe(200);
+    await expect(sheet.getByRole('status')).toContainText('Withdrawal in progress');
+    expect(made(user)).toBe('2000');
+    expect(await kept(page)).toEqual([]);
+  });
+
+  test('the answer was lost and another amount refused: the first, tried again, still goes once', async ({ page, context }) => {
+    const { user, sheet } = await lost(page, context, 'lostother');
+    await sheet.getByRole('textbox', { name: 'Amount' }).fill('45');
+    await sheet.getByRole('button', { name: 'Withdraw $45.00' }).click();
+    await expect(sheet.getByRole('alert')).toContainText('more than you can withdraw');
+    // After a reload: only what the page kept.
+    const again = await form(page);
+    await again.getByRole('textbox', { name: 'Amount' }).fill('20');
+    await again.getByRole('button', { name: 'Withdraw $20.00' }).click();
+    await expect(again.getByRole('status')).toContainText('Withdrawal in progress');
+    expect(made(user)).toBe('2000');
+  });
+
+  for (const now of ['another one is saved', 'it was removed'] as const) {
+    test(`refused because ${now}`, async ({ page, context }) => {
+      const user = createUser({ tag: 'bankmoved' });
+      await signIn(context, user);
+      await whopWallet(page, user, { payoutAccount: { label: 'Chase ••6789' } });
+      let saved: unknown = { label: 'Chase ••6789' };
+      await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: saved, signInFirst: false } }));
+      await page.route('**/wallet/withdrawals/quote?*', (route) => route.fulfill({ json: { quote: { amountCents: '2000', feeCents: '270', receiveCents: '1730' } } }));
+      const another = now === 'another one is saved';
+      await page.route('**/wallet/withdrawals', (route) =>
+        route.request().method() !== 'POST'
+          ? route.fallback()
+          : route.fulfill({
+              status: 409,
+              json: { error: another ? { code: 'INVALID_STATE', message: 'Your bank changed. Check it and try again.', details: { bankChanged: true } } : { code: 'PAYOUT_ACCOUNT_REQUIRED', message: 'Add your bank account first' } },
+            }),
+      );
+      const sheet = await form(page);
+      await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+      const send = sheet.getByRole('button', { name: 'Withdraw $20.00' });
+      await expect(send).toBeEnabled();
+      saved = another ? { label: 'Ally ••4321', readyAt: new Date(Date.now() + 47 * 3_600_000).toISOString() } : null;
+      await send.click();
+      if (another) {
+        // The one they just saved, with its wait: never asked for again, which would start the wait over.
+        await expect(sheet.getByRole('alert')).toContainText(/^Your bank changed\. New bank: ready /);
+        await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Ally ••4321');
+        await expect(sheet.getByRole('textbox', { name: 'Routing number' })).toHaveCount(0);
+        await expect(send).toBeDisabled();
+        // Nothing was made, so the key is gone.
+        expect(await kept(page)).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath('bank-changed.png'), animations: 'disabled' });
+      } else {
+        await expect(sheet.getByRole('textbox', { name: 'Routing number' })).toBeVisible();
+      }
+    });
+  }
 });

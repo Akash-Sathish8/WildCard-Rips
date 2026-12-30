@@ -1,4 +1,4 @@
-/** The ops commands support uses: user:close, ship:credit, ship:replaced and user:move-email. */
+/** The ops commands support uses: user:close, ship:credit, ship:replaced, user:move-email and user:legal-name. */
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -789,5 +789,64 @@ describe('user:move-email', () => {
     expect(failed.every((m) => /already belongs|just became|No user/.test(m)), failed.join('\n')).toBe(true);
     expect(await audits(p.id, 'ops.email_moved')).toHaveLength(1);
     expect(await db.select().from(schema.users).where(eq(schema.users.email, same))).toHaveLength((await audits(q.id, 'ops.email_moved')).length || Number((await userRow(p.id)).email === same));
+  });
+});
+
+describe('user:legal-name', () => {
+  const verified = async () => {
+    const p = await signIn();
+    await deposit(p, 2000);
+    await db.update(schema.users).set({ kycStatus: 'verified' }).where(eq(schema.users.id, p.id));
+    return p;
+  };
+  const CHECKED = ['--checked', 'same as the ID at Whop'];
+
+  it('shows it first, then corrects a verified name the player can not change, recorded without the names', async () => {
+    const p = await verified();
+    const inApp = await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(p.token), payload: { legalFirstName: 'Tess', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
+    expect(inApp.json().error.code).toBe('INVALID_STATE');
+
+    await run('user:legal-name', p.email, 'Tess', "O'Neil Smith", '--dry-run');
+    expect(out.join('\n')).toContain("from Test User to Tess O'Neil Smith");
+    const code = await codeOf('user:legal-name', p.email, 'Tess', "O'Neil Smith");
+    expect(out.at(-1)).toBe(`  ops user:legal-name ${p.email} Tess ${shellWord("O'Neil Smith")} ${code} --checked "HOW YOU CHECKED THE ID, NO NAMES"`);
+    expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Test', legalLastName: 'User' });
+    expect(await audits(p.id, 'ops.legal_name_corrected')).toHaveLength(0);
+    expect(alerts.filter((a) => a.code === 'ACCOUNT_NAME_CORRECTED')).toHaveLength(0);
+
+    await run('user:legal-name', p.email, 'Tess', "O'Neil Smith", code, ...CHECKED);
+    expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Tess', legalLastName: "O'Neil Smith", kycStatus: 'verified' });
+    expect(await audits(p.id, 'ops.legal_name_corrected')).toEqual([expect.objectContaining({ actorType: 'admin', actorUserId: await adminId(), reason: 'same as the ID at Whop' })]);
+    const told = alerts.filter((a) => a.code === 'ACCOUNT_NAME_CORRECTED');
+    expect(told).toHaveLength(1);
+    expect(JSON.stringify([told, (await audits(p.id, 'ops.legal_name_corrected')).map((r) => [r.before, r.after, r.reason])])).not.toMatch(/Tess|O'Neil/);
+  });
+
+  it('refuses any part of either name in how it was checked, and keeps none of it', async () => {
+    const p = await verified();
+    const code = await codeOf('user:legal-name', p.email, 'Zoë', "O'Neil Smith");
+    for (const said of ['ID says ZOE as typed', "the ID has o'neil on it", 'matched Smith, on the ID', 'was test on ours before', 'read zoeoneilsmith on the ID', "Smith's ID at Whop"]) {
+      await expect(run('user:legal-name', p.email, 'Zoë', "O'Neil Smith", code, '--checked', said), said).rejects.toThrow('Leave names out');
+    }
+    expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Test' });
+    expect(await audits(p.id, 'ops.legal_name_corrected')).toHaveLength(0);
+    expect(alerts.filter((a) => a.code === 'ACCOUNT_NAME_CORRECTED')).toHaveLength(0);
+    // Words that only contain a part are fine.
+    await run('user:legal-name', p.email, 'Zoë', "O'Neil Smith", code, '--checked', 'the latest ID at Whop, a blacksmith by trade');
+    expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Zoë' });
+  });
+
+  it('refuses another name, a changed account, no check, an unverified name, a hold, and staff', async () => {
+    const p = await verified();
+    const code = await codeOf('user:legal-name', p.email, 'Tess', 'User');
+    await expect(run('user:legal-name', p.email, 'Tom', 'User', code, ...CHECKED)).rejects.toThrow('is not for this account');
+    await expect(run('user:legal-name', p.email, 'Tess', 'User', code)).rejects.toThrow('Say how you checked');
+    await expect(run('user:legal-name', p.email, 'Tess', 'User', code, '--checked', 'HOW YOU CHECKED THE ID')).rejects.toThrow('Replace');
+    await expect(run('user:legal-name', p.email, 'Tess', '<b>', '--dry-run')).rejects.toThrow('letters only');
+    await holdUser(ctx, system, p.id, 'test');
+    await expect(run('user:legal-name', p.email, 'Tess', 'User', code, ...CHECKED)).rejects.toThrow('on hold');
+    await expect(run('user:legal-name', ADMIN, 'Tess', 'User', '--dry-run')).rejects.toThrow('staff account');
+    await expect(run('user:legal-name', (await signIn()).email, 'Tess', 'User', '--dry-run')).rejects.toThrow("isn't verified");
+    expect(await userRow(p.id)).toMatchObject({ legalFirstName: 'Test' });
   });
 });

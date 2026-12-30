@@ -491,10 +491,16 @@ export interface PayoutMethodStore {
    * it replaced one is decided with the write, from what is saved then (two saves at once can't both
    * be the first), and that time is written with it (users.payout_changed_at: the 48-hour wait).
    */
-  set(userId: string, account: PayoutAccount): Promise<Date | null>;
+  set(userId: string, account: PayoutAccount, /** The legal name it was given to Whop under: refused if that has been corrected since. */ holder?: string): Promise<Date | null>;
   /** A method saved on the player's own sub-account (account.source, account.kind, account.supportedId set). Returns as `set` does. */
   setOwn(userId: string, account: PayoutAccount): Promise<Date | null>;
 }
+
+/**
+ * In front of a typed-in bank saved under a name that has since been corrected (user:legal-name): it is no
+ * destination any more, and the bank saved next replaces it, so it waits 48 hours like any replacement.
+ */
+export const RENAMED_BANK = 'renamed|';
 
 export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
   const columns = {
@@ -523,16 +529,17 @@ export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
    * player's row locked: saves for one player go one after another, each sees what the one before
    * saved, and a withdrawal never sees a replacement without its wait. The time never moves back.
    */
-  const save = (userId: string, values: Partial<typeof schema.users.$inferInsert>): Promise<Date | null> =>
+  const save = (userId: string, values: Partial<typeof schema.users.$inferInsert>, holder?: string): Promise<Date | null> =>
     inTransaction(ctx.db, async (tx) => {
       const [u] = await tx
-        .select({ ...columns, changedAt: schema.users.payoutChangedAt })
+        .select({ ...columns, changedAt: schema.users.payoutChangedAt, first: schema.users.legalFirstName, last: schema.users.legalLastName })
         .from(schema.users)
         .where(eq(schema.users.id, userId))
         .for('update');
       if (!u) return null;
+      if (holder !== undefined && holder !== `${u.first ?? ''} ${u.last ?? ''}`.trim()) throw new DomainError('INVALID_STATE', 'Your name was just corrected. Add your bank again.');
       const now = ctx.now();
-      const changedAt = accountOfRow(u) ? (u.changedAt && u.changedAt > now ? u.changedAt : now) : null;
+      const changedAt = accountOfRow(u) || u.ref?.startsWith(RENAMED_BANK) ? (u.changedAt && u.changedAt > now ? u.changedAt : now) : null;
       await tx
         .update(schema.users)
         .set({ ...values, ...(changedAt ? { payoutChangedAt: changedAt } : {}) })
@@ -546,7 +553,7 @@ export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
     },
     // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone),
     // and any method on the player's own sub-account: one destination at a time.
-    set: (userId, account) =>
+    set: (userId, account, holder) =>
       save(userId, {
         payoutProviderAccountId: `${account.token}|${account.label}`,
         payoutInstantMethodId: null,
@@ -554,7 +561,7 @@ export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
         payoutOwnKind: null,
         payoutOwnLabel: null,
         payoutOwnSupportedId: null,
-      }),
+      }, holder),
     setOwn: (userId, account) =>
       save(userId, {
         payoutOwnMethodId: account.token,
@@ -717,6 +724,9 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
 
 /** Whop's error codes for a balance short of a payout or transfer, should it send one (it documents none). */
 const INSUFFICIENT_CODES = new Set(['insufficient_balance', 'insufficient_funds']);
+
+/** Whop's code when the bank couldn't confirm the holder's name and we sent `acknowledge_bank_warning: false`. */
+const NAME_UNCONFIRMED_CODE = 'bank_warning_not_acknowledged';
 
 /** Pages of a hundred payouts looked through for a withdrawal's earlier payout before giving up (fail closed). */
 const PAYOUT_LOOKUP_PAGES = 30;
@@ -1143,7 +1153,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       }
       if (!saved.id) throw new Error('Whop returned no payout method');
       const account = { token: saved.id, label: labelOf(saved, bank.accountNumber), kind: 'bank' as const };
-      return { account, changedAt: await store.set(userId, account) };
+      return { account, changedAt: await store.set(userId, account, holder) };
     },
 
     // Standard bank payouts only (1 to 5 business days): Instant was taken out on 2026-12-15 (Akash).
@@ -1193,6 +1203,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           body: {
             ...payout,
             quote_token: q.quote_token,
+            // Left out, Whop skips the name check. True only when the player confirmed it.
+            ...(p.nameConfirmed === undefined ? {} : { acknowledge_bank_warning: p.nameConfirmed }),
             metadata: { withdrawal_id: withdrawalId, user_id: userId },
             notes: payoutNote(withdrawalId),
           },
@@ -1208,6 +1220,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
           // than every withdrawal bouncing back to its player.
           if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
+          if (code === NAME_UNCONFIRMED_CODE) throw new PayoutRefused(err.message, false, true);
           // Whop answers 400 "insufficient balance" when settled money ran short in between (another
           // payout spent it): wait for funds, don't refuse. Told by Whop's code should it send one, else
           // by our balance read again (Whop documents no code for it), never by its words.

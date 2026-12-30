@@ -836,6 +836,8 @@ button.ig-row:active:not(:disabled) {
   margin-top: 6px;
 }
 .wd-retry {
+  display: inline-flex;
+  align-items: center;
   /* The only way on until the fee loads: 44px to tap, the line's height unchanged. */
   min-height: 44px;
   margin: -12px 0;

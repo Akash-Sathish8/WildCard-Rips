@@ -127,6 +127,13 @@
       "when": 1798590506280,
       "tag": "0017_want_list",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798661957154,
+      "tag": "0018_payout_follow_up",
+      "breakpoints": true
     }
   ]
 }

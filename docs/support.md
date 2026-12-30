@@ -91,7 +91,7 @@ hold you checked: if anything was added or released since, it's refused.
 1. Read every reason in `ops user:identity <email>`, and settle each one: a refund or dispute (runbook 4.4), a suspicion
    (whoever ran `user:hold`), a block. One still open: leave the hold on and tell the player it's still under review.
 2. A hold placed before the API with hold codes was deployed lists only its first reason: look through the player's payments in Whop for refunds and disputes too.
-3. All settled: run it with the code from step 1. Refused: read the list again from the start, don't just paste the new code.
+3. It prints the withdrawals and shipments waiting, which go ahead once it's lifted. All settled: run it with the code from step 1. Refused: read the list again from the start, don't just paste the new code.
 
 ### Parcel late
 1. `ops ship:list`: not sent yet. Marked `HOLD` or `BLOCKED`: it can't be sent, so don't buy it or promise a day; settle the
@@ -104,21 +104,21 @@ hold you checked: if anything was added or released since, it's refused.
 1. Ask for a photo of the item and of the box and label, and ask them to keep both.
 2. Compare with the shipment: `ops ship:list shipped` (or `delivered`).
 3. Open the claim with the store or carrier the same day: they have deadlines.
-4. Don't promise a replacement or money. Akash decides each one until a policy is published.
-   `ship:cancel` and `pull:buyout` don't work once a parcel has left.
+4. Don't promise a replacement or money. Akash decides each one until a policy is published. Then: "Commands for three cases", below.
 
 ### Can't sign in
 1. Ask how they signed up. Apple or Google: the same button again. Email: "Forgot password" sends a code; check spam.
 2. With Hide My Email the account's address is Apple's relay one: Sign in with Apple is the way in.
 3. Several people at once: runbook 5.3.
-4. Lost the email address itself: pass to Tech. Support never moves an account to another address.
+4. Lost the email address itself: pass to Tech ("Commands for three cases", below).
 
 ### Account taken over
 1. **At once:** `ops user:block <email> <reason>`. It ends every session and holds payouts and shipments. `user:hold` is not
    enough: whoever is in stays signed in and can open packs and sell items. Ask questions after.
 2. `ops wd:list` and `ops ship:list`: anything the player didn't ask for goes to Money (`wd:reject`, `ship:cancel`).
 3. Have the owner secure their email first (or their Apple or Google account, if they sign in with it): new password, other devices
-   signed out. Until they say that's done, or if they've lost that email, keep the block and pass to Tech.
+   signed out. Until they say that's done, keep the block. If they've lost that email:
+   "Move an account to a new email", below, while it's still blocked.
 4. While blocked they can't reset their password: no code is sent. So agree a time, run `ops user:unblock <email>`, and have them
    use "Forgot password" right then. That ends every session again. Old sessions don't come back, and the hold stays.
    With Apple or Google they just sign in.
@@ -132,3 +132,40 @@ Ask what they were doing, on what device and with what assistive tool. Do the ta
 1. Only from the account's own address. Address: they change it in the app.
 2. Delete: Profile, then Delete account. Tell them first what they give up (Help says it). If they can't use the app, pass to Tech the same day.
 3. A copy or a correction: pass to Tech. Send it only to the account's address.
+
+## Commands for three cases
+
+Run each with `--dry-run` first: it checks everything, says what it would do, does nothing, and prints the line to run next.
+That line has a code for exactly what you were shown. If it's refused, something changed or it's another account or parcel:
+read a new dry run from the start. Don't paste what these commands print outside the team. An account on hold or blocked can only be moved to a new email, not closed or credited.
+
+### Close an account
+Same rules as Delete account in the app, and any unused added funds are in the way too. If something is, it says what.
+1. `ops user:close <email> --dry-run`. **Unused added funds aren't $0.00:** stop and ask Akash, who has them refunded or lets the
+   player play them first (runbook, section 6). A refund puts the account on hold: lift that ("Lifting a hold", above), then start again.
+2. Tell the player what they give up, and wait for their yes in writing.
+3. Run the line it printed, with how they asked. If it refuses: start again, and tell them the new figures.
+4. Tell them it's closed.
+
+### Make a parcel right
+Akash decides: credit it or send another. Never both; the commands refuse the second one.
+- **Credit:** `ops ship:credit <shipment id> <lost|damaged|wrong> --dry-run`, then the line it printed, with the reason.
+  Pays the item's value at the pull plus the shipping fee into the balance, once, and emails the player.
+- **Another one sent:** `ops ship:replaced <shipment id> <lost|damaged|wrong> --dry-run` before you send it (an account on hold is
+  refused: settle that first), and the line it printed the same day you do. Email them the new tracking yourself; a closed account has no address, so use the support thread.
+
+### Move an account to a new email
+Only when the old address is really gone. A person asking for this may be trying to take the account.
+1. They write from the new address. Hold the account first: `ops user:hold <email> <reason>`. Signs of a takeover: block it instead,
+   move it while it's blocked, and unblock only after.
+2. Write to the old address too, and wait two business days for an objection.
+3. Go through the private identity checklist (Akash has it). Unsure: don't move it.
+4. `ops user:move-email <old> <new> --dry-run`. Check the new address letter by letter, then
+   run the line it printed. Say that the checklist matched, never the answers.
+5. Both addresses are emailed, and the account is blocked and on hold. Wait two more business days. If the old address objects,
+   leave it that way and pass to Tech (undoing a move: runbook 5.8).
+6. No objection: first go through what is waiting on the account with the player: `ops wd:list` and `ops ship:list` (the move printed
+   it too). It goes ahead once the account is open. Anything that isn't theirs: `ops wd:reject <id> <reason>` or `ops ship:cancel <id> <reason>`.
+   Then "Lifting a hold", above (the move is one of the reasons listed), then `ops user:unblock <new email>`. Write to them that it's open.
+7. They sign in with the new address and choose a password. The old password, Google and Apple sign-ins are gone;
+   Google or Apple works again if it uses the new address. The old one would open a new, empty account.

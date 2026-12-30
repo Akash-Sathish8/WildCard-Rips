@@ -96,13 +96,32 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const runRef = useRef<HTMLSpanElement>(null);
   const onValueReadyRef = useRef(p.onValueReady);
   onValueReadyRef.current = p.onValueReady;
-  // Reduce Motion: no count, but the result still lands with its haptic and sound.
+  // Reduce Motion: no count, but set the final visible value immediately and wait until the panel
+  // fade-in is visible before signalling the live announcement.
   useEffect(() => {
     if (!reduced) return;
-    onValueReadyRef.current?.();
+    setShownCents(fmv);
+    setLanded(true);
+    if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+    let cancelled = false;
+    let raf = 0;
+    const signalWhenVisible = () => {
+      if (cancelled) return;
+      const panel = runRef.current?.closest<HTMLElement>('.rip-panel');
+      if (!panel || parseFloat(getComputedStyle(panel).opacity) >= 0.99) {
+        onValueReadyRef.current?.();
+        return;
+      }
+      raf = requestAnimationFrame(signalWhenVisible);
+    };
+    raf = requestAnimationFrame(signalWhenVisible);
     const id = setTimeout(() => land(fmv > price), 200);
-    return () => clearTimeout(id);
-    // Once per pull.
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      clearTimeout(id);
+    };
+    // Once per pull (and if Reduce Motion turns on mid-count-up).
   }, [reduced, pull.id]);
   useEffect(() => {
     if (started.current || reduced) return;

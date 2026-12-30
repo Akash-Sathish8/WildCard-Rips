@@ -1670,10 +1670,12 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   const [announcement, setAnnouncement] = useState('');
   const readyToAnnounce = announced && (props.valueReady ?? true);
+  const readyRef = useRef(readyToAnnounce);
+  readyRef.current = readyToAnnounce;
   const latestReveal = useRef({ item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer });
   latestReveal.current = { item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer };
   useEffect(() => {
-    if (!readyToAnnounce) {
+    if (!readyToAnnounce || !readyRef.current) {
       setAnnouncement('');
       return;
     }
@@ -1698,7 +1700,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     {/* Said once the reveal has played (a label change alone isn't announced). Outside the
         role="img" picture: screen readers skip everything inside an image, live regions too. */}
     <p className="visually-hidden" aria-live="polite">
-      {announcement}
+      {readyToAnnounce ? announcement : ''}
     </p>
     <div
       ref={stageRef}

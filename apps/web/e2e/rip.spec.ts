@@ -332,3 +332,154 @@ test('unskipped reveal announces value and offer only after the visible count-up
   await stage.getByRole('button', { name: 'Rip another, keep this' }).click();
   await expect(live).toHaveText('');
 });
+
+test('chaining Rip another during count-up drops the outgoing pull announcement', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'reveal-chain-drop' });
+  await deposit(user, 600);
+  await signIn(context, user);
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+
+  const firstPurchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const firstRes = await firstPurchase;
+  expect(firstRes.status()).toBe(200);
+  const firstBody = (await firstRes.json()) as { pull: Pull };
+
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  const skip = stage.getByRole('button', { name: 'Skip', exact: true });
+  await expect(skip).toBeVisible();
+
+  await page.evaluate(() => {
+    const dlg = document.querySelector('[role="dialog"]');
+    const win = window as unknown as { __chainLive?: { text: string; at: number }[] };
+    win.__chainLive = [];
+    if (!dlg) return;
+    const mo = new MutationObserver(() => {
+      const text = (dlg.querySelector('p[aria-live="polite"]')?.textContent ?? '').trim();
+      if (text && win.__chainLive![win.__chainLive!.length - 1]?.text !== text) {
+        win.__chainLive!.push({ text, at: performance.now() });
+      }
+    });
+    mo.observe(dlg, { childList: true, characterData: true, subtree: true });
+  });
+
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+
+  // Tap "Rip another, keep this" near the end of the count-up (at >= 75% of the final value,
+  // before live speaks) while /vault has realistic mobile latency so the outgoing panel's count-up
+  // reaches 100% during chaining.
+  await page.route(/\/pulls\/[^/]+\/vault$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 350));
+    await route.continue();
+  });
+  const firstRetail = formatUsd(BigInt(firstBody.pull.fmvAtRevealCents));
+  const firstRetailDollars = Number(firstBody.pull.fmvAtRevealCents) / 100;
+  const secondPurchase = purchased(page);
+  const clickedAt = await page.evaluate(
+    ({ retail, threshold }) =>
+      new Promise<number>((resolve, reject) => {
+        const deadline = performance.now() + 5000;
+        const step = () => {
+          const txt = document.querySelector('[role="dialog"] .decision-amount-run')?.textContent?.trim() ?? '';
+          const parsed = Number(txt.replace(/[^0-9.]/g, ''));
+          const btn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+            (b) => b.textContent?.trim() === 'Rip another, keep this',
+          );
+          if (btn && txt !== '' && txt !== retail && parsed >= threshold) {
+            const liveText = (document.querySelector('[role="dialog"] p[aria-live="polite"]')?.textContent ?? '').trim();
+            if (liveText !== '') {
+              reject(new Error(`live region spoke before click: ${liveText}`));
+              return;
+            }
+            btn.click();
+            resolve(performance.now());
+            return;
+          }
+          if (performance.now() > deadline) {
+            reject(new Error(`count-up never reached near-end state (last: ${txt})`));
+            return;
+          }
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    { retail: firstRetail, threshold: firstRetailDollars * 0.75 },
+  );
+  expect(clickedAt).toBeGreaterThan(0);
+  const secondRes = await secondPurchase;
+  expect(secondRes.status()).toBe(200);
+
+  // Give the outgoing panel's count-up time to have finished if it hadn't been suppressed.
+  await page.waitForTimeout(900);
+  const spoken = await page.evaluate(() => (window as unknown as { __chainLive?: { text: string; at: number }[] }).__chainLive ?? []);
+  // No announcement for the outgoing pull should fire after chaining starts.
+  expect(spoken.filter((s) => s.at >= clickedAt && s.text.includes(firstRetail))).toEqual([]);
+});
+
+test('Reduce Motion toggled mid-count-up sets final visible value, and Reduce Motion from start waits for panel opacity', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'reveal-reduced' });
+  await deposit(user, 600);
+  await signIn(context, user);
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+
+  // Part A: toggle Reduce Motion ON right after Skip while the counter is still at $0.00.
+  let purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  let res = await purchase;
+  expect(res.status()).toBe(200);
+  let body = (await res.json()) as { pull: Pull };
+
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  const skip = stage.getByRole('button', { name: 'Skip', exact: true });
+  await expect(skip).toBeVisible();
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+
+  const counter = stage.locator('.decision-amount-run');
+  await expect(counter).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const firstRetail = formatUsd(BigInt(body.pull.fmvAtRevealCents));
+  const live = stage.locator('p[aria-live="polite"]');
+  await expect(live).toContainText(`Retail value ${firstRetail}.`);
+  await expect(counter).toHaveText(firstRetail);
+
+  // Part B: with Reduce Motion on from the start, wait until .rip-panel is visible (opacity >= 0.99) before announcing.
+  purchase = purchased(page);
+  await stage.getByRole('button', { name: 'Rip another, keep this' }).click();
+  res = await purchase;
+  expect(res.status()).toBe(200);
+  body = (await res.json()) as { pull: Pull };
+
+  await page.evaluate(() => {
+    const dlg = document.querySelector('[role="dialog"]');
+    const win = window as unknown as { __rmEvents?: { text: string; opacity: number; shown: string }[] };
+    win.__rmEvents = [];
+    if (!dlg) return;
+    const mo = new MutationObserver(() => {
+      const text = (dlg.querySelector('p[aria-live="polite"]')?.textContent ?? '').trim();
+      if (!text) return;
+      const panel = dlg.querySelector<HTMLElement>('.rip-panel');
+      const opacity = panel ? parseFloat(getComputedStyle(panel).opacity) : 0;
+      const shown = dlg.querySelector('.decision-amount-run')?.textContent?.trim() ?? '';
+      if (win.__rmEvents![win.__rmEvents!.length - 1]?.text !== text) win.__rmEvents!.push({ text, opacity, shown });
+    });
+    mo.observe(dlg, { childList: true, characterData: true, subtree: true });
+  });
+
+  await expect(skip).toBeVisible();
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+
+  const secondRetail = formatUsd(BigInt(body.pull.fmvAtRevealCents));
+  await expect(live).toContainText(`Retail value ${secondRetail}.`);
+  const events = await page.evaluate(() => (window as unknown as { __rmEvents?: { text: string; opacity: number; shown: string }[] }).__rmEvents ?? []);
+  expect(events).toHaveLength(1);
+  expect(events[0]!.shown).toBe(secondRetail);
+  expect(events[0]!.opacity).toBeGreaterThanOrEqual(0.99);
+});

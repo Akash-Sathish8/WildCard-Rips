@@ -17,12 +17,14 @@ import {
   openHold,
   releaseHold,
   intakeItem,
+  lockUserCash,
   markShipmentShipped,
   markWithdrawalPaid,
   postDemoFunding,
   postWithdrawalRequested,
   setKycStatus,
   type CoreContext,
+  type Tx,
 } from '@rip/core';
 import { buyFrom } from '../src/buy-from';
 import { lookupCatalogs } from '../src/catalog';
@@ -1026,9 +1028,51 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       expect(told.filter((a) => a.code === 'WITHDRAWAL_PAYOUT_REFUSED').map((a) => a.data?.withdrawalId)).toContain(res.json().withdrawal.id);
       return res.json().withdrawal.id as string;
     }
-    async function correctName(email: string) {
+    /** The dry run now; the correction itself when called. */
+    async function correction(email: string) {
       await ops['user:legal-name']!([email, 'Tess', 'User', '--dry-run']);
-      await ops['user:legal-name']!([email, 'Tess', 'User', / ([0-9a-f]{8}) --checked/.exec(out.at(-1)!)![1]!, '--checked', 'same as the ID']);
+      const code = / ([0-9a-f]{8}) --checked/.exec(out.at(-1)!)![1]!;
+      return () => ops['user:legal-name']!([email, 'Tess', 'User', code, '--checked', 'same as the ID']);
+    }
+    const correctName = async (email: string) => (await correction(email))();
+    /** Until `n` queries in this database wait for a lock. */
+    async function waitingForLock(n: number) {
+      await expect
+        .poll(async () => Number((await handle.db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`))[0]!.n), { timeout: 10_000, interval: 20 })
+        .toBe(n);
+    }
+    /** Holds `lock` in a transaction of its own (what runs meanwhile isn't part of it). Returns how to let go. */
+    async function holding(lock: (tx: Tx) => Promise<unknown>) {
+      let letGo!: () => void;
+      let locked!: () => void;
+      const until = new Promise<void>((r) => (letGo = r));
+      const ready = new Promise<void>((r) => (locked = r));
+      const held = inTransaction(handle.db, async (tx) => {
+        await lock(tx);
+        locked();
+        await until;
+      });
+      await Promise.race([ready, held]);
+      return async () => {
+        letGo();
+        await held;
+      };
+    }
+    /** Starts `second` once `first` waits for the player's row, then lets them go, in that order. No deadlock: a transaction is retried after one. */
+    async function queuedOnUser(userId: string, first: () => Promise<unknown>, second: () => Promise<unknown>) {
+      const { retries } = handle.runtime.peekStats();
+      const release = await holding((tx) => tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, userId)).for('update'));
+      const going = [Promise.allSettled([first()])];
+      try {
+        await waitingForLock(1);
+        going.push(Promise.allSettled([second()]));
+        await waitingForLock(2);
+      } finally {
+        await release();
+      }
+      const done = (await Promise.all(going)).flat();
+      expect(handle.runtime.peekStats().retries).toBe(retries);
+      return done;
     }
 
     it('off (the default): asked as before, without the field, even one already answered or waiting', async () => {
@@ -1081,6 +1125,51 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       const ok = await withdraw(token);
       expect(ok.json().withdrawal).toMatchObject({ status: 'paid', nameUnconfirmed: false });
       expect((await row(ok.json().withdrawal.id)).payoutNameCheck).toBe('ask');
+    });
+
+    it('a correction and a withdrawal at once: correction first, nothing goes to the old bank', async () => {
+      const { token } = await verifiedWithBank();
+      const { id, email } = await userRow(token);
+      const before = await balance(token);
+      const correct = await correction(email);
+      const [corrected, asked] = await queuedOnUser(id, correct, async () => (await withdraw(token)).json());
+      expect(corrected!.status).toBe('fulfilled');
+      expect(asked).toMatchObject({ status: 'fulfilled', value: { error: { code: 'PAYOUT_ACCOUNT_REQUIRED' } } });
+      expect(payoutBodies).toHaveLength(0);
+      expect(await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, id))).toHaveLength(0);
+      expect(await balance(token)).toBe(before);
+    });
+
+    it('a correction and a withdrawal at once: withdrawal first, the correction is refused', async () => {
+      const { token } = await verifiedWithBank();
+      const { id, email } = await userRow(token);
+      const correct = await correction(email);
+      const had = available;
+      available = '0.00';
+      try {
+        const [asked, corrected] = await queuedOnUser(id, async () => (await withdraw(token)).json(), correct);
+        expect(asked).toMatchObject({ status: 'fulfilled', value: { withdrawal: { status: 'requested' } } });
+        expect(corrected).toMatchObject({ status: 'rejected', reason: { message: expect.stringContaining('is waiting to go to the bank saved under the old name') } });
+        expect(await userRow(token)).toMatchObject({ legalFirstName: 'Test' });
+      } finally {
+        available = had;
+      }
+    });
+
+    it.each(['typed in', 'linked'])('a bank replaced (%s) after the withdrawal read it isn\'t paid', async (how) => {
+      const { token } = await verifiedWithBank();
+      const { id } = await userRow(token);
+      const release = await holding((tx) => lockUserCash(tx, id));
+      const asked = Promise.allSettled([withdraw(token).then((r) => r.json())]);
+      try {
+        await waitingForLock(1);
+        if (how === 'typed in') expect((await saveBank(token)).statusCode).toBe(200);
+        else await dbPayoutMethodStore(ctx).setOwn(id, { token: `potk_own${id.slice(0, 8)}`, label: 'Other Bank', kind: 'bank' });
+      } finally {
+        await release();
+      }
+      expect((await asked)[0]).toMatchObject({ status: 'fulfilled', value: { error: { code: 'PAYOUT_ACCOUNT_REQUIRED' } } });
+      expect(payoutBodies).toHaveLength(0);
     });
 
     it('a bank being saved under the old name as it is corrected isn\'t kept', async () => {

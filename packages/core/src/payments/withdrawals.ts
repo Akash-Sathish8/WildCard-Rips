@@ -169,12 +169,26 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
           if (open) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again in a few minutes.');
         }
         const [u] = await tx
-          .select({ unplayed: schema.users.unplayedDepositCents, kyc: schema.users.kycStatus, deletedAt: schema.users.deletedAt })
+          .select({
+            unplayed: schema.users.unplayedDepositCents,
+            kyc: schema.users.kycStatus,
+            deletedAt: schema.users.deletedAt,
+            bank: schema.users.payoutProviderAccountId,
+            ownId: schema.users.payoutOwnMethodId,
+          })
           .from(schema.users)
-          .where(eq(schema.users.id, input.userId));
+          .where(eq(schema.users.id, input.userId))
+          // Whatever changes where withdrawals go waits for this one, or this one sees the change. Always after the cash row.
+          .for('share');
         if (!u || u.deletedAt) throw new DomainError('NOT_FOUND', 'User not found');
         await assertNoHold(tx, input.userId, 'self');
         if (u.kyc !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID before your first withdrawal', { kycStatus: u.kyc });
+        // The bank was read before the lock: it may have been replaced or removed since. Nothing stored at all
+        // is a provider that keeps its banks itself: a stored one is only ever replaced or marked, never cleared.
+        const stored = u.bank?.split('|')[0] ?? u.ownId;
+        if (input.payout?.method === 'whop_bank' && stored && stored !== input.payout.payoutMethodId) {
+          throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Your bank details changed. Check them and try again.');
+        }
         // What they owe us comes out first (locked: the cash row above serializes this user).
         const owedRows = await tx.execute<{ balance: string }>(sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(input.userId)} FOR UPDATE`);
         const owed = BigInt(owedRows[0]?.balance ?? '0');

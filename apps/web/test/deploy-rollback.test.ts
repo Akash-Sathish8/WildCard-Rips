@@ -38,7 +38,7 @@ function deploy(fail: Fail): { code: number; log: string } {
   mkdirSync(join(root, 'apps/web/deploy/redirect'), { recursive: true });
   file('home/.config/wildcard/prod.env', 'VITE_MAPKIT_TOKEN=test\n');
   const stub = (name: string, body: string) => file(`bin/${name}`, `#!/bin/bash\n${body}\n`, true);
-  stub('pnpm', 'echo "pnpm $(basename "$PWD") $*" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
+  stub('pnpm', 'echo "pnpm $(basename "$PWD") $*" >> "$CALLS"; [[ "$*" == *rollback* && -c /dev/stdin ]] && echo "rollback cannot prompt" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
   stub('curl', '[ "$FAIL" = up ] && echo 503 || echo 200');
   stub('node', 'echo "node $*" >> "$CALLS"; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
   stub('git', 'echo abc1234');
@@ -71,6 +71,7 @@ describe('the web deploy', () => {
     const { code, log } = deploy(fail);
     expect(code).toBe(1);
     expect(log).toContain('pnpm deploy exec wrangler rollback -y');
+    expect(log).toContain('rollback cannot prompt');
     // And checks that people can sign in on the version put back.
     expect(log.split('\n').filter((l) => l === 'signin-live').length).toBeGreaterThanOrEqual(1);
   });

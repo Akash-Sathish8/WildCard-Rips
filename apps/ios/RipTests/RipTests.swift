@@ -546,12 +546,12 @@ import UIKit
     }
 
     @Test func deleteConfirmationSaysExactlyWhatIsGivenUp() {
-        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 0) == "Your account and everything in it will be gone for good. This can't be undone.")
+        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 0) == "Your account will be gone for good. This can't be undone.")
         #expect(DeleteAccountCopy.message(balance: Cents(7_500), bottles: 0).hasPrefix("You'll give up your $75.00 balance. "))
         #expect(DeleteAccountCopy.message(balance: .zero, bottles: 1).hasPrefix("You'll give up 1 bottle in your collection. "))
         #expect(DeleteAccountCopy.message(balance: .zero, bottles: 2, noun: Noun(one: "watch", many: "watches")).hasPrefix("You'll give up 2 watches in your collection. "))
         #expect(DeleteAccountCopy.message(balance: Cents(1_250), bottles: 3).hasPrefix("You'll give up your $12.50 balance and 3 bottles in your collection. "))
-        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 2, shipping: 1).hasPrefix("You'll give up 2 bottles in your collection (1 waiting to ship). "))
+        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 2, shipping: 1).hasPrefix("You'll give up 2 bottles in your collection (1 waiting to ship, canceled without a fee refund). "))
     }
 
     @Test func deleteConfirmationWaitsForWithdrawals() {
@@ -560,11 +560,21 @@ import UIKit
             pendingWithdrawals: [], withdrawalsEnabled: false
         )
         #expect(DeleteAccountCopy.blocker(preview) == nil)
-        let on = DeletionPreview(
+        var small = DeletionPreview(
+            balanceCents: Cents(999), withdrawableCents: Cents(999), items: 0, shippingItems: 0,
+            pendingWithdrawals: [], withdrawalsEnabled: true
+        )
+        #expect(DeleteAccountCopy.blocker(small) == nil)
+        #expect(DeleteAccountCopy.message(small, noun: Noun(one: "item", many: "items")).contains("$9.99 can't be withdrawn"))
+        small.paymentsHold = true
+        #expect(DeleteAccountCopy.blocker(small)?.contains("under review") == true)
+        var on = DeletionPreview(
             balanceCents: Cents(1_500), withdrawableCents: Cents(1_500), items: 0, shippingItems: 0,
             pendingWithdrawals: [], withdrawalsEnabled: true
         )
         #expect(DeleteAccountCopy.blocker(on) == "Withdraw your $15.00 first, then delete your account.")
+        on.ripFirstCents = Cents(1_500)
+        #expect(DeleteAccountCopy.blocker(on)?.contains("support@ripwildcard.com") == true)
         let pending = DeletionPreview(
             balanceCents: Cents(1_500), withdrawableCents: Cents(1_500), items: 0, shippingItems: 0,
             pendingWithdrawals: [.init(id: "w", amountCents: Cents(1_000))], withdrawalsEnabled: true

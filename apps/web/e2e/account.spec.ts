@@ -74,7 +74,7 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   await expectSignedIn(page);
 });
 
-test('delete account with added funds that still buy a pack: use them on rips first', async ({ page, context }) => {
+test('delete account with added funds that still buy a pack: contact support without another purchase', async ({ page, context }) => {
   const user = createUser({ tag: 'delete-unspent' });
   await deposit(user, 25);
   await signIn(context, user);
@@ -84,11 +84,10 @@ test('delete account with added funds that still buy a pack: use them on rips fi
   await openTab(page, 'Profile');
   await page.getByRole('button', { name: 'Delete account' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
-  await expect(confirm).toContainText('Your $25.00 in added funds is for rips. Use it, then delete your account.');
+  await expect(confirm).toContainText('Your $25.00 in added funds is unused. Email support@ripwildcard.com to close without buying a pack.');
   await expect(confirm.getByRole('button', { name: 'Delete account' })).toHaveCount(0);
-  await confirm.getByRole('button', { name: 'See packs' }).click();
-  await expect(confirm).toBeHidden();
-  await expectPacks(page);
+  await expect(confirm.getByRole('button', { name: 'Email support' })).toBeVisible();
+  await expect(confirm.getByRole('button', { name: 'See packs' })).toHaveCount(0);
   expect(sql(`select (deleted_at is null)::text from users where id = '${user.id}'`)).toBe('true');
 });
 
@@ -97,7 +96,8 @@ test('delete account with a fresh session: confirmed, then signed out', async ({
   // Under the cheapest pack ($15): it can't buy a rip, so deleting gives it up.
   await deposit(user, 14);
   await signIn(context, user);
-  await page.goto('/');
+  await page.goto('/?c=creator');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('rip.creator'))).toBe('creator');
   await expectPacks(page);
 
   await openTab(page, 'Profile');
@@ -119,6 +119,7 @@ test('delete account with a fresh session: confirmed, then signed out', async ({
   expect((await deleted).status()).toBe(200);
   await expectSignedOut(page);
 
+  expect(await page.evaluate(() => localStorage.getItem('rip.creator'))).toBeNull();
   // Gone for good: the row is blanked and no session is left; a reload stays signed out.
   expect(sql(`select (deleted_at is not null)::text || ',' || (email = '${user.email}')::text from users where id = '${user.id}'`)).toBe('true,false');
   expect(sql(`select count(*) from sessions where user_id = '${user.id}' and revoked_at is null`)).toBe('0');
@@ -137,7 +138,7 @@ test('delete account with an old session: REAUTH_REQUIRED asks to sign in again'
   await openTab(page, 'Profile');
   await page.getByRole('button', { name: 'Delete account' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
-  await expect(confirm).toContainText("Your account and everything in it will be gone for good. This can't be undone.");
+  await expect(confirm).toContainText("Your account will be gone for good. This can't be undone.");
   const refused = page.waitForResponse((r) => r.url().endsWith('/me') && r.request().method() === 'DELETE');
   await confirm.getByRole('button', { name: 'Delete account' }).click();
   expect((await refused).status()).toBe(403);

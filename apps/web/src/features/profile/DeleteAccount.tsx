@@ -58,6 +58,11 @@ export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; on
   return (
     <>
       <ActionSheet open={open} title="Delete your account?" message={message} onCancel={onClose}>
+        {failed && (
+          <button type="button" className="action-sheet-button" onClick={() => void reload()}>
+            Try again
+          </button>
+        )}
         {blocker && (
           <button
             type="button"

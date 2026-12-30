@@ -91,6 +91,25 @@ test('delete account with added funds that still buy a pack: contact support wit
   expect(sql(`select (deleted_at is null)::text from users where id = '${user.id}'`)).toBe('true');
 });
 
+test("delete account when the balance can't be read: Try again reads it again", async ({ page, context }) => {
+  const user = createUser({ tag: 'delete-retry' });
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+  await page.route('**/me/deletion', (route) => route.abort());
+
+  await openTab(page, 'Profile');
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
+  await expect(confirm).toContainText("Couldn't load your balance.");
+  await expect(confirm.getByRole('button', { name: 'Delete account' })).toHaveCount(0);
+
+  await page.unroute('**/me/deletion');
+  await confirm.getByRole('button', { name: 'Try again' }).click();
+  await expect(confirm.getByRole('button', { name: 'Delete account' })).toBeVisible();
+  await expect(confirm.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+});
+
 test('delete account with a fresh session: confirmed, then signed out', async ({ page, context }) => {
   const user = createUser({ tag: 'delete' });
   // Under the cheapest pack ($15): it can't buy a rip, so deleting gives it up.

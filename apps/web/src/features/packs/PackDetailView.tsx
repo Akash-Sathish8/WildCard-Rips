@@ -355,10 +355,11 @@ function PackContent({
         <div className="pk-detail-head">
           <p className="eyebrow pk-kind">{kind}</p>
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
-          {pack.categoryId === 'fragrances' && <span className="t-footnote secondary">{FRAGRANCE_SHIPPING}</span>}
           <OpenInBrowser />
         </div>
         {buyBar}
+        {/* Under the button: above it, a phone on its side lost Rip pack off the screen. */}
+        {pack.categoryId === 'fragrances' && <p className="t-footnote secondary pk-ships">{FRAGRANCE_SHIPPING}</p>}
       </div>
 
       <div className="pk-col pk-col-pool">

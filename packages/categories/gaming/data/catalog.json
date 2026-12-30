@@ -992,7 +992,7 @@
   "g-miniaturemarket-4d-40028": {
    "brand": "4DPuzz",
    "product": "4D Cityscape Puzzle: Paris",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "4D-40028",
@@ -1014,7 +1014,7 @@
   "g-miniaturemarket-aeg1123": {
    "brand": "Alderac Entertainment Group",
    "product": "Cascadia: Alpine Lakes",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "AEG1123",
@@ -1025,7 +1025,7 @@
   "g-miniaturemarket-aeg7105": {
    "brand": "Alderac Entertainment Group",
    "product": "Shake That City",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "AEG7105",
@@ -1058,7 +1058,7 @@
   "g-miniaturemarket-agsarfg004": {
    "brand": "Ares Games",
    "product": "Builders of Sylvan Dale",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "AGSARFG004",
@@ -1157,7 +1157,7 @@
   "g-miniaturemarket-cfg16001": {
    "brand": "Crafty Games",
    "product": "Buru: Standard Edition",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CFG16001",
@@ -1168,7 +1168,7 @@
   "g-miniaturemarket-cfg75002": {
    "brand": "Crafty Games",
    "product": "Batam",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CFG75002",
@@ -1289,7 +1289,7 @@
   "g-miniaturemarket-csgmw01": {
    "brand": "Capstone Games",
    "product": "Meltwater",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CSGMW01",
@@ -1300,7 +1300,7 @@
   "g-miniaturemarket-csgrise01": {
    "brand": "Capstone Games",
    "product": "Rise",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CSGRISE01",
@@ -1322,7 +1322,7 @@
   "g-miniaturemarket-csgswrc01": {
    "brand": "Capstone Games",
    "product": "Raising Chicago",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CSGSWRC01",
@@ -1520,7 +1520,7 @@
   "g-miniaturemarket-gbr251": {
    "brand": "Game Brewer",
    "product": "Amygdala",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GBR251",
@@ -1674,7 +1674,7 @@
   "g-miniaturemarket-gir14000": {
    "brand": "Weird Giraffe Games",
    "product": "Reef & Ruins",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GIR14000",
@@ -1729,7 +1729,7 @@
   "g-miniaturemarket-grl-bot-001": {
    "brand": "Grail Games",
    "product": "The Gardens",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GRL-BOT-001",
@@ -1828,7 +1828,7 @@
   "g-miniaturemarket-kol-alm-006-377": {
    "brand": "Kolossal Games",
    "product": "Almanac: The Crystal Peaks",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "KOL-ALM-006-377",
@@ -1839,7 +1839,7 @@
   "g-miniaturemarket-lkybae-r01-en": {
    "brand": "Lucky Duck Games",
    "product": "Borealis: Arctic Expeditions",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "LKYBAE-R01-EN",
@@ -1872,7 +1872,7 @@
   "g-miniaturemarket-lkyprr-r01-en": {
    "brand": "Lucky Duck Games",
    "product": "Purrramid",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "LKYPRR-R01-EN",
@@ -1883,7 +1883,7 @@
   "g-miniaturemarket-lumsdo013": {
    "brand": "Sit Down!",
    "product": "Redwood",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "LUMSDO013",
@@ -1949,7 +1949,7 @@
   "g-miniaturemarket-nmg60160en": {
    "brand": "Next Move Games",
    "product": "Azul Duel",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "NMG60160EN",
@@ -1982,7 +1982,7 @@
   "g-miniaturemarket-peg51247e": {
    "brand": "Pegasus Spiele",
    "product": "Port Royal: The Dice Game",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "PEG51247E",
@@ -2015,7 +2015,7 @@
   "g-miniaturemarket-plg24101": {
    "brand": "Portal Games",
    "product": "A.I. Space Puzzle",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "PLG24101",
@@ -2026,7 +2026,7 @@
   "g-miniaturemarket-plpcf38082": {
    "brand": "PlayPunk",
    "product": "Captain Flip",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "PLPCF38082",
@@ -2048,7 +2048,7 @@
   "g-miniaturemarket-rebsf01": {
    "brand": "Rebel",
    "product": "San Francisco",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "REBSF01",
@@ -2070,7 +2070,7 @@
   "g-miniaturemarket-rgs2035": {
    "brand": "Renegade Game Studios",
    "product": "Icarus",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "RGS2035",
@@ -2092,7 +2092,7 @@
   "g-miniaturemarket-rio635": {
    "brand": "Rio Grande Games",
    "product": "Crossing Oceans",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "RIO635",
@@ -2103,7 +2103,7 @@
   "g-miniaturemarket-rnr947": {
    "brand": "R and R Games",
    "product": "Shapely",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "RNR947",
@@ -2158,7 +2158,7 @@
   "g-miniaturemarket-sdctw0101": {
    "brand": "Sand Castle Games",
    "product": "Time Walkers",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "SDCTW0101",
@@ -2180,7 +2180,7 @@
   "g-miniaturemarket-sjg131359": {
    "brand": "Steve Jackson Games",
    "product": "Brigand's Bluff",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "SJG131359",
@@ -2191,7 +2191,7 @@
   "g-miniaturemarket-smpcot-001": {
    "brand": "Matagot",
    "product": "Come Together",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "SMPCOT-001",
@@ -2224,7 +2224,7 @@
   "g-miniaturemarket-stm175": {
    "brand": "Stonemaier Games",
    "product": "Stamp Swap",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "STM175",
@@ -2235,7 +2235,7 @@
   "g-miniaturemarket-stm282": {
    "brand": "Stonemaier Games",
    "product": "Namiji",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "STM282",
@@ -2246,7 +2246,7 @@
   "g-miniaturemarket-tfc12000": {
    "brand": "25th Century Games",
    "product": "Color Field",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "TFC12000",
@@ -2290,7 +2290,7 @@
   "g-miniaturemarket-usohb183-911": {
    "brand": "The Op Games",
    "product": "Fountains",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "USOHB183-911",
@@ -2312,7 +2312,7 @@
   "g-miniaturemarket-usopa135725": {
    "brand": "The Op Games",
    "product": "Hues & Cues",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "USOPA135725",
@@ -2323,7 +2323,7 @@
   "g-miniaturemarket-usopa206964": {
    "brand": "The Op Games",
    "product": "Anomia: Party",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "USOPA206964",
@@ -2345,7 +2345,7 @@
   "g-miniaturemarket-wwbg007": {
    "brand": "Wonderful World Board Games",
    "product": "Castle Raisers",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "WWBG007",
@@ -2378,7 +2378,7 @@
   "g-miniaturemarket-wzk87523": {
    "brand": "WizKids/NECA",
    "product": "Yosemite",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "WZK87523",
@@ -2389,7 +2389,7 @@
   "g-miniaturemarket-wzk87527": {
    "brand": "WizKids/NECA",
    "product": "Greece Lightning",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "WZK87527",
@@ -2400,7 +2400,7 @@
   "g-miniaturemarket-xyz0007": {
    "brand": "XYZ Game Labs",
    "product": "Bigfoot: Roll & Smash",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "XYZ0007",
@@ -2411,7 +2411,7 @@
   "g-miniaturemarket-zh012": {
    "brand": "Z-Man Games",
    "product": "Planet B",
-   "type": "Tabletop",
+   "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "ZH012",

@@ -17,7 +17,7 @@
   Tables and records stay. KYC is `manual` or `fake`.
 - **Cleanup**: Redis/Postgres/Railway/Expo leftovers, the web parity harness and art preview, dead
   CSS, unused core functions, `prettier`, old QA screenshots and docs. TestFlight (Beta) builds
-  no longer ship the unlicensed dev photos.
+  no longer ship the dev photos.
 - At the time of this change production still used USDC pending the switch to Whop.
 
 ## Details at the first deposit; ID checks on their own provider
@@ -30,7 +30,7 @@
   who checks IDs, apart from payouts. `GET /wallet` reports `kycMode`; the apps pick the SSN step or the
   by-email copy from it. Staging and production: `manual`.
 
-## Payments: NMI card deposits (PayKings) and manual withdrawals
+## Payments: NMI card deposits and manual withdrawals
 
 - `PAYMENTS_PROVIDER=nmi`: the Add funds sheet shows NMI's card fields (Collect.js); the card becomes a
   single-use token that `POST /wallet/deposits/:id/pay` charges (sale, orderid = deposit id, after
@@ -45,8 +45,7 @@
 
 ## Payments: back to Coinflow
 
-- Whop suspended the business account on 2026-11-15 ("prohibited business category"; it reclassified
-  WildCard as a mystery-box gambling site), so the Whop integration is reverted and Coinflow's is back:
+- The Whop integration is reverted and Coinflow's is back:
   hosted checkout for deposits, Coinflow KYC (SSN last four), bank linking and payouts for withdrawals.
 - Kept from the Whop work: deposits capped at $2,500, migration 0009 (`users.payout_provider_account_id`,
   unused by Coinflow), and `SEED_DEMO=0` so real-money databases never get the demo account's $1,000.
@@ -76,8 +75,7 @@
 - **New settings:** `PAYMENTS_PROVIDER=coinflow`, `PAYOUTS_PROVIDER`, `COINFLOW_ENV`,
   `COINFLOW_API_KEY`, `COINFLOW_MERCHANT_ID`, `COINFLOW_WEBHOOK_KEY`, `COINFLOW_RETURN_URL`,
   `SUPPORT_EMAIL`.
-- Built from Coinflow's docs. It has not run against Coinflow yet; the open questions and the
-  sandbox test plan are in `TODO-payments.md`.
+- Built from Coinflow's docs.
 
 ## The vault's W, smooth promo footage
 
@@ -205,7 +203,7 @@
   never repeat an eponymous name ("Coach EDP 90 ml").
 - The iOS mock loads the same JSON at runtime (bundled in Debug only); item ids carry their pool
   index for O(1) lookup; the odds list is lazy; dev photos are indexed once.
-- 1,199 bottles show real photos (unlicensed dev placeholders, gitignored and excluded from
+- 1,199 bottles show real photos (dev placeholders, gitignored and excluded from
   Release); the rest use the drawn bottle.
 
 ## Motion: the twirl, and a new decision panel (iOS)

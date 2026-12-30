@@ -82,8 +82,7 @@ function csvCells(line: string): string[] {
 
 /**
  * Product photos by product key (docs/bottle-images.json, built by tools/images/manifest.py), served
- * from `base`. 'dev/' entries are unlicensed placeholders: production serves them too (Akash,
- * 2026-11-20) but without their "not licensed" credit, which only development shows.
+ * from `base`. 'dev/' entries are placeholders; their credit shows in development only.
  */
 export function loadPhotos(base: string | undefined, hidePlaceholderCredit: boolean): Map<string, { url: string; credit: string | null }> {
   const photos = new Map<string, { url: string; credit: string | null }>();

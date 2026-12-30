@@ -341,7 +341,7 @@ async function notifyDown(env: Env, reason: string): Promise<void> {
     if (!(texted instanceof Response && texted.ok)) console.error(`DOWN TEXT NOT SENT: ${texted instanceof Response ? `Resend ${texted.status}` : String(texted)}`);
   }
   const subject = `[Wildcard critical] DOWN: ${reason}`.slice(0, 200);
-  const text = `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (TODO.md "Deploying").`;
+  const text = `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (docs/runbook.md 3.2).`;
   const sent = env.RESEND_API_KEY && env.EMAIL_FROM ? await resend(env.ALERT_EMAIL, subject, text) : new Error('Resend is not configured');
   const quiet = () => cache.put(marker, new Response('1', { headers: { 'cache-control': 'max-age=1800' } }));
   // Only a sent email quiets the next 30 minutes: a failed one is tried again at the next check.

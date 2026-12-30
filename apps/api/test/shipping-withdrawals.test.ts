@@ -195,7 +195,7 @@ const ship = (app: FastifyInstance, token: string, pullId: string, idem = key(),
 
 it.each([
   ['tech', 'mac-studio', '36 GB memory · 512 GB storage'],
-  ['makeup', '2637215', 'Denim Dimension · Palette · 9 shades'],
+  ['makeup', '2637215', 'Denim Dimension · 9 shades'],
 ] as const)('adds missing %s facts once to stock and old wins, including the buying email', async (categoryId, sku, detail) => {
   const catalog = (await lookupCatalogs(ctx.registry)).find((c) => c.categoryId === categoryId)!;
   const product = Object.values(catalog.pools).flat().find((p) => (p.unitAttributes(0) as Record<string, unknown>).retailerSku === sku)!;
@@ -707,7 +707,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   /** A real payout quote token is this long (634 characters, 2026-12-11): longer than Whop lets an Idempotency-Key be. */
   const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
   /**
-   * Whop's record of every payout it took, as Whop shapes one (wdrl_ ids; Robby's, 2026-12-12: status
+   * Whop's record of every payout it took, as Whop shapes one (wdrl_ ids; status
    * processing, status_detail in_transit, estimated_arrival a few business days on, net after the
    * fee, our withdrawal id echoed in metadata). Created "requested" with no arrival date yet; tests
    * move them along as Whop would.

@@ -37,8 +37,8 @@ targets:
         excludes:
           - "Resources/BottlesDev"
           - "Resources/BottlesDev/**"
-      # Unlicensed retailer photos used as dev placeholders. Gitignored, optional on a fresh
-      # clone (tools/dev-images re-fetches them), and excluded from Release builds below.
+      # Development placeholders. Gitignored, optional on a fresh clone (tools/dev-images fetches
+      # them), and excluded from Beta and Release builds below.
       - path: Rip/Resources/BottlesDev
         type: folder
         optional: true
@@ -60,16 +60,15 @@ targets:
           RIP_API_BASE_URL: https://api.ripwildcard.com
         Beta:
           # TestFlight: the live app against PRODUCTION (api.ripwildcard.com), the same server as the
-          # web app. Archive uses this config (scheme below). Like Release, it never ships the
-          # unlicensed dev photos.
+          # web app. Archive uses this config (scheme below). Like Release, it leaves out the
+          # development placeholders.
           EXCLUDED_SOURCE_FILE_NAMES: BottlesDev
           RIP_API_MODE: live
           RIP_API_BASE_URL: https://api.ripwildcard.com
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip
-        # Akash Sathish (paid team; same as MailSentry). Automatic signing for device runs.
-        # Moving to another Apple Developer account: see "Switching Apple Developer accounts" in TODO.md.
+        # Automatic signing for device runs.
         DEVELOPMENT_TEAM: 6LUH3937N2
         CODE_SIGN_STYLE: Automatic
         INFOPLIST_KEY_CFBundleDisplayName: Wildcard

@@ -174,6 +174,11 @@ platform, a console or an item over $100 without an in-stock second source, or i
 `seasonal=yes` in gaming-prices.csv; they will sell out or be cleared after the season, so the
 simulation is also run without them (`NO_SEASONAL=1`, results in `gaming-sim/no-seasonal`).
 
+**Dearer than elsewhere (2026-12-30).** An item is left out, or listed from the cheaper shop, when the maker or
+another shop we may read sells the same thing for over 10% less at its ordinary price. By this rule
+nine Colamco items went (Apex 3 keyboards, both QcK Prism mats, MSI Force GC300, Logitech F310) and two
+SteelSeries headsets are now listed from SteelSeries.
+
 ## Consoles
 
 Only one console qualifies today: the Nintendo Switch 2 System ($499.99 at Nintendo, GameStop

@@ -151,6 +151,7 @@ async function pay(checkoutId: string, webhook = true): Promise<{ status: number
       method: 'POST',
       headers: { 'content-type': 'application/json', 'webhook-id': id, 'webhook-timestamp': String(timestamp), 'webhook-signature': `v1,${signature}` },
       body,
+      redirect: 'error',
     }).then(
       (r) => r.status,
       () => 0,
@@ -168,7 +169,7 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
   if (url.hostname === 'api.resend.com' && url.pathname === '/emails') return resend(init);
   if (/^(sandbox-)?api\.whop\.com$/.test(url.hostname)) return whop(`${url.pathname.replace(/^\/api\/v1/, '')}${url.search}`, init);
-  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return realFetch(input, init);
+  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return realFetch(input, { ...init, redirect: 'error' });
   stats.outsideCallsRefused++;
   throw new Error(`load-fakes: refused a call to ${url.hostname} (a load test reaches no real provider)`);
 }) as typeof fetch;

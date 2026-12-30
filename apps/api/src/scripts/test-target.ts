@@ -18,3 +18,6 @@ export function testTarget(name: string, raw: string | undefined, opts: { localO
   if (opts.localOnly || url.protocol !== 'https:' || url.port) return refuse();
   return TEST_HOSTS.some((host) => host.test(url.hostname)) ? url.origin : refuse();
 }
+
+/** fetch for the load scripts: a redirect fails the request, so traffic stays where testTarget let it go. */
+export const fetchDirect = (url: string, init: RequestInit = {}): Promise<Response> => fetch(url, { ...init, redirect: 'error' });

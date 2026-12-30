@@ -22,7 +22,7 @@
  * says `catalogShared`, so those reads are the ones the edge can answer from its copy.
  */
 import { randomUUID } from 'node:crypto';
-import { testTarget } from './test-target';
+import { fetchDirect, testTarget } from './test-target';
 
 /** The stand-ins, when the run is on this machine; the API under test is then on this machine too. */
 const fakes = process.env.LOAD_FAKES_URL ? testTarget('LOAD_FAKES_URL', process.env.LOAD_FAKES_URL, { localOnly: true }) : undefined;
@@ -55,9 +55,9 @@ async function once(token: string | null, method: string, path: string, body?: u
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (idem) headers['idempotency-key'] = idem;
   const started = performance.now();
-  const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(
+  const res = await fetchDirect(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(
     // Why it never got an answer: refused, reset or timed out (fetch's own words are only "fetch failed").
-    (e: Error & { cause?: { code?: string } }) => ({ status: 0, json: async () => ({ error: e.cause?.code ?? e.message }) }) as unknown as Response,
+    (e: Error & { cause?: { code?: string; message?: string } }) => ({ status: 0, json: async () => ({ error: e.cause?.code ?? e.cause?.message ?? e.message }) }) as unknown as Response,
   );
   const json = (await res.json().catch(() => null)) as Res['json'];
   const key = `${method} ${path.replace(/[0-9a-f-]{36}/g, ':id').replace(/\?.*$/, '')}`;
@@ -114,7 +114,7 @@ async function signUp(i: number): Promise<string> {
 async function deliveredCode(email: string): Promise<string | null> {
   if (!fakes) return null;
   for (const until = Date.now() + 75_000; Date.now() < until; await sleep(1_000)) {
-    const res = await fetch(`${fakes}/code?email=${encodeURIComponent(email)}`).catch(() => null);
+    const res = await fetchDirect(`${fakes}/code?email=${encodeURIComponent(email)}`).catch(() => null);
     if (res?.ok) return ((await res.json()) as { code: string | null }).code;
   }
   return null;
@@ -131,7 +131,7 @@ async function deposit(token: string): Promise<Res> {
   const res = await call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`);
   const id = res.json?.deposit?.id as string | undefined;
   if (res.status !== 200 || !fakes || !res.json?.checkoutId || !id) return res;
-  const paid = await fetch(`${fakes}/pay`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ checkoutId: res.json.checkoutId }) }).catch(() => null);
+  const paid = await fetchDirect(`${fakes}/pay`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ checkoutId: res.json.checkoutId }) }).catch(() => null);
   if (!paid?.ok) bump(reasons, `fake Whop's webhook was not accepted (${paid?.status ?? 'unreachable'})`);
   for (let i = 0; i < 20; i++) {
     const seen = await call(token, 'GET', `/wallet/deposits/${id}`);
@@ -237,12 +237,12 @@ const writes = [...latencies.entries()].filter(([k]) => !k.startsWith('GET')).fl
 const all = [...latencies.values()].flat();
 // An error is an answer the player did not get: 5xx (503 Busy included, retried or not) or no answer.
 console.log(`\nall requests: p50 ${pct(all, 0.5)} ms, p95 ${pct(all, 0.95)} ms, p99 ${pct(all, 0.99)} ms; error rate ${((100 * serverErrors) / Math.max(1, total)).toFixed(3)}% (${serverErrors} of ${total})`);
-if (fakes) console.log('fakes:', JSON.stringify(await fetch(`${fakes}/stats`).then((r) => r.json()).catch(() => null)));
+if (fakes) console.log('fakes:', JSON.stringify(await fetchDirect(`${fakes}/stats`).then((r) => r.json()).catch(() => null)));
 console.log(
   `\n${total} requests in ${seconds.toFixed(0)} s (${(total / seconds).toFixed(1)}/s); writes p95 ${pct(writes, 0.95)} ms; 503s ${busy} (retried ${retried}); 5xx/network ${serverErrors}; people failed ${failed.length}`,
 );
 
 if (process.env.OPS_SECRET) {
-  const res = await fetch(`${base}/ops/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ops-secret': process.env.OPS_SECRET }, body: JSON.stringify({ command: 'db:verify', args: [] }) });
+  const res = await fetchDirect(`${base}/ops/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ops-secret': process.env.OPS_SECRET }, body: JSON.stringify({ command: 'db:verify', args: [] }) });
   console.log('db:verify:', res.status, JSON.stringify(await res.json()));
 }

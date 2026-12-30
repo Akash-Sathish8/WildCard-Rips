@@ -64,7 +64,8 @@ live_ok() {
 }
 if ! live_ok; then
   echo "Rolling ripwildcard.com back to the version before." >&2
-  pnpm exec wrangler rollback -y --message "post-deploy check failed after deploy of $(git -C "$ROOT" rev-parse --short HEAD)"
+  # Wrangler ignores -y here and asks when it has a terminal; without one it goes ahead.
+  pnpm exec wrangler rollback -y --message "post-deploy check failed after deploy of $(git -C "$ROOT" rev-parse --short HEAD)" </dev/null
   signin_check_live "$ROOT" && echo "Rolled back; sign-in works again. Fix and redeploy." >&2 \
     || echo "Rolled back, and sign-in STILL fails: look now (API? Whop? Cloudflare?)." >&2
   exit 1

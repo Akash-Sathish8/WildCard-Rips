@@ -110,7 +110,6 @@ export interface AlertRecord {
   at: string;
   severity: Alert['severity'];
   code: string;
-  message: string;
 }
 
 export interface AlertSummary {
@@ -158,7 +157,7 @@ export class AlertHistory {
     else this.info++;
     this.byCode[alert.code] = (this.byCode[alert.code] ?? 0) + 1;
     if (alert.severity !== 'info') {
-      this.recent.unshift({ at: new Date(this.now()).toISOString(), severity: alert.severity, code: alert.code, message: alert.message });
+      this.recent.unshift({ at: new Date(this.now()).toISOString(), severity: alert.severity, code: alert.code });
       if (this.recent.length > MAX_RECENT_ALERTS) this.recent.length = MAX_RECENT_ALERTS;
     }
   }

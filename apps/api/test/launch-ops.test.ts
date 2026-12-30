@@ -145,7 +145,9 @@ describe('ops launch (O6)', () => {
     createdAt: Date,
     updatedAt: Date = createdAt,
   ) {
+    const id = randomUUID();
     await handle.db.insert(schema.deposits).values({
+      id,
       userId,
       provider: 'whop',
       providerRef: `pay_${randomUUID()}`,
@@ -155,6 +157,7 @@ describe('ops launch (O6)', () => {
       createdAt,
       updatedAt,
     });
+    return id;
   }
 
   async function insertWithdrawal(
@@ -322,7 +325,7 @@ describe('ops launch (O6)', () => {
     const data = JSON.parse(rawJson);
 
     expect(data.deposits.today).toEqual({ count: 3, totalCents: '11500' });
-    expect(data.deposits.pending).toEqual({ count: 1, totalCents: '2000' });
+    expect(data.deposits.pending).toEqual({ count: 1, totalCents: '2000', oldestAt: today.toISOString() });
     expect(data.deposits.failedToday).toBe(1);
     expect(data.deposits.allTime).toEqual({ count: 5, totalCents: '24500' });
 
@@ -365,6 +368,47 @@ describe('ops launch (O6)', () => {
     expect(withDemo.deposits.today).toEqual({ count: 4, totalCents: '111400' });
     expect(withDemo.withdrawalsWaiting.count).toBe(3);
     expect(withDemo.soldOutWins.openTotal).toBe(3);
+  });
+
+  it('lists pending deposits oldest first with only the deposit ID, time and amount', async () => {
+    const alertHistory = new AlertHistory(() => clock.now.getTime());
+    alertHistory.record({ severity: 'warning', code: 'KYC_REVIEW_REQUESTED', message: 'ID check requested by pending@example.com' });
+    const run = opsRunner({ NODE_ENV: 'test' } as Env, ctx, undefined, { alertHistory });
+    const launch = async (...args: string[]) => {
+      const result = await run('launch', args, {});
+      expect(result.ok, result.error).toBe(true);
+      return result.output;
+    };
+    expect(JSON.parse(await launch('--json')).deposits.pending.oldestAt).toBeNull();
+    const user = await createUser('pending@example.com');
+    const demo = await createUser('flag@example.com', { demoFlag: true });
+    const first = new Date('2026-12-19T23:55:00.000Z');
+    const earlier = new Date('2026-12-18T12:00:00.000Z');
+    const newer = await insertDeposit(user.id, 3000n, 'pending', clock.now);
+    const oldest = await insertDeposit(user.id, 2000n, 'pending', first, clock.now);
+    await insertDeposit(user.id, 1000n, 'failed', earlier);
+    await insertDeposit(demo.id, 5000n, 'pending', earlier);
+    const text = await launch();
+    expect(text).toContain('oldest 2026-12-19 23:55Z');
+    expect(text).toContain('ops launch --pending-deposits');
+    expect(text).not.toContain(oldest);
+    const list = await launch('--pending-deposits');
+    expect(list).toContain(oldest);
+    expect(list).toContain(newer);
+    expect(list.indexOf(oldest)).toBeLessThan(list.indexOf(newer));
+    expect(list).toContain('KYC_REVIEW_REQUESTED');
+    expect(list).not.toContain(user.email);
+    expect(list).not.toContain(user.id);
+    const json = await launch('--pending-deposits', '--json');
+    expect(json).not.toContain(user.email);
+    const data = JSON.parse(json).deposits.pending;
+    expect(data.items).toEqual([
+      { id: oldest, createdAt: first.toISOString(), amountCents: '2000' },
+      { id: newer, createdAt: clock.now.toISOString(), amountCents: '3000' },
+    ]);
+    const all = JSON.parse(await launch('--pending-deposits', '--with-demo', '--json')).deposits.pending;
+    expect(all.oldestAt).toBe(earlier.toISOString());
+    expect(all.items).toHaveLength(3);
   });
 
   it('reports sign-ups, first deposits and rips per creator, leaving demo accounts and other players out', async () => {

@@ -72,7 +72,7 @@ The production settings are in [wrangler.jsonc](apps/api/deploy/wrangler.jsonc).
   play-through rule and the ID check. Ask Whop about refund-to-card for cash-outs.
 - [ ] Verify a live withdrawal end to end. Whop's ID check went live on 2026-12-10 (API 5a43464d).
 - [ ] After launch: delete the old `USDC_*`, `HELIUS_*`, `NMI_*` and `COINFLOW_*` secrets from the
-  API (`npx -y wrangler@4.156.0 secret list` in apps/api/deploy).
+  API (`pnpm exec wrangler secret list` in apps/api/deploy).
 - [ ] Close the Stripe sandbox accounts ("Wildcard Rips" `acct_1Ua5ZR1CK1Js6UsH`, old
   `acct_1TGs94BJbhiRrGiv`) and revoke the Stripe Apple Pay certificate on `merchant.dev.akash.Rip`.
 - [ ] Shelved 2026-12-10 (Akash): deposit bonus paid as site credit that is never withdrawable

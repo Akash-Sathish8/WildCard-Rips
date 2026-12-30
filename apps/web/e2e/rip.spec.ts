@@ -42,7 +42,7 @@ async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Respo
   else await page.keyboard.press('Enter');
   await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
   await expect(sell).toBeVisible();
-  await expect(stage.getByText('Retail value')).toBeVisible();
+  await expect(stage.getByText('Retail value', { exact: true })).toBeVisible();
   return { pull: body.pull, balance: Number(body.balanceCents) };
 }
 

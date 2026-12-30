@@ -235,7 +235,13 @@ export function DecisionPanel(p: DecisionPanelProps) {
         ) : decision.kind === 'shipped' ? (
           <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : (
-          <div ref={choicesRef} className="decision-choices">
+          <div
+            ref={choicesRef}
+            className="decision-choices"
+            onKeyDown={(e) => {
+              if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+            }}
+          >
             {decision.kind === 'failed' && (
               <div className="decision-error" role="alert">
                 <ExclamationCircle size={17} className="decision-error-icon" />

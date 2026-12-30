@@ -209,7 +209,9 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   `unavailable` in the logs, and Neon's dashboard showing the compute suspended or maxed out. (Reason
   `provider` is Whop answering 429, not the database; `edge` is the Worker, 3.1.)
 - **Stop it now:** a crowd can wait; the app retries on its own (1 to 2 s, then 2 to 4 s). If writes are
-  failing halfway, switch to `readonly`.
+  failing halfway, switch to `readonly`. The ops commands and 1.4 still work on a slow database, in about 5 to 10 seconds.
+- Opening a pack runs 34 database statements one after another, so it slows down first and most: 0.4 s more per
+  answer made it 23 s (local drill, 2026-12-30). `API_SLOW` comes after three slow minutes, so look before it does.
 - **Fix:** Neon → wake or resize the compute (pin it for launch week, section 7). Too many connections:
   look at the `[metrics]` lines and `ops db:stats` (busy, queuedMax).
 - **Restore (data is wrong, not just slow):** `frozen` first (ops through the API answers 503 from then on).
@@ -355,7 +357,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.
 - **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in
-  the player's balance. Tell them why, from Whop's words in the alert.
+  the player's balance. Tell them why, from Whop's words in the alert. Two or more in a row with the same words
+  is Whop, not the player: stop payouts and go to 5.6.
 - **Stop it now:** a suspicious account gets `ops user:hold <email> <reason>`. Every payout, queued ones
   too: `ops flag:set payouts '*' off`. New requests: `ops flag:set withdrawals '*' off`.
 
@@ -471,10 +474,21 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   On a host we don't use it's usually a browser extension: ignore it.
 
 ### 5.6 Whop suspends the account
-No backup payment rail. **First** `ops flag:set payouts '*' off`: with Whop answering 401 or 403, every queued
-withdrawal would otherwise be rejected one by one at the next tick. Then `withdrawals '*' off` and
+No backup payment rail. **First** `ops flag:set payouts '*' off`. With Whop answering 401 or 403, queued withdrawals
+wait and are tried again; with any other refusal (a 400) each one is rejected at its next try and its money goes
+back to the player's balance, so stop payouts before you know which it is. Then `withdrawals '*' off` and
 `deposits US off`, so nobody gets an error halfway, post the status note (section 6), and contact Whop.
-Expect `JOBS_FAILING` and `WHOP_REFUSED` (critical) while it lasts. Balances stay safe in the ledger.
+Expect `WHOP_REFUSED` (critical), `WITHDRAWAL_PAYOUT_ERROR`, `WITHDRAWAL_WATCH_FAILING` (the check of payouts already
+sent keeps asking Whop; it moves nothing) and maybe `JOBS_FAILING` while it lasts. Balances stay safe in the ledger.
+
+**Resume, in this order**, once Whop's dashboard is clear and the key check in section 4 says `"granted":true` everywhere:
+1. `ops db:verify` and `ops deposit:check` (credits what was paid meanwhile; one paid under 10 minutes ago is
+   counted as waiting, so run it again after that).
+2. `ops flag:set payouts '*' on`. `wd:send` is refused until then. The waiting ones go at the next 5-minute tick;
+   one whose last try failed waits up to 10 minutes more. `ops wd:list` ends at "No requested withdrawals."
+3. `ops wd:list all`: every `paid` one has its own `wdrl_…` in Whop. Players whose withdrawal was `rejected`
+   have the money back: tell them to ask again.
+4. `ops flag:set withdrawals '*' clear`, then `ops flag:set deposits US on` and `ops flag:list`.
 (Whop suspended this account once, 2026-11-15.)
 
 ### 5.7 Resend is down

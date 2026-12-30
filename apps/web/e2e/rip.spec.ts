@@ -18,7 +18,7 @@ const PACK = { slug: 'her-niche-reserve', name: 'Ace', price: 25_000 };
 interface Pull {
   id: string;
   fmvAtRevealCents: string;
-  item: { title: string; fmvCents: string };
+  item: { display: { fullLabel: string }; fmvCents: string };
   buyback: { available: boolean; offerCents: string };
 }
 
@@ -40,7 +40,7 @@ async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Respo
   const sell = stage.getByRole('button', { name: new RegExp(`^Sell back ${formatUsd(BigInt(body.pull.buyback.offerCents)).replace(/[$.,]/g, '\\$&')} `) });
   if (isPhone) await skip.tap();
   else await page.keyboard.press('Enter');
-  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
+  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toHaveAccessibleName(new RegExp(escape(body.pull.item.display.fullLabel)));
   await expect(sell).toBeVisible();
   await expect(stage.getByText('Retail value', { exact: true })).toBeVisible();
   return { pull: body.pull, balance: Number(body.balanceCents) };
@@ -122,9 +122,9 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
 
   // The kept bottle is in the collection (the sold and shipped ones aren't).
   await openTab(page, 'Collection');
-  await expect(page.getByRole('button', { name: new RegExp(`^${escape(first.pull.item.title)}, `) })).toBeVisible();
-  if (second.pull.item.title !== first.pull.item.title) {
-    await expect(page.getByRole('button', { name: new RegExp(`^${escape(second.pull.item.title)}, `) })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(`^${escape(first.pull.item.display.fullLabel)}, `) })).toBeVisible();
+  if (second.pull.item.display.fullLabel !== first.pull.item.display.fullLabel) {
+    await expect(page.getByRole('button', { name: new RegExp(`^${escape(second.pull.item.display.fullLabel)}, `) })).toHaveCount(0);
   }
 
   // Profile > Shipments has the shipment, getting ready, to that address.
@@ -133,6 +133,7 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Shipments' })).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: 'Getting ready' });
   await expect(row).toHaveCount(1);
+  await expect(row.locator('.shipment-title')).toHaveText(third.pull.item.display.fullLabel);
   await expect(row).toContainText('1 Franklin St, Chapel Hill, NC 27514');
 
   // And the wallet shows the money moves.

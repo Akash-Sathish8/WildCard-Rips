@@ -134,6 +134,7 @@ interface ItemDisplay {
   name: string;                // the big line: "Aventus" (default: title)
   label: string;               // brand and name on one line, for rows and sentences: "Creed Aventus",
                                // "Hugo Boss Bottled" (never brand + " " + name yourself: a house is said once)
+  fullLabel: string;           // name, variant and badges as shown on a shipment receipt
   detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
   highlight: string | null;    // the one badge put on the art: "Tester", "Discontinued"
   scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)
@@ -266,7 +267,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
-| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
+| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }`. Here and at `/auth/apple`: `503 SIGNIN_UNAVAILABLE` when Google's or Apple's signing keys can't be read (the same token can be sent again) |
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account). The want list goes with it. |
@@ -370,15 +371,16 @@ interface Address {
 
 - It needs a recent sign-in: if the session was opened more than 10 minutes ago the answer is `403 REAUTH_REQUIRED` (`details.windowSeconds`), and the app asks the user to sign in again first. A stolen session alone can't wipe a balance and collection.
 
-- Erased: sign-in links, address, sessions, login codes, and the email, password, names and birthdays on the user row. The email can sign up again as a new account.
-- Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and bottles still in the vault (back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
-- Kept, with nothing personal in them: the blank user row, ledger entries, pulls and the audit log (append-only financial records).
+- `GET /me/deletion` shows holds (`paymentsHold`), pending withdrawals, cash available now or after clearing, and unused funds that still buy a pack (`ripFirstCents`). For a hold or unused funds, offer support.
+- Erased on success: sign-in links, address, sessions, login codes, invitation, want list, wallet links, saved payout destination and profile details including creator, regions and bank label. Invite-only sign-up requires a new invite.
+- Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and items in the vault or waiting to ship (shipment canceled, fee kept, back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
+- Kept: user ID, terms acceptance, verification and payment references, financial records, orders, tracking, pulls, proofs and audit history.
 - Apple refresh tokens are revoked at Apple after the deletion commits; a failed revocation raises an `APPLE_REVOKE_FAILED` alert and does not undo the deletion.
 
 ### Onboarding
 
 - Order in the app: account, **Before you play** (home state + "I'm 18 or older and agree to the Terms and Privacy Policy"), how it works. `onboardedAt` marks the end.
-- `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the "Last updated" date of the live Terms page, `TERMS_VERSION` in `apps/api/src/profile.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
+- `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the last version requiring acceptance, `TERMS_VERSION` in `apps/api/src/terms.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
 - `POST /me/terms` accepts the current Terms again after `TERMS_VERSION` (`apps/api/src/terms.ts`) is bumped. Until then `user.termsCurrent` is false, both apps show the update screen, and buying packs and adding funds return 403 `TERMS_REQUIRED`. Selling, shipping and withdrawing stay open.
 - `POST /packs/:id/purchase` and `POST /wallet/deposit` return `403 ONBOARDING_REQUIRED` until that's saved. Accounts from the earlier sign-up (legal name, birthday, address) qualify too; migration 0005 backfilled them.
 - Region gate: the IP region and the user's state both have to be allowed (purchase, sell-back, deposit). The state is the saved address's when there is one, else the declared home state.
@@ -389,12 +391,13 @@ interface Address {
 - 3 to 20 of `a-z 0-9 _ .`, no dot at either end or twice in a row, stored lower-case, unique ignoring case. A leading `@` is ignored.
 - Refused with `422 USERNAME_NOT_ALLOWED`: reserved names (admin, support, wildcard, …) and a basic offensive-word list (`apps/api/src/community.ts`).
 - Collections are private by default. A public one shows only each bottle's card, rarity and pack name: no prices paid, sell-back offers or fairness proofs. Private and unknown usernames both answer `404`.
+- A name ops renamed or cleared can't be chosen again by the same account (`422 USERNAME_NOT_ALLOWED`); `ops user:rename` can give it back.
 - Deleting the account frees the username and makes the collection private.
 
 ### Sell-back rules
 
 - Offer = `fmvAtRevealCents * bps / 10000`, rounded down, `bps` from the category policy snapshot stored on the pull.
-- Default policy: 100% while elapsed < 120 s, 90% while elapsed < 86 400 s, 80% after.
+- Default policy: 100% while elapsed < 120 s, 90% until 86 520 s, then 80%. The original default snapshot ending at 86 400 s gets the same extension on read and sale.
 - If `expectedOfferCents` is sent and the current offer is lower (the window just rolled over), the server returns `409 PRICE_CHANGED` with `details.offerCents` so the app can re-confirm. An offer that was live up to 15 s before the server handles the sale is still honoured (a slow answer to the tap, the app's busy-retries, a restart), so a tap just before the window rolls over isn't refused.
 
 ### Shipping
@@ -404,7 +407,7 @@ interface Shipment {
   id: string;
   pullId: string;
   /** What's in the parcel: the item's title and its photo (items.photos[0]). */
-  item: { title: string; imageUrl: string | null } | null;
+  item: { title: string; imageUrl: string | null } | null; // title is display.fullLabel
   status: 'requested' | 'shipped' | 'delivered' | 'canceled';
   feeCents: string;
   address: { recipientName: string; line1: string; line2: string | null; city: string; region: string; postalCode: string };
@@ -416,10 +419,10 @@ interface Shipment {
 }
 ```
 
-- Free for bottles worth $100 or more (the item's current value), $9.99 otherwise, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
+- $9.99 per item, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
 - Needs a saved address with a recipient name: `409 ADDRESS_REQUIRED` otherwise. Fragrance ships by ground only: `451 SHIP_REGION_BLOCKED` for AK, HI and US territories.
-- The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits or account deletion don't change it.
-- Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the bottle returns to the collection.
+- The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits do not reroute it. Account deletion clears canceled and delivered addresses. For shipped items, daily maintenance clears the address after delivery is recorded.
+- Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the item returns to the collection. If no store can ship it, notify the player first, cancel and then buy it back at full reveal value (runbook §5.2).
 
 ### Withdrawals and ID verification
 

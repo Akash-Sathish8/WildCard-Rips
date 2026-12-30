@@ -729,6 +729,10 @@
  * height left under the title and switch, not at the top over an empty band (sizes-08).
  */
 @media (min-width: 768px) and (min-height: 960px) {
+  /* Room for a two-line name in every pack: the shelf is centred, so a taller row would move the boxes. */
+  .pk-top li {
+    min-height: calc(var(--text-caption) * var(--lh-tight) * 2 + var(--text-footnote) * var(--lh-tight) + 3px);
+  }
   .pk-shelf-page {
     display: flex;
     flex-direction: column;
@@ -966,6 +970,10 @@
   /* rotation3DEffect(tilt.x * 8°, y axis, perspective 360pt); PackHero's useTilt sets the turn. */
   transform: perspective(360px) rotateY(0deg);
   will-change: transform;
+}
+
+.pk-ships {
+  text-align: center;
 }
 
 .pk-detail-head {

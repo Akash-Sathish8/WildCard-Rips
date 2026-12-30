@@ -13,9 +13,32 @@ describe('the privacy page', () => {
     expect(collected).toMatch(/<strong>Creator links\.<\/strong>[^<]*creator's link[^<]*your browser[^<]*your account when you sign up/);
   });
 
+  it('explains when order addresses are cleared and which records remain', () => {
+    const privacy = read('../public/privacy.html');
+    expect(privacy).toContain('canceled and delivered orders');
+    expect(privacy).toContain('next daily cleanup after delivery is recorded');
+    expect(privacy).toContain('payment and ID-check references');
+    for (const page of [privacy, read('../public/support.html')]) {
+      expect(page).toContain('cancel unshipped orders without refunding shipping');
+      expect(page).toMatch(/unused funds[^<]*pack/);
+    }
+  });
+
   it('says the want list is kept in the browser, or with the account, as the code does', () => {
     expect(read('../src/features/packs/browserWants.ts')).toContain('localStorage.setItem(SAVED_KEY');
     expect(read('../src/api/client.ts')).toContain("'/me/wants'");
     expect(collected).toMatch(/<strong>Want list\.<\/strong>[^<]*your browser[^<]*your account once you sign in/);
+  });
+
+  it('names the page counter that the site’s headers allow', () => {
+    expect(read('../public/_headers')).toContain('https://static.cloudflareinsights.com');
+    expect(read('../public/privacy.html')).toContain('The website uses Cloudflare Web Analytics');
+  });
+
+  it('says what a public collection shows, and that browsers report problems', () => {
+    const privacy = read('../public/privacy.html');
+    expect(privacy).toMatch(/collection public, anyone can see your username, items, their rarity and pack names, and their total value/);
+    expect(read('../src/app/problems.ts')).toContain('/client/problems');
+    expect(collected).toContain('<strong>Problem reports.</strong>');
   });
 });

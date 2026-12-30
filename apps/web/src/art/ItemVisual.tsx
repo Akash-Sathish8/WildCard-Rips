@@ -5,6 +5,7 @@
  * with its name. The still arrives with a short fade from its foot. Bottom-aligned in its box.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { fullItemLabel } from '../lib/itemLabel';
 import type { ItemCard } from '../api/types';
 import { alpha, WHITE } from './color';
 import { cx, drawPhoto, useImage, useReducedMotion, useSize } from './images';
@@ -71,7 +72,7 @@ export function ItemVisual({ item, tilt = ZERO, reflection = 0, glintRef, small 
       ) : null}
       {image && model ? (
         <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
-          <Still image={image} tilt={tilt} reflection={reflection} glintRef={glintRef} minWidth={minWidth} live={live} boxed={boxed} model={model} title={item.title} onLive={onLive} onHint={onHint} onUnboxed={onUnboxed} />
+          <Still image={image} tilt={tilt} reflection={reflection} glintRef={glintRef} minWidth={minWidth} live={live} boxed={boxed} model={model} title={fullItemLabel(item)} onLive={onLive} onHint={onHint} onUnboxed={onUnboxed} />
         </div>
       ) : null}
     </div>

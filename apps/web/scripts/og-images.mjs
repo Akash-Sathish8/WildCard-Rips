@@ -3,8 +3,8 @@
 /**
  * Link-preview pictures, one per pack (launch plan W6): what iMessage, WhatsApp, Discord and X show
  * when someone pastes a pack's link. Reads the live shelf (GET /packs, /categories), draws each pack
- * as a 1200x630 card (its name in the tier's colour, its category, its three top items' photos) in
- * headless Chromium, and writes:
+ * as a 1200x630 card (its name in the tier's colour, its category, its three top items as the site draws
+ * them: the stills of our own 3D models, never a shop's photo) in headless Chromium, and writes:
  *
  *   public/og/<slug>.<hash>.jpg     content-addressed, so a re-run changes the address and apps that
  *                                   cache previews fetch the new one (served immutable, _headers)
@@ -26,6 +26,8 @@ const OUT = join(WEB, 'public', 'og');
 const MANIFEST = join(WEB, 'deploy', 'og-images.json');
 const at = process.argv.indexOf('--api');
 const API = at >= 0 ? process.argv[at + 1] : 'https://api.ripwildcard.com';
+/** The live site's stills: a new model must be deployed before its pack's picture is drawn. */
+const SITE = 'https://ripwildcard.com';
 /** WhatsApp drops preview images much over 300 KB. */
 const MAX_BYTES = 300_000;
 
@@ -45,14 +47,14 @@ const rgba = (hex, a) => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 };
 
-async function getJson(path) {
-  const res = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(30_000) });
+async function getJson(path, from = API) {
+  const res = await fetch(`${from}${path}`, { signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   return res.json();
 }
 
 /**
- * Sizes and places the photos once they've loaded (runs in the page): each by its own shape, so a
+ * Sizes and places the stills once they've loaded (runs in the page): each by its own shape, so a
  * wide LEGO box gets as much room as a tall bottle. The best item is in front, the other two tuck
  * slightly behind it; the row is scaled down to fit when it's too wide.
  */
@@ -81,13 +83,21 @@ function layOut() {
   });
 }
 
+/** As src/art/items3d.ts names it. A pack's picture shows only items with a model. */
+function stillOf(item) {
+  const id = item.imageUrl?.split('/').pop().split('.')[0];
+  const still = id && stills[id];
+  return still ? `${SITE}/assets/stills/${id}.${still.hash}${still.box ? '.b' : ''}.webp` : null;
+}
+
 function card(pack, categoryName) {
   const tier = String(pack.tier).toLowerCase();
   const light = (LIGHT[pack.palette] ?? LIGHT.standard)[tier] ?? LIGHT.standard.starter;
   const name = TIER_NAME[tier] ?? pack.name;
   const sub = pack.shelfLabel && pack.shelfLabel !== 'Vault' ? `${categoryName} · ${pack.shelfLabel}` : categoryName;
   // The best item in the middle, the next two either side.
-  const [a, b, c] = pack.topItems.map((i) => i.imageUrl);
+  const [a, b, c] = pack.topItems.map(stillOf).filter(Boolean);
+  if (!a) throw new Error(`${pack.slug}: none of its top items has a model on ${SITE}`);
   const items = [b, a, c].filter(Boolean);
   // Ace is the holo tier (the logo's foil); the others are lit in their tier's colour.
   const nameFill =
@@ -116,6 +126,7 @@ html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; backgrou
 </div></body></html>`;
 }
 
+const stills = await getJson('/three-items/_stills.json', SITE);
 const { packs } = await getJson('/packs');
 const { categories } = await getJson('/categories');
 const categoryName = Object.fromEntries(categories.map((c) => [c.id, c.displayName ?? c.name ?? c.id]));
@@ -127,8 +138,8 @@ const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, dev
 const manifest = {};
 try {
   for (const pack of packs) {
-    // Every photo must have drawn: a preview with a hole in it is worse than the generic one. A
-    // photo the CDN was slow to send gets a second try (it happens on a cold edge).
+    // Every still must have drawn: a preview with a hole in it is worse than the generic one. A
+    // picture the CDN was slow to send gets a second try (it happens on a cold edge).
     let broken = [];
     for (let attempt = 0; attempt < 3; attempt++) {
       await page.setContent(card(pack, categoryName[pack.categoryId] ?? pack.categoryId), { waitUntil: 'networkidle', timeout: 60_000 });

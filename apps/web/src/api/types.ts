@@ -67,6 +67,7 @@ export interface ItemDisplay {
   name: string;
   /** Brand and name on one line ("Creed Aventus", "Hugo Boss Bottled"). Absent from an API older than 12 Dec 2026. */
   label?: string;
+  fullLabel?: string;
   /** One line under the name ("Eau de Parfum · 100 ml"). */
   detail: string | null;
   /** The one badge worth putting on the art ("Tester", "Discontinued"). */
@@ -398,6 +399,7 @@ export interface Me {
 
 /** GET /me/deletion: what deleting the account gives up. DELETE /me sends balanceCents and items back. */
 export interface DeletionPreview {
+  paymentsHold?: boolean;
   balanceCents: CentsString;
   withdrawableCents: CentsString;
   /** Bottles in the collection plus bottles waiting to ship. */

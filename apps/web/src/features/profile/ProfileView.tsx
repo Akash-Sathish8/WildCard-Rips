@@ -121,7 +121,7 @@ function ProfileHome() {
   let visibilityFooter;
   if (visibilityError) visibilityFooter = <FooterError>{visibilityError}</FooterError>;
   else if (!user?.username) visibilityFooter = 'Choose a username to share your collection.';
-  else visibilityFooter = isPublic ? `Anyone on Wildcard can see your ${noun.many} at @${user.username}.` : `Only you can see your ${noun.many}.`;
+  else visibilityFooter = isPublic ? `Anyone can see your ${noun.many} at ripwildcard.com/u/${user.username}.` : `Only you can see your ${noun.many}.`;
 
   return (
     <main className="page profile-column">

@@ -274,7 +274,7 @@ describe('odds revisions', () => {
     const slowBuy = buy(slow, packId);
     try {
       for (let i = 0; ; i++) {
-        const [w] = await rawAll<{ n: number }>(env.ctx.db, sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock'`);
+        const [w] = await rawAll<{ n: number }>(env.ctx.db, sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
         if (w!.n > 0) break;
         if (i > 200) throw new Error('the slow purchase never reached the cash lock');
         await new Promise((r) => setTimeout(r, 25));

@@ -25,7 +25,9 @@ import {
   lockUserCash,
   markShipmentShipped,
   markWithdrawalPaid,
+  openHold,
   pausePack,
+  placeHold,
   postTransaction,
   postWithdrawalRequested,
   purchasePack,
@@ -148,7 +150,7 @@ describe('deposit reversal (#11, #15)', () => {
     await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback');
     expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
     // Ops look and release the hold; the player has $30 of new, played money.
-    await releaseHold(env.ctx, env.admin, user);
+    await releaseHold(env.ctx, env.admin, user, await openHold(env.ctx.db, user));
     await setKycStatus(env.ctx, user, 'verified', 'test');
     await fund(env, user, 3_000n);
     await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
@@ -518,13 +520,15 @@ describe('buying out a prize nobody can buy (E2)', () => {
   it('pays 100% of its value at the reveal, after any shipment is canceled; once', async () => {
     const { user, pullId } = await userWithBottle();
     const [pull] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    const original = await getUserCashBalance(env.ctx.db, user);
     const { shipment } = await requestShipment(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original - 999n);
     await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere'), 'INVALID_STATE');
     await cancelShipment(env.ctx, env.admin, shipment.id, 'sold out everywhere');
-    const before = await getUserCashBalance(env.ctx.db, user);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original);
     const r = await buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere');
     expect(r.paidCents).toBe(pull!.fmvAtRevealCents);
-    expect(await getUserCashBalance(env.ctx.db, user)).toBe(before + pull!.fmvAtRevealCents);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(original + pull!.fmvAtRevealCents);
     await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'again'), 'INVALID_STATE');
     await expectInvariants();
   });
@@ -548,10 +552,54 @@ describe('payments holds and blocks (#22)', () => {
     await holdUser(env.ctx, env.admin, second.user, 'x');
     await expectCode(requestShipment(env.ctx, { userId: second.user, pullId: second.pullId, idempotencyKey: idem(), geo: GEO_NC }), 'PAYMENTS_HOLD');
 
-    expect(await releaseHold(env.ctx, env.admin, user)).toBe(true);
-    expect(await releaseHold(env.ctx, env.admin, user)).toBe(false);
+    expect(await releaseHold(env.ctx, env.admin, user, await openHold(env.ctx.db, user))).toBe(true);
+    expect(await releaseHold(env.ctx, env.admin, user, await openHold(env.ctx.db, user))).toBe(false);
     expect((await markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ref')).status).toBe('paid');
     await expectInvariants();
+  });
+
+  it('a refund on a held account adds its reason, and the code checked before it no longer releases', async () => {
+    const user = await verifiedUser(5_000n);
+    const [dep] = await env.ctx.db.insert(schema.deposits).values({ userId: user, provider: 'fake', amountCents: 2_000n, idempotencyKey: idem() }).returning();
+    await settleDeposit(env.ctx, dep!.id);
+    await holdUser(env.ctx, env.admin, user, 'looks odd');
+    const { code } = await openHold(env.ctx.db, user);
+    await reverseDeposit(env.ctx, env.admin, dep!.id, 'refund');
+    const now = await openHold(env.ctx.db, user);
+    expect(now.reasons.map((r) => r.reason)).toEqual(['looks odd', 'deposit reversed: refund']);
+    await expectCode(releaseHold(env.ctx, env.admin, user, { code }), 'INVALID_STATE');
+    await expectCode(releaseHold(env.ctx, env.admin, user, { code: null }), 'INVALID_STATE');
+    await expectCode(requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC }), 'PAYMENTS_HOLD');
+    expect(await releaseHold(env.ctx, env.admin, user, { code: now.code })).toBe(true);
+    expect(await openHold(env.ctx.db, user)).toEqual({ reasons: [], code: null });
+  });
+
+  it('a release waiting on a reason being added right now sees it, and is refused', async () => {
+    const user = await verifiedUser(1_000n);
+    await holdUser(env.ctx, env.admin, user, 'first');
+    const { code } = await openHold(env.ctx.db, user);
+    // Set up out here, so it is its own transaction, and started once the other one has added its reason.
+    let added!: () => void;
+    const release: Promise<unknown> = new Promise<void>((r) => (added = r)).then(() => releaseHold(env.ctx, env.admin, user, { code })).catch((e: unknown) => e);
+    await inTransaction(env.ctx.db, async (tx) => {
+      await placeHold(tx, env.admin, user, 'second', new Date());
+      added();
+      // It must still be waiting for this transaction, not done.
+      expect(await Promise.race([release, new Promise((r) => setTimeout(() => r('waiting'), 200))])).toBe('waiting');
+    });
+    expect(isDomainError(await release)).toBe(true);
+    expect((await openHold(env.ctx.db, user)).reasons.map((r) => r.reason)).toEqual(['first', 'second']);
+  });
+
+  it('a hold with no audit entry keeps its stored reason when another is added', async () => {
+    const user = await verifiedUser(1_000n);
+    await env.ctx.db.update(schema.users).set({ paymentsHoldAt: new Date(), holdReason: 'from before' }).where(eq(schema.users.id, user));
+    const alone = await openHold(env.ctx.db, user);
+    expect(alone.reasons.map((r) => r.reason)).toEqual(['from before']);
+    await holdUser(env.ctx, env.admin, user, 'second');
+    const both = await openHold(env.ctx.db, user);
+    expect(both.reasons.map((r) => r.reason)).toEqual(['from before', 'second']);
+    expect(both.code).not.toBe(alone.code);
   });
 
   it('blocking holds the user and leaves their queue entries held in place', async () => {
@@ -701,7 +749,7 @@ describe('added funds go on rips before an account can be deleted (Akash, 2026-1
       inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), { expectedBalanceCents: 5_000n, expectedItems: 0, withdrawalsEnabled: true, cheapestRipCents }));
     // $50 of added funds, a $15 pack open to them: rip first, and the preview says the same.
     const err = await del(1_500n).catch((e: unknown) => e);
-    expect(err).toMatchObject({ code: 'RIP_FIRST', message: 'Your $50.00 in added funds is for rips. Use it, then delete your account.', details: { ripFirstCents: '5000' } });
+    expect(err).toMatchObject({ code: 'RIP_FIRST', message: 'Your $50.00 in added funds is unused. Email support@ripwildcard.com to close without buying a pack.', details: { ripFirstCents: '5000' } });
     expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), 1_500n)).ripFirstCents).toBe(5_000n);
     expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), null)).ripFirstCents).toBe(0n);
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);

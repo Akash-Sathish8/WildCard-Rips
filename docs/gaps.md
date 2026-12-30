@@ -5,6 +5,10 @@ Top: why Wildcard will struggle to grow as built today. Then every gap by area. 
 here (or delete them) as they're fixed; keep it current. Source of each item: checked in the code
 on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
+## Sell-back timing, 2026-12-30
+
+- [ ] The full 24 hours at 90% is not proven live. Check the displayed offer and balance credit for a sale between 24 hours and 24 hours 2 minutes after the pull.
+
 ## $5 Joker packs, 2026-12-29
 
 - [ ] Paid fulfillment is not proven live. Check the first real purchases against the payment provider and confirm shipment tracking for each category.
@@ -235,5 +239,8 @@ withdrawal doesn't show the player why ([what the API needs](returned-withdrawal
   - a carrier for flammable liquids;
   - packaging.
 - [ ] Licensed photos for every product. The site and app currently serve unlicensed ones.
-- [ ] Support inbox staffed, with saved replies.
+- [ ] Support inbox staffed, with saved replies. The procedures are in `docs/support.md` (2026-12-30). Akash decides:
+  - who holds Support, Money and Tech, and who covers a day off;
+  - whether the proposed reply and update times there stand;
+  - what a player gets for a damaged, wrong or lost parcel, and how long they have to say so.
 - [ ] Email the waitlist at launch.

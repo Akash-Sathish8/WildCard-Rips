@@ -26,6 +26,7 @@ import { chromium, devices, expect, webkit } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { watchLeaving } from './leaving.mjs';
 
 const argv = process.argv.slice(2);
@@ -34,16 +35,20 @@ const SITE = 'https://ripwildcard.com';
 /** Where ripwildcard.com's pages come from instead of the live site (a local `wrangler dev` of this build). */
 const via = arg('--via')?.replace(/\/$/, '');
 const shots = arg('--shots');
-const creds = Object.fromEntries(
+const hosted = process.env.GITHUB_ACTIONS === 'true';
+const creds = hosted ? { logins: process.env.SIGNIN_LOGINS, password: process.env.SIGNIN_PASSWORD } : Object.fromEntries(
   readFileSync(path.join(homedir(), '.config/wildcard/livecheck.txt'), 'utf8')
     .split('\n')
     .filter((l) => l.includes('='))
     .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
 );
 const logins = (creds.logins ?? '').split(',').filter(Boolean);
-if (logins.length < 4 || !creds.password) throw new Error('~/.config/wildcard/livecheck.txt needs logins= (four) and password=');
+if (logins.length < 4 || !creds.password) throw new Error('Sign-in needs four logins and a password.');
+if (hosted && (logins.length !== 4 || new Set(logins).size !== 4 || logins.some((l) => !/^[a-z0-9_.-]{3,40}$/.test(l)))) {
+  throw new Error('SIGNIN_LOGINS must contain four different demo names.');
+}
 
-const BROWSERS = [
+export const browsers = [
   { name: 'iPhone Safari', type: webkit, context: devices['iPhone 15'], login: logins[0] },
   { name: 'Mac Safari', type: webkit, context: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } }, login: logins[1] },
   { name: 'Android Chrome', type: chromium, context: devices['Pixel 7'], login: logins[2] },
@@ -52,7 +57,7 @@ const BROWSERS = [
 
 expect.configure({ timeout: 20_000 });
 
-async function check({ name, type, context, login }) {
+export async function check({ name, type, context, login }, via) {
   const problems = [];
   /** The site's own requests that failed: why a page came up without its buttons, if it does. */
   const notes = [];
@@ -164,20 +169,23 @@ async function check({ name, type, context, login }) {
   } finally {
     await browser.close();
   }
-  return problems;
+  // Public run logs must never contain account or page contents.
+  return hosted && problems.length ? ['Sign-in check failed'] : problems;
 }
 
-let failed = false;
-for (const b of BROWSERS) {
-  const problems = await check(b);
-  if (problems.length) {
-    failed = true;
-    console.error(`✗ ${b.name}:\n  - ${[...new Set(problems)].join('\n  - ')}`);
-  } else {
-    console.log(`✓ ${b.name}: signs in, stays signed in, signs out`);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  let failed = false;
+  for (const b of browsers) {
+    const problems = await check(b, via);
+    if (problems.length) {
+      failed = true;
+      console.error(`✗ ${b.name}:\n  - ${[...new Set(problems)].join('\n  - ')}`);
+    } else {
+      console.log(`✓ ${b.name}: signs in, stays signed in, signs out`);
+    }
   }
-}
-if (failed) {
-  console.error(`\nSign-in check FAILED on ${via ? `this build (via ${via})` : SITE}.`);
-  process.exit(1);
+  if (failed) {
+    console.error(`\nSign-in check FAILED on ${via ? `this build (via ${via})` : SITE}.`);
+    process.exit(1);
+  }
 }

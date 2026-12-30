@@ -14,6 +14,7 @@ import { and, asc, eq, inArray, lt, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   compactAllPullSnapshots,
+  itemCard,
   correctDrift,
   csvFeed,
   DEMO_ACCOUNT_FLAG,
@@ -29,6 +30,7 @@ import {
   type PriceFeed,
   type RebalanceReport,
 } from '@rip/core';
+import { UNAVAILABLE_ITEM } from './shipment-watch';
 import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /**
@@ -199,7 +201,7 @@ export async function runTick(
   // 2. Live packs whose payout drifted off target: re-solved, and ops told.
   const { drifted } = await correctDrift(ctx, ACTOR);
 
-  // 3. Sold-out or stale-stock wins: flag for manual sourcing and shipping (no wallet credit/substitute).
+  // 3. Sold-out or stale-stock wins: flag for manual sourcing and shipping.
   const soldOutWins = await watchSoldOutWins(ctx);
 
   // 4. The daily reprice.
@@ -249,7 +251,6 @@ const REASON_LABEL: Record<SoldOutWinReason, string> = {
 };
 
 export interface SoldOutWinRecord extends SoldOutWinFlag {
-  location: string | null;
   createdAt: Date;
 }
 
@@ -259,24 +260,20 @@ export interface SoldOutWinRecord extends SoldOutWinFlag {
  * stock. Shared by `watchSoldOutWins` and `ops launch` so alerts and ops reporting never drift.
  */
 export async function findSoldOutWins(
-  db: CoreContext['db'],
+  ctx: CoreContext,
   now: Date,
   opts: { includeDemo?: boolean } = {},
 ): Promise<SoldOutWinRecord[]> {
-  const rows = await db
+  const rows = await ctx.db
     .select({
       pullId: schema.pulls.id,
       pullStatus: schema.pulls.status,
       createdAt: schema.pulls.createdAt,
-      itemId: schema.items.id,
-      productKey: schema.items.productKey,
-      title: schema.items.title,
+      item: schema.items,
       inStock: schema.productPrices.inStock,
       source: schema.productPrices.source,
       asOf: schema.productPrices.asOf,
       shipmentId: schema.shipments.id,
-      city: schema.shipments.city,
-      region: schema.shipments.region,
     })
     .from(schema.pulls)
     .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
@@ -295,7 +292,7 @@ export async function findSoldOutWins(
 
   const flags: SoldOutWinRecord[] = [];
   for (const r of rows) {
-    if (!r.productKey) continue;
+    if (!r.item.productKey) continue;
     const asOfDate = new Date(r.asOf);
     const isStoreCheck = r.source.startsWith('store-check:');
     let reason: SoldOutWinReason | null = null;
@@ -307,14 +304,13 @@ export async function findSoldOutWins(
     flags.push({
       pullId: r.pullId,
       shipmentId: r.shipmentId ?? null,
-      itemId: r.itemId,
-      productKey: r.productKey,
-      title: r.title,
+      itemId: r.item.id,
+      productKey: r.item.productKey,
+      title: itemCard(ctx, r.item).display.fullLabel,
       reason,
       stage,
       source: r.source,
       asOf: asOfDate.toISOString().slice(0, 10),
-      location: r.city && r.region ? `${r.city}, ${r.region}` : null,
       createdAt: new Date(r.createdAt),
     });
   }
@@ -324,13 +320,12 @@ export async function findSoldOutWins(
 /**
  * Flag active (unsold, unshipped) wins whose latest product_prices row shows the product is sold
  * out, stale (>= STORE_CHECK_STALE_MS for a store-check source), or has unverified store-check
- * stock. Akash's policy: items stay winnable with no wallet credit or substitute; ops source the
- * won product from another site and ship it. Alerts once when won and once if shipment is
+ * stock. Ops look for the same product at another store. Alerts once when won and once if shipment is
  * requested, deduplicated in alert_reminders. Demo accounts' wins are left out.
  */
 export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag[]> {
   const now = ctx.now();
-  const flags = await findSoldOutWins(ctx.db, now);
+  const flags = await findSoldOutWins(ctx, now);
 
   const due: typeof flags = [];
   const told: string[] = [];
@@ -345,7 +340,7 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
   }
   if (due.length) {
     const lines = due.map((f) => {
-      const stageNote = f.stage === 'ship_requested' ? `shipment requested${f.shipmentId ? ` (${f.shipmentId})` : ''}${f.location ? ` to ${f.location}` : ''}` : 'won (in vault, not yet requested to ship)';
+      const stageNote = f.stage === 'ship_requested' ? `shipment requested${f.shipmentId ? ` (${f.shipmentId})` : ''}` : 'won (in vault, not yet requested to ship)';
       return `${f.title} [${f.productKey}] — ${REASON_LABEL[f.reason]} (${f.source}, checked ${f.asOf}) · ${stageNote}\n  pull ${f.pullId}`;
     });
     const hasShip = due.some((f) => f.stage === 'ship_requested');
@@ -358,20 +353,20 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
       code: 'SOLD_OUT_WIN',
       message,
       data: {
-        flags: due.map(({ location: _loc, createdAt: _createdAt, ...rest }) => rest),
+        flags: due.map(({ createdAt: _createdAt, ...rest }) => rest),
       },
       text: [
         `${message}.`,
-        'Policy: source the won product from another site and ship it (no wallet credit or substitute).',
+        'Source the exact item from another site. No substitutes.',
         '',
         ...lines,
         '',
-        ...(hasShip ? ['Addresses: ops ship:list', 'When it ships: ops ship:mark <id> <carrier> <tracking number>'] : ['If the player requests shipping, buy it elsewhere and run ops ship:mark <id> <carrier> <tracking number>.']),
+        ...(hasShip ? ['Addresses: ops ship:list', 'When it ships: ops ship:mark <id> <carrier> <tracking number>', UNAVAILABLE_ITEM] : ['Wait for the player to request shipping before buying.']),
       ].join('\n'),
     });
   }
 
-  return flags.map(({ location: _loc, createdAt: _createdAt, ...rest }) => rest);
+  return flags.map(({ createdAt: _createdAt, ...rest }) => rest);
 }
 
 /** Feed dates survive carry-forward. Fixed Apple pages and unverified catalog defaults aren't stock reads. */

@@ -18,6 +18,7 @@ export const retailAttributesSchema = z.object({
   type: z.string().min(1).max(40),
   /** The stock configuration it ships in ("Right-handed · Stiff · 10.5°"), when it has one. */
   spec: z.string().max(80).nullable(),
+  confirmed: z.object({ spec: z.string().min(1).max(80) }).optional(),
   condition: z.literal('new'),
   retailer: z.enum(RETAIL_SOURCES),
   retailerSku: z.string().min(1).max(60),
@@ -87,20 +88,22 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
     restrictedRegions: [],
 
     presentItem(a) {
-      const detail = [a.type, a.spec].filter(Boolean).join(' · ') || null;
+      const product = a.brand === 'Apple' ? a.product.replace(/\bI(Phone|Mac|Pad)\b/g, 'i$1') : a.product;
+      const spec = a.spec ?? a.confirmed?.spec;
+      const detail = [a.type, spec].filter(Boolean).join(' · ');
       return {
-        subtitle: detail ?? category.displayName,
+        subtitle: a.spec ? detail : a.type,
         badges: [],
         facts: [
           { label: 'Brand', value: a.brand },
-          { label: 'Product', value: a.product },
+          { label: 'Product', value: product },
           { label: 'Type', value: a.type },
-          ...(a.spec ? [{ label: 'Ships as', value: a.spec }] : []),
+          ...(spec ? [{ label: 'Ships as', value: spec }] : []),
           { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,
-          name: a.product,
+          name: product,
           detail,
           highlight: null,
           scale: category.scale,
@@ -116,7 +119,7 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
 /** data/<id>.json, written by tools/catalog/build_category.py from a retailer harvest. */
 const productSchema = retailAttributesSchema
   .omit({ serial: true, condition: true, valueCents: true })
-  .extend({ valueCents: z.number().int().positive(), costCents: z.number().int().positive().optional(), units: z.number().int().positive() });
+  .extend({ specSource: z.string().optional(), valueCents: z.number().int().positive(), costCents: z.number().int().positive().optional(), units: z.number().int().positive() });
 
 const catalogFileSchema = z.object({
   version: z.literal(1),
@@ -150,7 +153,12 @@ export function parseRetailCatalog(json: unknown): CategoryCatalog<RetailAttribu
       Object.entries(file.pools).map(([name, keys]) => [
         name,
         keys.map((key) => {
-          const { valueCents, costCents, units, ...attrs } = file.products[key] ?? (() => { throw new Error(`pool ${name}: no product ${key}`); })();
+          const { valueCents, costCents, units, specSource, ...attrs } = file.products[key] ?? (() => { throw new Error(`pool ${name}: no product ${key}`); })();
+          // Later confirmations are display-only. Keep the original fields for saved-item keys.
+          if (specSource && attrs.spec) {
+            attrs.confirmed = { spec: attrs.spec };
+            attrs.spec = null;
+          }
           return {
             key,
             title: retailTitle(attrs),

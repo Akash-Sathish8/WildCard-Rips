@@ -1874,6 +1874,28 @@
    "costCents": 4999,
    "units": 1
   },
+  "g-stoneagegamer-brawler64pro-red": {
+   "brand": "Retro Fighters",
+   "product": "Brawler64 Pro Wireless Controller for Nintendo 64, Switch and PC Watermelon Red - Retro Fighters",
+   "type": "Controller",
+   "platform": "Nintendo 64",
+   "retailer": "stoneagegamer",
+   "retailerSku": "36257 Watermelon Red",
+   "valueCents": 7000,
+   "costCents": 6999,
+   "units": 1
+  },
+  "g-stoneagegamer-brawler64pro-smoke": {
+   "brand": "Retro Fighters",
+   "product": "Brawler64 Pro Wireless Controller for Nintendo 64, Switch and PC Smoke Black - Retro Fighters",
+   "type": "Controller",
+   "platform": "Nintendo 64",
+   "retailer": "stoneagegamer",
+   "retailerSku": "36257 Smoke Black",
+   "valueCents": 7000,
+   "costCents": 6999,
+   "units": 1
+  },
   "g-stoneagegamer-rfb64btnso": {
    "brand": "Retro Fighters",
    "product": "Brawler64 NSO Edition Wireless Controller for Switch Gray - Retro Fighters",
@@ -2369,6 +2391,17 @@
    "costCents": 4499,
    "units": 1
   },
+  "g-stoneagegamer-sagankradptr-aa-5d": {
+   "brand": "Anker",
+   "product": "511 Nano 3 USB-C Wall Charger 30W Black - Anker",
+   "type": "Accessory",
+   "platform": "Nintendo Switch",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGANKRADPTR[AA-5D]",
+   "valueCents": 1800,
+   "costCents": 1799,
+   "units": 1
+  },
   "g-stoneagegamer-sagbig6usb-tt-3c": {
    "brand": "Retro-Bit",
    "product": "BIG6 Arcade Pad for USB Devices - Officially Licensed - Retro-Bit",
@@ -2411,6 +2444,39 @@
    "retailerSku": "SAGFLCNGCW[ZZ-1E]",
    "valueCents": 2500,
    "costCents": 2499,
+   "units": 1
+  },
+  "g-stoneagegamer-sagfrvrpk64-blue": {
+   "brand": "4Layer Technologies",
+   "product": "Forever Pak 64 256KB Memory Pak for Nintendo 64 Ice Blue - 4Layer Technologies",
+   "type": "Accessory",
+   "platform": "Nintendo 64",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGFRVRPK64 Ice Blue",
+   "valueCents": 4300,
+   "costCents": 4299,
+   "units": 1
+  },
+  "g-stoneagegamer-sagfrvrpk64-green": {
+   "brand": "4Layer Technologies",
+   "product": "Forever Pak 64 256KB Memory Pak for Nintendo 64 Jungle Green - 4Layer Technologies",
+   "type": "Accessory",
+   "platform": "Nintendo 64",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGFRVRPK64 Jungle Green",
+   "valueCents": 4300,
+   "costCents": 4299,
+   "units": 1
+  },
+  "g-stoneagegamer-sagfrvrpk64-purple": {
+   "brand": "4Layer Technologies",
+   "product": "Forever Pak 64 256KB Memory Pak for Nintendo 64 Atomic Purple - 4Layer Technologies",
+   "type": "Accessory",
+   "platform": "Nintendo 64",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGFRVRPK64 Atomic Purple",
+   "valueCents": 4300,
+   "costCents": 4299,
    "units": 1
   },
   "g-stoneagegamer-sagheadset-ppp-3c": {
@@ -2865,6 +2931,9 @@
    "g-stoneagegamer-sag00-9c1dc091",
    "g-stoneagegamer-sag8bdkypadfc-ii-2b",
    "g-miniaturemarket-wyr11501",
+   "g-stoneagegamer-sagfrvrpk64-blue",
+   "g-stoneagegamer-sagfrvrpk64-green",
+   "g-stoneagegamer-sagfrvrpk64-purple",
    "g-miniaturemarket-zoch601105129",
    "g-miniaturemarket-dblmn001",
    "g-powera-psac0388-01",
@@ -2947,6 +3016,7 @@
    "g-miniaturemarket-fggee",
    "g-stoneagegamer-sag0033231-rf-d5",
    "g-stoneagegamer-sag034466",
+   "g-stoneagegamer-sagankradptr-aa-5d",
    "g-stoneagegamer-sagrfrmorpvs-mm-4g",
    "g-ultrapro-074427157333",
    "g-powera-nsac0555-01",
@@ -3019,6 +3089,8 @@
    "g-miniaturemarket-elabsol001",
    "g-steelseries-5707119040495",
    "g-steelseries-5707119043212",
+   "g-stoneagegamer-brawler64pro-red",
+   "g-stoneagegamer-brawler64pro-smoke",
    "g-estarland-77830",
    "g-miniaturemarket-mgtc242",
    "g-miniaturemarket-ugd011305",
@@ -3067,6 +3139,9 @@
    "g-stoneagegamer-sag00-9c1dc091",
    "g-stoneagegamer-sag8bdkypadfc-ii-2b",
    "g-miniaturemarket-wyr11501",
+   "g-stoneagegamer-sagfrvrpk64-blue",
+   "g-stoneagegamer-sagfrvrpk64-green",
+   "g-stoneagegamer-sagfrvrpk64-purple",
    "g-ultrapro-074427159306",
    "g-ultrapro-074427159337",
    "g-miniaturemarket-usomn042677",
@@ -3161,6 +3236,7 @@
    "g-miniaturemarket-repcha01",
    "g-stoneagegamer-sag0033231-rf-d5",
    "g-stoneagegamer-sag034466",
+   "g-stoneagegamer-sagankradptr-aa-5d",
    "g-stoneagegamer-sagrfrmorpvs-mm-4g",
    "g-ultrapro-074427157333",
    "g-ultrapro-074427158866",

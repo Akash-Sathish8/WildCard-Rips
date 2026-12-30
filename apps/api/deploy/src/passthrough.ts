@@ -46,3 +46,11 @@ export const PASSTHROUGH = [
   'LOG_LEVEL',
   'EMAIL_AUTH_PER_IP',
 ] as const;
+
+const sizes = ['lite', 'basic', 'standard-1', 'standard-2', 'standard-3', 'standard-4'] as const;
+
+/** Check runtime overrides too. Only a missing setting gets the default. */
+export function instanceType(value: (typeof sizes)[number] = 'standard-1') {
+  if (!sizes.includes(value)) throw new Error(`Invalid INSTANCE_TYPE "${value}". Expected one of ${sizes.join(', ')}.`);
+  return value;
+}

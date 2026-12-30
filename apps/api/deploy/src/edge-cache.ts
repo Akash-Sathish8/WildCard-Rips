@@ -43,7 +43,7 @@ export async function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T
   try {
     return await Promise.race([answer, late]);
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 /** When the copy was stored (ms since the epoch), on the stored response. */

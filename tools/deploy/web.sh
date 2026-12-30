@@ -14,7 +14,7 @@
 # Safari and Chrome against the live API: first on this build through the real worker, and the
 # deploy stops if anyone can't sign in and stay signed in; then on the live site. If that or any
 # other check after the deploy fails, the site is rolled back to the version before (2026-12-13:
-# Safari signed everyone out). By hand: cd apps/web/deploy && npx -y wrangler@4.156.0 rollback,
+# Safari signed everyone out). By hand: cd apps/web/deploy && pnpm exec wrangler rollback,
 # then node apps/web/paycheck/live-signin.mjs (the web only; never roll back the API).
 #
 #   tools/deploy/web.sh
@@ -45,12 +45,12 @@ pnpm --filter @rip/web three:assets check || { echo "Refusing to deploy: the 3D 
 pnpm --filter @rip/web build
 signin_check_build "$ROOT" || { echo "Refusing to deploy: this build fails the sign-in check (above)." >&2; exit 1; }
 cd apps/web/deploy
-npx -y wrangler@4.156.0 deploy
+pnpm exec wrangler deploy --tag "$(git -C "$ROOT" rev-parse --short HEAD)"
 
 # From here the new version is live: if anything below fails, the version before goes back up.
 live_ok() {
   # app.ripwildcard.com and www.ripwildcard.com redirect to ripwildcard.com.
-  (cd redirect && npx -y wrangler@4.156.0 deploy) || { echo "The redirect deploy failed." >&2; return 1; }
+  (cd redirect && pnpm exec wrangler deploy --tag "$(git -C "$ROOT" rev-parse --short HEAD)") || { echo "The redirect deploy failed." >&2; return 1; }
   local up=""
   for _ in $(seq 1 20); do
     [ "$(curl -s -o /dev/null -w '%{http_code}' https://ripwildcard.com/)" = 200 ] && { echo "ripwildcard.com is up"; up=1; break; }
@@ -66,7 +66,8 @@ live_ok() {
 }
 if ! live_ok; then
   echo "Rolling ripwildcard.com back to the version before." >&2
-  npx -y wrangler@4.156.0 rollback -y --message "post-deploy check failed after deploy of $(git -C "$ROOT" rev-parse --short HEAD)"
+  # Wrangler ignores -y here and asks when it has a terminal; without one it goes ahead.
+  pnpm exec wrangler rollback -y --message "post-deploy check failed after deploy of $(git -C "$ROOT" rev-parse --short HEAD)" </dev/null
   signin_check_live "$ROOT" && echo "Rolled back; sign-in works again. Fix and redeploy." >&2 \
     || echo "Rolled back, and sign-in STILL fails: look now (API? Whop? Cloudflare?)." >&2
   exit 1

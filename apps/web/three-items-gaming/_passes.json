@@ -424,6 +424,10 @@
   "title": "Joy-Con Charging Dock for Nintendo Switch"
  },
  {
+  "id": "g-powera-1502653-01",
+  "title": "Car Charger for Nintendo Switch"
+ },
+ {
   "id": "g-powera-1502970-02",
   "title": "Premium Game Card Case for Nintendo Switch"
  },
@@ -456,6 +460,10 @@
   "title": "Wired Controller for XBOX Series X|S - Red"
  },
  {
+  "id": "g-powera-1519628-03",
+  "title": "LucidSound LS10X Wired Gaming Headset for Xbox Series X|S - Black"
+ },
+ {
   "id": "g-powera-1522651-01",
   "title": "Slim Case for Nintendo Switch - OLED Model, Nintendo Switch or Nintendo Switch Lite – Charcoal"
  },
@@ -468,12 +476,28 @@
   "title": "Duo Charging Station for XBOX Series X|S - Black"
  },
  {
+  "id": "g-powera-1522807-01",
+  "title": "Enhanced Wireless Controller for Nintendo Switch with Lumectra - Black"
+ },
+ {
   "id": "g-powera-1524375-01",
   "title": "Duo Charging Station for XBOX Series X|S - White"
  },
  {
+  "id": "g-powera-1525658-01",
+  "title": "LucidSound LS10X Wired Gaming Headset for Xbox Series X|S - Electric Volt"
+ },
+ {
+  "id": "g-powera-1526788-01",
+  "title": "MOGA XP-ULTRA Wireless Controller for Xbox Series X|S"
+ },
+ {
   "id": "g-powera-1526790-01",
   "title": "MOGA Play & Charge Gaming Clip for XBOX Wireless Controllers"
+ },
+ {
+  "id": "g-powera-cpac0235-01",
+  "title": "Lumectra RGB LED Light Strip - 18 ft."
  },
  {
   "id": "g-powera-cphs0625-01",
@@ -490,6 +514,10 @@
  {
   "id": "g-powera-mqcs0319-01",
   "title": "Travel Bag for Meta Quest 3 / 3S"
+ },
+ {
+  "id": "g-powera-mqhs0426-01",
+  "title": "Wireless Earbuds for Meta Quest 3 / 3S"
  },
  {
   "id": "g-powera-mqpw0320-01",
@@ -520,12 +548,20 @@
   "title": "Protection Case for Nintendo Switch 2 - Black"
  },
  {
+  "id": "g-powera-nscs0561-01",
+  "title": "Protection Case Kit for Nintendo Switch 2"
+ },
+ {
   "id": "g-powera-nsgp0143-01",
   "title": "Wired Controller for Nintendo Switch - Grape Purple"
  },
  {
   "id": "g-powera-nsgp0456-01",
   "title": "Wireless Controller for Nintendo Switch - Jet Black"
+ },
+ {
+  "id": "g-powera-nsgp0523-01",
+  "title": "Advantage Wired Controller for Nintendo Switch 2 - Black"
  },
  {
   "id": "g-powera-nsgp0524-01",
@@ -564,6 +600,10 @@
   "title": "Storage Case for PlayStation®VR2"
  },
  {
+  "id": "g-powera-pscs0355-01",
+  "title": "Protection Case for PlayStation Portal Remote Player - White"
+ },
+ {
   "id": "g-powera-pscs0500-01",
   "title": "Protection Case for DualSense Wireless Controller - White"
  },
@@ -596,6 +636,10 @@
   "title": "4-Port USB 5Gbps Hub for XBOX Series X|S"
  },
  {
+  "id": "g-powera-xbgp0076-01",
+  "title": "Advantage Wired Controller for Xbox Series X|S with Lumectra + RGB LED Strip - Black"
+ },
+ {
   "id": "g-powera-xbgp0140-02",
   "title": "Advantage Wired Controller for XBOX Series X|S with Lumectra - Black"
  },
@@ -612,6 +656,10 @@
   "title": "Symmetric Wired Controller for XBOX Series X|S - Blue"
  },
  {
+  "id": "g-powera-xbgp0519-01",
+  "title": "Advantage Wired Controller for Xbox Series X|S - Arctic Ice"
+ },
+ {
   "id": "g-powera-xbgp0520-01",
   "title": "Advantage Wired Controller for XBOX Series X|S - Blue Wave"
  },
@@ -626,6 +674,14 @@
  {
   "id": "g-powera-xbhs0466-01",
   "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - White"
+ },
+ {
+  "id": "g-powera-xbhs0505-01",
+  "title": "LucidSound LS500X Wireless Gaming Headset for Xbox Series X|S - White"
+ },
+ {
+  "id": "g-powera-xbhs0506-01",
+  "title": "LucidSound LS500X Wireless Gaming Headset for Xbox Series X|S - Indigo Fade"
  },
  {
   "id": "g-powera-xbhs0540-01",
@@ -1270,6 +1326,10 @@
  {
   "id": "g-ultrapro-074427153373",
   "title": "Rainbow SATIN® Tower DECK BOX®"
+ },
+ {
+  "id": "g-ultrapro-074427153717",
+  "title": "ECLIPSE® 2-Pocket PRO-BINDER® - Lemon Yellow"
  },
  {
   "id": "g-ultrapro-074427155933",

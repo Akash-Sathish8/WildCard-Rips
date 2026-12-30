@@ -295,3 +295,50 @@ test('sign out that never reaches the server says so and stays signed in (a shar
   await page.reload();
   await expectSignedOut(page);
 });
+
+test('blocked storage still keeps Sound and Haptics off for this visit', async ({ page, context }) => {
+  const user = createUser({ tag: 'blocked-storage' });
+  await signIn(context, user);
+  await page.addInitScript(() => {
+    const fail = () => {
+      throw new DOMException('Blocked', 'SecurityError');
+    };
+    Object.defineProperty(window, 'localStorage', { get: fail, configurable: true });
+    Object.defineProperty(window, 'sessionStorage', { get: fail, configurable: true });
+  });
+
+  await page.goto('/profile');
+  const sound = page.getByRole('switch', { name: 'Sound' });
+  const haptics = page.getByRole('switch', { name: 'Haptics' });
+  await expect(sound).toHaveAttribute('aria-checked', 'true');
+  const hasHaptics = await haptics.isVisible();
+  await sound.click();
+  if (hasHaptics) await haptics.click();
+  await expect(sound).toHaveAttribute('aria-checked', 'false');
+  if (hasHaptics) await expect(haptics).toHaveAttribute('aria-checked', 'false');
+
+  // Navigating away and back in the same visit keeps both switches off.
+  await openTab(page, 'Packs');
+  await expectPacks(page);
+  await openTab(page, 'Profile');
+  await expect(page.getByRole('switch', { name: 'Sound' })).toHaveAttribute('aria-checked', 'false');
+  if (hasHaptics) await expect(page.getByRole('switch', { name: 'Haptics' })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('Sound off holds for this visit when storage still says on and is full', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'full-storage' }));
+  await page.addInitScript(() => {
+    localStorage.setItem('rip.sound', '1');
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'rip.sound') throw new DOMException('Full', 'QuotaExceededError');
+      save.call(this, key, value);
+    };
+  });
+  await page.goto('/profile');
+  await page.getByRole('switch', { name: 'Sound' }).click();
+  await openTab(page, 'Packs');
+  await expectPacks(page);
+  await openTab(page, 'Profile');
+  await expect(page.getByRole('switch', { name: 'Sound' })).toHaveAttribute('aria-checked', 'false');
+});

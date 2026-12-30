@@ -239,5 +239,8 @@ withdrawal doesn't show the player why ([what the API needs](returned-withdrawal
   - a carrier for flammable liquids;
   - packaging.
 - [ ] Licensed photos for every product. The site and app currently serve unlicensed ones.
-- [ ] Support inbox staffed, with saved replies.
+- [ ] Support inbox staffed, with saved replies. The procedures are in `docs/support.md` (2026-12-30). Akash decides:
+  - who holds Support, Money and Tech, and who covers a day off;
+  - whether the proposed reply and update times there stand;
+  - what a player gets for a damaged, wrong or lost parcel, and how long they have to say so.
 - [ ] Email the waitlist at launch.

@@ -192,6 +192,8 @@ export interface ItemDisplay {
    * Defaults to the brand and the name, or the name alone.
    */
   label: string;
+  /** The name and variant together for previews and receipts. */
+  fullLabel: string;
   /** One line under the name ("EDP · 100 ml", "41 mm · Steel"). Defaults to the subtitle. */
   detail: string | null;
   /** The one badge worth putting on the art ("Tester", "2010 batch"), if any. */

@@ -4,6 +4,8 @@
  * browsers require. The Sound switch lives in localStorage `rip.sound` (on unless set off).
  */
 
+import { feedbackEnabled } from '../profile/settings';
+
 export type Sound =
   | 'mine1' | 'mine2' | 'mine3'
   | 'tick0' | 'tick1' | 'tick2' | 'tick3'
@@ -21,17 +23,6 @@ const ALL: Sound[] = [
   'light-hum', 'bolt-on', 'heartbeat', 'lamp', 'ignition',
 ];
 
-const OFF_VALUES = new Set(['0', 'off', 'false']);
-
-function readSwitch(key: string): boolean {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null || !OFF_VALUES.has(v);
-  } catch {
-    return true;
-  }
-}
-
 interface Voice {
   source: AudioBufferSourceNode;
   gain: GainNode;
@@ -44,7 +35,7 @@ class SoundBank {
   private voices = new Map<Sound, Voice>();
 
   get isOn(): boolean {
-    return readSwitch('rip.sound');
+    return feedbackEnabled('rip.sound');
   }
 
   private context(): AudioContext | null {
@@ -71,11 +62,12 @@ class SoundBank {
 
   /** The shared AudioContext (made on first ask), for the score (audio/engine.ts). */
   audio(): AudioContext | null {
-    return this.context();
+    return this.isOn ? this.context() : null;
   }
 
   /** Call from a user gesture: browsers keep audio locked until one. */
   unlock(): void {
+    if (!this.isOn) return;
     const ctx = this.context();
     if (!ctx) return;
     if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
@@ -93,12 +85,13 @@ class SoundBank {
 
   /** The gesture hook: only does anything while audio is still locked. */
   unlockIfNeeded(): void {
-    if (this.ctx?.state === 'running') return;
+    if (!this.isOn || this.ctx?.state === 'running') return;
     this.unlock();
   }
 
   /** Fetches and decodes every sound, so the first one doesn't arrive late. Cheap to call again. */
   prepare(): Promise<void> {
+    if (!this.isOn) return Promise.resolve();
     if (this.loading) return this.loading;
     const ctx = this.context();
     if (!ctx) return Promise.resolve();

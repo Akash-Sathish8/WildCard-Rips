@@ -428,7 +428,7 @@ def main():
     e.full(ace, ace.at("mine1") - 0.45, ace.at("mine1") + 1.8, "Arm the vault.")
     e.full(ace, ace.flash - 1.6, ace.at("reveal") + 2.0)
     e.phone(sold, count - 0.55, sell + 1.9, "Sell it back.", "Full value, straight to your balance.")
-    e.phone(kept, keep - 1.3, keep + 1.7, "Or keep it.", "Insured. Sell or ship any time.")
+    e.phone(kept, keep - 1.3, keep + 1.7, "Or keep it.", "Sell or ship any time.")
     e.phone(collection, collection.length - 0.3, collection.length + 2.2, "Build your collection.", push=0.05)
     e.card(end, 3.2, fade_out=True, accent="reveal3")
     e.write()

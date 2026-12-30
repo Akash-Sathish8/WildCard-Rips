@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from '../deploy/src/edge-cache';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { inTransaction, openDb, rawAll } from '@rip/db';
@@ -97,6 +97,26 @@ async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
 }
 
 const auth = (token: string, extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
+
+it('redacts credentials when request and response headers are logged', async () => {
+  const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const logged = await buildApp({ ...appDeps, logger: true, logLevel: 'warn' });
+  try {
+    // Fastify normally omits headers. Include them here to exercise Pino's redaction.
+    const log = logged.log.child({}, { serializers: { req: (r) => r, res: (r) => r } });
+    const headers = {
+      authorization: 'secret-bearer', cookie: 'secret-session', 'x-origin-secret': 'secret-origin',
+      'x-ops-secret': 'secret-ops', 'x-job-secret': 'secret-job',
+    };
+    log.warn({ req: { headers: { ...headers, accept: 'application/json' } }, res: { headers: { 'set-cookie': 'secret-renewal' } } });
+    const output = write.mock.calls.map(([line]) => String(line)).join('');
+    expect(output).toContain('application/json');
+    for (const value of [...Object.values(headers), 'secret-renewal']) expect(output).not.toContain(value);
+  } finally {
+    write.mockRestore();
+    await logged.close();
+  }
+});
 
 describe('API main flow', () => {
   it('auth -> deposit -> browse -> purchase -> sell', async () => {
@@ -532,6 +552,103 @@ describe('Public collections', () => {
   });
 });
 
+describe('A username ops took away', () => {
+  it('can’t be taken back by the same player, until ops give it back', async () => {
+    const token = await signIn();
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const name = `taken_${randomUUID().slice(0, 8)}`;
+    const choose = async (username: string) => (await app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username } })).statusCode;
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    expect(await choose(name)).toBe(200);
+    await ops['user:clear-username']!([name]);
+    expect(await choose(name.toUpperCase())).toBe(422);
+    const next = `next_${name.slice(6)}`;
+    expect(await choose(next)).toBe(200);
+    // An appeal that was right: ops put it back, and saving it again is fine.
+    await ops['user:rename']!([next, name]);
+    expect(await choose(name)).toBe(200);
+    // A rename takes the name away just the same.
+    await ops['user:rename']!([name, next]);
+    expect(await choose(name)).toBe(422);
+  });
+
+  /** Runs `during` while this player's row is held by `first`, then lets it commit. */
+  async function whileHeld(userId: string, first: (tx: Parameters<Parameters<typeof inTransaction>[1]>[0]) => Promise<unknown>, during: () => Promise<unknown>) {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let ready = () => {};
+    const isReady = new Promise<void>((r) => (ready = r));
+    const holding = inTransaction(handle.db, async (tx) => {
+      await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
+      await first(tx);
+      ready();
+      await held;
+    });
+    await isReady;
+    const result = during().then(
+      (value) => ({ value }),
+      (error: Error) => ({ error }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await holding;
+    return result;
+  }
+
+  it('ops touch nothing when the player moved to another name first; a closed account gets no name', async () => {
+    const token = await signIn();
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const old = `old_${randomUUID().slice(0, 8)}`;
+    const next = `new_${old.slice(4)}`;
+    const choose = async (username: string) => (await app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username } })).statusCode;
+    expect(await choose(old)).toBe(200);
+    const row = async () => (await handle.db.select().from(schema.users).where(eq(schema.users.id, id)))[0]!;
+    const [{ id }] = (await handle.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.username, old))) as [{ id: string }];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    const commands = [() => ops['user:clear-username']!([old]), () => ops['user:rename']!([old, `ops_${old.slice(4)}`])];
+    for (const command of commands) {
+      const out = await whileHeld(id, (tx) => tx.update(schema.users).set({ username: next }).where(eq(schema.users.id, id)), command);
+      expect((out as { error?: Error }).error?.message).toContain(`just became @${next}`);
+      expect((await row()).username).toBe(next);
+      expect(await choose(old)).toBe(200);
+    }
+    const closed = await whileHeld(id, (tx) => tx.update(schema.users).set({ username: null, deletedAt: new Date() }).where(eq(schema.users.id, id)), () => choose(old));
+    expect(closed).toEqual({ value: 404 });
+    expect((await row()).username).toBeNull();
+  });
+
+  it('can’t be taken back while ops are still renaming', async () => {
+    const token = await signIn();
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const name = `held_${randomUUID().slice(0, 8)}`;
+    const choose = async () => (await app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username: name } })).statusCode;
+    expect(await choose()).toBe(200);
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    // The removal's record is held back, as if the database were slow: the name must not be free, or still theirs, meanwhile.
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let locked = () => {};
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const holding = inTransaction(handle.db, async (tx) => {
+      await tx.execute(sql`lock table audit_log in share mode`);
+      locked();
+      await held;
+    });
+    await isLocked;
+    const renaming = ops['user:rename']!([name, `moved_${name.slice(5)}`]);
+    await new Promise((r) => setTimeout(r, 300));
+    const again = choose();
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await holding;
+    await renaming;
+    expect(await again).toBe(422);
+  });
+});
+
 describe('API errors and guards', () => {
   it('uses the error envelope and status codes from the contract', async () => {
     const token = await signIn();
@@ -814,9 +931,13 @@ describe('ops', () => {
       const [invited] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, uploadedEmail));
       expect(invited?.invitedBy).toBe('import:invites.txt');
 
+      // A header alone cannot price the fixture pack. The uploader must see the abort.
+      const aborted = await post({ command: 'reprice', args: ['--feed', 'empty.csv'], files: { 'empty.csv': validFeedCsv } });
+      expect(aborted.json()).toMatchObject({ ok: false, output: expect.stringContaining('Aborted:') });
+
       const okReprice = await post({
         command: 'reprice',
-        args: ['--feed', 'feeds/today.csv', '--dry-run'],
+        args: ['--feed', 'feeds/today.csv', '--category', 'tech', '--dry-run'],
         files: { 'feeds/today.csv': validFeedCsv },
         actor: adminEmail,
       });

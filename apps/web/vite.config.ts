@@ -82,6 +82,8 @@ function threeItems(): Plugin {
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'three-items/_passes.json', source: JSON.stringify(passedItems()) });
       const drawn = index();
+      // For previews: what each still is called here (scripts/three-borrow.mjs).
+      this.emitFile({ type: 'asset', fileName: 'three-items/_stills.json', source: JSON.stringify(Object.fromEntries(passedItems().flatMap(({ id }) => (drawn[id] ? [[id, { hash: drawn[id].hash, box: drawn[id].box }]] : [])))) });
       for (const { id } of passedItems()) {
         this.emitFile({ type: 'asset', fileName: `three-items/${id}.json`, source: readFileSync(itemFile(`${id}.json`)!, 'utf8') });
         for (const file of ownFiles(id)) {

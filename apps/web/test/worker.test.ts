@@ -3,6 +3,9 @@
  * a Link preload of /me, sent by Safari without the session cookie and then handed to the app after
  * sign-in, signed everyone out on Safari).
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import redirect from '../deploy/redirect/worker';
 import { describe, expect, it, vi } from 'vitest';
 import worker, { abroad, stateOf } from '../deploy/worker';
 import { likelyState } from '../src/lib/rules';
@@ -20,6 +23,50 @@ describe('the worker', () => {
       expect(link).not.toMatch(/api\.ripwildcard\.com/);
       expect(link).not.toMatch(/rel=preload[^,]*as=fetch/);
     });
+  }
+});
+
+describe('app and www aliases', () => {
+  for (const path of ['/packs/minis', '/wallet/return?x=1']) {
+    it(`preserves ${path} on the way to the app`, async () => {
+      const res = await redirect.fetch(new Request(`https://app.ripwildcard.com${path}`));
+      expect(res.status).toBe(301);
+      expect(res.headers.get('location')).toBe(`https://ripwildcard.com${path}`);
+      expect((await worker.fetch(new Request(res.headers.get('location')!), env)).status).toBe(200);
+    });
+  }
+
+  for (const [path, type] of [
+    ['/.well-known/apple-app-site-association', 'application/json'],
+    ['/.well-known/apple-developer-merchantid-domain-association', 'application/octet-stream'],
+  ] as const) {
+    const bytes = readFileSync(join(__dirname, '../public', path));
+    for (const present of [true, false]) {
+      it(`${path} ${present ? 'keeps its bytes and type' : 'is a no-store 404 when absent'} on all hosts`, async () => {
+        const apex = (url: string) => worker.fetch(new Request(url), {
+          ASSETS: { fetch: async () => {
+            const res = present ? new Response(bytes) : html();
+            res.headers.set('cache-control', 'public, max-age=3600');
+            return res;
+          } },
+        });
+        const url = `https://ripwildcard.com${path}`;
+        const fetchApex = vi.fn(apex);
+        vi.stubGlobal('fetch', fetchApex);
+        try {
+          for (const prefix of ['', 'app.', 'www.']) {
+            const res = prefix ? await redirect.fetch(new Request(`https://${prefix}ripwildcard.com${path}`)) : await apex(url);
+            expect(res.status).toBe(present ? 200 : 404);
+            expect(res.headers.get('content-type')).toBe(present ? type : 'text/plain');
+            if (present) expect(Buffer.from(await res.arrayBuffer())).toEqual(bytes);
+            else expect(res.headers.get('cache-control')).toBe('no-store');
+          }
+          expect(fetchApex.mock.calls.map(([asked]) => asked)).toEqual([url, url]);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+    }
   }
 });
 
@@ -42,6 +89,55 @@ describe('the state "Before you rip" starts on', () => {
     expect(likelyState({ dataset: { state: 'NC' } })).toBe('NC');
     expect(likelyState({ dataset: { state: 'ZZ' } })).toBeNull();
     expect(likelyState({ dataset: {} })).toBeNull();
+  });
+});
+
+describe('an address the app doesn’t have', () => {
+  const get = (path: string) => worker.fetch(new Request(`https://ripwildcard.com${path}`), env);
+  it('is a 404 with the app’s page in it; every route of the app is not', async () => {
+    for (const path of ['/nope', '/packs/minis/extra', '/collection/x', '/wallet/nope', '/u/', '/sitemap.xml', '/og/gone.0000000000.jpg']) {
+      const res = await get(path);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(await res.text()).toContain('<title>');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+    }
+    const app = readFileSync(join(__dirname, '../src/app/App.tsx'), 'utf8');
+    const written = [...app.matchAll(/\bpath\s*=\s*\{?\s*["'`]([^"'`]+)["'`]/g)].map(([, p]) => p!);
+    // One this can't read (a variable) would go unchecked: write it out.
+    expect(written.length).toBe(app.match(/<Route\s+(?=[^>]*\bpath\s*=)/g)!.length);
+    const routes = written.filter((p) => p !== '*').map((p) => p.replace(/:\w+|\*/, 'x'));
+    expect(routes.length).toBeGreaterThan(8);
+    for (const path of [...routes, '/profile', '/auth/google/callback', '/packs/minis/']) expect([path, (await get(path)).status]).toEqual([path, 200]);
+  });
+  it('says so to HEAD and to "changed since?" too, and a file still answers "not modified"', async () => {
+    const site = {
+      ASSETS: {
+        fetch: async (r: Request) => {
+          const file = new URL(r.url).pathname === '/icon.png';
+          if (r.headers.get('if-none-match')) return new Response(null, { status: 304, headers: { etag: '"a"' } });
+          const res = file ? new Response('png', { headers: { 'content-type': 'image/png' } }) : html();
+          res.headers.set('etag', '"a"');
+          return r.method === 'HEAD' ? new Response(null, res) : res;
+        },
+      },
+    };
+    const ask = (path: string, init: RequestInit) => worker.fetch(new Request(`https://ripwildcard.com${path}`, init), site);
+    const since = { 'if-none-match': '"a"' };
+    for (const init of [{ method: 'HEAD' }, { headers: since }, { method: 'HEAD', headers: since }]) {
+      const res = await ask('/nope', init);
+      expect([init, res.status, res.headers.get('etag')]).toEqual([init, 404, null]);
+      expect((await ask('/terms', init)).status).toBe('headers' in init ? 304 : 200);
+      expect((await ask('/icon.png', init)).status).toBe('headers' in init ? 304 : 200);
+    }
+    expect((await ask('/packs', { method: 'HEAD' })).status).toBe(200);
+  });
+  it('a pack link with escapes is left alone (the asset server would send it straight back)', async () => {
+    for (const path of ['/packs/caf%C3%A9', '/packs/Caf%c3%a9']) expect((await get(path)).status).toBe(200);
+  });
+  it('a pack link typed with capitals goes to the pack, creator and all', async () => {
+    const res = await get('/packs/Daily-Wear?c=Maya');
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://ripwildcard.com/packs/daily-wear?c=Maya');
   });
 });
 

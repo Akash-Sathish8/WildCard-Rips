@@ -7,6 +7,7 @@ import { Motion, springWith } from '../features/vault/curves';
 import { curveTiming, EXIT, FADE, MODAL } from './motion';
 import { WalletIcon } from './icons';
 import { useBackDismiss } from './backDismiss';
+import { currentOpener } from './opener';
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean };
 
@@ -394,7 +395,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   coveredRef.current = covered;
   useEffect(() => {
     if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
+    const prev = currentOpener();
     ref.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       // Esc closes only the topmost sheet; Tab stays inside it.

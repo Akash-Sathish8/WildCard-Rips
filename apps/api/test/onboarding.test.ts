@@ -1,25 +1,30 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { inspect } from 'node:util';
+import { exportPKCS8, generateKeyPair } from 'jose';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { ensureSystemAccounts, isDomainError, type CoreContext } from '@rip/core';
+import { ensureSystemAccounts, isDomainError, type Alert, type CoreContext } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { TERMS_VERSION, ageOn, parseDate } from '../src/profile';
 import { normalizeUsername } from '../src/community';
 import { EmailUnavailable, cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender, SendPacer } from '../src/providers';
+import { EMAILS_PER_NETWORK_MINUTE } from '../src/signin-limits';
 import { loadEnv } from '../src/env';
 import { buildRegistry } from '../src/registry';
+import { AppleTokenError, appleTokenClient } from '../src/identity';
 import { APPLE_WEB_AUD, fakeAppleTokens, testIdentity } from './identity-keys';
 
 const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
+const alerts: Alert[] = [];
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
   seedKey: randomBytes(32),
-  alerts: { send() {} },
+  alerts: { send: (a) => void alerts.push(a) },
   now: () => clock.now,
 };
 const REGION = { 'x-dev-region': 'US-NC' };
@@ -568,12 +573,82 @@ describe('Deleting an account', () => {
     expect(appleTokens.calls.revokeClients[r]).toBe(APPLE_WEB_AUD);
   });
 
-  it('still signs in when Apple refuses the authorization code', async () => {
+  it('deletes the account when Apple will not revoke its token, and tells ops', async () => {
+    alerts.length = 0;
+    const sub = `apple-${randomUUID()}`;
+    const res = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'unrevokable' });
+    expect((await app.inject({ method: 'DELETE', url: '/me', headers: auth(res.json().token) })).statusCode).toBe(200);
+    expect(alerts.map((a) => a.code)).toEqual(['APPLE_REVOKE_FAILED']);
+  });
+
+  it('still signs in when Apple refuses the authorization code, and tells ops once', async () => {
+    alerts.length = 0;
     const sub = `apple-${randomUUID()}`;
     const res = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'bad-code' });
     expect(res.statusCode).toBe(200);
+    await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'bad-code' });
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning APPLE_CODE_NOT_EXCHANGED']);
     const [identity] = await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub));
     expect(identity!.refreshTokenEnc).toBeNull();
+    // Anyone can send a bad code: it never hides our own key being refused.
+    await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'bad-client' });
+    expect(alerts.map((a) => a.data?.reason)).toEqual(['invalid_grant', 'invalid_client']);
+  });
+
+  it('a failed exchange never fails the sign-in or repeats what the error said, even when it is not an Error', async () => {
+    alerts.length = 0;
+    clock.now = new Date(clock.now.getTime() + 7 * 60 * 60_000);
+    for (const code of ['says-too-much', 'not-an-error']) {
+      const sub = `apple-${randomUUID()}`;
+      const res = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: code });
+      expect(res.statusCode).toBe(200);
+      expect((await app.inject({ method: 'GET', url: '/me', headers: auth(res.json().token) })).statusCode).toBe(200);
+    }
+    expect(alerts.map((a) => [a.code, a.data?.reason])).toEqual([['APPLE_CODE_NOT_EXCHANGED', 'unknown']]);
+    expect(JSON.stringify(alerts)).not.toContain('@');
+  });
+
+  it('a token our database will not save is its own alert, with nothing of the player or the token in it or the log', async () => {
+    alerts.length = 0;
+    const sub = `apple-${randomUUID()}`;
+    const logged = [vi.spyOn(app.log, 'warn'), vi.spyOn(app.log, 'error')];
+    // The write itself fails in Postgres, so the error is the real one (its message has the query's values).
+    await handle.runtime.sql`ALTER TABLE auth_identities ADD CONSTRAINT no_tokens CHECK (refresh_token_enc IS NULL) NOT VALID`;
+    let res;
+    try {
+      res = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: `code-${sub}` });
+    } finally {
+      await handle.runtime.sql`ALTER TABLE auth_identities DROP CONSTRAINT no_tokens`;
+    }
+    const lines = inspect(logged.map((l) => l.mock.calls), { depth: 9 });
+    vi.restoreAllMocks();
+    expect(res.statusCode).toBe(200);
+    expect(alerts.map((a) => [a.code, a.data?.reason])).toEqual([['APPLE_TOKEN_NOT_SAVED', 'database']]);
+    const said = JSON.stringify(alerts) + lines;
+    expect(lines).toContain('APPLE_TOKEN_NOT_SAVED');
+    expect(said).not.toContain(sub);
+    expect(said).not.toContain('refresh_token_enc');
+  });
+});
+
+describe("Apple's token endpoint", () => {
+  const ask = async (answer: () => Promise<Response>, privateKey?: string) => {
+    const { privateKey: key } = await generateKeyPair('ES256', { extractable: true });
+    const client = appleTokenClient({ clientId: 'a', teamId: 't', keyId: 'k', privateKey: privateKey ?? (await exportPKCS8(key)), fetch: answer });
+    return client.exchangeCode('code').then(
+      (token) => token,
+      (err: unknown) => (err instanceof AppleTokenError ? `${err.reason}: ${err.message}` : err),
+    );
+  };
+  it("says why it failed in our words, never Apple's", async () => {
+    const said = (reason: string) => `${reason}: Apple token call failed: ${reason}`;
+    expect(await ask(async () => Response.json({ refresh_token: 'r' }))).toBe('r');
+    expect(await ask(async () => Response.json({ error: 'invalid_client' }, { status: 400 }))).toBe(said('invalid_client'));
+    expect(await ask(async () => Response.json({ error: 'no such user someone@example.com' }, { status: 400 }))).toBe(said('refused'));
+    expect(await ask(async () => new Response('<html>', { status: 502 }))).toBe(said('server_error'));
+    expect(await ask(async () => Response.json(null))).toBe(said('no_token'));
+    expect(await ask(() => Promise.reject(new TypeError('fetch failed')))).toBe(said('no_answer'));
+    expect(await ask(async () => Response.json({ refresh_token: 'r' }), 'not a key')).toBe(said('bad_key'));
   });
 });
 
@@ -641,7 +716,9 @@ describe('Production wiring', () => {
   it('limits email sign-in per IP across addresses', async () => {
     const from = viaCloudflare({ 'cf-connecting-ip': '198.51.100.9' });
     const startAs = (email: string) => prod.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: from });
-    for (let i = 0; i < 100; i++) expect((await startAs(`${randomUUID()}@test.local`)).statusCode).toBe(200);
+    // Counted like any start, then refused as no email address (no password hashing).
+    for (let i = 0; i < EMAILS_PER_NETWORK_MINUTE - 1; i++) expect((await startAs(`nobody${i}@x`)).statusCode).toBe(400);
+    expect((await startAs(`${randomUUID()}@test.local`)).statusCode).toBe(200);
     const limited = await startAs(`${randomUUID()}@test.local`);
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error.code).toBe('RATE_LIMITED');
@@ -951,6 +1028,18 @@ describe('Production wiring', () => {
       .poll(async () => (await handle.db.select().from(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, member))).filter((c) => c.purpose === 'password_reset').length)
       .toBe(0);
     await down.close();
+  });
+
+  it.each(['development', 'test'])('keeps mail local and Whop in its sandbox in %s', (NODE_ENV) => {
+    const base = { NODE_ENV, SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k' };
+    const email = { RESEND_API_KEY: 'test-key', EMAIL_FROM: 'a@b.co' };
+    const whop = { WHOP_API_KEY: 'whop-api-key', WHOP_ACCOUNT_ID: 'biz_test123', WHOP_WEBHOOK_SECRET: 'ws_secret' };
+    expect(() => loadEnv({ ...base, ...email, EMAIL_PROVIDER: 'resend' })).toThrow(/Resend/);
+    expect(() => loadEnv({ ...base, ...email, ALERT_EMAIL: 'ops@b.co' })).toThrow(/Resend/);
+    expect(() => loadEnv({ ...base, ...whop, PAYMENTS_PROVIDER: 'whop', WHOP_ENV: 'production' })).toThrow(/WHOP_ENV/);
+    // Webhooks and jobs can use the account even with deposits closed.
+    expect(() => loadEnv({ ...base, ...whop, PAYMENTS_PROVIDER: 'none', WHOP_ENV: 'production' })).toThrow(/WHOP_ENV/);
+    expect(loadEnv({ ...base, ...whop, PAYMENTS_PROVIDER: 'whop' }).WHOP_ENV).toBe('sandbox');
   });
 
   it('refuses to boot in production without real providers', () => {

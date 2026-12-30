@@ -15,6 +15,8 @@ import {
   DEFAULT_BUYBACK_POLICY,
   ensureSystemAccounts,
   intakeItem,
+  itemCard,
+  productKeyOf,
   solveWeights,
   type CategoryCatalog,
   type CategoryPlugin,
@@ -22,7 +24,7 @@ import {
 } from '@rip/core';
 import { buildApp } from '../src/app';
 import { STORES, buyFrom } from '../src/buy-from';
-import { loadCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
+import { loadCatalogs, lookupCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -114,6 +116,78 @@ afterAll(async () => {
 });
 
 describe('plug-and-play categories', () => {
+  it('keeps catalog variants distinct on receipts and their stored keys unchanged', async () => {
+    const labels = new Map<string, string>();
+    const repeated = new Set<string>();
+    const bullion = new Set<string>();
+    const earlier = new Map([
+      ['mac-mini', 'Desktop'],
+      ['2000000058252', 'Golf balls'],
+      ['2580296', 'Single shade · Lip gloss'],
+    ]);
+    for (const { categoryId, pools } of await lookupCatalogs(registry)) {
+      for (const p of Object.values(pools).flat()) {
+        const attributes = p.unitAttributes(0) as Record<string, unknown>;
+        const card = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes, photos: [], photoCredit: null, fmvCents: p.valueCents });
+        const { label, fullLabel } = card.display;
+        const brand = String(attributes.brand ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (brand && (label.match(new RegExp(`(?<![\\p{L}\\p{N}])${brand}(?![\\p{L}\\p{N}])`, 'giu'))?.length ?? 0) > 1) repeated.add(label);
+        if (categoryId === 'gold' && label !== p.title) bullion.add(label);
+        expect(labels.get(fullLabel) ?? p.key, fullLabel).toBe(p.key);
+        labels.set(fullLabel, p.key);
+        const facts = attributes.confirmed as Record<string, string> | undefined;
+        for (const value of [...Object.values(facts ?? {}), attributes.shade !== 'Single shade' && attributes.shade, !attributes.model && attributes.size, attributes.spec, attributes.vialSize, attributes.sizeMl && `${attributes.sizeMl} ml`]) {
+          if (value) expect(fullLabel.toLowerCase(), p.key).toContain(String(value).toLowerCase());
+        }
+        expect(fullLabel, p.key).not.toMatch(/\b(SKU|unspecified)\b/i);
+        expect(fullLabel).not.toMatch(/Single shade|Full size|Apple I(Phone|Mac|Pad)\b/);
+        if (label.includes('KIT Launch Monitor')) expect(label).toBe('Full Swing KIT Launch Monitor + Full Swing Software');
+        if (label.includes("Charlotte's Palette")) expect(fullLabel).toContain('Denim Dimension');
+        if (label.includes('Z-Star')) expect(fullLabel).not.toContain('12 balls');
+        if (attributes.brand === 'BOBBI BROWN') expect(fullLabel).toContain('0.2 oz');
+        if (attributes.model && !/\bmedium\b/i.test(String(attributes.model))) {
+          expect(card.display.detail).not.toMatch(/\bmedium\b/i);
+          expect(card.facts).not.toContainEqual({ label: 'Size', value: 'Medium' });
+        }
+        if (attributes.retailerSku) {
+          expect(card.facts).not.toContainEqual({ label: 'SKU', value: attributes.retailerSku });
+        }
+        const sku = String(attributes.retailerSku);
+        if (earlier.has(sku)) {
+          const field = categoryId === 'makeup' ? 'size' : 'spec';
+          expect(facts?.[field]).toBeTruthy();
+          const old = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes: { ...attributes, confirmed: undefined }, photos: [], photoCredit: null, fmvCents: p.valueCents });
+          expect(old.subtitle).toBe(earlier.get(sku));
+          expect(productKeyOf(old)).toBe(productKeyOf(card));
+          expect(old.display.fullLabel).not.toBe(fullLabel);
+          const corrected = itemCard(ctx, { categoryId, id: p.key, title: p.title, attributes: { ...attributes, confirmed: { [field]: 'Correction' } }, photos: [], photoCredit: null, fmvCents: p.valueCents });
+          expect(corrected.display.fullLabel).toContain('Correction');
+          expect(productKeyOf(corrected)).toBe(productKeyOf(card));
+          earlier.delete(sku);
+        }
+        if (attributes.retailerSku === 'vision-pro') {
+          expect(label).toBe('Apple Vision Pro');
+          expect(productKeyOf(card)).toBe('["tech","Apple Vision Pro","Headset",[]]');
+        }
+      }
+    }
+    expect(earlier.size).toBe(0);
+    // These product lines and collaborations include the maker's name in the title.
+    expect(repeated).toEqual(new Set([
+      'Dior Miss Dior Blooming Bouquet',
+      'Burberry My Burberry Black',
+      'Half Magic Overcompensating x Half Magic Set',
+      'Fenty Beauty The Fenty Beauty Lip Vault 10-Piece Gloss + Liner Gift Set',
+      'Dior Rouge Dior On Stage Ink Blur Matte Liquid Lipstick',
+      'Dior Rouge Dior Forever Liquid Sequin Duo',
+      'Full Swing KIT Launch Monitor + Full Swing Software',
+      'LEGO Nike Dunk x LEGO Set',
+      'LEGO Nike Air Force 1 x LEGO Set',
+      'LEGO Nike Air Max 95 x LEGO Set',
+    ]));
+    expect(bullion.size).toBe(0);
+  });
+
   it('serves every category manifest, with defaults for what a category leaves out', async () => {
     const res = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
     expect(res.statusCode).toBe(200);
@@ -151,6 +225,7 @@ describe('plug-and-play categories', () => {
       brand: 'Test Co',
       name: 'Model 3',
       label: 'Test Co Model 3',
+      fullLabel: 'Test Co Model 3 · 40 mm',
       detail: '40 mm',
       highlight: null,
       scale: 0.85,
@@ -195,7 +270,7 @@ describe('where ops buy a won item', () => {
     const skus = supplierSkus(catalogs);
     const from = (productKey: string | null, title = 'T') => buyFrom({ categoryId: 'fragrances', title, productKey, attributes: {} }, skus);
     // Item #480480 is Alien Hypersense EDP 3 oz on fragrancenet.com (checked 2026-12-13): the search opens that page.
-    expect(from('mugler-alien-hypersense-edp-90')).toEqual({ store: 'FragranceNet', itemNumber: '480480', url: 'https://www.fragrancenet.com/search?search=480480', spec: null });
+    expect(from('mugler-alien-hypersense-edp-90')).toEqual({ store: 'FragranceNet', itemNumber: '480480', url: 'https://www.fragrancenet.com/search?search=480480' });
     // No item number: a search by name.
     expect(from(null, 'Dior Sauvage EDT 100 ml')).toMatchObject({ itemNumber: null, url: 'https://www.fragrancenet.com/search?search=Dior%20Sauvage%20EDT%20100%20ml' });
     const keys = new Set(Object.values(catalogs[0]!.pools).flat().map((c) => c.key));
@@ -223,13 +298,13 @@ describe('where ops buy a won item', () => {
     expect(STORES.ekster!.url('ekster-wallet:41568912441407')).toBe('https://www.ekster.com/products/ekster-wallet?variant=41568912441407');
   });
 
-  it('a club says which one to order; a LEGO set does not repeat its number; an unknown store still gives the number', () => {
+  it('links clubs and LEGO sets and keeps the number for unknown stores', () => {
     const from = (attributes: Record<string, unknown>) => buyFrom({ categoryId: 'golf', title: 'T', productKey: null, attributes }, new Map());
     expect(from({ retailer: 'pgatss', retailerSku: '2000000062265', spec: 'Right-handed · 34 in' })).toEqual({
-      store: 'PGA TOUR Superstore', itemNumber: '2000000062265', url: 'https://www.pgatoursuperstore.com/search?q=2000000062265', spec: 'Right-handed · 34 in',
+      store: 'PGA TOUR Superstore', itemNumber: '2000000062265', url: 'https://www.pgatoursuperstore.com/search?q=2000000062265',
     });
-    expect(from({ retailer: 'lego', retailerSku: '42210', spec: 'Set 42210' })).toEqual({ store: 'LEGO', itemNumber: '42210', url: 'https://www.lego.com/en-us/search?q=42210', spec: null });
-    expect(from({ retailer: 'brand', retailerSku: 'X1' })).toEqual({ store: 'brand', itemNumber: 'X1', url: null, spec: null });
+    expect(from({ retailer: 'lego', retailerSku: '42210', spec: 'Set 42210' })).toEqual({ store: 'LEGO', itemNumber: '42210', url: 'https://www.lego.com/en-us/search?q=42210' });
+    expect(from({ retailer: 'brand', retailerSku: 'X1' })).toEqual({ store: 'brand', itemNumber: 'X1', url: null });
     expect(from({})).toBeNull();
   });
 });

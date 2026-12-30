@@ -180,17 +180,29 @@ function regionsToCheck(geo: GeoContext): string[] {
 /** What a US player sees when ops switched a feature off for the whole country (a launch-day pause). */
 export const PAUSED_MESSAGE = 'Paused for a few minutes. Your balance is safe.';
 
+/** Why something is refused, the reason that lasts longest first. (A blocked region comes before all of them.) */
+const OFF_REASONS = ['place', 'account', 'paused'] as const;
+type OffReason = (typeof OFF_REASONS)[number];
+
 /**
- * What a player is told when a feature is switched off where they are. `decidedBy` is the row that
- * switched it off (decideFlag): a state's own row means that state isn't open; the US row, or "*"
- * for a US player, is ops pausing it for everyone, and "not in your state" would be untrue.
+ * Why `flag` is off in `region`, by the region rows and the player's own row (`own`); null when
+ * neither switches it off. "Paused" only when ops switched it off for every US player: the US
+ * (or "*") row is off and no state's own row is on. Otherwise it's the place.
  */
-export function regionOffMessage(region: string, decidedBy?: string): string {
-  if (countryOf(region) !== 'US') return 'Wildcard is only available in the US.';
-  return decidedBy === 'US' || decidedBy === '*' ? PAUSED_MESSAGE : 'Not available in your state yet.';
+function whyOff(flags: readonly FlagRow[], flag: string, region: string, own?: boolean): OffReason | null {
+  const { enabled, by } = decideFlag(flags, flag, region);
+  const forEveryone = countryOf(region) === 'US' && (by === 'US' || by === '*') && !flags.some((r) => r.flag === flag && r.enabled && countryOf(r.region) === 'US');
+  if (!enabled && !forEveryone) return 'place';
+  if (own === false) return 'account';
+  return enabled ? null : 'paused';
 }
 
-/** Region-level gate for a feature (and optionally a category). Throws a DomainError when blocked. */
+/**
+ * Region-level gate for a feature (and optionally a category). Throws a DomainError when blocked.
+ * Every region is looked at before answering, and the reason that lasts longest is the one told:
+ * a blocked region, then a place where it's off, then this account, then a pause. "Paused" would
+ * be untrue for a player who still couldn't play once the pause ends.
+ */
 export async function assertRegionAllows(
   ctx: CoreContext,
   geo: GeoContext,
@@ -201,27 +213,28 @@ export async function assertRegionAllows(
     loadComplianceSnapshot(ctx.db),
     opts.categoryId ? loadViewerFlags(ctx.db, opts.userId) : Promise.resolve(NO_VIEWER),
   ]);
+  const blocked = regions.find((region) => isRegionListed(snap.blockedRegions, region));
+  if (blocked) throw new DomainError('REGION_BLOCKED', 'This service is not available in your region', { region: blocked });
+
+  const off: { why: OffReason; message: string; details: Record<string, string> }[] = [];
   for (const region of regions) {
-    if (isRegionListed(snap.blockedRegions, region)) {
-      throw new DomainError('REGION_BLOCKED', 'This service is not available in your region', { region });
+    const feature = whyOff(snap.flags, opts.feature, region);
+    // Shown to the player as is (the pay sheet, the rip button): say where or that it's paused, not the flag's name.
+    if (feature) {
+      const place = countryOf(region) === 'US' ? 'Not available in your state yet.' : 'Wildcard is only available in the US.';
+      off.push({ why: feature, message: feature === 'paused' ? PAUSED_MESSAGE : place, details: { region, feature: opts.feature } });
     }
-    const decided = decideFlag(snap.flags, opts.feature, region);
-    if (!decided.enabled) {
-      // Shown to the player as is (the pay sheet, the rip button): say where or that it's paused, not the flag's name.
-      throw new DomainError('FEATURE_DISABLED', regionOffMessage(region, decided.by), {
-        region,
-        feature: opts.feature,
-      });
-    }
-    if (opts.categoryId) {
-      const plugin = ctx.registry.get(opts.categoryId);
-      if (!categoryEnabled(plugin, snap.flags, region, viewer)) {
-        throw new DomainError('FEATURE_DISABLED', `${plugin.displayName} is not available in your region`, {
-          region,
-          categoryId: opts.categoryId,
-        });
-      }
-    }
+    if (!opts.categoryId) continue;
+    const plugin = ctx.registry.get(opts.categoryId);
+    if (categoryEnabled(plugin, snap.flags, region, viewer)) continue;
+    const flag = categoryFlag(plugin.id);
+    const why = (isRegionListed(plugin.restrictedRegions ?? [], region) ? null : whyOff(snap.flags, flag, region, viewer.overrides.get(flag))) ?? 'place';
+    const message = { place: `${plugin.displayName} is not available in your region`, account: `${plugin.displayName} is not available on your account`, paused: PAUSED_MESSAGE }[why];
+    off.push({ why, message, details: { region, categoryId: opts.categoryId } });
+  }
+  for (const why of OFF_REASONS) {
+    const told = off.find((o) => o.why === why);
+    if (told) throw new DomainError('FEATURE_DISABLED', told.message, told.details);
   }
 }
 

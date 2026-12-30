@@ -9,6 +9,7 @@ import { SecondaryButton } from '../../design/components';
 import { SlowNote } from '../../design/SlowNote';
 import { ItemVisual } from '../../art/ItemVisual';
 import { cents, formatMoney } from '../../lib/money';
+import { fullItemLabel } from '../../lib/itemLabel';
 import { RARITY_LABEL } from '../../lib/rarity';
 import { ShelfBoard, type ShelfPalette } from './ShelfArt';
 import { useNoun } from '../../lib/categories';
@@ -193,7 +194,7 @@ function ShelfBottle({
   onSelect?: () => void;
   extra?: string;
 }) {
-  const label = [pull.item.title, formatMoney(cents(pull.item.fmvCents)), RARITY_LABEL[pull.rarity], extra].filter(Boolean).join(', ');
+  const label = [fullItemLabel(pull.item), formatMoney(cents(pull.item.fmvCents)), RARITY_LABEL[pull.rarity], extra].filter(Boolean).join(', ');
   const body = (
     <>
       {/* Where the glass meets the wood. */}

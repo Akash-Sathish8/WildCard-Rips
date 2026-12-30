@@ -5,7 +5,7 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { inTransaction, writeAudit, type Actor, type CoreContext } from '@rip/core';
-import { normalizeEmail } from './auth';
+import { normalizeEmail, openInviteRequest } from './auth';
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
@@ -81,7 +81,7 @@ export async function listInviteRequests(db: DbOrTx): Promise<{ email: string; s
   const rows = await db
     .select({ email: schema.auditLog.entityId, after: schema.auditLog.after, createdAt: schema.auditLog.createdAt })
     .from(schema.auditLog)
-    .where(and(eq(schema.auditLog.action, 'invite.requested'), eq(schema.auditLog.entityType, 'invite')))
+    .where(openInviteRequest())
     .orderBy(schema.auditLog.createdAt);
   if (rows.length === 0) return [];
   const invited = await db

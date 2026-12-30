@@ -5,6 +5,7 @@ import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type CoreContext } from '@rip/core';
 import { INSTALLED_CATEGORIES, buildRegistry } from '../src/registry';
+import { collectPackMix } from '../src/ops/pack-mix';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
 
@@ -45,6 +46,24 @@ describe('ops catalog:stock', () => {
     await ops['catalog:stock']!([]);
     expect(await handle.db.select().from(schema.packs)).toHaveLength(4);
     expect(out.at(-1)).toMatch(/^Stocked 0 pack\(s\); 4 already there\./);
+  });
+
+  it('accepts every seeded level and flags only the pack and level with a distorted weight', async () => {
+    const report = () => collectPackMix(ctx, ctx.now());
+    const healthy = await report();
+    expect(healthy).toHaveLength(12);
+    expect(healthy.every((r) => r.designRevision && r.mix?.review.length === 0)).toBe(true);
+    const e = schema.poolEntries;
+    const [entry] = await ctx.db.select({ id: e.id, weight: e.weight }).from(e)
+      .innerJoin(schema.packs, eq(e.packId, schema.packs.id)).where(eq(schema.packs.slug, 'lego-deuce')).limit(1);
+    try {
+      await ctx.db.update(e).set({ weight: 1_000_000_000 }).where(eq(e.id, entry!.id));
+      const flagged = (await report()).filter((r) => r.mix?.review.length);
+      expect(flagged).toHaveLength(1);
+      expect(flagged[0]).toMatchObject({ slug: 'lego-deuce', level: 'classic', mix: { review: expect.arrayContaining(['repeat', 'concentration']) } });
+    } finally {
+      await ctx.db.update(e).set({ weight: entry!.weight }).where(eq(e.id, entry!.id));
+    }
   });
 
   it('keeps the same Classic weights when a newly stocked pack is rebalanced', async () => {

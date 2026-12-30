@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { OverlayLayer, trapTab, usePresence } from './components';
 import { useBackDismiss } from './backDismiss';
+import { currentOpener } from './opener';
 import './dialogs.css';
 
 /** Focus the dialog, close on Esc, give focus back when it closes. */
@@ -11,7 +12,7 @@ function useModal(open: boolean, onEscape: () => void) {
   escape.current = onEscape;
   useEffect(() => {
     if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
+    const prev = currentOpener();
     ref.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       // Only this dialog handles the key when presented over another sheet.

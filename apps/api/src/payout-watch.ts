@@ -66,7 +66,7 @@ const returnedToldKey = (withdrawalId: string) => `withdrawal_returned_told:${wi
 
 /**
  * Late: past the end of the provider's arrival window (Whop gives a first day and a last, e.g. Dec 15
- * to Dec 19 for a bank transfer). Given only a day, a day past it; never dated, this long after sending.
+ * to Dec 19 for a bank transfer), the earliest it ever gave (payoutDueAt). Given only a day, a day past it; never dated, this long after sending.
  * Until 2026-12-16 a day past the window's first day counted, and ops heard "late" about payouts on time.
  */
 const LATE_AFTER_EXPECTED_MS = 24 * 60 * 60_000;
@@ -109,6 +109,40 @@ const actorFor = (provider: string): Actor => ({ type: 'system', name: provider 
 
 /** `arrived`: recorded as arrived by this call; `unchanged`: it had arrived already. */
 export type PayoutOutcome = PayoutPhase | 'ignored' | 'unchanged';
+
+/**
+ * The arrival days to write: only what this answer gives, worked out in the database, so an answer
+ * without them never undoes what another one (a webhook) wrote meanwhile.
+ *  - The window shown: a day left out stays as it was, unless it no longer fits the new one (a new
+ *    first day after the old last one).
+ *  - The earliest days ever given are kept beside it: a new estimate never makes a late payout on time.
+ */
+function arrivalDays(state: PayoutState) {
+  if (!state.expectedAt && !state.expectedBy) return {};
+  const w = schema.withdrawals;
+  const [from, by] = [state.expectedAt, state.expectedBy].map((d) => sql`${d?.toISOString() ?? null}::timestamptz`);
+  return {
+    payoutExpectedAt: state.expectedAt ?? sql`CASE WHEN ${w.payoutExpectedAt} <= ${by} THEN ${w.payoutExpectedAt} END`,
+    payoutExpectedBy: state.expectedBy && !(state.expectedAt && state.expectedBy < state.expectedAt) ? state.expectedBy : sql`CASE WHEN ${w.payoutExpectedBy} >= ${from} THEN ${w.payoutExpectedBy} END`,
+    // LEAST passes over nulls. The days shown until now count too: all an older row has.
+    payoutPromisedAt: sql`LEAST(${w.payoutPromisedAt}, ${w.payoutExpectedAt}, ${from})`,
+    payoutPromisedBy: sql`LEAST(${w.payoutPromisedBy}, ${w.payoutExpectedBy}, ${by})`,
+  };
+}
+
+type Promised = Pick<WithdrawalRow, 'payoutPromisedAt' | 'payoutPromisedBy' | 'payoutExpectedAt' | 'payoutExpectedBy' | 'payoutDelayed' | 'decidedAt' | 'createdAt'>;
+
+/** When a sent payout should have arrived: the earliest last day the provider ever gave, else a day past the earliest first day, else a week after sending. */
+function payoutDueAt(w: Promised): Date {
+  const earliest = (...days: (Date | null)[]) => Math.min(...days.map((d) => d?.getTime() ?? Infinity));
+  const by = earliest(w.payoutPromisedBy, w.payoutExpectedBy);
+  if (by < Infinity) return new Date(by);
+  const from = earliest(w.payoutPromisedAt, w.payoutExpectedAt);
+  return new Date(from < Infinity ? from + LATE_AFTER_EXPECTED_MS : (w.decidedAt ?? w.createdAt).getTime() + LATE_UNDATED_MS);
+}
+
+/** Late, for ops and the player alike (for a payout still on its way). */
+export const payoutLate = (w: Promised, now: Date): boolean => w.payoutDelayed === true || now > payoutDueAt(w);
 
 /**
  * Bring a withdrawal in step with the provider's record of its payout. Safe to repeat, from the
@@ -155,9 +189,9 @@ export async function applyPayoutState(
   const seen = {
     payoutStatus: state.status,
     payoutCheckedAt: now,
-    // The provider drops its estimate from some answers: keep the last one it gave.
-    ...(state.expectedAt ? { payoutExpectedAt: state.expectedAt } : {}),
-    ...(state.expectedBy ? { payoutExpectedBy: state.expectedBy } : {}),
+    payoutDelayed: state.delayed,
+    ...arrivalDays(state),
+    ...(state.receiveCents !== null ? { payoutReceiveCents: state.receiveCents } : {}),
   };
   const record = () => ctx.db.update(schema.withdrawals).set(seen).where(eq(schema.withdrawals.id, w.id));
 
@@ -397,10 +431,9 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
       if (outcome === 'bounced') report.bounced++;
       if (outcome === 'arrived') report.arrived++;
       if (outcome === 'on_its_way' || outcome === 'unknown') {
-        const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
-        const expectedBy = state.expectedBy ?? w.payoutExpectedBy;
-        const lateAt = expectedBy ? expectedBy.getTime() : expectedAt ? expectedAt.getTime() + LATE_AFTER_EXPECTED_MS : (w.decidedAt ?? w.createdAt).getTime() + LATE_UNDATED_MS;
-        if (state.delayed || now.getTime() > lateAt) late.push({ w, state });
+        // As recorded now: this answer's days, and a webhook's.
+        const [current] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
+        if (current && payoutLate(current, now)) late.push({ w: current, state });
       }
       // Read and brought in step (not one whose settlement threw: that one waits like an unread one).
       read.push(unreadKey(w.id));
@@ -463,16 +496,18 @@ async function tellOpsAboutLatePayouts(
   }
   if (!told.length) return;
   const line = ({ w, state }: (typeof late)[number]) => {
-    const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
-    const expectedBy = state.expectedBy ?? w.payoutExpectedBy;
-    const when = expectedBy ? `expected ${expectedAt ? `${day(expectedAt)} to ` : 'by '}${day(expectedBy)}` : expectedAt ? `expected ${day(expectedAt)}` : `sent ${day(w.decidedAt ?? w.createdAt)} with no arrival date`;
+    const { payoutExpectedAt: expectedAt, payoutExpectedBy: expectedBy } = w;
+    const window = expectedBy ? `expected ${expectedAt ? `${day(expectedAt)} to ` : 'by '}${day(expectedBy)}` : expectedAt ? `expected ${day(expectedAt)}` : `sent ${day(w.decidedAt ?? w.createdAt)} with no arrival date`;
+    // Whop moved the days since: say what it promised first, or the ones above look on time.
+    const due = payoutDueAt(w);
+    const when = (expectedBy ?? expectedAt ?? due) > due ? `${window}, first due by ${day(due)}` : window;
     return `${w.id} (${formatUsd(w.amountCents)}, ${provider} payout ${state.reference}, "${state.status}"${state.delayed ? `, ${provider} says delayed` : ''}): ${when}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`;
   };
   await sendReminderAlert(ctx.db, ctx.alerts, told, now, {
     severity: 'warning',
     code: 'WITHDRAWALS_LATE',
     message: late.length === 1 ? `A sent withdrawal has not arrived: ${line(late[0]!)}. Check it at ${provider}.` : `${late.length} sent withdrawals have not arrived. ${late.map(line).join('. ')}. Check them at ${provider}.`,
-    data: { withdrawals: late.map(({ w, state }) => ({ withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, expectedAt: (state.expectedAt ?? w.payoutExpectedAt)?.toISOString() ?? null, expectedBy: (state.expectedBy ?? w.payoutExpectedBy)?.toISOString() ?? null, traceCode: state.traceCode })) },
+    data: { withdrawals: late.map(({ w, state }) => ({ withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, expectedAt: w.payoutExpectedAt?.toISOString() ?? null, expectedBy: w.payoutExpectedBy?.toISOString() ?? null, dueAt: payoutDueAt(w).toISOString(), traceCode: state.traceCode })) },
   });
 }
 

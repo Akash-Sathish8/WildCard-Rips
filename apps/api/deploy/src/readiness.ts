@@ -37,7 +37,7 @@ export class Readiness {
     try {
       await Promise.race([this.checking, late]);
     } finally {
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
     }
   }
 

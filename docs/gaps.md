@@ -5,6 +5,15 @@ Top: why Wildcard will struggle to grow as built today. Then every gap by area. 
 here (or delete them) as they're fixed; keep it current. Source of each item: checked in the code
 on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
+## Support commands, 2026-12-30
+
+- [ ] `ship:credit` is not proven live. After the first real one, check the balance, the two wallet rows, the player's email and `ops db:verify`; then that the credited money goes out in a withdrawal and Whop's payout id and status match.
+- [ ] `user:close` and `user:move-email` have not been run on a real account.
+
+## Sell-back timing, 2026-12-30
+
+- [ ] The full 24 hours at 90% is not proven live. Check the displayed offer and balance credit for a sale between 24 hours and 24 hours 2 minutes after the pull.
+
 ## $5 Joker packs, 2026-12-29
 
 - [ ] Paid fulfillment is not proven live. Check the first real purchases against the payment provider and confirm shipment tracking for each category.
@@ -52,8 +61,10 @@ and the Whop payment, refund, dispute or payout id and its status were checked):
 - [ ] M5: a refund or dispute the webhook missed is found by the 5-minute tick and taken back once
   (`DEPOSIT_REVERSED_WITHOUT_WEBHOOK`).
 - [ ] M3: a withdrawal our Whop balance can't cover waits (`waitingFor: 'funds'`), ops hear once per shortfall
-  (`PAYOUTS_SHORT_OF_FUNDS`), and any withdrawal the balance covers still goes. The apps don't show
-  `waitingFor` yet ("Payout in progress" either way).
+  (`PAYOUTS_SHORT_OF_FUNDS`), and any withdrawal the balance covers still goes. The web says
+  "Waiting to send".
+- [ ] A withdrawal's state, fee and net amount in Activity (2026-12-30): the fee comes from Whop's `net_amount` on a real
+  payout. Check one against Whop's record.
 - [ ] F2: a rejected ID check alerts (`KYC_REJECTED`); a player can't redo one (Whop's rejection is final).
 - [ ] Deletion is refused while a payout is on its way; one that bounces after a deletion alerts
   (`WITHDRAWAL_RETURNED_TO_REVENUE`). F4: `SHIPMENT_CANCELLED_BY_DELETION`.
@@ -63,7 +74,7 @@ and the Whop payment, refund, dispute or payout id and its status were checked):
   logged as `[edge]` lines. The 5-minute rebalance locks only packs with work to do.
 - [ ] Alerts already told (payouts, payout and deposit watches) are remembered in Postgres. Still in memory:
   Whop's error alerts, the jobs' step failures, `KYC_REVIEW_REQUESTED`.
-- [x] O5: `tools/deploy/freeze.sh <hours>|off|status`; the evening store check skips while it lasts.
+- [x] O5: `tools/deploy/freeze.sh <hours>|off|status`. The evening store check now runs independently.
 
 Still open: R5, R6, R8. A card decline answered as HTTP 200 with status `failed` is now recorded as a
 decline (M15), but not proven live: the shape of that answer is assumed, not seen from Whop. A returned
@@ -71,10 +82,8 @@ withdrawal doesn't show the player why ([what the API needs](returned-withdrawal
 
 ## Why Wildcard will struggle to grow (fix before pushing for users)
 
-1. **Whop isn't switched on yet.** It's built (branch `feat/whop`, 2026-12-07): card, Apple Pay and
-   Google Pay in Whop's checkout, and withdrawals paid automatically to the player's own bank. Until
-   `tools/launch/whop-on.sh` runs, production still takes USDC only. Never run live: a real deposit,
-   a real payout, a refund and a dispute through Whop.
+1. **Whop** is configured for deposits and automatic bank payouts. Check a real deposit,
+   payout, refund and dispute against Whop's records (see above).
 2. ~~"Send exactly $50.40" confuses people.~~ Gone with USDC: Whop's checkout charges the amount asked for.
 3. ~~The exact-amount trick runs out of room.~~ Gone with USDC.
 4. **Exceptions are by hand.**
@@ -135,8 +144,8 @@ withdrawal doesn't show the player why ([what the API needs](returned-withdrawal
 - [x] **Apple Pay / Google Pay quotes are signed with the amount and player (2026-12-15): proven live 2026-12-19** (`pay_3fwPlUobxMSOX6`, $15 Apple Pay, Whop paid, credited). Proven when a real wallet deposit goes through after the deploy and its Whop payment id is checked.
 - [ ] Withdrawals are slow and dear for small amounts: Whop's standard payout is 1–5 business days and costs $2.50 + 1% (20% of a $12.90 withdrawal).
 - [x] **Instant payouts: taken out 2026-12-15 (Akash: "remove instant from the thing completely").** They never went live: Whop kept our `instant_payout` capability inactive, so no player saw the option and no instant payout was ever sent. Withdrawals are bank transfers only, 1 to 5 business days. The withdraw sheet has no speed choice; the API no longer offers Instant, refuses `speed: instant` on `POST /wallet/withdrawals` and the quote (`400 VALIDATION`, nothing sent to Whop, no money moves), and saves each bank once (the standard method; saving a bank clears any instant method saved 2026-12-13/15). The `payout_instant_method_id` and `payout_speed` columns stay, unused, so old rows still read.
-- [ ] (Earlier note, still true) Whop recipient payouts (to the player's bank, no Whop account). Payouts come out of Whop's balance for the business: Whop pays only from settled money (card payments take ~2 days), so with nothing settled a withdrawal stays "Payout in progress" (checked before asking Whop; Whop's 400 "insufficient balance" also just waits) until it settles or Whop is topped up; `WITHDRAWALS_NOT_PAID` tells ops after 30 minutes, with why, and every six hours after (any unpaid withdrawal, whatever the reason). Keep a float in Whop.
-- [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) and live since 2026-12-10 (`tools/launch/kyc-on.sh`). Not yet proven with a real player end to end. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
+- [ ] (Earlier note, still true) Whop recipient payouts (to the player's bank, no Whop account). Payouts come out of Whop's balance for the business: Whop pays only from settled money (card payments take ~2 days), so with nothing settled a withdrawal stays "Waiting to send" (checked before asking Whop; Whop's 400 "insufficient balance" also just waits) until it settles or Whop is topped up; `WITHDRAWALS_NOT_PAID` tells ops after 30 minutes, with why, and every six hours after (any unpaid withdrawal, whatever the reason). Keep a float in Whop.
+- [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) and live since 2026-12-10. Not yet proven with a real player end to end. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
 - [ ] The review account's $1,000 came through the fake provider. Fund it with a promo grant and block it from withdrawals. *(from TODO.md, not re-checked)*
 
 ## Data and infrastructure
@@ -237,5 +246,8 @@ withdrawal doesn't show the player why ([what the API needs](returned-withdrawal
   - a carrier for flammable liquids;
   - packaging.
 - [ ] Licensed photos for every product. The site and app currently serve unlicensed ones.
-- [ ] Support inbox staffed, with saved replies.
+- [ ] Support inbox staffed, with saved replies. The procedures are in `docs/support.md` (2026-12-30). Akash decides:
+  - who holds Support, Money and Tech, and who covers a day off;
+  - whether the proposed reply and update times there stand;
+  - what a player gets for a damaged, wrong or lost parcel, and how long they have to say so.
 - [ ] Email the waitlist at launch.

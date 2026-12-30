@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Deploy freeze (O5). While it lasts, tools/deploy/api.sh and web.sh refuse to run (guard.sh) and the
-# evening store check skips its run (tools/stock-check/evening.sh). For the launch: from 2h before the
-# post to 4h after.
+# Deploy freeze (O5). While it lasts, tools/deploy/api.sh and web.sh refuse to run (guard.sh).
+# For the launch: from 2h before the post to 4h after.
 #
 #   tools/deploy/freeze.sh 6        freeze for the next 6 hours (1.5 works too); replaces any freeze
 #   tools/deploy/freeze.sh off      lift it now
@@ -51,6 +50,6 @@ case "${1:-}" in
     until="$(iso $(( $(date -u +%s) + $(awk -v h="$hours" 'BEGIN { printf "%d", h * 3600 }') )))"
     mkdir -p "$(dirname "$FILE")"
     printf '%s\n' "$until" >"$FILE.tmp" && mv "$FILE.tmp" "$FILE"
-    echo "Deploys frozen until $until (UTC). api.sh and web.sh refuse until then and the evening store check skips. Lift early: tools/deploy/freeze.sh off"
+    echo "Deploys frozen until $until (UTC). api.sh and web.sh refuse until then. Lift early: tools/deploy/freeze.sh off"
     ;;
 esac

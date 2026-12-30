@@ -50,6 +50,8 @@ describe('keepUnits', () => {
   it('keeps a size with its unit', () => {
     expect(keepUnits('Eau de Parfum · 100 ml')).toBe(`Eau de Parfum · 100${NB}ml`);
     expect(keepUnits('Parfum · 3.4 fl oz · Tester')).toBe(`Parfum · 3.4${NB}fl${NB}oz · Tester`);
+    expect(keepUnits('Right-handed · 34 in')).toBe(`Right-handed · 34${NB}in`);
+    expect(keepUnits('256 GB')).toBe(`256${NB}GB`);
     expect(keepUnits('41 mm · Steel')).toBe(`41${NB}mm · Steel`);
   });
   it('leaves words alone', () => {

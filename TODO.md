@@ -8,9 +8,9 @@ GitHub `main` IS production. Deploy only from `main`, clean and pushed: `tools/d
 
 ## LIVE since 2026-11-23
 
-- app.ripwildcard.com + api.ripwildcard.com are live with open sign-up (Apple, Google, email) and **deposits off** (`PAYMENTS_PROVIDER=none`: Add funds says it opens soon). ripwildcard.com is `data-phase="live"` with the waitlist forms removed from the HTML.
+- The web app launched with open sign-up and deposits off. Production now uses Whop for deposits, payouts and ID checks.
 - Prod DB migrated 0010 -> 0013 and `ops rebalance` run on 2026-11-23 (CSV backup in `~/.config/wildcard/backups/2026-11-23-pre-launch`). `JOB_SECRET` set (also in prod.env).
-- [ ] **Launch Whop** (deposits + automatic bank withdrawals; approved 2026-12-07, branch `feat/whop`): Whop dashboard API key + webhook, then `tools/launch/whop-on.sh` (checks the USDC rail is settled first), then a real $10 deposit, withdrawal and refund. Runbook: [TODO-payments.md](TODO-payments.md) "Launch".
+- [ ] Check a real Whop deposit, withdrawal and refund against the provider records. See [the runbook](docs/runbook.md#4-money).
 - [x] MapKit JS token for production address suggestions: existing token "WildCard web address search" (Apple Maps tokens page), in prod.env as VITE_MAPKIT_TOKEN; pass it on every production web build.
 - Test accounts (Claude's launch QA): akakash.sathish+wcprod1123@gmail.com and +wcprod1123b, password in prod.env.
 
@@ -196,7 +196,7 @@ Everything between today's internal TestFlight and a public App Store launch, in
 - [ ] Licensed photos for every bottle: the app, the site (`apps/site/public/img/dev-*`, `media/dev-the-rip.mp4`), the promo videos and the App Store screenshots. Production intentionally serves the unlicensed ones for now (Akash, 2026-11-20, after a family lawyer said it's okay for the time being; see docs/decisions.md). (→ Marketing site)
 
 **4. Product features still missing**
-- [ ] Withdrawals: Whop recipient payouts to the player's bank, sent automatically after the ID check (manual) and the play-through rule. Live once `tools/launch/whop-on.sh` runs. (→ Still blocks App Review)
+- [ ] Confirm Whop bank payouts after the hosted ID check and play-through rule. (→ Still blocks App Review)
 - [x] Forgot password: web and iOS (email, then an 8-digit code and a new password). iOS added 2026-11-21.
 - [x] Moderation for usernames and public collections: ops CLI (`pnpm --filter @rip/api ops reports | user:rename | user:clear-username | user:block`), plus email alerts to `ALERT_EMAIL`. A web admin screen can come later. (→ TestFlight 1.0 feedback)
 - [ ] Fix the open once-over issues, at least: `DELETE /me` re-auth, purchase-in-flight on close, stale sell offer, 3-D Secure return URL. (→ Once-over of 2026-11-10)

@@ -74,17 +74,25 @@ describe('buyback policy', () => {
     expect(at(119_999).bps).toBe(10_000);
     expect(at(120_000).bps).toBe(9_000);
     expect(at(86_399_999).bps).toBe(9_000);
-    expect(at(86_400_000).bps).toBe(8_000);
+    expect(at(86_400_000).bps).toBe(9_000);
+    expect(at(86_519_999).bps).toBe(9_000);
+    expect(at(86_520_000).bps).toBe(8_000);
     expect(at(10 * 365 * 86_400_000).bps).toBe(8_000);
     expect(at(119_999).cents).toBe(10_000n);
     expect(at(120_000).cents).toBe(9_000n);
-    expect(at(86_400_000).cents).toBe(8_000n);
+    expect(at(86_520_000).cents).toBe(8_000n);
   });
 
   it('reports when the offer next drops', () => {
     expect(at(5_000).nextChangeAt?.toISOString()).toBe('2026-11-01T00:02:00.000Z');
     expect(at(5_000).nextBps).toBe(9_000);
-    expect(at(86_400_000).nextChangeAt).toBeNull();
+    expect(at(120_000).nextChangeAt?.toISOString()).toBe('2026-11-02T00:02:00.000Z');
+    expect(at(86_520_000).nextChangeAt).toBeNull();
+  });
+
+  it('leaves a different schedule ending at 24 hours alone', () => {
+    const steps = [{ untilSeconds: 120, bps: 10_000 }, { untilSeconds: 86_400, bps: 9_000 }, { untilSeconds: null, bps: 8_500 }];
+    expect(buybackOfferAt({ steps }, fmv, t0, new Date(t0.getTime() + 86_400_000)).bps).toBe(8_500);
   });
 
   it('treats clock skew (now before reveal) as time zero', () => {

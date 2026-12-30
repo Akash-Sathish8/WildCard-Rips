@@ -21,12 +21,10 @@ import { plainMime } from './mail';
 import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from './edge-cache';
 import { EdgeCounts } from './edge-counts';
 import { tick } from './tick';
-import { type LimitKind, limitKindFor, routedPath } from './limits';
+import { type LimitKind, limitKey, limitKindFor, refusal, routedPath } from './limits';
 import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
 import { answersHealth, hungStep } from './hung';
-import { PASSTHROUGH } from './passthrough';
-
-type RateLimiter = { limit(opts: { key: string }): Promise<{ success: boolean }> };
+import { instanceType, PASSTHROUGH } from './passthrough';
 
 /** The maintenance switch (modes.ts). Each Worker isolate re-reads it at most every 10 s. */
 let modeCache: { value: Mode; until: number } | null = null;
@@ -49,22 +47,9 @@ function maintenance(request: Request, env: Env): Response {
   );
 }
 
-type Env = {
-  API: DurableObjectNamespace<ApiContainer>;
-  /** Per-IP caps (wrangler.jsonc "ratelimits"); absent in the soak environment. */
-  CATALOG_LIMIT?: RateLimiter;
-  EMAIL_LIMIT?: RateLimiter;
-  GENERAL_LIMIT?: RateLimiter;
-  /** The maintenance switch (key "mode"); optional, absent means open. */
-  MODE?: KVNamespace;
-  /** Cloudflare's own email to ALERT_EMAIL (mail.ts): the DOWN alarm when Resend refuses it. */
-  ALERT_MAIL?: { send(message: EmailMessage): Promise<void> };
-  ORIGIN_SECRET: string;
-  INSTANCE_TYPE?: string;
-  CF_VERSION_METADATA?: WorkerVersionMetadata;
-} & Partial<
-  Record<(typeof PASSTHROUGH)[number], string>
->;
+type IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
+// Wrangler supplies the bindings and vars. Secrets and optional overrides come from the account.
+type Env = Cloudflare.Env & { ORIGIN_SECRET: string } & Partial<Record<(typeof PASSTHROUGH)[number], string>>;
 
 const PORT = 4000;
 /** Kept running this long after the last request; the 5-minute cron keeps it from ever idling out. */
@@ -169,9 +154,9 @@ export class ApiContainer extends DurableObject<Env> {
         const value = this.env[key];
         if (value) env[key] = value;
       }
+      // Preview containers use the default scheduler. Their image and size are set at deploy time.
       container.start({
-        image: container.images.base,
-        instance: this.env.INSTANCE_TYPE ?? 'standard-1',
+        ...(this.env.WORKER_PREVIEW === 'true' ? {} : { image: container.images.base, instance: instanceType(this.env.INSTANCE_TYPE) }),
         // The API calls Postgres, Resend, Whop, Apple and Google.
         enableInternet: true,
         env,
@@ -203,11 +188,11 @@ export class ApiContainer extends DurableObject<Env> {
 /** The soak copy's API takes the region from a request header (never production: env.ts refuses it). */
 const trustsRegionHeader = (env: Env) => env.GEOIP_PROVIDER === 'header';
 
-function forApi(request: Request, env: Env, shared = false): Request {
+function forApi(request: IncomingRequest, env: Env, shared = false): Request {
   // A shared catalog read carries nothing that could sign it in (edge-cache.ts).
   const headers = shared ? sharedAskHeaders(request.headers, trustsRegionHeader(env)) : new Headers(request.headers);
   for (const h of TRUSTED_HEADERS) headers.delete(h);
-  const cf = request.cf as { country?: string; regionCode?: string } | undefined;
+  const cf = request.cf;
   const ip = request.headers.get('cf-connecting-ip');
   if (ip) headers.set('cf-connecting-ip', ip);
   if (cf?.country) headers.set('cf-ipcountry', cf.country);
@@ -223,7 +208,7 @@ const api = (env: Env) => env.API.get(env.API.idFromName('api'), { locationHint:
  * Which per-IP cap a request counts against: the public catalog, the routes that send email to any
  * address, or everything else. Whop's webhooks come from Whop's shared IPs and are never capped.
  */
-function limiterFor(kind: LimitKind | null, env: Env): RateLimiter | undefined {
+function limiterFor(kind: LimitKind | null, env: Env): RateLimit | undefined {
   return kind === 'email' ? env.EMAIL_LIMIT : kind === 'catalog' ? env.CATALOG_LIMIT : kind === 'general' ? env.GENERAL_LIMIT : undefined;
 }
 
@@ -244,7 +229,8 @@ const edgeCounts = new EdgeCounts();
 
 function tooMany(request: Request, env: Env, kind: LimitKind): Response {
   edgeCounts.rateLimited(kind, Date.now());
-  return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers: errorHeaders(request, env, 30) });
+  const { message, retryAfterSeconds, details } = refusal(kind);
+  return Response.json({ error: { code: 'RATE_LIMITED', message, details } }, { status: 429, headers: errorHeaders(request, env, retryAfterSeconds) });
 }
 
 // Signed-out catalog answers are the same for every visitor from one region: shared (edge-cache.ts).
@@ -257,7 +243,7 @@ function busy(request: Request, env: Env): Response {
   return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again in a moment.', details: { reason: 'edge' } } }, { status: 503, headers: errorHeaders(request, env, 2) });
 }
 
-function cachedCatalog(request: Request, env: Env, keyUrl: string, ctx: ExecutionContext): Promise<Response> {
+function cachedCatalog(request: IncomingRequest, env: Env, keyUrl: string, ctx: ExecutionContext): Promise<Response> {
   const key = new Request(keyUrl);
   const cache = caches.default;
   return serveCatalog(
@@ -276,7 +262,7 @@ function cachedCatalog(request: Request, env: Env, keyUrl: string, ctx: Executio
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: IncomingRequest, env: Env, ctx: ExecutionContext): Promise<Response> {
     // Writes the last minute's [edge] line, if it had any refusals (edge-counts.ts).
     edgeCounts.roll(Date.now());
     const url = new URL(request.url);
@@ -294,17 +280,17 @@ export default {
     // The decoded path, as the API routes it (/auth/email/%73tart is /auth/email/start).
     const kind = limitKindFor(path, request.method);
     const limiter = limiterFor(kind, env);
-    const ip = request.headers.get('cf-connecting-ip');
-    if (limiter && kind && ip) {
+    const key = limitKey(request.headers);
+    if (limiter && kind && key) {
       // A failing limiter never blocks players.
-      const { success } = await limiter.limit({ key: ip }).catch(() => ({ success: true }));
+      const { success } = await limiter.limit({ key }).catch(() => ({ success: true }));
       if (!success) return tooMany(request, env, kind);
     }
     // A visitor with no session: the 401 from here, so the shop opens without the API (signed-out.ts).
     if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
     try {
-      const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf as { country?: string; regionCode?: string } | undefined, trustsRegionHeader(env));
-      if (edgeKey) return await cachedCatalog(request, env, edgeKey, ctx);
+      const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf, trustsRegionHeader(env));
+      if (edgeKey && env.WORKER_PREVIEW !== 'true') return await cachedCatalog(request, env, edgeKey, ctx);
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);

@@ -1,16 +1,14 @@
 // The API on Cloudflare: a Worker (src/index.ts) in front of one Container built from the repo's
-// Dockerfile. Deploy from this folder (ripswildcard Cloudflare account; Docker running locally):
+// Dockerfile. Deploy production with tools/deploy/api.sh (Docker running locally).
 //
-//   npx -y wrangler@4.156.0 deploy                  # api.ripwildcard.com (the only environment)
+// From apps/api/deploy, check the bundle with pnpm exec wrangler deploy --dry-run --env="".
 //
-// Secrets (wrangler secret put <NAME>): DATABASE_URL (Neon's pooled string), OPS_SECRET, SESSION_SECRET,
+// Secrets (pnpm exec wrangler secret put <NAME>): DATABASE_URL (Neon's pooled string), OPS_SECRET, SESSION_SECRET,
 // SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, WHOP_API_KEY,
 // WHOP_WEBHOOK_SECRET, REVIEW_ACCOUNT_CODE, JOB_SECRET. Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
 // the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
 // required too (the API refuses to start with only some of the three).
-// Docker Desktop's credential helper must be on PATH for the image build:
-//   PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH" npx -y wrangler@4 deploy ...
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
   "name": "wildcard-api",
@@ -34,8 +32,8 @@
     // Generous on purpose: a launch event, a campus or a carrier NAT puts hundreds of real players
     // behind one IP. Signed-out catalog reads are served from the edge cache anyway.
     { "name": "CATALOG_LIMIT", "namespace_id": "4101", "simple": { "limit": 1500, "period": 60 } },
-    // 30, not 10: a dorm, a campus or a phone carrier puts many players behind one IP.
-    { "name": "EMAIL_LIMIT", "namespace_id": "4102", "simple": { "limit": 30, "period": 60 } },
+    // Above the API's own (src/signin-limits.ts), which counts exactly and tells ops: it refuses first.
+    { "name": "EMAIL_LIMIT", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } },
     { "name": "GENERAL_LIMIT", "namespace_id": "4103", "simple": { "limit": 5000, "period": 60 } }
   ],
   // Which deploy is running: a new one replaces the container (see src/index.ts).
@@ -44,7 +42,7 @@
   // The database is Postgres (DATABASE_URL secret). The old D1 database "wildcard"
   // (c6108138-35a3-4b61-a531-b66534ec4024) stays, untouched, as the pre-move copy.
   // The maintenance switch (src/index.ts currentMode): key "mode" = open | readonly | closed.
-  //   npx -y wrangler@4.156.0 kv key put mode readonly --binding MODE --remote   (undo: ... put mode open)
+  //   pnpm exec wrangler kv key put mode readonly --binding MODE --remote   (undo: ... put mode open)
   "kv_namespaces": [{ "binding": "MODE", "id": "ebe9f896bda34e04a832b5830aef9084" }],
   // The DOWN alarm when Resend refuses it (src/mail.ts): Cloudflare Email Routing on ripwildcard.com,
   // to its verified destination (the alert inbox). Sends only to that address.
@@ -66,18 +64,13 @@
     "EMAIL_FROM": "Wildcard <hello@ripwildcard.com>",
     "ALERT_EMAIL": "ripswildcard@gmail.com",
     "SUPPORT_EMAIL": "support@ripwildcard.com",
-    // Whop is the money rail (apps/api/src/whop.ts): cards, Apple Pay and Google Pay in, payouts to
-    // players' banks out. tools/launch/whop-on.sh stores WHOP_API_KEY and WHOP_WEBHOOK_SECRET and
-    // flips both providers to "whop"; until then Add funds says it opens soon and ops pay
-    // withdrawals by hand.
+    // Whop credentials and provider changes: docs/runbook.md, section 4.
     "PAYMENTS_PROVIDER": "whop",
     "PAYOUTS_PROVIDER": "whop",
     "WHOP_ENV": "production",
     "WHOP_ACCOUNT_ID": "biz_nBo93Zj6DK3APi",
     "WHOP_RETURN_URL": "https://ripwildcard.com/wallet/return",
     "WHOP_RETURN_URL_WEB": "https://ripwildcard.com/wallet/return",
-    // ID checks: "manual" (ops check a photo ID, then `ops user:kyc`) or "whop" (Whop's hosted
-    // check; tools/launch/kyc-on.sh checks the key's permissions and switches it on).
     "KYC_PROVIDER": "whop",
     "WITHDRAWALS_ENABLED": "true",
     // Withdrawals to a bank linked with Plaid (2026-12-15; Venmo taken out 2026-12-20), from the player's own Whop
@@ -94,7 +87,7 @@
   ,
   // A second, throwaway deployment for load tests (synthetic traffic, fake payments):
   // wildcard-api-soak.<account>.workers.dev, its own database (DATABASE_URL secret) and Durable Object.
-  //   npx -y wrangler@4.156.0 deploy --env soak
+  //   pnpm exec wrangler deploy --env soak
   "env": {
     "soak": {
       "name": "wildcard-api-soak",

@@ -3,7 +3,6 @@
 As of 2026-12-20. Written from the code on `main` (ac04458 plus docs commits), the live API, and
 `docs/decisions.md`, `docs/launch-plan.md`, `docs/runbook.md`, `docs/gaps.md`, `docs/loop-log.md`.
 When this file and the code disagree, the code wins: fix this file in the same change.
-`docs/WILDCARD-CONTEXT.md` is a 2026-11-18 snapshot kept for history.
 
 ---
 
@@ -81,8 +80,8 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   (decision 2026-12-27). Manual pauses are never lifted by the job.
 - **Evening store check** (`tools/stock-check`, `docs/stock-check.md`): at 6:05 PM a launchd job on
   the Mac reads price and stock for Tech, Golf, LEGO, Makeup and Wallets from Target, PGA TOUR
-  Superstore, Ulta, Sephora, Nordstrom, LEGO and Apple, then `ops reprice` applies it. A sold-out item stays
-  in its packs; a win of it sends `SOLD_OUT_WIN`. The Mac must be awake. `store_check_stale` fires after two missed evenings.
+  Superstore, Ulta, Sephora, Nordstrom, Ekster, LEGO and Apple, then `ops reprice` applies it. A sold-out item stays
+  in its packs; a win of it sends `SOLD_OUT_WIN`. Check dates in `ops launch`. The morning job flags missed stores with `store_check_stale`.
 - **Fragrances** are not in the store check: FragranceNet blocks automated reads. Their prices come
   mostly from the 2026-11-09 FragranceNet harvest (`docs/catalog-prices.csv`). No supplier feed yet.
 - **Sold out when won or at ship time:** buy it from another store by hand (`SOLD_OUT_WIN`). If it can't be had anywhere,
@@ -108,7 +107,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
 
 ### Sell-back
 
-- Offer = value at the reveal × a rate that decays: **100% for 2 minutes, 90% until 24 hours, 80%
+- Offer = value at the reveal × a rate that decays: **100% for 2 minutes, 90% for the next 24 hours, 80%
   after** (`packages/core/src/buyback/policy.ts`, every category). Offers may only go down.
 - Proceeds go to the balance and count as played, so they can be withdrawn.
 
@@ -127,6 +126,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   client); Sign in with Apple (iOS natively, web through Services ID `com.ripwildcard.web`).
 - **Limits:** 5 tries per code, 5 codes per 15 minutes per email. No lockout (Akash, 2026-12-17);
   20 wrong codes on one email in a day raises `AUTH_CODE_GUESSING`. Password reset: an 8-digit code.
+  Per network too (`apps/api/src/signin-limits.ts`); many emails refused raises `SIGNIN_NETWORK_LIMITED`.
 - **Sessions:** web uses an httpOnly `__Host-rip_session` cookie (30 days); cookie writes must carry
   an allowed `Origin`. iOS uses Bearer tokens.
 - **Browse first:** shelves, pack pages and odds need no account (`GET /categories`, `/packs`,
@@ -135,7 +135,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   account, then state and 18+, then back to the same page.
 - **Identity details:** legal name, birthday and home address are asked at the first deposit
   (`409 IDENTITY_DETAILS_REQUIRED`) and confirmed by the ID check before the first withdrawal.
-- **Terms:** `TERMS_VERSION = '2026-12-13'` (`apps/api/src/terms.ts`); a bump asks everyone again.
+- **Terms:** `TERMS_VERSION = '2026-12-31'` (`apps/api/src/terms.ts`); a bump asks everyone again.
 - **Public collections:** usernames, with reports and moderation through ops.
 - **Deleting an account:** needs a sign-in from the last 10 minutes. Refused while unspent added funds
   still buy a pack the player can open (`RIP_FIRST`) or while money is owed. $10 or more withdrawable
@@ -198,7 +198,7 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
      own Whop sub-account. Each withdrawal is a transfer to the sub-account, then a payout from it.
      Whop refuses metadata on those payouts, so the withdrawal is named in the notes.
 4. Payouts are paid only from settled money in Whop's balance. With too little, the withdrawal waits
-   ("Payout in progress") and retries every tick. Keep a float in Whop.
+   ("Waiting to send") and retries every tick. Keep a float in Whop.
 5. `payout-watch.ts` follows each payout to the bank: `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`,
    `WITHDRAWAL_RETURNED` (money back in the balance), `WITHDRAWALS_LATE` (past Whop's window).
    `WITHDRAWALS_NOT_PAID` tells ops when one is unpaid after 30 minutes, then every 6 hours.
@@ -261,7 +261,7 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
   (`standard-3`: 2 vCPU, 8 GiB) behind a Durable Object. One instance. A 5-minute cron calls
   `/internal/jobs/tick` (payouts, deposit and payout watches, shipments, the daily ledger check,
   maintenance, pricing). The Worker sets IP and location from Cloudflare, adds `ORIGIN_SECRET`, limits per IP
-  (sign-in email 30/min, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
+  (sign-in email, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
   signed-out catalog at the edge (`x-edge-cache`), and answers a signed-out `/me` itself. A container
   whose Node stops answering is restarted. KV `MODE` (`open`, `readonly`, `closed`, `frozen`) pauses
   writes or the whole API without a deploy.
@@ -373,5 +373,4 @@ the Whop id and status were checked.
 | Local setup | `README.md` |
 | Secrets | `~/.config/wildcard/prod.env` on the build Mac and Worker secrets; never in the repo |
 | Deploy sign-in logins | `~/.config/wildcard/livecheck.txt` |
-| 2026-11-18 snapshot (history) | `docs/WILDCARD-CONTEXT.md` |
 | Checks | `pnpm lint && pnpm typecheck && pnpm test`; web e2e `pnpm --filter @rip/web e2e`; `pnpm --filter @rip/web paycheck` |

@@ -9,6 +9,8 @@ const optional = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === 
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  WORKER_PREVIEW: z.literal('true').optional(),
+  PREVIEW_BUILD: z.string().optional(),
   /** Postgres. Production: the provider's pooled connection string (sslmode=require). */
   DATABASE_URL: z.string().url().default('postgres://localhost:5432/rip_dev'),
   /** Connections this process keeps (Neon's pooler multiplexes them onto the server). */
@@ -81,7 +83,7 @@ const EnvSchema = z.object({
   /** Spot prices for Gold & Silver: gold-api.com (no key), or off (harvest values; tests, offline). */
   SPOT_PRICES: z.enum(['gold-api', 'off']).default('gold-api'),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
-  /** Email sign-ins (start, verify) per IP per 15 minutes. Default 100; the soak deployment raises it (one load-test machine). */
+  /** Replaces every per-network sign-in limit (signin-limits.ts). Unset in production; the soak deployment raises it (one load-test machine). */
   EMAIL_AUTH_PER_IP: z.coerce.number().int().positive().optional(),
   /** pino log level. Production: warn (failures and slow requests only; metrics print once a minute). */
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -159,7 +161,7 @@ const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
  * Whether the `postgres` driver connects to this machine. Reads the URL the way the driver does
  * (its parseUrl and hosts): `?host=` wins, else what follows the last @ before the path.
  */
-function connectsLocally(databaseUrl: string): boolean {
+export function connectsLocally(databaseUrl: string): boolean {
   const rest = databaseUrl.slice(databaseUrl.indexOf('://') + 3);
   const end = rest.search(/[/?]/);
   const authority = end === -1 ? rest : rest.slice(0, end);
@@ -189,6 +191,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const env: Env = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? (parsed.data.PAYOUTS_PROVIDER === 'fake' ? 'fake' : 'manual') };
   // The web app's dev server (apps/web) unless told otherwise; production must name its origins.
   if (env.NODE_ENV !== 'production') {
+    if (env.WHOP_ENV === 'production') throw new Error('Use WHOP_ENV=sandbox outside production');
+    // The local load test installs a fetch that handles Resend itself and blocks external calls.
+    if ((env.EMAIL_PROVIDER === 'resend' || env.ALERT_EMAIL) && !('localLoadFake' in fetch)) {
+      throw new Error('Resend mail and alerts require production');
+    }
     env.WEB_ORIGINS ??= 'http://localhost:5173';
     env.WHOP_RETURN_URL_WEB ??= 'http://localhost:5173/wallet/return';
   }

@@ -16,6 +16,6 @@ export async function within<T>(ms: number, what: string, work: Promise<T>): Pro
   try {
     return await Promise.race([work, late]);
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }

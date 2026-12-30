@@ -5,7 +5,7 @@ RUN corepack enable
 WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them. Only the API and what it uses
-# (plus the root, which has tsx) are installed.
+# (plus the root, which has tsx) are installed, without development tools.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY packages/core/package.json packages/core/
@@ -18,10 +18,12 @@ COPY packages/categories/fragrances/package.json packages/categories/fragrances/
 COPY packages/categories/gold/package.json packages/categories/gold/
 COPY packages/categories/makeup/package.json packages/categories/makeup/
 COPY packages/categories/retail/package.json packages/categories/retail/
-RUN pnpm install --frozen-lockfile --filter rip-platform --filter "@rip/api..."
+RUN pnpm install --frozen-lockfile --prod --filter rip-platform --filter "@rip/api..."
 
 COPY . .
 
+ARG RELEASE_SHA
+ENV RELEASE_SHA=$RELEASE_SHA
 ENV NODE_ENV=production
 # libuv's pool runs argon2 (every email sign-in) and DNS lookups (every Whop/Resend/Apple call).
 # The default 4 queues sign-ins behind each other in a burst; the container has 2 vCPUs.

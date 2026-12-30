@@ -3,7 +3,7 @@
  * check (tools/stock-check/evening.sh), run for real with a throwaway HOME.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,24 +97,47 @@ describe('the deploy freeze', () => {
     for (const bad of [[], ['0'], ['-1'], ['two'], ['200']]) expect(freeze(home, ...bad).code).toBe(64);
     expect(existsSync(freezeFile(home))).toBe(false);
   });
+});
 
-  const hasZsh = spawnSync('zsh', ['-c', 'true']).status === 0;
-  it.skipIf(!hasZsh)('the evening store check skips while frozen, and runs when not', () => {
+const hasZsh = spawnSync('zsh', ['-c', 'true']).status === 0;
+describe.skipIf(!hasZsh)('the evening store check', () => {
+  const evening = join(root, 'tools/stock-check/evening.sh');
+  function fixture() {
     const home = newHome();
-    const evening = join(root, 'tools/stock-check/evening.sh');
-    const log = () => {
-      const dir = join(home, '.config/wildcard/stock-check/runs');
-      return readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join('');
-    };
-    freeze(home, '3');
-    expect(run('zsh', [evening], home).code).toBe(0);
-    expect(log()).toMatch(/skipped: Deploys are frozen until \S+Z/);
-    expect(existsSync(join(home, '.config/wildcard/stock-check/last-run'))).toBe(false);
+    mkdirSync(join(home, 'Code/wildcard/rip-platform-stockcheck'), { recursive: true });
+    // zsh reads this even for a non-interactive script. No network, browser or real notifications.
+    writeFileSync(join(home, '.zshenv'), `
+      git() { return "$GIT_RESULT" }
+      osascript() { echo "$*" >> "$HOME/notices" }
+      caffeinate() {
+        echo "$*" >> "$HOME/uploads"
+        if [[ "$OVERLAP" = yes ]]; then OVERLAP=no zsh "$EVENING" || true; fi
+      }
+    `);
+    const check = (env = {}) => run('zsh', [evening], home, { GIT_RESULT: '0', OVERLAP: 'no', EVENING: evening, ...env });
+    return { home, check, uploads: join(home, 'uploads'), notices: join(home, 'notices') };
+  }
 
-    // Not frozen: it goes on to its checkout (none in this HOME, so it stops there).
-    freeze(home, 'off');
-    const r = run('zsh', [evening], home);
-    expect(r.code).not.toBe(0);
-    expect(log()).toMatch(/rip-platform-stockcheck/);
+  it('uploads once through a deploy freeze, even if launchd wakes again', () => {
+    const { home, check, uploads, notices } = fixture();
+    freeze(home, '3');
+    expect(check().code).toBe(0);
+    expect(check().code).toBe(0);
+    expect(readFileSync(notices, 'utf8')).toContain('already ran today');
+    expect(readFileSync(uploads, 'utf8').trim().split('\n')).toEqual(['-d -i node tools/stock-check/check.mjs --upload apply']);
+  });
+
+  it('does not start a second upload while the first is running', () => {
+    const { check, uploads } = fixture();
+    expect(check({ OVERLAP: 'yes' }).code).toBe(0);
+    expect(readFileSync(uploads, 'utf8').trim().split('\n')).toHaveLength(1);
+  });
+
+  it('notifies on a checkout failure and lets the operator retry', () => {
+    const { check, uploads, notices } = fixture();
+    expect(check({ GIT_RESULT: '7' }).code).toBe(7);
+    expect(readFileSync(notices, 'utf8')).toContain('Wildcard store check');
+    expect(check().code).toBe(0);
+    expect(existsSync(uploads)).toBe(true);
   });
 });

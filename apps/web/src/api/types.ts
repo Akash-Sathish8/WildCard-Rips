@@ -67,6 +67,7 @@ export interface ItemDisplay {
   name: string;
   /** Brand and name on one line ("Creed Aventus", "Hugo Boss Bottled"). Absent from an API older than 12 Dec 2026. */
   label?: string;
+  fullLabel?: string;
   /** One line under the name ("Eau de Parfum · 100 ml"). */
   detail: string | null;
   /** The one badge worth putting on the art ("Tester", "Discontinued"). */
@@ -280,7 +281,19 @@ export interface Withdrawal {
   expectedAt?: IsoDate | null;
   expectedBy?: IsoDate | null;
   arrivedAt?: IsoDate | null;
+  /** 'funds': not sent yet because our payout balance is short. */
+  waitingFor?: 'funds' | null;
+  /** Where it is, in one word. This and the rest are absent from an API older than 2026-12-30. */
+  state?: WithdrawalState;
+  /** Still on its way past the day it was due. */
+  late?: boolean;
+  updatedAt?: IsoDate;
+  /** The transfer fee and what reaches the bank. Null until it's sent. */
+  feeCents?: CentsString | null;
+  receiveCents?: CentsString | null;
 }
+
+export type WithdrawalState = 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
 
 /** GET /wallet/withdrawals/quote: Whop's payout fee comes out of the amount. */
 export interface WithdrawalQuote {
@@ -315,6 +328,8 @@ export interface WalletActivityPage {
 }
 
 export interface Wallet extends WalletActivityPage {
+  /** Whose it is. Absent from an API older than 2026-12-30. */
+  userId?: string;
   balanceCents: CentsString;
   withdrawableCents: CentsString;
   unplayedCents: CentsString;
@@ -398,6 +413,7 @@ export interface Me {
 
 /** GET /me/deletion: what deleting the account gives up. DELETE /me sends balanceCents and items back. */
 export interface DeletionPreview {
+  paymentsHold?: boolean;
   balanceCents: CentsString;
   withdrawableCents: CentsString;
   /** Bottles in the collection plus bottles waiting to ship. */

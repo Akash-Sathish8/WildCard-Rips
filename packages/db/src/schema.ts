@@ -76,7 +76,7 @@ export const users = pgTable('users', {
   signupRegion: text('signup_region'),
   /**
    * The creator whose link the player signed up from (`creatorTag` in auth.ts), null when there was
-   * none. Written once, by the insert that creates the account, and never changed afterwards.
+   * none. Set at sign-up and cleared at account deletion.
    */
   signupCreator: text('signup_creator'),
   /**
@@ -140,7 +140,7 @@ export const users = pgTable('users', {
   blockedAt: ts('blocked_at'),
   /**
    * Set when the user deletes their account. The row stays (the ledger and audit log point
-   * at it and are append-only) but every personal field on it has been blanked.
+   * at it). Payment and verification references stay with the financial records.
    */
   deletedAt: ts('deleted_at'),
   createdAt: ts('created_at').notNull().default(NOW_MS),
@@ -1059,14 +1059,22 @@ export const withdrawals = pgTable(
      * the player's bank: a bank transfer takes days.
      *  - payout_status: the provider's last word (Whop: requested, in_review, processing, completed, …).
      *  - payout_expected_at / _by: when the provider expects it in the bank, and the end of its window.
+     *  - payout_promised_at / _by: the earliest first and last day it ever gave. Later estimates move the days
+     *    above, never these: what late is judged by. Null (older rows): the days above are all there is.
+     *  - payout_delayed: the provider's own word that it is late.
      *  - payout_arrived_at: when the provider said it finished delivering it.
      *  - payout_checked_at: when we last heard (asked or were told).
      */
     payoutStatus: text('payout_status'),
     payoutExpectedAt: ts('payout_expected_at'),
     payoutExpectedBy: ts('payout_expected_by'),
+    payoutPromisedAt: ts('payout_promised_at'),
+    payoutPromisedBy: ts('payout_promised_by'),
+    payoutDelayed: boolean('payout_delayed'),
     payoutArrivedAt: ts('payout_arrived_at'),
     payoutCheckedAt: ts('payout_checked_at'),
+    /** What reaches the bank after the provider's fee, as the provider says. Null: it hasn't said. */
+    payoutReceiveCents: money('payout_receive_cents'),
     /**
      * Why a requested withdrawal hasn't gone out, when the player should know: `funds` while our
      * Whop balance is short of it (or of an older withdrawal ahead of it). Null: nothing to wait for.

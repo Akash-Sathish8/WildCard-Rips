@@ -7,9 +7,16 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type FeedbackKey = 'rip.sound' | 'rip.haptics';
 
+const OFF_VALUES = new Set(['0', 'off', 'false']);
+/** What storage wouldn't take, for the rest of this visit. */
+const sessionValues = new Map<FeedbackKey, boolean>();
+
 export function feedbackEnabled(key: FeedbackKey): boolean {
+  const unsaved = sessionValues.get(key);
+  if (unsaved !== undefined) return unsaved;
   try {
-    return localStorage.getItem(key) !== '0';
+    const v = localStorage.getItem(key);
+    return v === null || !OFF_VALUES.has(v);
   } catch {
     return true;
   }
@@ -19,7 +26,10 @@ export function useFeedbackSetting(key: FeedbackKey): [boolean, (on: boolean) =>
   const [on, setOn] = useState(() => feedbackEnabled(key));
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === key) setOn(feedbackEnabled(key));
+      if (e.key === key) {
+        sessionValues.delete(key);
+        setOn(feedbackEnabled(key));
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -29,8 +39,10 @@ export function useFeedbackSetting(key: FeedbackKey): [boolean, (on: boolean) =>
       setOn(next);
       try {
         localStorage.setItem(key, next ? '1' : '0');
+        sessionValues.delete(key);
       } catch {
-        // Private mode: the switch still works for this visit.
+        // Blocked or full: the switch still works for this visit.
+        sessionValues.set(key, next);
       }
     },
     [key],

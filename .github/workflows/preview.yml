@@ -1,0 +1,378 @@
+name: PR preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+concurrency:
+  group: preview-${{ github.event.number }}
+  # Every step can be repeated, and a run waiting for approval must not hold up a newer one.
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  PR: ${{ github.event.number }}
+  PREVIEW_NAME: wc-${{ github.repository_id }}-pr-${{ github.event.number }}
+  WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+  NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+  DEV_BRANCH_ID: ${{ vars.DEV_BRANCH_ID }}
+  PREVIEW_DATABASE: ${{ vars.PREVIEW_DATABASE }}
+  PREVIEW_ROLE: ${{ vars.PREVIEW_ROLE }}
+  WRANGLER_SEND_METRICS: 'false'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  eligible:
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [[ $SAME_REPO != true ]]; then
+            echo "::notice::Skipping preview for a fork."
+          elif [[ -z $NEON_PROJECT_ID || -z $DEV_BRANCH_ID || -z $PREVIEW_DATABASE || -z $PREVIEW_ROLE ||
+                  -z $CLOUDFLARE_ACCOUNT_ID || -z $WORKERS_SUBDOMAIN ]]; then
+            echo "::notice::Previews are off until the repository variables in the README are set."
+          else
+            echo enabled=true >> "$GITHUB_OUTPUT"
+          fi
+
+  api:
+    needs: eligible
+    if: needs.eligible.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: preview
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      url: ${{ steps.ready.outputs.url }}
+      web: ${{ steps.ready.outputs.web }}
+    steps:
+      - id: check
+        env:
+          CONFIGURED: >-
+            ${{ secrets.PREVIEW_NEON_API_KEY != '' && secrets.PREVIEW_CLOUDFLARE_API_TOKEN != '' &&
+                secrets.PREVIEW_SESSION_SECRET != '' && secrets.PREVIEW_ORIGIN_SECRET != '' &&
+                secrets.PREVIEW_SEED_ENCRYPTION_KEY != '' && secrets.PREVIEW_PASSWORD != '' }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $CONFIGURED != true ]]; then
+            echo "::notice::Previews are off until the preview environment secrets in the README are set."
+            exit 0
+          fi
+          if [[ $CLOUDFLARE_ACCOUNT_ID == ac70971995455ea013592df704d40a3a ]]; then
+            echo "::error::Previews need their own Cloudflare account, not the production one."
+            exit 1
+          fi
+          [[ $WORKERS_SUBDOMAIN =~ ^[a-z0-9-]+$ && $CLOUDFLARE_ACCOUNT_ID =~ ^[a-f0-9]{32}$ ]]
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          if [[ $EVENT == closed && $(jq -r .state <<< "$pr") == closed ]]; then
+            echo mode=close >> "$GITHUB_OUTPUT"
+          elif [[ $EVENT != closed ]] && jq -e '.state == "open" and .head.sha == env.HEAD_SHA' <<< "$pr" >/dev/null; then
+            echo mode=deploy >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping a stale PR event."
+          fi
+
+      # Only the default branch supplies tools and configs, even on stacked PRs.
+      - if: steps.check.outputs.mode
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - if: steps.check.outputs.mode
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - if: steps.check.outputs.mode
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts --filter rip-platform --filter @rip/db
+
+      - name: Remove this PR's Worker Previews
+        if: steps.check.outputs.mode == 'close'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+        run: |
+          for app in web api; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
+            [[ $state == closed ]] || exit 0
+            config="apps/$app/deploy/wrangler.preview.json"
+            worker=$(jq -er .name "$config")
+            url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/workers/$worker/previews/$PREVIEW_NAME"
+            result=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url")
+            # Missing Preview, or no parent Worker yet.
+            if jq -e '.errors[0].code | IN(10025, 10007, 10090)' <<< "$result" >/dev/null; then continue; fi
+            jq -e '.success and .result.name == env.PREVIEW_NAME' <<< "$result" >/dev/null
+            pnpm exec wrangler preview delete --config "$config" --name "$PREVIEW_NAME" -y
+          done
+          # Deleting a Preview leaves its container running and its images stored.
+          app="wildcard-api_${PREVIEW_NAME}_ApiContainer"
+          pnpm exec wrangler containers list --json > "$RUNNER_TEMP/apps.json"
+          for id in $(jq -r --arg app "$app" '.[] | select(.name == $app) | .id' "$RUNNER_TEMP/apps.json"); do
+            pnpm exec wrangler containers delete "$id" </dev/null
+          done
+          pnpm exec wrangler containers images list --json > "$RUNNER_TEMP/images.json"
+          for tag in $(jq -r --arg pr "pr-$PR-" '.[] | select(.name == "wc-api") | .tags[] | select(startswith($pr))' "$RUNNER_TEMP/images.json"); do
+            pnpm exec wrangler containers images delete "wc-api:$tag" -y
+          done
+
+      - name: Fetch the official Neon create action
+        if: steps.check.outputs.mode == 'deploy'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: neondatabase/create-branch-action
+          ref: fb620d43d4c565abaf088b848a4e28e5c4ea4d9c # v6
+          path: neon-create
+          persist-credentials: false
+
+      - name: Verify dev and create, reuse or retire its owned child
+        if: steps.check.outputs.mode
+        env:
+          NEON_API_KEY: ${{ secrets.PREVIEW_NEON_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.check.outputs.mode }}
+        run: |
+          umask 077
+          [[ $DEV_BRANCH_ID =~ ^br-[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$ ]]
+          pnpm exec neon --no-analytics branches get "$DEV_BRANCH_ID" --project-id "$NEON_PROJECT_ID" --output json |
+            jq -e '.project_id == env.NEON_PROJECT_ID and .id == env.DEV_BRANCH_ID and .name == "dev" and .protected == true' >/dev/null
+
+          # The CLI omits annotations. The action records these two fields when it creates a branch.
+          branches="https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches"
+          existing=$(curl -fsS -H "Authorization: Bearer $NEON_API_KEY" "$branches?search=$PREVIEW_NAME&limit=100" |
+            jq -er 'if .pagination.next then error("Ambiguous search") else
+              [.branches[] | select(.name == env.PREVIEW_NAME)] |
+              if length == 0 then "absent" elif length == 1 then .[0].id else error("Ambiguous name") end end')
+          verify_child() {
+            local id=$1
+            [[ $id =~ ^br-[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$ && $id != "$DEV_BRANCH_ID" ]]
+            pnpm exec neon --no-analytics branches get "$id" --project-id "$NEON_PROJECT_ID" --output json |
+              jq -e --arg id "$id" '.id == $id and .project_id == env.NEON_PROJECT_ID and
+                .name == env.PREVIEW_NAME and .parent_id == env.DEV_BRANCH_ID and
+                .default == false and .protected == false and .expires_at != null' >/dev/null
+            curl -fsS -H "Authorization: Bearer $NEON_API_KEY" "$branches/$id" |
+              jq -e --arg id "$id" '.branch.id == $id and .annotation.value["github-commit-repo"] == env.GITHUB_REPOSITORY and
+                .annotation.value["github-pr-number"] == env.PR' >/dev/null
+          }
+          if [[ $existing != absent ]]; then verify_child "$existing"; fi
+          if [[ $MODE == close ]]; then
+            [[ $existing != absent ]] || exit 0
+            state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
+            [[ $state == closed ]] || exit 0
+            pnpm exec neon --no-analytics branches delete "$existing" --project-id "$NEON_PROJECT_ID" >/dev/null
+            exit 0
+          fi
+
+          # Run the pinned v6 entry point with a private output file. Mask credentials before any runner output.
+          out=$(mktemp)
+          trap 'rm -f "$out"' EXIT
+          expiry=$(date -u -d '+7 days' +%FT%TZ)
+          INPUT_API_KEY=$NEON_API_KEY INPUT_API_HOST=https://console.neon.tech/api/v2 \
+            INPUT_PROJECT_ID=$NEON_PROJECT_ID INPUT_PARENT_BRANCH=$DEV_BRANCH_ID INPUT_BRANCH_NAME=$PREVIEW_NAME \
+            INPUT_ROLE=$PREVIEW_ROLE INPUT_DATABASE=$PREVIEW_DATABASE INPUT_EXPIRES_AT=$expiry \
+            INPUT_SSL=require INPUT_BRANCH_TYPE=default INPUT_SUSPEND_TIMEOUT=0 GITHUB_OUTPUT=$out \
+            node neon-create/dist/index.js
+          output() { awk -F'<<' -v key="$1" '$1 == key {getline; print; exit}' "$out"; }
+          id=$(output branch_id)
+          verify_child "$id"
+          if [[ $(output created) == false ]]; then
+            [[ $id == "$existing" ]]
+            pnpm exec neon --no-analytics branches set-expiration "$id" --project-id "$NEON_PROJECT_ID" --expires-at "$expiry" >/dev/null
+          fi
+          pooled=$(output db_url_pooled)
+          password=$(output password)
+          [[ -n $pooled && -n $password ]]
+          echo "::add-mask::${password//%/%25}"
+          echo "::add-mask::${pooled//%/%25}"
+          printf '%s' "$pooled" > "$RUNNER_TEMP/pooled"
+
+      - if: steps.check.outputs.mode == 'deploy'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: candidate
+          persist-credentials: false
+      - name: Build the PR image without provider tokens
+        if: steps.check.outputs.mode == 'deploy'
+        run: |
+          image="wc-api:pr-$PR-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          # Only the image can attest to its build while the container app rolls out.
+          { cat candidate/Dockerfile; printf '\nENV PREVIEW_BUILD=%s\n' "$image"; } |
+            docker build --platform linux/amd64 -t "$image" -f - candidate
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          mkdir publish
+          cp -R candidate/apps/api/deploy/src publish/
+          test -z "$(find publish -type l -print -quit)"
+          jq --arg image "registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$image" \
+            '.previews.containers[0].image = $image' apps/api/deploy/wrangler.preview.json > publish/wrangler.json
+
+      - name: Publish the API with its secrets on the first deployment
+        if: steps.check.outputs.mode == 'deploy'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+          SESSION_SECRET: ${{ secrets.PREVIEW_SESSION_SECRET }}
+          ORIGIN_SECRET: ${{ secrets.PREVIEW_ORIGIN_SECRET }}
+          SEED_ENCRYPTION_KEY: ${{ secrets.PREVIEW_SEED_ENCRYPTION_KEY }}
+        run: |
+          umask 077
+          secrets=$(mktemp)
+          trap 'rm -f "$secrets"' EXIT
+          jq -n --rawfile db "$RUNNER_TEMP/pooled" '{DATABASE_URL:$db, SESSION_SECRET:env.SESSION_SECRET,
+            ORIGIN_SECRET:env.ORIGIN_SECRET, SEED_ENCRYPTION_KEY:env.SEED_ENCRYPTION_KEY}' > "$secrets"
+          unset SESSION_SECRET ORIGIN_SECRET SEED_ENCRYPTION_KEY
+          web="https://$PREVIEW_NAME-wildcard-app.$WORKERS_SUBDOMAIN.workers.dev"
+          pnpm exec wrangler containers push "$IMAGE"
+          log=$(mktemp)
+          trap 'rm -f "$secrets" "$log"' EXIT
+          # A new PR's Durable Object takes a moment to reach the containers service. Retry only that error.
+          for attempt in {1..6}; do
+            if pnpm exec wrangler preview --config publish/wrangler.json --name "$PREVIEW_NAME" --json \
+              --ignore-base-config --secrets-file "$secrets" --var "WEB_ORIGINS:$web" \
+              --var "WHOP_RETURN_URL_WEB:$web/wallet/return" --var "WHOP_RETURN_URL:$web/wallet/return" \
+              > "$RUNNER_TEMP/api.json" 2> "$log"; then cat "$log" >&2; break; fi
+            cat "$log" >&2
+            if [[ $attempt == 6 ]] || ! grep -q DURABLE_OBJECT_NOT_FOUND "$log" "$RUNNER_TEMP/api.json"; then exit 1; fi
+            sleep 15
+          done
+
+      - name: Check readiness, cookie sign-in and the session write in this child
+        id: ready
+        if: steps.check.outputs.mode == 'deploy'
+        timeout-minutes: 6
+        working-directory: packages/db
+        env:
+          PREVIEW_PASSWORD: ${{ secrets.PREVIEW_PASSWORD }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/pooled" "$RUNNER_TEMP/api.json"' EXIT
+          # Wrangler 4.177.0 wrangler-dist/cli.js runPreview prints {preview, deployment}. Only preview.urls is stable.
+          expected="https://$PREVIEW_NAME-wildcard-api.$WORKERS_SUBDOMAIN.workers.dev"
+          export API WEB
+          API=$(jq -er --arg url "$expected" '.preview | select(.name == env.PREVIEW_NAME) | .urls[] | select(. == $url)' "$RUNNER_TEMP/api.json")
+          WEB="https://$PREVIEW_NAME-wildcard-app.$WORKERS_SUBDOMAIN.workers.dev"
+          # Swapping an open preview's container took over 80 seconds on #115.
+          deadline=$((SECONDS + 180))
+          until curl -fs --max-time 20 "$API/health/ready" | jq -es 'length == 1 and .[0].ok and .[0].previewBuild == env.IMAGE' >/dev/null; do
+            if ((SECONDS >= deadline)); then echo "::error::Preview image did not become ready."; exit 1; fi
+            sleep 5
+          done
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import postgres from 'postgres';
+          const {API, WEB, PREVIEW_PASSWORD, RUNNER_TEMP} = process.env;
+          const headers = {origin: WEB, 'x-rip-client': 'web', 'content-type': 'application/json'};
+          const login = await fetch(API + '/auth/email/start', {method: 'POST', headers, redirect: 'error',
+            body: JSON.stringify({email: 'preview', password: PREVIEW_PASSWORD})});
+          const cookie = login.headers.get('set-cookie') ?? '';
+          const token = /^__Host-rip_session=([\w-]+);/.exec(cookie)?.[1];
+          if (!login.ok || !token || !cookie.includes('Secure') || !cookie.includes('SameSite=Lax')) throw Error('Cookie sign-in failed');
+          console.log('::add-mask::' + token);
+          const me = await fetch(API + '/me', {headers: {...headers, cookie: cookie.split(';')[0]}, redirect: 'error'});
+          if (!me.ok || me.headers.get('access-control-allow-origin') !== WEB ||
+              me.headers.get('access-control-allow-credentials') !== 'true') throw Error('Session or CORS failed');
+          const sql = postgres(readFileSync(RUNNER_TEMP + '/pooled', 'utf8'), {prepare: false});
+          const hash = createHash('sha256').update(token).digest('hex');
+          const rows = await sql`select 1 from sessions where token_hash = ${hash}`;
+          await sql.end();
+          if (!rows.length) throw Error('Session missing in preview child');
+          JS
+          printf 'url=%s\nweb=%s\n' "$API" "$WEB" >> "$GITHUB_OUTPUT"
+
+  build-web:
+    needs: api
+    if: needs.api.outputs.url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Build the site and crawler with the verified origins
+        env:
+          VITE_API_BASE_URL: ${{ needs.api.outputs.url }}
+          WEB: ${{ needs.api.outputs.web }}
+          VITE_WHOP_ENV: sandbox
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          cd apps/web
+          # Before the live address is replaced below. A preview without pictures is still worth having.
+          node scripts/three-borrow.mjs https://ripwildcard.com || echo "::warning::Product pictures could not be copied from the live site."
+          sed -i -e "s|https://api\.ripwildcard\.com|$VITE_API_BASE_URL|g" \
+            -e "s|https://ripwildcard\.com|$WEB|g" public/_headers index.html deploy/worker.ts
+          pnpm build --mode preview
+          grep -Fq "$VITE_API_BASE_URL" dist/_headers
+          grep -Fq "$VITE_API_BASE_URL" dist/index.html
+          grep -Fq "$VITE_API_BASE_URL" deploy/worker.ts
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: site
+          path: |
+            apps/web/dist
+            apps/web/deploy/worker.ts
+            apps/web/deploy/og-images.json
+          if-no-files-found: error
+          retention-days: 1
+
+  web:
+    needs: [api, build-web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: preview
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts --filter rip-platform
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: site
+          path: site
+      - name: Publish the paired site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          API: ${{ needs.api.outputs.url }}
+          WEB: ${{ needs.api.outputs.web }}
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          jq -e '.state == "open" and .head.sha == env.HEAD_SHA' <<< "$pr" >/dev/null || exit 0
+          mkdir -p publish/deploy
+          cp apps/web/deploy/wrangler.preview.json publish/deploy/wrangler.json
+          cp site/deploy/{worker.ts,og-images.json} publish/deploy/
+          mv site/dist publish/
+          pnpm exec wrangler preview --config publish/deploy/wrangler.json --name "$PREVIEW_NAME" --json --ignore-base-config |
+            jq -e '.preview | .name == env.PREVIEW_NAME and (.urls | index(env.WEB) != null)' >/dev/null
+          curl -fsS --retry 5 --retry-all-errors --max-time 30 "$WEB/" | grep -F "$API" >/dev/null
+          printf '[Web](%s) · [API](%s/health/ready)\n' "$WEB" "$API" >> "$GITHUB_STEP_SUMMARY"

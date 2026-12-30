@@ -134,6 +134,7 @@ interface ItemDisplay {
   name: string;                // the big line: "Aventus" (default: title)
   label: string;               // brand and name on one line, for rows and sentences: "Creed Aventus",
                                // "Hugo Boss Bottled" (never brand + " " + name yourself: a house is said once)
+  fullLabel: string;           // name, variant and badges as shown on a shipment receipt
   detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
   highlight: string | null;    // the one badge put on the art: "Tester", "Discontinued"
   scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)
@@ -269,7 +270,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
-| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
+| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }`. Here and at `/auth/apple`: `503 SIGNIN_UNAVAILABLE` when Google's or Apple's signing keys can't be read (the same token can be sent again) |
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account). The want list goes with it. |
@@ -296,9 +297,9 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/pulls/:id/ship-quote` | none | `{ quote: { pullId, valueCents, feeCents, address: { recipientName, line1, line2, city, region, postalCode } \| null, blockedReason: 'ADDRESS_REQUIRED' \| 'SHIP_REGION_BLOCKED' \| null, blockedMessage: string \| null, hazmat: boolean } }` (`blockedMessage`: the category's reason, e.g. "Fragrance ships by ground only"; `hazmat`: ground shipping only) |
 | POST | `/pulls/:id/ship` | `{ expectedFeeCents? }` + `Idempotency-Key` | `{ shipment: Shipment, pull: PullView, balanceCents }`. See Shipping. |
 | GET | `/shipments?limit=&cursor=` | none | `{ shipments: Shipment[], nextCursor: string \| null }` newest first. `limit` 1 to 100; without it, the newest 1,000. Pass `nextCursor` back as `cursor` for the next page; null on the last one. A `cursor` that isn't one of the caller's shipments is `400 VALIDATION`. |
-| GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt, detail: { packName?, itemTitle?, pullId?, shipmentId?, depositId?, withdrawalId? } }[], nextCursor: string \| null, withdrawableCents, unplayedCents, clearingCents, clearsAt: string \| null, kycStatus, withdrawalsEnabled: boolean, depositsEnabled: boolean, depositMethods: ['card'] \| [], payoutMode, payoutAccount: { label } \| null, kycMode, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). `payoutMode`: how withdrawals are paid (`whop` = to the bank saved in the app, sent at once; `manual` = bank transfer by ops). `kycMode`: who checks IDs (`whop` = Whop's hosted page, `manual` = by email, `fake`). While `kycStatus` is `pending` with `whop`, this reads the check back from Whop (at most once a minute per player), so a player back from Whop's page sees the result. `transactions` is the newest 50; `nextCursor` continues them in `GET /wallet/transactions` (null: there are no more). `withdrawals` is the latest 20, plus any older one a listed transaction points at. See Withdrawals. |
+| GET | `/wallet` | none | `{ userId, balanceCents, transactions: { id, kind, description, amountCents, createdAt, detail: { packName?, itemTitle?, pullId?, shipmentId?, depositId?, withdrawalId? } }[], nextCursor: string \| null, withdrawableCents, unplayedCents, clearingCents, clearsAt: string \| null, kycStatus, withdrawalsEnabled: boolean, depositsEnabled: boolean, depositMethods: ['card'] \| [], payoutMode, payoutAccount: { label } \| null, kycMode, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). `payoutMode`: how withdrawals are paid (`whop` = to the bank saved in the app, sent at once; `manual` = bank transfer by ops). `kycMode`: who checks IDs (`whop` = Whop's hosted page, `manual` = by email, `fake`). While `kycStatus` is `pending` with `whop`, this reads the check back from Whop (at most once a minute per player), so a player back from Whop's page sees the result. `transactions` is the newest 50; `nextCursor` continues them in `GET /wallet/transactions` (null: there are no more). `withdrawals` is the latest 20, plus any older one a listed transaction points at. See Withdrawals. |
 | GET | `/wallet/transactions?limit=&cursor=` | none | `{ transactions, withdrawals: Withdrawal[], nextCursor: string \| null }`: activity as in `GET /wallet`, newest first, and the withdrawals those rows point at. `limit` 1 to 100, default 50. Start from `GET /wallet`'s `nextCursor`, or without `cursor` from the newest. A `cursor` that isn't one of the caller's transactions is `400 VALIDATION`. |
-| POST | `/wallet/withdrawals` | `{ amountCents }` + `Idempotency-Key` | `{ withdrawal: Withdrawal, balanceCents }`. With Whop payouts it is paid before the answer (`status: 'paid'`), or `rejected` (Whop refused it; the money is back in the balance), or still `requested` (retried by the server). `451 FEATURE_DISABLED` while switched off, `403 KYC_REQUIRED`, `409 PAYOUT_ACCOUNT_REQUIRED` with no bank saved, `400 VALIDATION` under $10, `402 INSUFFICIENT_FUNDS` over `withdrawableCents` |
+| POST | `/wallet/withdrawals` | `{ amountCents, userId? }` + `Idempotency-Key` (`userId`: whose page it was asked on; `409 INVALID_STATE` with `details.accountChanged` when someone else is signed in) | `{ withdrawal: Withdrawal, balanceCents }`. With Whop payouts it is paid before the answer (`status: 'paid'`), or `rejected` (Whop refused it; the money is back in the balance), or still `requested` (retried by the server). `451 FEATURE_DISABLED` while switched off, `403 KYC_REQUIRED`, `409 PAYOUT_ACCOUNT_REQUIRED` with no bank saved, `400 VALIDATION` under $10, `402 INSUFFICIENT_FUNDS` over `withdrawableCents` |
 | GET | `/wallet/withdrawals/quote?amountCents=` | none | `{ quote: { amountCents, feeCents, receiveCents } \| null }`: Whop's transfer fee for that amount (it comes out of the amount) and what reaches the bank. Null without Whop payouts or a saved bank. |
 | POST | `/me/identity/session` | none | `{ status: 'verified' \| 'pending' \| 'rejected', verificationUrl: string \| null }`. Starts or re-checks the ID check (`KYC_PROVIDER`, see `kycMode`) on the legal name, birthday and address: `whop` returns `pending` with `verificationUrl`, Whop's page (ID, selfie, SSN), and records the result from Whop's `identity_profile.updated` webhook; `manual` alerts ops, who check the ID by email. `409 IDENTITY_DETAILS_REQUIRED` with `details.missing` (any of `name`, `birthday`, `address`) until `PUT /me/profile` and `PUT /me/address` are saved. A `rejected` check stays rejected (ops reopen it). `451 FEATURE_DISABLED` while withdrawals are off. |
 | GET | `/me/payout-account` | | `{ account: { label } \| null }`: the bank withdrawals go to, e.g. `Chase ••1234` (null until KYC is verified and one is saved). |
@@ -353,7 +354,7 @@ interface Address {
 - Email sign-in is a password, then a 6-digit code sent to the inbox. `/auth/email/start` answers `{ ok: true }` for every email, so it never says whether an account exists, needs an invite, or the password was right. The inbox gets the code, or an "invite-only for now" note (no account, no invite).
 - An account with a password must match it. The password is checked at start but reported only at verify, once the right code proves the inbox: `401 WRONG_PASSWORD`, and that code is used up (try again from start).
 - A password under 8 characters is refused at start for every email (`400 VALIDATION`). A new email (or an Apple/Google account with no password yet) chooses its password there; it is saved, hashed with argon2id, only when the code is verified, and the account itself is created then too.
-- Limits: 10 starts per address per IP per 15 minutes (`429 RATE_LIMITED`); per-IP limits count an IPv6 client by its /64. No limit is keyed on the address alone, so a stranger can't lock its owner out. Codes per address per 15 minutes: 5 for starts with the right password and, separately, 5 for starts with a wrong one; 5 reset codes. Past that a start answers `200 { ok: true }` like any other and sends nothing, except that the right-password and reset budgets send a new code when none sent so far can still be entered, up to 10.
+- Limits: 10 starts per address per IP per 15 minutes (`429 RATE_LIMITED`); per-IP limits count an IPv6 client by its /64. Starts, verifies, resets and Apple or Google sign-ins are also limited per IP across addresses. A refused sign-in's message says when to try again and what else to try; `details` has `retryAfterSeconds` (the longest wait that applies, also in `Retry-After`), `instead` (`social` or `email`: counted apart, but it can be limited too) and, when a code was being entered, `newCode`: `needed` (it will have expired by then) or `maybe`. A refused try uses up none of these limits. No limit is keyed on the address alone, so a stranger can't lock its owner out. Codes per address per 15 minutes: 5 for starts with the right password and, separately, 5 for starts with a wrong one; 5 reset codes. Past that a start answers `200 { ok: true }` like any other and sends nothing, except that the right-password and reset budgets send a new code when none sent so far can still be entered, up to 10.
 - **No lockout** (since 2026-12-17: a stranger who knew an email could lock its player out). Each code takes 5 tries. At 20 wrong guesses for one address within 24 hours (sign-in and reset codes together) the team gets an `AUTH_CODE_GUESSING` warning; codes keep working.
 - **Forgot password**: `/auth/password/reset/start` emails an 8-digit reset code (same 10-minute life, same per-address and per-IP limits) to an existing, unblocked account, and answers `{ ok: true }` either way. `/auth/password/reset/finish` checks it (5 attempts), sets the new password (at least 8 characters), ends every other session and signs this device in. A reset code can't sign in and a sign-in code can't reset.
 - **Invite-only** (`INVITE_ONLY=true`): a new account needs its email in the invites list (`ops invite:add` / `invite:import`). `/auth/email/start` answers as usual and emails the address how to request an invite instead of a code. Apple and Google sign-ups get `403 INVITE_REQUIRED`. Existing accounts sign in as usual.
@@ -373,15 +374,16 @@ interface Address {
 
 - It needs a recent sign-in: if the session was opened more than 10 minutes ago the answer is `403 REAUTH_REQUIRED` (`details.windowSeconds`), and the app asks the user to sign in again first. A stolen session alone can't wipe a balance and collection.
 
-- Erased: sign-in links, address, sessions, login codes, and the email, password, names and birthdays on the user row. The email can sign up again as a new account.
-- Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and bottles still in the vault (back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
-- Kept, with nothing personal in them: the blank user row, ledger entries, pulls and the audit log (append-only financial records).
+- `GET /me/deletion` shows holds (`paymentsHold`), pending withdrawals, cash available now or after clearing, and unused funds that still buy a pack (`ripFirstCents`). For a hold or unused funds, offer support.
+- Erased on success: sign-in links, address, sessions, login codes, invitation, want list, wallet links, saved payout destination and profile details including creator, regions and bank label. Invite-only sign-up requires a new invite.
+- Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and items in the vault or waiting to ship (shipment canceled, fee kept, back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
+- Kept: user ID, terms acceptance, verification and payment references, financial records, orders, tracking, pulls, proofs and audit history.
 - Apple refresh tokens are revoked at Apple after the deletion commits; a failed revocation raises an `APPLE_REVOKE_FAILED` alert and does not undo the deletion.
 
 ### Onboarding
 
 - Order in the app: account, **Before you play** (home state + "I'm 18 or older and agree to the Terms and Privacy Policy"), how it works. `onboardedAt` marks the end.
-- `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the "Last updated" date of the live Terms page, `TERMS_VERSION` in `apps/api/src/profile.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
+- `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the last version requiring acceptance, `TERMS_VERSION` in `apps/api/src/terms.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
 - `POST /me/terms` accepts the current Terms again after `TERMS_VERSION` (`apps/api/src/terms.ts`) is bumped. Until then `user.termsCurrent` is false, both apps show the update screen, and buying packs and adding funds return 403 `TERMS_REQUIRED`. Selling, shipping and withdrawing stay open.
 - `POST /packs/:id/purchase` and `POST /wallet/deposit` return `403 ONBOARDING_REQUIRED` until that's saved. Accounts from the earlier sign-up (legal name, birthday, address) qualify too; migration 0005 backfilled them.
 - Region gate: the IP region and the user's state both have to be allowed (purchase, sell-back, deposit). The state is the saved address's when there is one, else the declared home state.
@@ -392,12 +394,13 @@ interface Address {
 - 3 to 20 of `a-z 0-9 _ .`, no dot at either end or twice in a row, stored lower-case, unique ignoring case. A leading `@` is ignored.
 - Refused with `422 USERNAME_NOT_ALLOWED`: reserved names (admin, support, wildcard, …) and a basic offensive-word list (`apps/api/src/community.ts`).
 - Collections are private by default. A public one shows only each bottle's card, rarity and pack name: no prices paid, sell-back offers or fairness proofs. Private and unknown usernames both answer `404`.
+- A name ops renamed or cleared can't be chosen again by the same account (`422 USERNAME_NOT_ALLOWED`); `ops user:rename` can give it back.
 - Deleting the account frees the username and makes the collection private.
 
 ### Sell-back rules
 
 - Offer = `fmvAtRevealCents * bps / 10000`, rounded down, `bps` from the category policy snapshot stored on the pull.
-- Default policy: 100% while elapsed < 120 s, 90% while elapsed < 86 400 s, 80% after.
+- Default policy: 100% while elapsed < 120 s, 90% until 86 520 s, then 80%. The original default snapshot ending at 86 400 s gets the same extension on read and sale.
 - If `expectedOfferCents` is sent and the current offer is lower (the window just rolled over), the server returns `409 PRICE_CHANGED` with `details.offerCents` so the app can re-confirm. An offer that was live up to 15 s before the server handles the sale is still honoured (a slow answer to the tap, the app's busy-retries, a restart), so a tap just before the window rolls over isn't refused.
 
 ### Shipping
@@ -407,7 +410,7 @@ interface Shipment {
   id: string;
   pullId: string;
   /** What's in the parcel: the item's title and its photo (items.photos[0]). */
-  item: { title: string; imageUrl: string | null } | null;
+  item: { title: string; imageUrl: string | null } | null; // title is display.fullLabel
   status: 'requested' | 'shipped' | 'delivered' | 'canceled';
   feeCents: string;
   address: { recipientName: string; line1: string; line2: string | null; city: string; region: string; postalCode: string };
@@ -419,16 +422,23 @@ interface Shipment {
 }
 ```
 
-- Free for bottles worth $100 or more (the item's current value), $9.99 otherwise, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
+- $9.99 per item, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
 - Needs a saved address with a recipient name: `409 ADDRESS_REQUIRED` otherwise. Fragrance ships by ground only: `451 SHIP_REGION_BLOCKED` for AK, HI and US territories.
-- The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits or account deletion don't change it.
-- Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the bottle returns to the collection.
+- The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits do not reroute it. Account deletion clears canceled and delivered addresses. For shipped items, daily maintenance clears the address after delivery is recorded.
+- Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the item returns to the collection. If no store can ship it, notify the player first, cancel and then buy it back at full reveal value (runbook §5.2).
 
 ### Withdrawals and ID verification
 
 ```ts
-interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected' | 'returned'; payoutMethod: 'bank'; createdAt: string; decidedAt: string | null }
+interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected' | 'returned'; payoutMethod: 'bank'; createdAt: string; decidedAt: string | null;
+  destination: string | null; waitingFor: 'funds' | null; expectedAt: string | null; expectedBy: string | null; arrivedAt: string | null;
+  state: 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
+  late: boolean; updatedAt: string; feeCents: string | null; receiveCents: string | null }
 ```
+
+- `state` (2026-12-30) is where it is, in one word. `waiting`: our payout balance is short. `held`: the account is on hold. `sent`: on its way, or paid by hand (then `arrivedAt` is when it was recorded). `unknown`: a payout status we don't know, or one that failed whose money isn't back yet. Show a value you don't know as `unknown`.
+- `late`: `sent`, and past the earliest last day Whop ever gave (a day past its first day when it gave no last one; a week after sending when it gave none), or Whop says it's delayed. A new estimate moves `expectedAt`/`expectedBy`, never this. Ops hear `WITHDRAWALS_LATE` by the same rule.
+- `feeCents` and `receiveCents` are Whop's own figures, null until it's sent and whenever the money came back (all of it does). `updatedAt` is the withdrawal's last change, or the last time Whop was asked (an account hold isn't one).
 
 - Switched off until counsel and the processor agree (`WITHDRAWALS_ENABLED`, default false). The app shows the Withdraw section as closed while `withdrawalsEnabled` is false.
 - Deposits have to be played first: every settled deposit adds to `unplayedCents`, pack purchases use it up. Card deposits also clear: until Whop settles the payment (its `settlement_time_at`, else 5 days, never more than 14) the money is in `clearingCents`, playable but not withdrawable; `clearsAt` is when the last of it clears. `withdrawableCents = max(0, balance - owed - max(unplayed, clearing))`. A withdrawal over it is refused `INSUFFICIENT_FUNDS` with `details.clearingCents` and `details.clearsAt` when clearing is why.

@@ -1,7 +1,7 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { buildApp } from './app';
 import { devCodes, googleAudiences, list, loadEnv } from './env';
-import { appleTokenClient, jwtIdentityVerifier } from './identity';
+import { appleTokensFromEnv, jwtIdentityVerifier } from './identity';
 import {
   cloudflareClientIp,
   cloudflareGeoProvider,
@@ -80,6 +80,8 @@ startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(
 const opsActor = defaultOpsActorEmail();
 const app = await buildApp({
   ctx,
+  releaseSha: process.env.RELEASE_SHA,
+  previewBuild: env.WORKER_PREVIEW ? env.PREVIEW_BUILD : undefined,
   logLevel: env.LOG_LEVEL,
   emailAuthPerIp: env.EMAIL_AUTH_PER_IP,
   metrics,
@@ -87,7 +89,7 @@ const app = await buildApp({
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
   clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,
   reviewAccount: env.REVIEW_ACCOUNT_EMAIL && env.REVIEW_ACCOUNT_CODE ? { email: env.REVIEW_ACCOUNT_EMAIL, code: env.REVIEW_ACCOUNT_CODE } : null,
-  web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' },
+  web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' || env.WORKER_PREVIEW === 'true' },
   signup: { inviteOnly: env.INVITE_ONLY },
   devRegionHeader: env.GEOIP_PROVIDER === 'header',
   payments: activePayments,
@@ -97,10 +99,7 @@ const app = await buildApp({
     appleAudiences: [env.APPLE_BUNDLE_ID, ...(env.APPLE_WEB_CLIENT_ID ? [env.APPLE_WEB_CLIENT_ID] : [])],
     googleAudiences: googleAudiences(env),
   }),
-  appleTokens:
-    env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
-      ? appleTokenClient({ clientId: env.APPLE_BUNDLE_ID, teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_KEY_ID, privateKey: env.APPLE_PRIVATE_KEY })
-      : null,
+  appleTokens: appleTokensFromEnv(env),
   appleWebClientId: env.APPLE_WEB_CLIENT_ID,
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: devCodes(env),

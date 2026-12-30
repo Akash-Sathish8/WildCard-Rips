@@ -9,7 +9,6 @@ import {
   DomainError,
   assertIdempotencyKey,
   assertRegionAllows,
-  decryptSecret,
   listCategories,
   viewerFeatures,
   VOLATILITIES,
@@ -62,14 +61,12 @@ import {
   PASSWORD_MAX,
   addressFor,
   bearerToken,
-  deleteAccount,
   endAppleAccess,
   finishPasswordReset,
   loadUserDto,
   normalizeEmail,
   revokeSession,
   saveAppleRefreshToken,
-  decodeAppleRefreshToken,
   signInWithIdentity,
   startEmailLogin,
   startPasswordReset,
@@ -94,13 +91,17 @@ import {
   updateAddress,
   updateProfile,
 } from './profile';
-import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
-import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
+import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable } from './providers';
+import { rateLimitIp } from '../deploy/src/network';
+import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_PER_NETWORK, QUARTER_HOUR_MS, RollingLimit, SIGNINS_PER_NETWORK, STARTS_PER_EMAIL, longestWait, refusedCrowdAlert, signInRefused, type OtherWay } from './signin-limits';
+import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
-import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
+import { payoutLate } from './payout-watch';
+import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
-import { closeOpenDeposits } from './deposit-credit';
+import { closeAccount } from './accounts';
+import { AppleTokenError } from './identity';
 import { fakeKyc, recordKycResult } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -141,7 +142,35 @@ function shipmentDto(s: ShipmentRow & { item?: ShipmentItem }) {
   };
 }
 
-function withdrawalDto(w: WithdrawalRow) {
+/** The account's holds: what turns a withdrawal that hasn't gone out into a held one. */
+type Holds = Pick<UserRow, 'blockedAt' | 'paymentsHoldAt'>;
+
+/** One word for where a withdrawal is, so every app says the same (docs/api-contract.md). */
+type WithdrawalState = 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
+
+/** Whop keeps a record of this payout (not one paid by hand). */
+const followed = (w: WithdrawalRow) => (w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked';
+
+function withdrawalStateOf(w: WithdrawalRow, holds: Holds): WithdrawalState {
+  if (w.status === 'returned') return 'returned';
+  if (w.status === 'rejected') return 'declined';
+  if (w.status === 'requested') return holds.blockedAt || holds.paymentsHoldAt ? 'held' : w.payoutWaitingFor === 'funds' ? 'waiting' : 'processing';
+  if (!followed(w)) return 'sent';
+  // A status we don't know, or a payout that failed whose money isn't back in the balance yet.
+  const phase = w.payoutStatus ? whopPayoutPhase(w.payoutStatus) : 'on_its_way';
+  if (phase === 'unknown' || phase === 'bounced') return 'unknown';
+  return w.payoutArrivedAt ? 'arrived' : 'sent';
+}
+
+/** When the withdrawal itself last changed, or Whop was last asked. Not the account's hold: releasing it leaves no date, and this would go back. */
+function withdrawalUpdatedAt(w: WithdrawalRow): Date {
+  const at = [w.createdAt, w.decidedAt, w.payoutCheckedAt, w.payoutArrivedAt];
+  return new Date(Math.max(...at.map((d) => d?.getTime() ?? 0)));
+}
+
+const withdrawalDto = (holds: Holds, now: Date) => (w: WithdrawalRow) => {
+  const state = withdrawalStateOf(w, holds);
+  const receive = w.status === 'paid' ? w.payoutReceiveCents : null;
   return {
     id: w.id,
     amountCents: w.amountCents.toString(),
@@ -160,9 +189,16 @@ function withdrawalDto(w: WithdrawalRow) {
     // Paid by hand (no provider record): arrivedAt is when ops recorded it.
     expectedAt: w.status === 'paid' ? (w.payoutExpectedAt?.toISOString() ?? null) : null,
     expectedBy: w.status === 'paid' ? (w.payoutExpectedBy?.toISOString() ?? null) : null,
-    arrivedAt: w.status === 'paid' ? (((w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked' ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
+    arrivedAt: w.status === 'paid' ? ((followed(w) ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
+    state,
+    // Still on its way past the day it was due: exactly when ops are told (payout-watch.ts).
+    late: state === 'sent' && followed(w) && payoutLate(w, now),
+    updatedAt: withdrawalUpdatedAt(w).toISOString(),
+    // Whop's fee and what reaches the bank, once it's sent and Whop has said. Null until then.
+    feeCents: receive === null ? null : (w.amountCents - receive).toString(),
+    receiveCents: receive?.toString() ?? null,
   };
-}
+};
 
 function requireUser(req: FastifyRequest): UserRow {
   if (!req.user) throw new DomainError('UNAUTHENTICATED', 'Sign in to continue');
@@ -180,9 +216,11 @@ function idempotencyKey(req: FastifyRequest): string {
 export interface RouteHooks {
   /** An email that had to go didn't (Resend down or refusing): ops hear, at most every 15 minutes. */
   emailDown(err: unknown, path: string | null): void;
+  /** Tell ops about Apple or Google sign-in: each code, provider and reason at most every `everyMs`. */
+  signinProblem(problem: { code: string; provider: 'Apple' | 'Google'; reason?: string; message: string; everyMs: number }): void;
 }
 
-export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined }): Promise<void> {
+export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined, signinProblem: () => undefined }): Promise<void> {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { ctx } = deps;
   // Spec §8: both the IP region and the address region must be allowed.
@@ -262,21 +300,40 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       return true;
     },
   };
-  // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
+  /** Requests per key per 15 minutes. `cache` is spread in: the plugin reads it, but its types leave it out. */
+  const requestLimit = (max: number, keyGenerator: (req: FastifyRequest) => string) =>
+    app.createRateLimit({ ...{ cache: LIMIT_KEYS }, max, timeWindow: '15 minutes', keyGenerator });
+  // One network cycling through many emails: bounds emails sent, argon2 work and code guesses.
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
-  // 100, not 30: a launch event or a dorm signs many players up from one campus or carrier IP;
-  // the per-email caps still bound what any one address gets.
-  const emailAuthPerIp = deps.emailAuthPerIp ?? 100;
-  const ipLimit = (name: string) => {
-    const limiter = app.createRateLimit({ max: emailAuthPerIp, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${limitIp(req)}` });
-    return async (req: FastifyRequest) => {
-      const result = await limiter(req);
-      if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
-    };
+  const refusedOn = refusedCrowdAlert(ctx.alerts);
+  const perNetwork = (max: number, windowMs = QUARTER_HOUR_MS) => new RollingLimit(deps.emailAuthPerIp ?? max, windowMs);
+  /**
+   * Every limit is looked at first: a refused try uses up none of them, and hears the longest wait.
+   * `perEmail` counts one email from one network.
+   */
+  const signInLimit = (limits: RollingLimit[], instead: OtherWay, { forCode = false, perEmail }: { forCode?: boolean; perEmail?: RollingLimit } = {}) => (req: FastifyRequest) => {
+    const now = Date.now();
+    const network = limitIp(req);
+    const typed = (req.body as { email?: string }).email;
+    const email = typed ? normalizeEmail(typed) : null;
+    const networkWait = longestWait(limits, network, now);
+    const emailWait = perEmail?.waitMs(`${network}|${email}`, now) ?? 0;
+    if (networkWait > 0) refusedOn(network, email);
+    if (networkWait > 0 || emailWait > 0) {
+      throw signInRefused(emailWait > 0 ? 'Too many tries.' : 'Too many sign-ins from this network.', Math.max(networkWait, emailWait), instead, forCode);
+    }
+    for (const limit of limits) limit.count(network, now);
+    perEmail?.count(`${network}|${email}`, now);
   };
-  const startPerIp = ipLimit('email-start');
-  const verifyPerIp = ipLimit('email-verify');
-  const resetStartPerIp = ipLimit('reset-start');
+  const emailLimits = [perNetwork(EMAILS_PER_NETWORK_MINUTE, 60_000), perNetwork(EMAILS_PER_NETWORK_DAY, 24 * 60 * 60_000)];
+  // Password checks (argon2) for one email, from one network. Nothing is keyed on the email alone:
+  // anyone can type an email, so such a cap would let a stranger lock its owner out. A stranger's
+  // guesses are bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
+  const startPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK), ...emailLimits], 'social', { perEmail: new RollingLimit(STARTS_PER_EMAIL, QUARTER_HOUR_MS) });
+  const verifyPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK)], 'social', { forCode: true });
+  const resetStartPerIp = signInLimit([perNetwork(OTHERS_PER_NETWORK), ...emailLimits], 'social');
+  const resetFinishPerIp = signInLimit([perNetwork(OTHERS_PER_NETWORK)], 'social', { forCode: true });
+  const socialPerIp = signInLimit([perNetwork(SIGNINS_PER_NETWORK)], 'email');
 
   /** Whether this request gets its code back in the response (AppDeps.exposeDevCodes). */
   const showsDevCodes = (req: FastifyRequest): boolean => {
@@ -286,10 +343,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const got = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
     return want.length === got.length && timingSafeEqual(want, got);
   };
-  const resetFinishPerIp = ipLimit('reset-finish');
-  const socialPerIp = ipLimit('social');
   // Payout quotes and bank saves call Whop: a cap per signed-in user.
-  const payoutLimiter = app.createRateLimit({ max: 30, timeWindow: '15 minutes', keyGenerator: (req) => `payout|${req.user?.id ?? limitIp(req)}` });
+  const payoutLimiter = requestLimit(30, (req) => `payout|${req.user?.id ?? limitIp(req)}`);
   const payoutPerUser = async (req: FastifyRequest) => {
     const result = await payoutLimiter(req);
     if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
@@ -297,7 +352,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // Deposits, wallet quotes and wallet charges each call Whop (600 calls/min per operation for the whole
   // business): one account looping on them must not use that up for every player. Request rates only.
   const userLimit = (name: string, max: number) => {
-    const limiter = app.createRateLimit({ max, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${req.user?.id ?? limitIp(req)}` });
+    const limiter = requestLimit(max, (req) => `${name}|${req.user?.id ?? limitIp(req)}`);
     return async (req: FastifyRequest) => {
       const result = await limiter(req);
       if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
@@ -309,7 +364,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // before the balance is checked. One account looping on either must not use up Whop for everyone.
   const identityPerUser = userLimit('identity', 20);
   const withdrawPerUser = userLimit('withdraw', 30);
-  const reportPerIp = ipLimit('report');
+  const reports = requestLimit(deps.emailAuthPerIp ?? OTHERS_PER_NETWORK, (req) => `report|${limitIp(req)}`);
+  const reportPerIp = async (req: FastifyRequest) => {
+    const result = await reports(req);
+    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+  };
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
   const signup = deps.signup ?? { inviteOnly: false };
   const web = deps.web ?? { secure: true, origins: [] };
@@ -349,7 +408,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     ).catch(() => undefined);
   };
   const tellClientProblem = clientProblemAlerts({ send: (alert) => ctx.alerts.send(alert) }, () => ctx.now().getTime());
-  const clientProblemsPerIp = app.createRateLimit({ max: 20, timeWindow: '15 minutes', keyGenerator: (req) => `client-problem|${limitIp(req)}` });
+  const clientProblemsPerIp = requestLimit(20, (req) => `client-problem|${limitIp(req)}`);
   app.post('/client/problems', { schema: { body: ClientProblem } }, async (req) => {
     const limit = await clientProblemsPerIp(req);
     if (limit.isAllowed || !limit.isExceeded) await tellClientProblem(req.body, { userId: req.user?.id ?? null, userAgent: req.headers['user-agent'] ?? null });
@@ -360,7 +419,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   app.get('/health/ready', async (_req, reply) => {
     try {
       await rawAll(ctx.db, sql`select 1`);
-      return { ok: true };
+      if (deps.releaseSha) return { ok: true, releaseSha: deps.releaseSha };
+      return deps.previewBuild ? { ok: true, previewBuild: deps.previewBuild } : { ok: true };
     } catch {
       return reply.status(503).send({ ok: false });
     }
@@ -375,21 +435,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     {
       // `email` is an email address, or a demo account's login name (src/demo.ts).
       schema: { body: z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
-      // Password checks (argon2): 10 per address per IP per 15 minutes (@fastify/rate-limit), and
-      // `startPerIp` across addresses. Nothing here is keyed on the email alone: anyone can type
-      // an email, so such a cap would let a stranger lock its owner out. A stranger's guesses are
-      // bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
-      config: {
-        rateLimit: {
-          max: 10,
-          timeWindow: '15 minutes',
-          hook: 'preHandler',
-          keyGenerator: (req: FastifyRequest) => `${limitIp(req)}|${normalizeEmail((req.body as { email: string }).email)}`,
-        },
-      },
     },
     async (req, reply) => {
-      await startPerIp(req);
+      startPerIp(req);
       if (!req.body.email.includes('@')) {
         // A demo login signs in here and now: no code, no onboarding.
         const demo = await signInDemo(ctx, req.body.email, req.body.password, sessionMeta(req));
@@ -456,7 +504,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       },
     },
     async (req, reply) => {
-      await verifyPerIp(req);
+      verifyPerIp(req);
       const { token, user } = await verifyEmailLogin(
         ctx,
         deps.sessionSecret,
@@ -469,7 +517,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   // Forgot password. Step 1 answers the same whether or not the account exists.
   app.post('/auth/password/reset/start', { schema: { body: z.object({ email: z.string().email().max(254) }) } }, async (req) => {
-    await resetStartPerIp(req);
+    resetStartPerIp(req);
     const reset = await startPasswordReset(ctx.db, deps.sessionSecret, req.body.email, ctx.now());
     // The answer never waits on the email: an address with an account would otherwise answer
     // later (the send queue, Resend) or with "couldn't send", and that says it has an account.
@@ -496,7 +544,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       },
     },
     async (req, reply) => {
-      await resetFinishPerIp(req);
+      resetFinishPerIp(req);
       const { token, user } = await finishPasswordReset(ctx, deps.sessionSecret, { ...req.body, ...sessionMeta(req) });
       // Whoever has the inbox can reset the password: the player hears it happened.
       await deps.email
@@ -526,20 +574,34 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       },
     },
     async (req, reply) => {
-      await socialPerIp(req);
+      socialPerIp(req);
       const identity = await deps.identity.verifyApple(req.body.identityToken, req.body.rawNonce);
       const displayName = [req.body.firstName, req.body.lastName].filter(Boolean).join(' ') || null;
       const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName, creator: req.body.creator }, signup);
       // Keep a refresh token so access can be revoked at Apple if the account is deleted.
       // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
       if (req.body.authorizationCode && deps.appleTokens) {
+        // The errors themselves can name the player (Apple's words, a failed query's values): only our own words go out.
+        const failed = (code: string, reason: string, message: string) => {
+          req.log.warn({ code, reason }, 'Apple refresh token not kept');
+          // Without the token, deleting this account can't revoke it at Apple, and nothing would say so then.
+          hooks.signinProblem({ code, provider: 'Apple', reason, message, everyMs: 6 * 60 * 60_000 });
+        };
+        // The web's Services ID needs its own client id (and redirect URI) for the exchange.
+        const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
+        let refresh: string | null = null;
         try {
-          // The web's Services ID needs its own client id (and redirect URI) for the exchange.
-          const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
-          const token = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
-          await saveAppleRefreshToken(ctx, identity.subject, { token, clientId: client });
+          refresh = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
         } catch (err) {
-          req.log.warn({ err }, 'Apple authorization code exchange failed');
+          const reason = err instanceof AppleTokenError ? err.reason : 'unknown';
+          failed('APPLE_CODE_NOT_EXCHANGED', reason, `Apple didn't take a sign-in's code (${reason}). The player is signed in. If it keeps happening, check the Sign in with Apple key.`);
+        }
+        if (refresh !== null) {
+          try {
+            await saveAppleRefreshToken(ctx, identity.subject, { token: refresh, clientId: client });
+          } catch {
+            failed('APPLE_TOKEN_NOT_SAVED', 'database', "A player's Apple token couldn't be saved to our database. The player is signed in. If it keeps happening, check Neon.");
+          }
         }
       }
       return issueSession(req, reply, token, user);
@@ -556,7 +618,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const RawNonce = z.string().min(16).max(128);
 
   app.post('/auth/google', { schema: { body: z.object({ idToken: z.string().min(1).max(8192), rawNonce: RawNonce, creator: Creator }) } }, async (req, reply) => {
-    await socialPerIp(req);
+    socialPerIp(req);
     const identity = await deps.identity.verifyGoogle(req.body.idToken, req.body.rawNonce);
     const displayName = [identity.givenName, identity.familyName].filter(Boolean).join(' ') || null;
     const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName, creator: req.body.creator }, signup);
@@ -588,6 +650,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const user = requireUser(req);
     const p = await deletionPreview(ctx.db, user.id, ctx.now(), await cheapestRip(ctx, await geoOf(req), user.id));
     return {
+      paymentsHold: p.paymentsHold,
       balanceCents: p.balanceCents.toString(),
       withdrawableCents: p.withdrawableCents.toString(),
       withdrawableLaterCents: p.withdrawableLaterCents.toString(),
@@ -605,26 +668,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const user = requireUser(req);
     assertRecentSignIn(req, ctx.now(), 'For your security, sign in again, then delete your account.');
     // Forfeit exactly what the user confirmed. An app too old to say only deletes an empty account.
-    const deleted = await deleteAccount(ctx, user.id, {
-      expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
-      expectedItems: req.body?.expectedItems ?? 0,
-      withdrawalsEnabled: deps.withdrawalsEnabled === true,
-      cheapestRipCents: await cheapestRip(ctx, await geoOf(req), user.id),
-    });
+    const deleted = await closeAccount(
+      ctx,
+      user.id,
+      {
+        expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
+        expectedItems: req.body?.expectedItems ?? 0,
+        withdrawalsEnabled: deps.withdrawalsEnabled === true,
+        cheapestRipCents: await cheapestRip(ctx, await geoOf(req), user.id),
+      },
+      { appleTokens: deps.appleTokens, log: req.log },
+    );
     if (isWebClient(req)) clearSessionCookie(reply, web);
-    // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
-    await closeOpenDeposits(ctx, user.id);
-    // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
-    for (const enc of deleted.appleRefreshTokens) {
-      try {
-        if (!deps.appleTokens) throw new Error('Sign in with Apple key is not configured');
-        const refresh = decodeAppleRefreshToken(decryptSecret(enc, ctx.seedKey));
-        await deps.appleTokens.revoke(refresh.token, refresh.clientId);
-      } catch (err) {
-        req.log.error({ err }, 'Apple token revocation failed');
-        await ctx.alerts.send({ severity: 'warning', code: 'APPLE_REVOKE_FAILED', message: 'Could not revoke an Apple token for a deleted account', data: { userId: user.id } });
-      }
-    }
     return { ok: true, forfeitedCents: deleted.forfeitedCents.toString(), forfeitedItems: deleted.forfeitedItems };
   });
 
@@ -723,7 +778,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // -------------------------------------------------------------------------
 
   app.put('/me/username', { schema: { body: z.object({ username: z.string().max(40) }) } }, async (req) => {
-    const user = await setUsername(ctx, requireUser(req), req.body.username);
+    const user = await chooseUsername(ctx, requireUser(req).id, req.body.username);
     return { user: await loadUserDto(ctx.db, user) };
   });
 
@@ -882,7 +937,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, req.params.id, user.id), getUserCashBalance(ctx.db, user.id)]);
       return {
-        shipment: shipmentDto({ ...shipment, item: { title: pull.item.title, imageUrl: pull.item.imageUrl } }),
+        shipment: shipmentDto({ ...shipment, item: { title: pull.item.display.fullLabel, imageUrl: pull.item.imageUrl } }),
         pull,
         balanceCents: balance.toString(),
       };
@@ -921,7 +976,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     async (req) => {
       const user = requireUser(req);
       const page = await listWalletTransactions(ctx, user.id, req.query);
-      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto) };
+      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto(user, ctx.now())) };
     },
   );
 
@@ -961,6 +1016,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const latest = new Set(withdrawals.map((w) => w.id));
     const older = await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(wallet.transactions).filter((id) => !latest.has(id)));
     return {
+      // Whose this is: a tab opened for someone else must not show it as theirs.
+      userId: user.id,
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
       unplayedCents: limits.unplayedCents.toString(),
@@ -988,7 +1045,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in
       // Activity opens with its status and expected day.
-      withdrawals: [...withdrawals, ...older].map(withdrawalDto),
+      withdrawals: [...withdrawals, ...older].map(withdrawalDto(user, ctx.now())),
     };
   });
 
@@ -999,8 +1056,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (speed === 'instant') throw new DomainError('VALIDATION', 'Instant payouts are off. Choose 1–5 days.');
   };
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed }) } }, async (req) => {
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional() }) } }, async (req) => {
     const user = requireUser(req);
+    // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
+    // nothing about an earlier try with this key: that one may have gone.
+    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'Another account is signed in now. Sign back in and check your withdrawals.', { accountChanged: true });
     await withdrawPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -1048,7 +1108,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
     if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
     const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawal.id));
-    return { withdrawal: withdrawalDto(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+    return { withdrawal: withdrawalDto(user, ctx.now())(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
   // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).

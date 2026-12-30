@@ -187,7 +187,7 @@ def bag_size(title, style):
                        ("petite", "small"), ("small", "small"), ("medium", "medium"), ("large", "large"), ("maxi", "large")):
         if re.search(rf"\b{word}\b", t):
             return size
-    return "medium"
+    return None
 
 
 def read_bags():
@@ -516,7 +516,8 @@ def main():
 
     target = ROOT / {"tech": "packages/categories/retail/data/tech.json", "golf": "packages/categories/retail/data/golf.json",
                      "lego": "packages/categories/retail/data/lego.json", "wallets": "packages/categories/bags/data/wallets.json"}.get(cat, f"packages/categories/{cat}/data/catalog.json")
-    settings = {p["slug"]: p for p in json.loads(target.read_text())["packs"]} if target.exists() else {}
+    prior = json.loads(target.read_text()) if target.exists() else {}
+    settings = {p["slug"]: p for p in prior.get("packs", [])}
     packs, pools, used = [], {}, {}
     for spec in PACKS[cat]:
         pool = pick_pool(products, spec)
@@ -547,6 +548,20 @@ def main():
         return dict(base, model=p["name"], style=p["style"], size=p["size"], color=p["color"])
 
     out = dict(version=1, category=cat, packs=packs, products={k: product_json(p) for k, p in sorted(used.items())}, pools=pools)
+    # A listing harvest may omit the size or configuration checked on the product page.
+    for key, product in out["products"].items():
+        old = prior.get("products", {}).get(key, {})
+        if (old.get("retailer"), old.get("retailerSku")) != (product["retailer"], product["retailerSku"]):
+            continue
+        # Keep existing key fields when the listing omits them.
+        if cat in ("bags", "makeup"):
+            for field in ("size", "shade"):
+                if field in product and not product[field] and old.get(field):
+                    product[field] = old[field]
+        for field in ("size", "spec", "shade"):
+            source = field + "Source"
+            if old.get(source):
+                product[field], product[source] = product.get(field) or old[field], old[source]
     target.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     print(f"  wrote {target.relative_to(ROOT)}: {len(packs)} packs, {len(used)} products")
 

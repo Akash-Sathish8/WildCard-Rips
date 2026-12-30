@@ -35,7 +35,7 @@ test('rotate and reveal the server seed: recent pulls verify', async ({ page, co
   // Before the reveal, the pulls can't be checked yet.
   const recent = section('Recent pulls').getByRole('button');
   await expect(recent).toHaveCount(2);
-  for (const p of pulls) await expect(recent.filter({ hasText: p.title }).first()).toBeVisible();
+  for (const p of pulls) await expect(recent.filter({ hasText: p.name }).first()).toBeVisible();
   await expect(recent.filter({ hasText: 'Seed active' })).toHaveCount(2);
 
   const rotated = page.waitForResponse((r) => r.url().endsWith('/fairness/rotate'));
@@ -130,7 +130,7 @@ test('after a rotate, the proof opened from the Collection is all green', async 
 
   // The Collection has the bottle (loaded while the seed was still active).
   await openTab(page, 'Collection');
-  const bottle = page.getByRole('button', { name: new RegExp(`^${escape(pulled.title)}, `) });
+  const bottle = page.getByRole('button', { name: new RegExp(`^${escape(pulled.name)}, `) });
   await expect(bottle).toBeVisible();
 
   // Rotate in Profile > Provable Odds.
@@ -148,7 +148,7 @@ test('after a rotate, the proof opened from the Collection is all green', async 
   expect(listed.items[0]?.fairness.poolSnapshot).toBeUndefined();
 
   await bottle.click();
-  const item = page.getByRole('dialog', { name: pulled.title });
+  const item = page.getByRole('dialog', { name: pulled.name });
   await expect(item).toBeVisible();
   const single = page.waitForResponse((r) => /^\/pulls\/[0-9a-f-]{36}$/.test(new URL(r.url()).pathname) && r.request().method() === 'GET');
   await item.getByRole('button', { name: 'View fairness proof' }).click();
@@ -211,8 +211,8 @@ test('the proof sheet checks the award and the odds shown, each on its own, and 
   const openWith = async (fn: (f: Proof) => void) => {
     rewrite = fn;
     await page.reload();
-    await expect(recent.filter({ hasText: pulled.title }).first()).toBeVisible();
-    await recent.filter({ hasText: pulled.title }).first().click();
+    await expect(recent.filter({ hasText: pulled.name }).first()).toBeVisible();
+    await recent.filter({ hasText: pulled.name }).first().click();
     await expect(proof).toBeVisible();
     await expect(proof.getByText('Checking…')).toHaveCount(0);
     for (const row of draw) await expect(proof.getByText(row)).toBeVisible();

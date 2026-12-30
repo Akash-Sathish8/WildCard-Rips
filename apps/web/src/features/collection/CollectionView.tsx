@@ -176,21 +176,21 @@ export default function CollectionView() {
   return (
     <>
       <ShelfWall />
-      <div className="collection-toolbar">
-        <GlassButton icon aria-label="Find a collector" onClick={() => setFindingCollector(true)}>
-          <SearchIcon />
-        </GlassButton>
-        {canAR && (
-          <GlassButton icon aria-label="Your shelves in AR" aria-busy={arBusy || undefined} disabled={arBusy} onClick={() => void shelfInAR()}>
-            <ARIcon />
-          </GlassButton>
-        )}
-        <GlassButton className="cx-glass-balance" aria-label={`Balance ${formatMoney(app.balance)}. Add funds`} onClick={() => setAddingFunds(true)}>
-          <WalletBifoldIcon />
-          <span>{formatMoney(app.balance)}</span>
-        </GlassButton>
-      </div>
       <main className="collection">
+        <div className="collection-toolbar">
+          <GlassButton icon aria-label="Find a collector" onClick={() => setFindingCollector(true)}>
+            <SearchIcon />
+          </GlassButton>
+          {canAR && (
+            <GlassButton icon aria-label="Your shelves in AR" aria-busy={arBusy || undefined} disabled={arBusy} onClick={() => void shelfInAR()}>
+              <ARIcon />
+            </GlassButton>
+          )}
+          <GlassButton className="cx-glass-balance" aria-label={`Balance ${formatMoney(app.balance)}. Add funds`} onClick={() => setAddingFunds(true)}>
+            <WalletBifoldIcon />
+            <span>{formatMoney(app.balance)}</span>
+          </GlassButton>
+        </div>
         <h1 className="page-title collection-title">Collection</h1>
         {/* Hidden from everyone until loaded: "$0.00, 0 bottles" would be read out while it loads or can't. */}
         <header className="collection-header" style={{ opacity: holdings ? 1 : 0 }} aria-hidden={holdings ? undefined : true}>

@@ -67,3 +67,37 @@ for (const path of ['/profile', '/packs/her-niche-reserve', '/collection?sheet=i
     }
     expect(hidden).toEqual([]);
   });
+
+test('collection sort and sign-in legal links meet 44px touch targets', async ({ page, context }) => {
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const terms = page.locator('.acct-footer a', { hasText: 'Terms' });
+  const privacy = page.locator('.acct-footer a', { hasText: 'Privacy Policy' });
+  await expect(terms).toBeVisible();
+  for (const link of [terms, privacy]) {
+    const box = await link.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  // Their touch area sticks out of the text: it must not make a sheet that fits scroll.
+  const scrolls = await page.locator('.acct-footer').evaluate((el) => {
+    for (let box = el.parentElement; box; box = box.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box.scrollHeight - box.clientHeight;
+    }
+    return 'no scroller';
+  });
+  expect(scrolls).toBe(0);
+
+  const user = createUser({ tag: 'targets' });
+  await deposit(user, 500);
+  await ripPack(user, 'designer-edit');
+  await ripPack(user, 'designer-edit');
+  await signIn(context, user);
+  await page.goto('/collection');
+  const sort = page.locator('.collection-sort select');
+  await expect(sort).toBeVisible();
+  await expect(page.locator('main .collection-toolbar')).toHaveCount(1);
+  const sortBox = await sort.boundingBox();
+  expect(sortBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(sortBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+});

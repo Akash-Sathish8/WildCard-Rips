@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { migrate, migrations, openDb, pgCode, type DbHandle } from '../src/index';
+import { resetTestDatabase, testDatabaseUrl } from '../src/testing';
+
+// A database of its own: these tests start from an empty one, the other suites from a current one.
+const url = new URL(testDatabaseUrl());
+url.pathname += '_migrations';
+
+const all = migrations();
+const names = all.map((m) => m.name);
+/** How far back an upgrade starts: a release can carry a few migrations. */
+const NEWEST = 3;
+
+const open: DbHandle[] = [];
+function connect(): DbHandle {
+  const h = openDb({ url: url.href, max: 2 });
+  open.push(h);
+  return h;
+}
+
+beforeAll(() => resetTestDatabase(url.href));
+// Each test gets an empty `public`; the used one is set aside until the next run's reset.
+let used = 0;
+beforeEach(async () => {
+  await connect().runtime.sql.unsafe(`ALTER SCHEMA public RENAME TO used_${used++}; CREATE SCHEMA public`);
+});
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((h) => h.close()));
+});
+
+const history = async (h: DbHandle) => [...(await h.runtime.sql<Array<{ name: string; applied_at: string }>>`SELECT name, applied_at FROM _migrations ORDER BY name`)];
+
+interface Statement {
+  text: string;
+  values: string[];
+}
+
+/**
+ * The inserts behind one player with a pull and a withdrawal, as a release on the current schema
+ * sends them: like Drizzle, they name every column the table has, with DEFAULT where nothing is given.
+ */
+async function playerInserts(h: DbHandle): Promise<Statement[]> {
+  const { sql } = h.runtime;
+  const [house] = await sql<Array<{ id: string }>>`SELECT id FROM ledger_accounts WHERE code = 'system:processor_clearing'`;
+  const id = {
+    user: randomUUID(),
+    cash: randomUUID(),
+    pack: randomUUID(),
+    item: randomUUID(),
+    seed: randomUUID(),
+    pull: randomUUID(),
+    withdrawal: randomUUID(),
+    deposited: randomUUID(),
+    bought: randomUUID(),
+    requested: randomUUID(),
+  };
+  type Row = [table: string, given: Record<string, string>];
+  const posting = (txn: string, kind: string, cents: number): Row[] => [
+    ['ledger_transactions', { id: txn, kind, idempotency_key: txn }],
+    ['ledger_entries', { transaction_id: txn, account_id: house!.id, amount: String(cents) }],
+    ['ledger_entries', { transaction_id: txn, account_id: id.cash, amount: String(-cents) }],
+  ];
+  const rows: Row[] = [
+    ['users', { id: id.user, email: `${id.user}@example.test`, display_name: 'Player' }],
+    ['ledger_accounts', { id: id.cash, code: `user:${id.user}:cash`, kind: 'user_cash', type: 'liability', user_id: id.user }],
+    ...posting(id.deposited, 'deposit', 5000),
+    ...posting(id.bought, 'pack_sale', -2500),
+    ...posting(id.requested, 'withdrawal_requested', -1000),
+    ['packs', { id: id.pack, slug: id.pack, name: 'Pack', category_id: 'golf', tier: 'starter', price_cents: '2500', target_ev_bps: '9000', ev_band_low_bps: '8500', ev_band_high_bps: '9500' }],
+    ['items', { id: id.item, category_id: 'golf', title: 'Item', attributes: '{"brand":"Test"}', status: 'owned', owner_user_id: id.user, cost_basis_cents: '2000', oracle_fmv_cents: '2200' }],
+    ['fairness_seeds', { id: id.seed, user_id: id.user, server_seed_enc: 'enc', server_seed_hash: 'hash', client_seed: 'client', next_nonce: '1' }],
+    ['pool_snapshots', { hash: id.pull, entries: '[]' }],
+    [
+      'pulls',
+      {
+        id: id.pull,
+        user_id: id.user,
+        pack_id: id.pack,
+        item_id: id.item,
+        price_cents: '2500',
+        fmv_at_reveal_cents: '2200',
+        fmv_source: 'test',
+        buyback_policy: '{"bps":9000}',
+        seed_id: id.seed,
+        server_seed_hash: 'hash',
+        client_seed: 'client',
+        nonce: '0',
+        hmac_hex: 'ab',
+        roll: '7',
+        total_weight: '10',
+        pool_snapshot: '[]',
+        pool_snapshot_hash: id.pull,
+        selected_index: '0',
+        purchase_transaction_id: id.bought,
+      },
+    ],
+    ['withdrawals', { id: id.withdrawal, user_id: id.user, amount_cents: '1000', idempotency_key: id.withdrawal, payout_method: 'bank', request_transaction_id: id.requested }],
+  ];
+  const columns = await sql<Array<{ table_name: string; column_name: string }>>`
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = 'public' AND is_generated = 'NEVER' ORDER BY ordinal_position`;
+  return rows.map(([table, given]) => {
+    const cols = columns.filter((c) => c.table_name === table).map((c) => c.column_name);
+    const values: string[] = [];
+    const slots = cols.map((c) => (c in given ? `$${values.push(given[c]!)}` : 'DEFAULT'));
+    return { text: `INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${slots.join(', ')})`, values };
+  });
+}
+
+/** One transaction: the ledger is checked for balance at commit. */
+const run = (h: DbHandle, statements: Statement[]) =>
+  h.runtime.sql.begin(async (sql) => {
+    for (const s of statements) await sql.unsafe(s.text, s.values);
+  });
+
+const TABLES = ['users', 'ledger_accounts', 'ledger_transactions', 'ledger_entries', 'packs', 'items', 'fairness_seeds', 'pulls', 'withdrawals'];
+async function contents(h: DbHandle): Promise<Record<string, unknown[]>> {
+  const out: Record<string, unknown[]> = {};
+  for (const t of TABLES) out[t] = (await h.runtime.sql.unsafe<Array<{ row: unknown }>>(`SELECT to_jsonb(t) AS row FROM "${t}" t ORDER BY id`)).map((r) => r.row);
+  return out;
+}
+
+describe('Migrations', () => {
+  it('upgrade a database with a player in it and leave every row as it was', async () => {
+    const h = connect();
+    await migrate(h.runtime, all.slice(0, -NEWEST));
+    await run(h, await playerInserts(h));
+    const before = await contents(h);
+    expect(before.pulls).toHaveLength(1);
+    expect(before.withdrawals).toHaveLength(1);
+    expect(before.ledger_accounts).toContainEqual(expect.objectContaining({ kind: 'user_cash', balance: -1500 }));
+
+    expect(await migrate(h.runtime)).toEqual(names.slice(-NEWEST));
+    // New columns are fine; a value or a row that changed is not.
+    const after = await contents(h);
+    expect(after).toMatchObject(before);
+
+    // An ordinary restart changes nothing.
+    const applied = await history(h);
+    expect(await migrate(h.runtime)).toEqual([]);
+    expect(await history(h)).toEqual(applied);
+    expect(await contents(h)).toEqual(after);
+  });
+
+  it('run once when two processes start together on an empty database', async () => {
+    const a = connect();
+    const b = connect();
+    // Connected first, so both really start at the same moment.
+    await Promise.all([a, b].map((h) => h.runtime.sql`SELECT 1`));
+    const ran = await Promise.all([migrate(a.runtime), migrate(b.runtime)]);
+    expect(ran.flat()).toEqual(names);
+    expect((await history(a)).map((r) => r.name)).toEqual([...names].sort());
+  });
+
+  it('leave nothing behind when one fails, and carry on once it is corrected', async () => {
+    const h = connect();
+    await migrate(h.runtime);
+    const applied = await history(h);
+    const withNext = (last: string) => [...all, { name: 'next', statements: ['CREATE TABLE half_done (id int)', 'INSERT INTO half_done VALUES (1)', last] }];
+    const halfDone = async () => (await h.runtime.sql<Array<{ t: string | null }>>`SELECT to_regclass('public.half_done')::text AS t`)[0]!.t;
+
+    const err = await migrate(h.runtime, withNext('ALTER TABLE no_such_table ADD COLUMN x int')).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(pgCode(err)).toBe('42P01'); // undefined_table
+    expect(await halfDone()).toBeNull();
+    expect(await history(h)).toEqual(applied);
+
+    expect(await migrate(h.runtime, withNext('ALTER TABLE half_done ADD COLUMN x int'))).toEqual(['next']);
+    expect(await halfDone()).toBe('half_done');
+    expect((await history(h)).map((r) => r.name)).toContain('next');
+  });
+
+  it('still take the inserts of the releases before them', async () => {
+    const h = connect();
+    const older: Statement[][] = [];
+    for (let back = NEWEST; back > 0; back--) {
+      await migrate(h.runtime, all.slice(0, -back));
+      older.push(await playerInserts(h));
+    }
+    await migrate(h.runtime);
+    for (const statements of older) await run(h, statements);
+    const { users, pulls, withdrawals } = await contents(h);
+    expect([users, pulls, withdrawals].map((rows) => rows!.length)).toEqual([NEWEST, NEWEST, NEWEST]);
+  });
+});

@@ -199,3 +199,42 @@ test('a rip on terms that moved is refused, charges nothing, and goes back to th
   const bought = await openAndSkip(page, isPhone, purchase);
   expect(bought.balance).toBe(100_000 - PACK.price);
 });
+
+test('sound off creates no AudioContext and fetches no sound files', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'sound-off' });
+  await deposit(user, 500);
+  await signIn(context, user);
+
+  await page.addInitScript(() => {
+    localStorage.setItem('rip.sound', '0');
+    const win = window as unknown as { __audioCreated?: number; AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+    win.__audioCreated = 0;
+    const wrap = (Ctor: typeof AudioContext | undefined) =>
+      Ctor
+        ? new Proxy(Ctor, {
+            construct(target, args, newTarget) {
+              win.__audioCreated = (win.__audioCreated ?? 0) + 1;
+              return Reflect.construct(target, args, newTarget);
+            },
+          })
+        : undefined;
+    if (win.AudioContext) win.AudioContext = wrap(win.AudioContext);
+    if (win.webkitAudioContext) win.webkitAudioContext = wrap(win.webkitAudioContext);
+  });
+
+  const soundFetches: string[] = [];
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname.startsWith('/sounds/')) soundFetches.push(req.url());
+  });
+
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+  const purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  await openAndSkip(page, isPhone, purchase);
+
+  const created = await page.evaluate(() => (window as unknown as { __audioCreated?: number }).__audioCreated ?? 0);
+  expect(created).toBe(0);
+  expect(soundFetches).toEqual([]);
+});

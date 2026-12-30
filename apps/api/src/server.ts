@@ -80,6 +80,7 @@ startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(
 const opsActor = defaultOpsActorEmail();
 const app = await buildApp({
   ctx,
+  previewBuild: env.WORKER_PREVIEW ? env.PREVIEW_BUILD : undefined,
   logLevel: env.LOG_LEVEL,
   emailAuthPerIp: env.EMAIL_AUTH_PER_IP,
   metrics,
@@ -87,7 +88,7 @@ const app = await buildApp({
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
   clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,
   reviewAccount: env.REVIEW_ACCOUNT_EMAIL && env.REVIEW_ACCOUNT_CODE ? { email: env.REVIEW_ACCOUNT_EMAIL, code: env.REVIEW_ACCOUNT_CODE } : null,
-  web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' },
+  web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' || env.WORKER_PREVIEW === 'true' },
   signup: { inviteOnly: env.INVITE_ONLY },
   devRegionHeader: env.GEOIP_PROVIDER === 'header',
   payments: activePayments,

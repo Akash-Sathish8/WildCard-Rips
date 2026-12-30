@@ -14,6 +14,8 @@ import { registerRoutes } from './routes';
 import { WhopError } from './whop';
 
 export interface AppDeps {
+  /** Image tag baked into a PR preview. Lets the readiness check distinguish an earlier container. */
+  previewBuild?: string;
   ctx: CoreContext;
   geo: GeoProvider;
   payments: PaymentsProvider;

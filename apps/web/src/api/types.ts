@@ -92,6 +92,8 @@ export interface CategoryManifest {
   art: ItemArtKind;
   /** False: its packs can't be opened yet ("Not available yet"). Missing (an older API) means true. */
   rippable?: boolean;
+  /** What fixed-odds chase items are called next to their odds ("console"). Absent from older servers. */
+  chaseNoun?: { one: string; many: string };
 }
 
 /** Pack box colours by shelf. Unknown names draw as 'standard'. */
@@ -178,6 +180,8 @@ export interface VolatilityOption {
   oddsVersion?: string | null;
   /** Hash of the price and this level's odds and item values as shown; send it back with a purchase. Null when not offered, absent from older servers. */
   offerVersion?: string | null;
+  /** Fixed chance of any chase item at this level, "1 in N", split equally between them. Null or absent: none. */
+  chaseOneIn?: number | null;
 }
 
 export type PackStatus = 'active' | 'paused';
@@ -214,6 +218,8 @@ export interface OddsRow {
   probabilityPpm: number;
   /** This item's chance at each level (null where the level isn't offered). */
   probabilityPpmBy?: Record<Volatility, number | null>;
+  /** Shares the level's chaseOneIn equally with the other chase items. Absent from older servers. */
+  chase?: boolean;
 }
 
 export interface RarityOdds {

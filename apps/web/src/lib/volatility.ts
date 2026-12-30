@@ -25,3 +25,24 @@ export function effectiveLevel(pack: Pick<PackSummary, 'volatilities' | 'evRatio
 export function rarityOddsAt(detail: PackDetail, level: Volatility): PackDetail['rarityOdds'] {
   return detail.rarityOddsBy?.[level] ?? detail.rarityOdds;
 }
+
+export interface ChaseOdds {
+  /** "1 in N" for any chase item at this level. */
+  oneIn: number;
+  /** Chase items sharing it, equally. */
+  count: number;
+}
+
+/** The pack's fixed published chase odds at a level; null when it has none. */
+export function chaseOddsAt(detail: Pick<PackDetail, 'volatilities' | 'odds'>, level: Volatility): ChaseOdds | null {
+  const oneIn = detail.volatilities?.find((o) => o.id === level)?.chaseOneIn;
+  const count = detail.odds.filter((r) => r.chase).length;
+  return oneIn && count > 0 ? { oneIn, count } : null;
+}
+
+/** "Any console: 1 in 500", then "each of 3: 1 in 1,500" when several share it. */
+export function chaseOddsLine(odds: ChaseOdds, noun: { one: string; many: string }): string {
+  const n = (x: number) => x.toLocaleString('en-US');
+  const any = `Any ${noun.one}: 1 in ${n(odds.oneIn)}`;
+  return odds.count > 1 ? `${any} · each of ${odds.count} ${noun.many}: 1 in ${n(odds.oneIn * odds.count)}` : any;
+}

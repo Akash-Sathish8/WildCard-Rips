@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PackDetail, Rarity, RarityOdds, VolatilityOption } from '../src/api/types';
 import { boardTiers } from '../src/features/packs/VolatilityBoard';
-import { effectiveLevel, optionsOf, rarityOddsAt } from '../src/lib/volatility';
+import { chaseOddsAt, chaseOddsLine, effectiveLevel, optionsOf, rarityOddsAt } from '../src/lib/volatility';
 
 // The board's caption reads the category's noun from the browser-only app shell; the rows don't.
-vi.mock('../src/lib/categories', () => ({ aNoun: (n: string) => n, useCategoryNoun: () => 'item' }));
+vi.mock('../src/lib/categories', () => ({ aNoun: (n: string) => n, useCategoryNoun: () => 'item', useChaseNoun: () => ({ one: 'console', many: 'consoles' }) }));
 
 const opt = (id: VolatilityOption['id'], available = true): VolatilityOption => ({ id, label: id, available, evRatioBps: 9000, chanceAtLeastPricePpm: 300_000 });
 const pack = (volatilities?: VolatilityOption[]) => ({ volatilities, evRatioBps: 9000, chanceAtLeastPricePpm: 300_000 });
@@ -57,5 +57,17 @@ describe('volatility', () => {
         ]),
       ).toEqual([['legendary', '<0.1%'], ['epic', '<0.1%'], ['rare', '12.1%'], ['uncommon', '27.9%'], ['common', '60.0%']]);
     });
+  });
+
+  it('reads the fixed chase odds at a level and how they split', () => {
+    const odds = [{ chase: true }, { chase: true }, { chase: true }, { chase: false }, {}] as PackDetail['odds'];
+    const volatilities = [{ ...opt('steady'), chaseOneIn: 1000 }, { ...opt('classic'), chaseOneIn: 500 }, { ...opt('wild'), chaseOneIn: 250 }];
+    const classic = chaseOddsAt({ odds, volatilities }, 'classic')!;
+    expect(classic).toEqual({ oneIn: 500, count: 3 });
+    expect(chaseOddsLine(classic, { one: 'console', many: 'consoles' })).toBe('Any console: 1 in 500 · each of 3 consoles: 1 in 1,500');
+    expect(chaseOddsLine(chaseOddsAt({ odds, volatilities }, 'steady')!, { one: 'console', many: 'consoles' })).toContain('1 in 1,000');
+    expect(chaseOddsLine({ oneIn: 250, count: 1 }, { one: 'console', many: 'consoles' })).toBe('Any console: 1 in 250');
+    expect(chaseOddsAt({ odds: odds.slice(3), volatilities }, 'classic')).toBeNull();
+    expect(chaseOddsAt({ odds, volatilities: [opt('classic')] }, 'classic')).toBeNull();
   });
 });

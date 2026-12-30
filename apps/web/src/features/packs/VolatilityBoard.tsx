@@ -6,10 +6,10 @@
  */
 import type { CSSProperties } from 'react';
 import type { PackDetail, Rarity } from '../../api/types';
-import { aNoun, useCategoryNoun } from '../../lib/categories';
+import { aNoun, useCategoryNoun, useChaseNoun } from '../../lib/categories';
 import { cents, formatMoneyCompact, type Cents } from '../../lib/money';
 import { RARITIES, RARITY_LABEL, rarityColor, rarityRank } from '../../lib/rarity';
-import { rarityOddsAt } from '../../lib/volatility';
+import { chaseOddsAt, chaseOddsLine, rarityOddsAt } from '../../lib/volatility';
 import './volatility.css';
 
 interface TierRange {
@@ -103,6 +103,8 @@ function OddsBoard({ detail }: { detail: PackDetail }) {
 /** The pack page's block: the odds by tier, and what a tier means. */
 export function OddsPanel({ detail }: { detail: PackDetail }) {
   const noun = useCategoryNoun(detail.categoryId);
+  const chaseNoun = useChaseNoun(detail.categoryId);
+  const chase = chaseOddsAt(detail, 'classic');
   return (
     <section className="vb-panel" aria-labelledby="vb-title">
       <div className="vb-head">
@@ -111,6 +113,7 @@ export function OddsPanel({ detail }: { detail: PackDetail }) {
         </h2>
       </div>
       <OddsBoard detail={detail} />
+      {chase && <p className="vb-chase">{chaseOddsLine(chase, chaseNoun)}</p>}
       <p className="vb-caption">Tiers compare {aNoun(noun)}’s value to the pack price.</p>
     </section>
   );

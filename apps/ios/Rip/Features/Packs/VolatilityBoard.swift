@@ -33,6 +33,13 @@ extension PackDetail {
         return spans.map { TierRange(rarity: $0.key, low: $0.value.0, high: $0.value.1) }.sorted { $0.rarity > $1.rarity }
     }
 
+    /// The fixed published chance of any chase item at a level, and how many share it equally. Nil: none.
+    func chaseOdds(at level: Volatility) -> (oneIn: Int, count: Int)? {
+        let count = odds.filter { $0.chase == true }.count
+        guard count > 0, let oneIn = volatilityOptions.first(where: { $0.id == level })?.chaseOneIn, oneIn > 0 else { return nil }
+        return (oneIn, count)
+    }
+
     /// A tier's chance at a level, in ppm.
     func chance(_ rarity: Rarity, at level: Volatility) -> Int {
         rarityOdds(at: level).first { $0.rarity == rarity }?.probabilityPpm ?? 0
@@ -56,6 +63,13 @@ extension Volatility {
         case .wild: 3
         }
     }
+}
+
+/// "Any console: 1 in 500", then "each of 3 consoles: 1 in 1,500" when several share it (web: chaseOddsLine).
+func chaseOddsLine(oneIn: Int, count: Int, noun: Noun) -> String {
+    let n = { (x: Int) in x.formatted(.number.locale(Locale(identifier: "en_US"))) }
+    let any = "Any \(noun.one): 1 in \(n(oneIn))"
+    return count > 1 ? "\(any) · each of \(count) \(noun.many): 1 in \(n(oneIn * count))" : any
 }
 
 /// "12.1%", "<0.1%", "0%": one decimal, like a board.
@@ -104,6 +118,7 @@ struct TierStamp: View {
 struct VolatilityBoard: View {
     let detail: PackDetail
     let level: Volatility
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         let ranges = detail.tierRanges
@@ -112,6 +127,15 @@ struct VolatilityBoard: View {
             ForEach(Array(ranges.enumerated()), id: \.element.rarity) { i, range in
                 TierRow(range: range, ppm: detail.chance(range.rarity, at: level), scalePpm: scale, isTop: i == 0)
                 if i < ranges.count - 1 { Hairline() }
+            }
+            if let chase = detail.chaseOdds(at: level) {
+                Hairline()
+                Text(chaseOddsLine(oneIn: chase.oneIn, count: chase.count, noun: app.chaseNoun(for: detail.categoryId)))
+                    .font(.ripFootnote.monospacedDigit())
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 12)
+                    .contentTransition(.numericText())
             }
         }
         .padding(.horizontal, 16)

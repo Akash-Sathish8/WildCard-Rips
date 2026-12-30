@@ -75,6 +75,9 @@ export function previewFor(path: string, packs: PreviewPack[] | null, images: Re
   return { title, description: null, url, image, imageAlt: own ? 'A Wildcard pack' : DEFAULT_ALT };
 }
 
+/** The app's own pages (src/app/App.tsx's routes; test/worker.test.ts holds the two together). Anything else is a 404. */
+const APP_PAGE = /^\/(packs(\/[^/]+)?|collection|u\/[^/]+|wallet(\/return)?|profile(\/.*)?|joker|3d|auth\/google\/callback)?\/?$/i;
+
 /** Link-preview fetchers (iMessage and WhatsApp send one of these too): the only visitors who read the tags without running the app. */
 export const PREVIEW_BOT = /facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|WhatsApp|TelegramBot|LinkedInBot|Applebot|redditbot|SkypeUriPreview|Pinterest|Embedly|vkShare|Google-InspectionTool|Googlebot|bingbot/i;
 
@@ -184,6 +187,16 @@ async function smallest(request: IncomingRequest, url: URL, env: Env): Promise<R
   return new Response(res.body, { status: 200, headers, encodeBody: 'manual' });
 }
 
+const isHtml = (res: Response): boolean => res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html');
+
+/** The same page as a 404, with nothing to ask "changed since?" about. */
+function missing(page: Response): Response {
+  const headers = new Headers(page.headers);
+  headers.delete('etag');
+  headers.delete('last-modified');
+  return new Response(page.body, { status: 404, headers });
+}
+
 export default {
   async fetch(request: IncomingRequest, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -193,17 +206,32 @@ export default {
       url.protocol = 'https:';
       return Response.redirect(url.toString(), 301);
     }
+    // A pack link typed with capitals: packs are named in small letters. Not one with escapes
+    // (%C3): the asset server writes those in capitals and would send it straight back.
+    if (/^\/packs\/[\w-]+\/?$/i.test(url.pathname) && /[A-Z]/.test(url.pathname)) {
+      url.pathname = url.pathname.toLowerCase();
+      return Response.redirect(url.toString(), 301);
+    }
     const small = await smallest(request, url, env);
     if (small) return small;
-    const res = await env.ASSETS.fetch(request);
+    let res = await env.ASSETS.fetch(request);
     // Pages and everything else: as the asset server answers (index.html for app routes), the
     // app's pages with their link preview.
     if (!url.pathname.startsWith('/assets/') && !(url.pathname in APPLE_FILES)) {
-      const html = request.method === 'GET' && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html');
-      const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
-      if (!appPage) return res;
+      const known = APP_PAGE.test(url.pathname) || /^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
+      // "Not modified" doesn't say of what: a file, or index.html standing in for an address that isn't there.
+      if (!known && res.status === 304) {
+        const whole = await env.ASSETS.fetch(new Request(url, { method: request.method }));
+        if (isHtml(whole)) res = whole;
+        else await whole.body?.cancel();
+      }
+      if (!isHtml(res) || !['GET', 'HEAD'].includes(request.method)) return res;
+      // The app says "Page not found"; so does the status, or search engines keep the address.
+      if (request.method === 'HEAD') return known ? res : missing(res);
+      if (known && !APP_PAGE.test(url.pathname)) return res;
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
-      return withPreview(res, url.pathname, bot, stateOf(request), abroad(request), request.headers.get('if-none-match'));
+      const page = await withPreview(res, url.pathname, bot, stateOf(request), abroad(request), known ? request.headers.get('if-none-match') : null);
+      return known ? page : missing(page);
     }
     const type = res.headers.get('content-type') ?? '';
     if (res.status === 404 || type.includes('text/html')) {

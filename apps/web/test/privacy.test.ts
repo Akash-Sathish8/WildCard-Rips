@@ -29,4 +29,9 @@ describe('the privacy page', () => {
     expect(read('../src/api/client.ts')).toContain("'/me/wants'");
     expect(collected).toMatch(/<strong>Want list\.<\/strong>[^<]*your browser[^<]*your account once you sign in/);
   });
+
+  it('names the page counter the site loads', () => {
+    expect(read('../public/_headers')).toContain('https://static.cloudflareinsights.com');
+    expect(read('../public/privacy.html')).toContain('The website uses Cloudflare Web Analytics');
+  });
 });

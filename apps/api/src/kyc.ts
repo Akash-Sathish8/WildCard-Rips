@@ -17,6 +17,7 @@ import { schema } from '@rip/db';
 import { setKycStatus, type AlertSink, type ClientKind, type CoreContext } from '@rip/core';
 import type { KycProviderName } from './env';
 import type { EmailSender } from './providers';
+import { statusSaid } from './provider-said';
 import { reminderDue } from './reminders';
 import { WhopError, whopClient, type WhopConfig } from './whop';
 
@@ -172,7 +173,7 @@ export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: Al
     if (v.status !== 'action_required' && v.status !== 'rejected') return;
     const rejected = v.status === 'rejected';
     if (!(await store.remind(`${rejected ? 'kyc_rejected' : 'kyc_action_required'}:${v.id}`, rejected ? REJECTED_EVERY_MS : ACTION_REQUIRED_EVERY_MS))) return;
-    const wanted = (v.requested_information ?? []).map((r) => r.requirement).filter((r): r is string => !!r);
+    const wanted = (v.requested_information ?? []).map((r) => r.requirement).filter((r) => !!r).map(statusSaid);
     await opts.alerts.send(
       rejected
         ? {

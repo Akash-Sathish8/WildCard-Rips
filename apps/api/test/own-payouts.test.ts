@@ -1202,7 +1202,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(back).toMatchObject({ status: 'processing' });
     expect(Object.keys(back.metadata).sort()).toEqual(['leg', 'user_id', 'withdrawal_id']);
 
-    // Whop settles it; the next tick finds the transfer back and rejects in Whop's words.
+    // Whop settles it; the next tick finds the transfer back and rejects with Whop's code.
     settleTransfer(back);
     whop.returnsProcessing = false;
     alerts.length = 0;
@@ -1211,9 +1211,9 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(await balanceOf(token)).toBe(before);
     expect(bal(sub)).toBe(0);
     const refused = alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_REFUSED') as { data?: { reason?: string } } | undefined;
-    expect(refused?.data?.reason).toContain('This payout method is no longer valid');
+    expect(refused?.data?.reason).toContain('payout_method_invalid');
     const audit = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id));
-    expect(audit.find((a) => a.action === 'withdrawal.rejected')?.reason).toContain('This payout method is no longer valid');
+    expect(audit.find((a) => a.action === 'withdrawal.rejected')?.reason).toContain('payout_method_invalid');
     expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out', 'back']);
     expect(payoutsOf(id)).toEqual([]);
     await ledgerOk();

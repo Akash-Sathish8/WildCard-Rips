@@ -5,6 +5,7 @@ import { recordPaymentDecline, reverseDeposit, type CoreContext, type DepositRev
 import { creditDepositPayment, depositShares, isOwnRefund, shareRoundingSlackCents } from './deposit-credit';
 import { centsFromDecimal, payoutWithdrawalId, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
 import { applyPayoutState } from './payout-watch';
+import { reasonSaid } from './provider-said';
 import { recordKycResult, type KycProvider } from './kyc';
 import type { EmailSender } from './providers';
 
@@ -117,7 +118,7 @@ export async function handleWhopEvent(
     const dep = await depositById(ctx, uuidOrNull(d.metadata?.deposit_id));
     if (dep) {
       // Once per payment, however often Whop sends it (and when the wallet charge's own answer already recorded it).
-      await recordPaymentDecline(ctx, { depositId: dep.id, provider: payments.name, attempt: d.id ?? event.id ?? 'unknown', reason: d.failure_message ?? d.decline_code ?? null });
+      await recordPaymentDecline(ctx, { depositId: dep.id, provider: payments.name, attempt: d.id ?? event.id ?? 'unknown', reason: reasonSaid(d.decline_code, d.failure_message) });
     }
     return;
   }

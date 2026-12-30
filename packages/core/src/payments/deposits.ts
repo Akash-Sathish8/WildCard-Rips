@@ -325,7 +325,7 @@ export async function failDeposit(ctx: CoreContext, depositId: string, reason: s
 }
 
 /**
- * A charge the processor declined: kept in `payment_declines` with its raw reason, and written on
+ * A charge the processor declined: kept in `payment_declines` with its reason, and written on
  * the deposit while it is still unpaid (decline-watch reads it there). The deposit stays open, so
  * the player can pay another way. No ledger movement.
  *
@@ -358,7 +358,7 @@ export async function recordPaymentDecline(
       },
     );
     if (replayed && detailed && !first.detailed) {
-      // The first report carried no reason (a bare status); this one has the processor's words.
+      // The first report carried no reason (a bare status); this one has the processor's.
       await tx.update(schema.paymentDeclines).set({ reason }).where(eq(schema.paymentDeclines.id, first.declineId));
       await tx
         .update(schema.deposits)

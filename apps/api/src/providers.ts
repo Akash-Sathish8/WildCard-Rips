@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { DomainError, consoleAlerts, formatUsd, mapStrings, maskEmails, normalizeRegion, withoutValues, type AlertSink, type PaymentsProvider } from '@rip/core';
+import { DomainError, formatUsd, logAlert, maskAlert, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 import { INVITE_ONLY_MESSAGE } from './auth';
+import { inWords, whatWasSaid, whyNoAnswer } from './provider-said';
 
 // ---------------------------------------------------------------------------
 // Geolocation
@@ -348,6 +349,19 @@ function retryDelay(res: Response | null, defaultMs: number): number {
   return base + Math.floor(Math.random() * Math.max(1, defaultMs / 2));
 }
 
+/** What Resend answered: its status and code. Its words can repeat the address, the subject or the code in it (provider-said.ts). */
+async function resendSaid(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = { message: text };
+  }
+  const said = inWords(`Resend error ${res.status}`, whatWasSaid(body, res.headers.get('x-request-id')));
+  return res.status === 401 || res.status === 403 ? `${said}: check the API key and the sending domain in Resend` : said;
+}
+
 export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000, pacer?: SendPacer): EmailSender {
   type Attempt = { ok: true } | { ok: false; retry: boolean; why: string; res: Response | null; turnInMs?: number };
   const attempt = async (to: string, subject: string, text: string, maxWaitMs: number): Promise<Attempt> => {
@@ -360,9 +374,9 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
         signal: AbortSignal.timeout(8_000),
       });
       if (res.ok) return { ok: true };
-      return { ok: false, retry: res.status === 429 || res.status >= 500, why: `Resend error ${res.status}: ${(await res.text()).slice(0, 200)}`, res };
+      return { ok: false, retry: res.status === 429 || res.status >= 500, why: await resendSaid(res), res };
     } catch (err) {
-      return { ok: false, retry: true, why: `Resend unreachable: ${(err as Error).message}`, res: null };
+      return { ok: false, retry: true, why: `Resend didn't answer (${whyNoAnswer(err)})`, res: null };
     }
   };
   const send = async (to: string, subject: string, text: string, maxWaitMs = EMAIL_TURN_WAIT_MS) => {
@@ -372,8 +386,7 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
       await new Promise((done) => setTimeout(done, wait));
       r = await attempt(to, subject, text, maxWaitMs);
     }
-    // Resend's words may repeat what we sent: the address, or the subject with the code in it.
-    if (!r.ok) throw new EmailUnavailable(maskEmails(withoutValues(r.why, [to, text, subject, ...(subject.match(/\d{6,}/g) ?? [])])), r.turnInMs === undefined ? 'provider' : 'pace', r.turnInMs ?? null);
+    if (!r.ok) throw new EmailUnavailable(r.why, r.turnInMs === undefined ? 'provider' : 'pace', r.turnInMs ?? null);
   };
   return {
     name: 'resend',
@@ -532,11 +545,11 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
           if (news) newsFailures = 0;
           return true;
         }
-        why = `Resend ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`;
+        why = await resendSaid(res);
         // A refusal for good (a bad key, a bad address) won't change on a retry.
         if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
       } catch (err) {
-        why = err instanceof Error ? err.message : String(err);
+        why = `Resend didn't answer (${whyNoAnswer(err)})`;
       }
       if (news) {
         newsHoldUntil = now() + NEWS_RETRY_MS[Math.min(newsFailures++, NEWS_RETRY_MS.length - 1)]!;
@@ -577,9 +590,9 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
   const sendDelivered = async (given: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
-    // Players are named by id. Words typed by a person or sent by a browser or a provider may hold an email.
-    const alert = mapStrings(given, maskEmails);
-    consoleAlerts.send(alert);
+    // Players are named by id. Words typed by a person or sent by a browser may hold an email.
+    const alert = maskAlert(given);
+    logAlert(alert);
     await text(alert);
     if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return true;
     // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.

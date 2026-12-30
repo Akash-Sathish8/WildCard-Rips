@@ -7,7 +7,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { inTransaction, rawAll, rawRun, schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, createPack, ensureSystemAccounts, intakeItem, reverseDeposit, setKycStatus, type CoreContext } from '@rip/core';
@@ -39,7 +39,8 @@ const PERSON = {
   accountNumber: '604418827193',
   routingNumber: '011000015',
 };
-const secrets: Record<string, string> = { ...PERSON };
+const MOVED_TO = 'orsolya.vantongeren@synthetic.test';
+const secrets: Record<string, string> = { ...PERSON, movedTo: MOVED_TO };
 
 /** Everything that left: each alert email and text, and each line of the log and the console. */
 const mail: string[] = [];
@@ -143,7 +144,13 @@ afterAll(async () => {
   await app.close();
   await handle.close();
 });
-beforeEach(() => {
+beforeEach(async () => {
+  // Each test's person is new: the last one's account is somebody else's now, and its codes are gone.
+  await handle.db.delete(schema.emailLoginCodes);
+  await handle.db
+    .update(schema.users)
+    .set({ email: sql`${schema.users.id}::text || '@past.test'`, whopAccountId: null, kycReference: null })
+    .where(inArray(schema.users.email, [PERSON.email, MOVED_TO]));
   mail.length = subjects.length = lines.length = 0;
   token = '';
 });
@@ -250,7 +257,7 @@ describe('alerts, logs and support text about one player', () => {
   }
 });
 
-describe('alerts about who a player is, or in a provider\'s own words', () => {
+describe('alerts about who a player is, or what a provider answered', () => {
   const ADMIN = 'privacy-admin@rip.local';
   const run = async (command: string, ...args: string[]) => {
     const r = await opsRunner({ NODE_ENV: 'test' } as Env, ctx, undefined, { actor: ADMIN })(command, args, {});
@@ -264,20 +271,22 @@ describe('alerts about who a player is, or in a provider\'s own words', () => {
 
   /** Signed in, onboarded, with every detail on file and a verified ID. */
   async function onboarded() {
-    // Codes other tests asked for: only a few are sent in a while.
-    await handle.db.delete(schema.emailLoginCodes);
     await signIn();
-    await call('PUT', '/me/eligibility', { region: 'NC', acceptTerms: true });
-    await call('PUT', '/me/profile', { legalFirstName: PERSON.firstName, legalLastName: PERSON.lastName, dateOfBirth: PERSON.dateOfBirth });
-    await call('PUT', '/me/address', { line1: PERSON.line1, line2: PERSON.line2, city: PERSON.city, region: 'NC', postalCode: '27514' });
-    const userId: string = (await call('GET', '/me')).json().user.id;
-    // Not on the hold another test left.
-    await handle.db.update(schema.users).set({ paymentsHoldAt: null, holdReason: null }).where(eq(schema.users.id, userId));
-    return userId;
+    const done = [
+      await call('PUT', '/me/eligibility', { region: 'NC', acceptTerms: true }),
+      await call('PUT', '/me/profile', { legalFirstName: PERSON.firstName, legalLastName: PERSON.lastName, dateOfBirth: PERSON.dateOfBirth }),
+      await call('PUT', '/me/address', { line1: PERSON.line1, line2: PERSON.line2, city: PERSON.city, region: 'NC', postalCode: '27514' }),
+      await call('GET', '/me'),
+    ];
+    for (const r of done) expect(r.statusCode, r.body).toBe(200);
+    return done.at(-1)!.json().user.id as string;
   }
 
-  /** An API on Whop and Resend, both refusing everything and repeating back what they were sent. */
+  /** An API on Whop and Resend, both refusing everything (0: the connection fails) and repeating back what they were sent. */
   async function onRefusingProviders(status: number) {
+    const drop = (sent: unknown): never => {
+      throw Object.assign(new TypeError(`fetch failed: ${String(sent)}`, { cause: Object.assign(new Error(`invalid body ${String(sent)}`), { code: 'ECONNRESET', sent }) }), { sent });
+    };
     const whop: WhopConfig = {
       env: 'sandbox',
       apiKey: (secrets.whopKey = 'whop_key_synthetic_51'),
@@ -290,16 +299,17 @@ describe('alerts about who a player is, or in a provider\'s own words', () => {
           const required_fields = [{ id: 'fld_a', type: 'routing_number', required: true }, { id: 'fld_b', type: 'account_number', required: true }, { id: 'fld_c', type: 'account_type', required: true }];
           return Response.json({ data: [{ id: 'spm_ach', category: 'bank_deposit', rail: 'ach', required_fields }] });
         }
-        // The last fields first: an alert carries only the start of a long answer.
-        const words = (v: unknown): string => (v && typeof v === 'object' ? Object.values(v).reverse().map(words).join(', ') : String(v));
-        return Response.json({ error: { type: 'bad_request', message: `Not accepted: ${words(JSON.parse(String(init.body ?? '{}')))}` } }, { status });
+        if (status === 0) return drop(init.body);
+        const sent = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+        const words = (v: unknown): string => (v && typeof v === 'object' ? Object.values(v).map(words).join(', ') : String(v));
+        return Response.json({ sent, error: { type: 'bad_request', code: words(sent), param: words(sent), message: `Not accepted: ${words(sent)}`, [words(sent)]: sent } }, { status });
       }) as typeof fetch,
     };
     const resend = resendEmailSender('key', 'from@x', (async (_url: unknown, init: RequestInit) => {
       const m = JSON.parse(String(init.body)) as { to: string[]; subject: string };
       const unsent = /^\d{6,}/.exec(m.subject)?.[0];
       if (unsent) secrets.unsentCode = unsent;
-      return new Response(`Not sent to ${m.to[0]}: "${m.subject}"`, { status: 422 });
+      return status === 0 ? drop(init.body) : Response.json({ name: m.to[0], message: `Not sent to ${m.to[0]}`, error: String(init.body), errors: [m] }, { status: 422 });
     }) as typeof fetch, 0);
     return buildApp({
       ctx,
@@ -321,7 +331,7 @@ describe('alerts about who a player is, or in a provider\'s own words', () => {
     await handle.db.insert(schema.users).values({ email: ADMIN, role: 'admin' });
   });
 
-  for (const status of [400, 500]) {
+  for (const status of [400, 500, 0]) {
     it(`Whop and Resend repeating what we sent them (${status}): none of it is in the alerts or the log`, async () => {
       const userId = await onboarded();
       const refusing = await onRefusingProviders(status);
@@ -356,10 +366,13 @@ describe('alerts about who a player is, or in a provider\'s own words', () => {
       } finally {
         await refusing.close();
       }
-      await toldOf(status === 400 ? 'WHOP_REFUSED' : 'WHOP_ERROR', 'EMAIL_UNAVAILABLE', 'SECURITY_NOTICE_NOT_SENT');
-      for (const path of ['/accounts', '/verifications', '/payment_quotes', '/payments', '/payouts/methods']) expect(mail.join('\n')).toContain(`to POST ${path}:`);
-      // Still in Whop's words.
-      expect(mail.join('\n')).toContain('Not accepted:');
+      await toldOf(status === 400 ? 'WHOP_REFUSED' : status === 500 ? 'WHOP_ERROR' : 'WHOP_NO_ANSWER', 'EMAIL_UNAVAILABLE', 'SECURITY_NOTICE_NOT_SENT');
+      // Each call that failed, how, and that something was left out.
+      const said = mail.join('\n');
+      for (const path of ['/accounts', '/verifications', '/payment_quotes', '/payments', '/payouts/methods']) {
+        expect(said).toContain(status === 0 ? `did not answer POST ${path} (TypeError, ECONNRESET)` : `Whop answered ${status} to POST ${path}: Whop error ${status} (bad_request, `);
+      }
+      expect(said).toMatch(status === 0 ? /Resend didn't answer \(TypeError, ECONNRESET\)/ : /Resend error 422 \(\d+ characters not shown\)/);
       expect(secrets.unsentCode).toBeDefined();
       expectNothingPersonal(everything());
     });
@@ -397,21 +410,41 @@ describe('alerts about who a player is, or in a provider\'s own words', () => {
     await call('POST', '/client/problems', { kind: 'pay', step: 'wallet_sheet', message: `no card for ${PERSON.email}`, page: '/wallet' });
 
     const [reported] = await handle.db.insert(schema.users).values({ email: `${randomUUID()}@test.local`, username: 'reported_one', collectionPublic: true }).returning();
-    expect((await call('POST', '/users/reported_one/report', { reason: 'other', note: `write to me at ${PERSON.email}` })).statusCode).toBe(200);
-    expect(mail.join('\n')).toContain(reported!.id);
+    expect((await call('POST', '/users/reported_one/report', { reason: 'other', note: `write to me at ${PERSON.email}, ${PERSON.line1}` })).statusCode).toBe(200);
+    // The report's email says where the note is, not what it says; the command shows it.
+    await toldOf('USER_REPORTED');
+    const report = mail.find((m) => m.includes('USER_REPORTED'))!;
+    expect(report).toContain(reported!.id);
+    expect(report).toMatch(/"noteLength": \d\d/);
+    const reportId = /under ([0-9a-f]{8})\./.exec(report)![1]!;
+    expect((await run('reports')).split('\n').find((l) => l.includes(`report ${reportId}`))).toContain(PERSON.line1);
 
-    secrets.newEmail = 'orsolya.vantongeren@synthetic.test';
-    const moveCode = /([0-9a-f]{8}) --checked/.exec(await run('user:move-email', PERSON.email, secrets.newEmail, '--dry-run'))![1]!;
-    await run('user:move-email', PERSON.email, secrets.newEmail, moveCode, '--checked', 'they', 'wrote', 'from', PERSON.email);
-    try {
-      await toldOf('AUTH_CODE_GUESSING', 'WEB_PAY_PROBLEM', 'USER_REPORTED', 'ACCOUNT_EMAIL_MOVED');
-      expect(mail.find((m) => m.includes('AUTH_CODE_GUESSING'))).toContain(userId);
-      expect(mail.find((m) => m.includes('ACCOUNT_EMAIL_MOVED'))).toContain(userId);
-      // Enough of each address to tell them apart.
-      expect(mail.find((m) => m.includes('ACCOUNT_EMAIL_MOVED'))).toMatch(/from z\*\*\*@synthetic\.test to o\*\*\*@synthetic\.test/);
-      expectNothingPersonal(everything());
-    } finally {
-      delete secrets.newEmail;
-    }
+    const moveCode = /([0-9a-f]{8}) --checked/.exec(await run('user:move-email', PERSON.email, MOVED_TO, '--dry-run'))![1]!;
+    await run('user:move-email', PERSON.email, MOVED_TO, moveCode, '--checked', 'they', 'wrote', 'from', PERSON.email);
+    await toldOf('AUTH_CODE_GUESSING', 'WEB_PAY_PROBLEM', 'ACCOUNT_EMAIL_MOVED');
+    expect(mail.find((m) => m.includes('AUTH_CODE_GUESSING'))).toContain(userId);
+    expect(mail.find((m) => m.includes('ACCOUNT_EMAIL_MOVED'))).toContain(userId);
+    // Enough of each address to tell them apart.
+    expect(mail.find((m) => m.includes('ACCOUNT_EMAIL_MOVED'))).toMatch(/from z\*\*\*@synthetic\.test to o\*\*\*@synthetic\.test/);
+    expectNothingPersonal(everything());
+  });
+
+  it("a username that is also the start of another player's id: neither is touched until it's clear which", async () => {
+    const [named] = await handle.db.insert(schema.users).values({ email: 'named@past.test', username: 'DeadBeef' }).returning();
+    const [other] = await handle.db.insert(schema.users).values({ id: 'deadbeef-1111-4222-8333-444455556666', email: 'other@past.test' }).returning();
+    const [plain] = await handle.db.insert(schema.users).values({ email: 'plain@past.test', username: 'facade' }).returning();
+    const held = async () => {
+      const rows = await handle.db.select().from(schema.users).where(inArray(schema.users.id, [named!.id, other!.id, plain!.id]));
+      return rows.filter((u) => u.paymentsHoldAt).map((u) => u.id).sort();
+    };
+    await expect(run('user:hold', 'deadbeef', 'test')).rejects.toThrow(/also the start of another player's id/);
+    expect(await held()).toEqual([]);
+    // A part of an id is never an id.
+    await expect(run('user:hold', 'deadbeef-1111', 'test')).rejects.toThrow(/No user/);
+    await run('user:hold', '@deadbeef', 'test');
+    expect(await held()).toEqual([named!.id]);
+    await run('user:hold', other!.id, 'test');
+    await run('user:hold', 'facade', 'test');
+    expect(await held()).toEqual([named!.id, other!.id, plain!.id].sort());
   });
 });

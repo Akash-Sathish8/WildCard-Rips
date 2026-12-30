@@ -55,8 +55,8 @@ describe('Whop checkout', () => {
   });
 
   it('uses the production host in production and surfaces Whop errors', async () => {
-    const { requests, doFetch } = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'bad price' } }), { status: 400 }));
-    await expect(whopPayments(cfg(doFetch, { env: 'production' })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 400: bad price/);
+    const { requests, doFetch } = fakeFetch(() => new Response(JSON.stringify({ error: { code: 'bad_price', message: 'bad price' } }), { status: 400 }));
+    await expect(whopPayments(cfg(doFetch, { env: 'production' })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/^Whop error 400 \(bad_price, 9 characters not shown\)$/);
     expect(requests[0]!.url).toBe('https://api.whop.com/api/v1/checkout_configurations');
   });
 
@@ -344,6 +344,15 @@ describe("Whop payouts to a player's bank", () => {
     // Should Whop send a code for it, that is read too.
     const coded = new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'insufficient_balance', message: 'x' } }), { status: 400 });
     forFunds(await send(whopWith(['50.00'], coded)));
+    // Whop's code decides as it came, whatever may be shown of it: one with a value of ours in it,
+    // and one that reads like the payout method we named.
+    const answer = (code: string) => new Response(JSON.stringify({ error: { type: 'invalid_request', code, message: `${code} potk_abc` } }), { status: 400 });
+    const unclear = await send(whopWith(['50.00'], answer('idempotency_key_mismatch:potk_abc')));
+    expect(unclear).not.toBeInstanceOf(PayoutRefused);
+    expect(unclear).not.toBeInstanceOf(PayoutWaiting);
+    expect((unclear as Error).message).toMatch(/^Whop idempotency answer, retrying later: Whop error 400 \(invalid_request, \d+ characters not shown\)$/);
+    const named = whopWith(['50.00'], answer('insufficient_funds')).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account: { ...account, token: 'insufficient_funds' } });
+    forFunds(await named.catch((e: unknown) => e));
     // The same words with our balance still covering it are a refusal like any other 400: never read as a wait.
     expect(await send(whopWith(['50.00'], noCode()))).toBeInstanceOf(PayoutRefused);
     expect(await whopWith(['10.00'], null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'po_1' });
@@ -406,7 +415,7 @@ describe("Whop payouts to a player's bank", () => {
     for (const [status, phase] of [['requested', 'on_its_way'], ['in_review', 'on_its_way'], ['completed', 'arrived'], ['reversed', 'bounced'], ['canceled', 'bounced'], ['failed', 'bounced'], ['denied', 'bounced'], ['on_hold_forever', 'unknown']] as const) {
       expect(whopPayoutState({ id: 'wdrl_1', status })?.phase).toBe(phase);
     }
-    expect(whopPayoutState({ id: 'wdrl_1', status: 'failed', failure: { code: 'account_closed', message: 'The account is closed' } })?.failure).toBe('account_closed: The account is closed');
+    expect(whopPayoutState({ id: 'wdrl_1', status: 'failed', failure: { code: 'account_closed', message: 'The account is closed' } })?.failure).toBe('account_closed');
     expect(whopPayoutState({ id: 'wdrl_1' })).toBeNull();
   });
 });
@@ -521,10 +530,10 @@ describe('Whop refusals reach a person', () => {
   it('reports every refused or unanswered call, whatever the caller makes of it, with ids out of the path', async () => {
     const failures: WhopFailure[] = [];
     const onError = (f: WhopFailure) => void failures.push(f);
-    // Refused: the caller turns it into its own error; the report carries Whop's status and words.
+    // Refused: the caller turns it into its own error; the report carries Whop's status and codes.
     const refused = fakeFetch(() => new Response(JSON.stringify({ error: { type: 'bad_request', code: 'invalid_key', message: 'Idempotency-Key must be 1-255 non-blank bytes' } }), { status: 400 }));
     await expect(whopPayments(cfg(refused.doFetch, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 400/);
-    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 400, type: 'bad_request', code: 'invalid_key', message: 'Whop error 400: Idempotency-Key must be 1-255 non-blank bytes' }]);
+    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 400, type: 'bad_request', code: 'invalid_key', about: [], requestId: null, hidden: 0, message: 'Whop error 400: Idempotency-Key must be 1-255 non-blank bytes (invalid_key, bad_request)' }]);
     // A refund that fails names the payment in its path: reported as the kind of call, not the id.
     failures.length = 0;
     const down = fakeFetch(() => new Response('<html>bad gateway</html>', { status: 502 }));
@@ -535,14 +544,14 @@ describe('Whop refusals reach a person', () => {
     const dead = (async () => {
       throw new TypeError('fetch failed');
     }) as unknown as typeof fetch;
-    await expect(whopPayments(cfg(dead, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow('fetch failed');
-    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 0, type: null, code: null, message: 'TypeError: fetch failed' }]);
+    await expect(whopPayments(cfg(dead, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow("Whop didn't answer (TypeError)");
+    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 0, type: null, code: null, message: 'TypeError' }]);
     // A reporter that throws changes nothing for the caller.
     const ok = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'no' } }), { status: 422 }));
     const broken = () => {
       throw new Error('reporter broke');
     };
-    await expect(whopPayments(cfg(ok.doFetch, { onError: broken })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 422: no/);
+    await expect(whopPayments(cfg(ok.doFetch, { onError: broken })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/^Whop error 422 \(2 characters not shown\)$/);
   });
 
   it('emails ops once per kind of refusal, again after six hours, and critical when our key is refused', async () => {
@@ -561,14 +570,14 @@ describe('Whop refusals reach a person', () => {
     now += 60 * 60_000;
     tell(refusal());
     expect(sent).toHaveLength(2);
-    // The same words about another payment or amount are the same kind; a new refusal is a new email.
-    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402: Payment pay_1AbCdEfG2 of 15.90 was declined' }));
-    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402: Payment pay_9ZyXwVuT8 of 21.20 was declined' }));
+    // The same refusal of another request is the same kind; a new refusal is a new email.
+    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402 (card_declined, 41 characters not shown, request req_1AbCdEfG2)' }));
+    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402 (card_declined, 39 characters not shown, request req_9ZyXwVuT8)' }));
     expect(sent).toHaveLength(3);
     // Our key lost a permission: nobody can pay or be paid, so critical. Whop down or silent: said too.
-    tell(refusal({ status: 403, message: 'Whop error 403: missing permission payout:create' }));
-    tell(refusal({ status: 503, message: 'Whop error 503: unavailable' }));
-    tell(refusal({ status: 0, message: 'TimeoutError: The operation was aborted due to timeout' }));
+    tell(refusal({ status: 403, message: 'Whop error 403 (about payout:withdraw_funds)' }));
+    tell(refusal({ status: 503, message: 'Whop error 503' }));
+    tell(refusal({ status: 0, message: 'TimeoutError' }));
     expect(sent.slice(3).map((a) => `${a.severity} ${a.code}`)).toEqual(['critical WHOP_REFUSED', 'warning WHOP_ERROR', 'warning WHOP_NO_ANSWER']);
   });
 

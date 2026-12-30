@@ -99,7 +99,7 @@ export interface PayoutState {
   /** The provider's id for the payout (Whop: `wdrl_…`). */
   reference: string;
   phase: PayoutPhase;
-  /** The provider's own words, e.g. "processing (in_transit)". */
+  /** The provider's own status, e.g. "processing (in_transit)". */
   status: string;
   /** When the provider expects the money in the bank, and the end of its window. Null: it hasn't said yet. */
   expectedAt: Date | null;
@@ -200,7 +200,7 @@ export interface PayoutsProvider {
     transferId?: string | null;
     onTransfer?: (transferId: string) => Promise<void>;
     onReturned?: (transferId: string) => Promise<void>;
-    /** The provider refused the payout, in its words: called before the money is brought back. */
+    /** The provider refused the payout, and why: called before the money is brought back. */
     onRefusing?: (why: string) => Promise<void>;
     /**
      * Recorded before a transfer is asked for (TRANSFER_STARTED): from then until it's known whether
@@ -630,7 +630,7 @@ async function tellOpsShortOfFunds(ctx: CoreContext, payouts: PayoutsProvider, w
  * A payout attempt ended in an error nobody planned for (not a refusal, not a wait for funds). It
  * is retried, but a retry that fails the same way every time pays nobody: ops hear about the first
  * failure (often a blip), again once it has failed for twenty minutes (it isn't one, so critical)
- * and then hourly, each with the provider's own words. Until 2026-12-11 these only reached the log,
+ * and then hourly, each with why. Until 2026-12-11 these only reached the log,
  * and a withdrawal sat unpaid.
  */
 async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: { id: string; userId: string; amountCents: Cents }, err: unknown, log: FastifyBaseLogger): Promise<void> {

@@ -97,6 +97,7 @@ import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_P
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { payoutLate } from './payout-watch';
+import { inWords } from './provider-said';
 import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
@@ -1420,7 +1421,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         if (err instanceof WhopError && err.permanent) {
           // Recorded like a card declined at checkout, so many players declined at once is heard
           // (decline-watch.ts): Whop refusing every wallet payment looks like this from here.
-          await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: `wallet:${req.body.confirmationToken}`, reason: err.message });
+          await recordPaymentDecline(ctx, { depositId: dep.id, provider: provider.name, attempt: `wallet:${req.body.confirmationToken}`, reason: inWords(`Whop error ${err.status}`, err.said, false) });
           throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
         }
         // Rate limited: Whop turned the request away before charging anything. "Busy, try again."

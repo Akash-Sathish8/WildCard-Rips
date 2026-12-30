@@ -117,7 +117,7 @@ describe('gaming pack builder', () => {
     expect(() => named('Some Other Shop')).toThrow('Unknown store "Some Other Shop" on g-x');
   });
 
-  it('solves every pack with each console group at exactly its own odds, Classic held to the tabletop cap, and Wild off on $15', () => {
+  it('solves every pack with each console group at exactly its own odds, every level held to the tabletop cap, and Wild off on $15', () => {
     for (const pack of packs) {
       const built = buildPack(pack, eligible, consoles, ship);
       for (const level of LEVELS) {
@@ -129,7 +129,7 @@ describe('gaming pack builder', () => {
         expect(s.ok, `${pack.slug} ${level}`).toBe(true);
         if (!s.ok) continue;
         for (const g of ['new', 'retro'] as const) expect(s.consoleOneIn[g]!, `${pack.slug} ${level} ${g}`).toBeCloseTo(pack.chaseOneIn[g]![level], 6);
-        if (level === 'classic') expect(s.tabletop).toBeLessThanOrEqual(TABLETOP_MAX);
+        expect(s.tabletop, `${pack.slug} ${level}`).toBeLessThanOrEqual(TABLETOP_MAX);
       }
     }
   });

@@ -13,7 +13,7 @@
 // category stays unopenable until every one is confirmed (packages/categories/gaming/src/index.ts, gamingSellable). They may come from a
 // store we check by hand; nothing else may. A pack publishes a group's odds only when the list has a console in it.
 // Default pools leave out character items, sale items, Nintendo Store items, stores checked by hand only, and consoles from the CSV.
-// Classic is held to at most 40% non-video (tabletop) items; an everyday item over 3% or a type over 40% is reported, not hidden.
+// Every level a pack offers is held to at most 40% non-video (tabletop) items; an everyday item over 3% or a type over 40% is reported, not hidden.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { CHASE_GROUPS, solveLevel, type ChaseGroup } from '../../packages/core/src/packs/chase';
@@ -309,13 +309,27 @@ export function evenSpread(pack: Pack, band: Item[], consoles: Item[], ship: Shi
   return best ?? all;
 }
 
-/** Both methods, keeping whichever is better in Classic (see `score`) while under the tabletop cap. */
+/** The pool is picked on Classic; Steady and Wild draw differently, so trim their most-drawn non-video item until every level is under the cap. */
+export function capEveryLevel(pack: Pack, pool: Item[], ship: ShipModel): Item[] {
+  let items = pool;
+  for (;;) {
+    const solved = LEVELS.map((l) => solve(pack, items, l, ship));
+    const over = solved.find((s) => s.ok && s.tabletop > TABLETOP_MAX);
+    if (!over?.ok) return items;
+    const heaviest = items.map((x, i) => ({ x, w: over.weights[i]! })).filter((e) => !e.x.chase && !e.x.video).sort((a, b) => b.w - a.w)[0]!;
+    const next = items.filter((x) => x !== heaviest.x);
+    if (LEVELS.some((l, i) => solved[i]!.ok && !solve(pack, next, l, ship).ok)) throw new Error(`$${pack.price}: the tabletop cap can't be met at every level`);
+    items = next;
+  }
+}
+
+/** Both methods, keeping whichever is better in Classic (see `score`), then every level held under the tabletop cap. */
 export function buildPack(pack: Pack, eligible: Item[], consoles: Item[], ship: ShipModel) {
   const [lo, hi] = BANDS[pack.pool]!;
   const band = eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100);
   const old = dropMostDrawn(pack, band, consoles, ship), even = evenSpread(pack, band, consoles, ship);
   const useEven = better(score(pack, even, ship), score(pack, old, ship));
-  const items = useEven ? even : old;
+  const items = capEveryLevel(pack, useEven ? even : old, ship);
   const kept = new Set(items.map((x) => x.key));
   return {
     items,

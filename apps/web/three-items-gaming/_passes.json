@@ -836,6 +836,10 @@
   "title": "Premium Game Card Case for Nintendo Switch"
  },
  {
+  "id": "g-powera-1509988-04",
+  "title": "Enhanced Wireless Controller for Nintendo Switch - Black"
+ },
+ {
   "id": "g-powera-1510925-01",
   "title": "Spectra Enhanced Wired Controller for Nintendo Switch"
  },
@@ -910,6 +914,14 @@
  {
   "id": "g-powera-cphs0626-01",
   "title": "LucidSound LS10 Wired Gaming Headset - Midnight Surf"
+ },
+ {
+  "id": "g-powera-cphs0637-01",
+  "title": "LucidSound LS500 Wireless Gaming Headset - Sunset Paradise"
+ },
+ {
+  "id": "g-powera-cphs0638-01",
+  "title": "LucidSound LS500 Wireless Gaming Headset - Sunrise Paradise"
  },
  {
   "id": "g-powera-mqac0322-01",
@@ -1052,6 +1064,14 @@
   "title": "Advantage Wired Controller for XBOX Series X|S - Red"
  },
  {
+  "id": "g-powera-xbgp0169-01",
+  "title": "Advantage Wired Controller for Xbox Series X|S - Arc Lightning"
+ },
+ {
+  "id": "g-powera-xbgp0180-01",
+  "title": "Advantage Wired Controller for Xbox Series X|S - Warrior's Nirvana"
+ },
+ {
   "id": "g-powera-xbgp0379-01",
   "title": "Wired Controller for XBOX Series X|S - Violet"
  },
@@ -1060,12 +1080,32 @@
   "title": "Symmetric Wired Controller for XBOX Series X|S - Blue"
  },
  {
+  "id": "g-powera-xbgp0472-02",
+  "title": "Advantage Wired Controller for Xbox Series X|S - Blue Sparkle"
+ },
+ {
+  "id": "g-powera-xbgp0519-01",
+  "title": "Advantage Wired Controller for Xbox Series X|S - Arctic Ice"
+ },
+ {
   "id": "g-powera-xbgp0520-01",
   "title": "Advantage Wired Controller for XBOX Series X|S - Blue Wave"
  },
  {
   "id": "g-powera-xbgp0522-01",
   "title": "Advantage Wired Controller for XBOX Series X|S - Celestial Purple"
+ },
+ {
+  "id": "g-powera-xbgp0566-01",
+  "title": "Advantage Wireless Controller for Xbox Series X|S - Beach Vibes"
+ },
+ {
+  "id": "g-powera-xbgp0567-01",
+  "title": "Advantage Plus Wired Controller for Xbox Series X|S - Moonlit Palms"
+ },
+ {
+  "id": "g-powera-xbgp0589-01",
+  "title": "Advantage Wireless Controller for Xbox Series X|S - Regen Slate"
  },
  {
   "id": "g-powera-xbhs0465-01",
@@ -1084,8 +1124,16 @@
   "title": "LucidSound LS500X Wireless Gaming Headset for Xbox Series X|S - Indigo Fade"
  },
  {
+  "id": "g-powera-xbhs0539-01",
+  "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for Xbox Series X|S - Arctic Ice"
+ },
+ {
   "id": "g-powera-xbhs0540-01",
   "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - Red Blaze"
+ },
+ {
+  "id": "g-powera-xbhs0541-01",
+  "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for Xbox Series X|S - Aqua Wave"
  },
  {
   "id": "g-powera-xbpw0077-01",
@@ -1390,6 +1438,10 @@
  {
   "id": "g-stoneagegamer-sag00a26tp-bb-2c",
   "title": "Trooper Joystick Controller for Atari 2600"
+ },
+ {
+  "id": "g-stoneagegamer-sag00arkgen",
+  "title": "Arkagis Revolution - Sega Genesis"
  },
  {
   "id": "g-stoneagegamer-sag00b64v2",

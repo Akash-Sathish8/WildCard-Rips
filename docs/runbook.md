@@ -255,8 +255,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   Subscribe `https://api.ripwildcard.com/webhooks/whop` to `identity_profile.updated` alongside
   payment, refund, dispute and payout events.
 - To rotate a secret, update the operator copy in `~/.config/wildcard/prod.env`. From
-  `apps/api/deploy` on `main`, run `pnpm exec wrangler secret put WHOP_API_KEY` or
-  `pnpm exec wrangler secret put WHOP_WEBHOOK_SECRET` and enter the value at the prompt.
+  `apps/api/deploy` on `main`, use the `secret put` command in section 3.7 with
+  `WHOP_API_KEY` or `WHOP_WEBHOOK_SECRET` and enter the value at the prompt.
   During webhook rotation, comma-separate the old and new secrets until deliveries switch over.
 - After either change, run `tools/deploy/api.sh` from the repo root on clean, pushed `main`.
   Check readiness and webhook deliveries before retiring old credentials.

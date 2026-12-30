@@ -12,9 +12,9 @@ Postgres on Neon; the API and web run on Cloudflare.
 
 Layout:
 
-- `apps/web`: the web app (Vite + React), ripwildcard.com. The main client
+- `apps/web`: the web app (Vite + React), ripwildcard.com. The main client.
 - `apps/ios`: SwiftUI iOS app (paused)
-- `apps/api`: Fastify API server. The contract is [`docs/api-contract.md`](docs/api-contract.md)
+- `apps/api`: Fastify API server
 - `packages/fairness`: the provably-fair draw steps and a WebCrypto verifier (browsers and Node)
 - `packages/core`: ledger, pack engine, fairness, buyback, compliance, payments, shipping (no category code)
 - `packages/categories/*`: one plug-in per category (`fragrances`, `makeup`, `bags` with wallets, `retail` with tech, golf and LEGO, `gold`); `_template` to start a new one ([guide](packages/categories/README.md))
@@ -49,7 +49,11 @@ pnpm --filter @rip/api dev
 
 The seed migrates Postgres, loads the catalogs and creates `admin@rip.local` and
 `demo@rip.local` (password `wildcard-demo`, $1,000 in fake funds). Running it again skips
-existing packs and users. The API listens on http://localhost:4000. In another terminal at the
+existing packs and users. The seed and iOS mock share the [fragrance catalog](docs/fragrance-catalog.json).
+Other catalogs live in `packages/categories/*/data`. See [fragrance pricing](docs/fragrance-prices.md)
+for the price refresh procedure.
+
+The API listens on http://localhost:4000. In another terminal at the
 repo root, start the web app and open http://localhost:5173.
 
 ```sh
@@ -134,8 +138,9 @@ Deploy from clean, pushed `main` with `tools/deploy/api.sh` or `tools/deploy/web
 described in [CLAUDE.md](CLAUDE.md). For provider changes and secrets see the
 [runbook](docs/runbook.md#4-money).
 
-Deploying needs Docker running (Docker Desktop: put `/Applications/Docker.app/Contents/Resources/bin`
-first on `PATH`) and the Workers Paid plan on the account. The API validates production settings in [env.ts](apps/api/src/env.ts).
+The API deploy needs Docker running and the Workers Paid plan. With Docker Desktop, put
+`/Applications/Docker.app/Contents/Resources/bin` first on `PATH`. The API validates production
+settings in [env.ts](apps/api/src/env.ts).
 
 | Setting | Why |
 |---|---|
@@ -145,7 +150,7 @@ first on `PATH`) and the Workers Paid plan on the account. The API validates pro
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Deleting an account revokes its Apple token. |
 | `WEB_ORIGINS`, `WHOP_RETURN_URL_WEB` | The web app's origin (CORS, cookie CSRF check) and where Whop's checkout sends web users back. |
 | `GOOGLE_IOS_CLIENT_ID`, `GOOGLE_CLIENT_IDS` | Optional; the iOS and web OAuth clients. Unset turns Google sign-in off. |
-| `INVITE_ONLY` | `true` for the invite-only launch: only emails added with `ops invite:add` / `invite:import` can sign up. |
+| `INVITE_ONLY` | When `true`, only emails added with `ops invite:add` / `invite:import` can sign up. |
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
 
 Also set `DATABASE_URL`, `OPS_SECRET`, `JOB_SECRET`, `ALERT_EMAIL`, `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`. The D1 data
@@ -194,9 +199,10 @@ development use the current branch. Install Xcode with the iOS 18+ SDK, Swift 6 
 Toolchain, then run `brew install xcodegen` and `cd apps/ios && xcodegen generate && open Rip.xcodeproj`.
 [project.yml](apps/ios/project.yml) declares GoogleSignIn from 10.1.0 and WhopElements at 0.1.4.
 No Swift package resolution is tracked. Run the Rip tests in Debug on a simulator with the default
-mock API. Beta connects to production.
+mock API (`RIP_API_MODE=mock`). See [Demo.swift](apps/ios/Rip/App/Demo.swift) for Debug
+launch options. Beta connects to production.
 
-Akash recorded the last build. The current release owner and backup access are unconfirmed.
+The project lists Akash Sathish's Apple team. The current release owner and backup access are unknown.
 Signing settings live in `apps/ios/project.yml`, `apps/ios/Rip/Rip.entitlements` and
 `apps/ios/ExportOptions.plist`. Check the authorized Apple Developer account in Xcode Settings,
 the signing Mac's Keychain and the build history in App Store Connect before resuming distribution.

@@ -1,8 +1,8 @@
 /**
  * Gaming: consoles, games, controllers, accessories, official merch and licensed collectibles,
  * bought new (sealed) at the regular price from the platform's own store or an authorized
- * retailer, and shipped to the winner. Consoles are the chase in every pack, at fixed published
- * odds per level (CatalogPackSpec.chaseOneIn). Off by default and not rippable: hidden from
+ * retailer, and shipped to the winner. Consoles are the chase in every pack, in two groups ("new"
+ * and "retro") with their own fixed published odds per level (CatalogPackSpec.chaseOneIn). Off by default and not rippable: hidden from
  * players until the category:gaming flag is turned on for them, and unopenable until `rippable`
  * changes in code. Research, prices and the weekly add/check/remove routine:
  * docs/designs/gaming-research.md. See packages/categories/README.md.
@@ -34,7 +34,7 @@ export const gamingAttributesSchema = z
 
 export type GamingAttributes = z.infer<typeof gamingAttributesSchema>;
 
-/** Where the chase console is bought. Confirmed only once a store that allows resale and automated price checks, and ships to winners, has it New in stock. */
+/** A chase console and where it is bought. Confirmed only once it is hand-checked before launch: New, in stock, at its listed price, from a store that ships to winners. */
 export interface ConsoleSupplier {
   product: string;
   store: string;
@@ -42,18 +42,18 @@ export interface ConsoleSupplier {
   confirmed: boolean;
 }
 
-/** No Gaming pack can be sold without a confirmed console supplier, whatever the category flag says. */
-export const gamingSellable = (supplier: ConsoleSupplier | null | undefined) => supplier?.confirmed === true;
+/** No Gaming pack can be sold until every chase console is confirmed, whatever the category flag says. */
+export const gamingSellable = (consoles: readonly Pick<ConsoleSupplier, 'confirmed'>[] | null | undefined) => !!consoles?.length && consoles.every((c) => c.confirmed === true);
 
 /** How prizes are bought: after a win from a live-checked store, or ahead of time into the owner's own stock. */
 export type StockModel = 'buy_on_win' | 'owned';
 
 /**
- * Whether a pack may be sold. Bought on a win: only with a confirmed console supplier. Owned stock: only when every
+ * Whether a pack may be sold. Bought on a win: only with every console confirmed. Owned stock: only when every
  * unit of every product in the pool, the console included, is in hand; nothing is bought after a win.
  */
-export function gamingPackSellable(p: { stockModel?: StockModel; supplier?: ConsoleSupplier | null; pool: readonly { key: string; units: number }[]; inHand: ReadonlyMap<string, number> }): boolean {
-  if ((p.stockModel ?? 'buy_on_win') === 'buy_on_win') return gamingSellable(p.supplier);
+export function gamingPackSellable(p: { stockModel?: StockModel; consoles?: readonly Pick<ConsoleSupplier, 'confirmed'>[] | null; pool: readonly { key: string; units: number }[]; inHand: ReadonlyMap<string, number> }): boolean {
+  if ((p.stockModel ?? 'buy_on_win') === 'buy_on_win') return gamingSellable(p.consoles);
   return p.pool.length > 0 && p.pool.every((x) => (p.inHand.get(x.key) ?? 0) >= x.units);
 }
 
@@ -63,7 +63,8 @@ const OPEN_WITH_SUPPLIER: boolean = false;
 export interface GamingPluginDeps {
   /** Retailer SKUs we won't take in (recalled, or a counterfeit wave reported for that listing). */
   blockedSkus?: readonly string[];
-  consoleSupplier?: ConsoleSupplier | null;
+  /** Every chase console in the packs; opening needs each one confirmed. */
+  consoles?: readonly ConsoleSupplier[] | null;
 }
 
 export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<GamingAttributes> {
@@ -74,7 +75,7 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
     itemSchema: gamingAttributesSchema,
     // Hidden until category:gaming is on for a player, and unopenable even then.
     defaultEnabled: false,
-    rippable: OPEN_WITH_SUPPLIER && gamingSellable(deps.consoleSupplier),
+    rippable: OPEN_WITH_SUPPLIER && gamingSellable(deps.consoles),
 
     manifest: { noun: { one: 'prize', many: 'prizes' }, chaseNoun: { one: 'console', many: 'consoles' }, shelves: [], art: 'object' },
 
@@ -135,10 +136,12 @@ const productSchema = z.object({
   /** Modeled purchase price, cents, before tax and delivery. */
   costCents: z.number().int().positive(),
   units: z.number().int().positive(),
-  chase: z.boolean().default(false),
+  /** A console's chase group; absent: an everyday product. */
+  chase: z.enum(['new', 'retro']).optional(),
 }).refine((p) => p.platform !== null || (p.type !== 'Game' && p.type !== 'Console'), { message: 'Games and consoles name their platform', path: ['platform'] });
 
 const oneIn = z.number().int().min(2).max(1_000_000);
+const levelOdds = z.object({ steady: oneIn, classic: oneIn, wild: oneIn });
 
 /** data/catalog.json, built by tools/catalog/gaming-catalog.ts from docs/designs/gaming-prices.csv. */
 const catalogFileSchema = z.object({
@@ -153,13 +156,16 @@ const catalogFileSchema = z.object({
       /** Payout target in percent, in tenths of a point. */
       ev: z.number().multipleOf(0.1).min(50).max(99),
       classicShape: z.enum(['standard', 'centered']).optional(),
-      chaseOneIn: z.object({ steady: oneIn, classic: oneIn, wild: oneIn }),
+      /** Each published chase group's odds; a group is published only when the pool has its consoles. */
+      chaseOneIn: z.object({ new: levelOdds.optional(), retro: levelOdds.optional() }),
+      /** False: the pack doesn't offer Wild. */
+      offerWild: z.boolean().optional(),
     }),
   ),
   products: z.record(z.string(), productSchema),
   pools: z.record(z.string(), z.array(z.string())),
-  /** The chase console as a named input (tools/catalog/gaming-packs.ts); unconfirmed until a supplier is. */
-  console: z.object({ product: z.string(), store: z.string(), priceCents: z.number().int().positive(), confirmed: z.boolean() }).optional(),
+  /** The chase consoles as named inputs (docs/designs/gaming-consoles.json); each unconfirmed until hand-checked before launch. */
+  consoles: z.array(z.object({ key: z.string(), name: z.string(), store: z.string(), sku: z.string().nullable(), platform: z.string(), priceCents: z.number().int().positive(), group: z.enum(['new', 'retro']), confirmed: z.boolean() })).optional(),
   stockModel: z.enum(['buy_on_win', 'owned']).optional(),
 });
 
@@ -201,7 +207,7 @@ export function parseGamingCatalog(json: unknown): CategoryCatalog<GamingAttribu
             costCents: BigInt(costCents),
             supplierSku: attrs.retailerSku,
             units,
-            ...(chase ? { chase: true } : {}),
+            ...(chase ? { chase } : {}),
             unitAttributes: (unit: number) => ({ ...attrs, condition: 'new' as const, serial: `${key}-${unit + 1}`, valueCents: String(valueCents) }),
           };
         }),

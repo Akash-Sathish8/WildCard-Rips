@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import catalogJson from '../../packages/categories/gaming/data/catalog.json' with { type: 'json' };
 import { parseGamingCatalog } from '../../packages/categories/gaming/src/index';
-import { solveLevel, type ChaseOdds } from '../../packages/core/src/packs/chase';
+import { CHASE_GROUPS, levelChaseOdds, solveLevel, type ChaseGroup, type ChaseGroupOdds } from '../../packages/core/src/packs/chase';
 import { VOLATILITIES, type Volatility } from '../../packages/core/src/packs/volatility';
 
 const arg = (name: string, fallback: number) => {
@@ -64,8 +64,8 @@ const BLENDS: Record<string, { at100: number; at90: number; at80: number; ship: 
   blend_ship_heavy: { at100: 0.4, at90: 0.1, at80: 0.1, ship: 0.4 },
 };
 
-type Row = { key: string; title: string; type: string; value: number; cost: number; delivery: number; chase: boolean };
-type Level = { pack: string; price: number; level: Volatility; oneIn: number | null; rows: Row[]; weights: number[] };
+type Row = { key: string; title: string; type: string; value: number; cost: number; delivery: number; chase: ChaseGroup | null };
+type Level = { pack: string; price: number; level: Volatility; oneIn: Partial<Record<ChaseGroup, number | null>> | null; rows: Row[]; weights: number[] };
 
 interface Stress { console?: number; cost?: number; delivery?: number; drop?: (rows: Row[]) => Row[] }
 
@@ -87,19 +87,20 @@ const fail = (key: string): never => { throw new Error(`${key} has no row in gam
 function rowsFor(pool: string): Row[] {
   return catalog.pools[pool]!.filter((c) => !(process.env.NO_SEASONAL && SEASONAL.has(c.key)) && !(process.env.NO_FIGURES && FIGURES.has(c.key))).flatMap((c) => {
     const type = (c.unitAttributes(0) as { type: string }).type;
-    // A console named on the builder's command line has no CSV row: its price is the named one, shipping included.
-    const named = c.chase === true && !DELIVERY.has(c.key);
+    // A console from the console list has no CSV row: its price is the listed one, shipping included.
+    const named = !!c.chase && !DELIVERY.has(c.key);
     const value = process.env.VALUE === 'exact' ? (named ? Number(c.costCents) : EXACT.get(c.key) ?? fail(c.key)) : Number(c.valueCents);
-    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: named ? 0 : DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase === true }));
+    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: named ? 0 : DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase ?? null }));
   });
 }
 
-function solve(pack: (typeof catalog.packs)[number], rows: Row[], level: Volatility, odds: ChaseOdds | null): Level | string {
+function solve(pack: (typeof catalog.packs)[number], rows: Row[], level: Volatility, odds: ChaseGroupOdds | null): Level | string {
+  if (level === 'wild' && pack.offerWild === false) return 'not offered';
   const target = pack.targetEvBps!;
   const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
-  const r = solveLevel(rows.map((x) => BigInt(x.value)), rows.map((x) => x.chase), band, level, level === 'wild' ? 'standard' : pack.classicShape, odds?.[level] ?? null);
+  const r = solveLevel(rows.map((x) => BigInt(x.value)), rows.map((x) => x.chase), band, level, level === 'wild' ? 'standard' : pack.classicShape, levelChaseOdds(odds, level));
   if (!r.ok) return r.reason;
-  return { pack: pack.slug, price: Number(pack.priceCents), level, oneIn: odds?.[level] ?? null, rows, weights: r.weights };
+  return { pack: pack.slug, price: Number(pack.priceCents), level, oneIn: levelChaseOdds(odds, level), rows, weights: r.weights };
 }
 
 // sfc32, seeded through splitmix32: fast, reproducible, and good enough for these sample sizes.
@@ -143,6 +144,8 @@ function exact(l: Level, s: Stress = {}) {
     at_price_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.value >= l.price ? pi : 0), 0),
     under_half_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.value * 2 < l.price ? pi : 0), 0),
     chase_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.chase ? pi : 0), 0),
+    chase_new_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.chase === 'new' ? pi : 0), 0),
+    chase_retro_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.chase === 'retro' ? pi : 0), 0),
     repeat_pct: 100 * [...byKey.values()].reduce((a, q) => a + q * q, 0),
     top_key: top[0], top_pct: 100 * top[1], margins: m,
     everyday_ev_pct: 100 * p.reduce((a, pi, i) => a + (l.rows[i]!.chase ? 0 : pi * l.rows[i]!.value), 0) / l.price,
@@ -264,10 +267,10 @@ function main() {
       const e = exact(l);
       const mc = pulls(l);
       const row: Record<string, unknown> = {
-        pack: l.pack, price_usd: l.price / 100, level, status: 'ok', items: new Set(rows.map((r) => r.key)).size, chase_one_in: l.oneIn ?? '', pulls: PULLS,
+        pack: l.pack, price_usd: l.price / 100, level, status: 'ok', items: new Set(rows.map((r) => r.key)).size, new_one_in: l.oneIn?.new ?? '', retro_one_in: l.oneIn?.retro ?? '', pulls: PULLS,
         ev_pct: f(e.ev_pct), ev_pct_mc: f(mc.ev_pct_mc as number), ev_pct_ci95: f(mc.ev_pct_ci95 as number),
         under_half_pct: f(e.under_half_pct), at_price_pct: f(e.at_price_pct), at_price_pct_mc: f(mc.at_price_pct_mc as number), at_price_ci95: f(mc.at_price_ci95 as number),
-        chase_pct: f(e.chase_pct), chase_pct_mc: f(mc.chase_pct_mc as number), chase_ci95: f(mc.chase_ci95 as number),
+        chase_new_pct: f(e.chase_new_pct), chase_retro_pct: f(e.chase_retro_pct), chase_pct: f(e.chase_pct), chase_pct_mc: f(mc.chase_pct_mc as number), chase_ci95: f(mc.chase_ci95 as number),
         top_item: e.top_key, top_item_pct: f(e.top_pct), top_item_mc: mc.top_item_mc, top_item_pct_mc: f(mc.top_item_pct_mc as number),
         repeat_pct: f(e.repeat_pct), repeat_pct_mc: f(mc.repeat_pct_mc as number), repeat_ci95: f(mc.repeat_ci95 as number),
         everyday_ev_pct: f(e.everyday_ev_pct), everyday_at_price_pct: f(e.everyday_at_price_pct),
@@ -319,7 +322,7 @@ function main() {
     ['delivery_+$5', { delivery: 500 }],
     ['top_3_everyday_out', { drop: (rs) => { const top = new Set([...rs].filter((r) => !r.chase).sort((a, b) => b.value - a.value).slice(0, 3).map((r) => r.key)); return rs.filter((r) => !top.has(r.key)); } }],
     ['10%_items_gone', { drop: (rs) => { const u = rng(seedFor('gone', rs.length)); const keys = [...new Set(rs.filter((r) => !r.chase).map((r) => r.key))]; const gone = new Set(keys.sort(() => u() - 0.5).slice(0, Math.ceil(keys.length / 10))); return rs.filter((r) => !gone.has(r.key)); } }],
-    ['top_console_out', { drop: (rs) => { const top = [...rs].filter((r) => r.chase).sort((a, b) => b.value - a.value)[0]?.key; return rs.filter((r) => r.key !== top); } }],
+    ...CHASE_GROUPS.map((g): [string, Stress] => [`top_${g}_console_out`, { drop: (rs) => { const top = [...rs].filter((r) => r.chase === g).sort((a, b) => b.value - a.value)[0]?.key; return rs.filter((r) => r.key !== top); } }]),
   ];
   const stressRows: Record<string, unknown>[] = [];
   for (const pack of catalog.packs) {
@@ -352,15 +355,15 @@ function main() {
   }
   writeFileSync(`${OUT}/stress.csv`, csv(stressRows));
 
-  // Chase odds sensitivity: the everyday prizes left over, margins, and the reserve, per alternative.
+  // New-console odds sensitivity (retro odds as published): the everyday prizes left over, margins, and the reserve, per alternative.
   const alts: [Volatility, number][] = [['classic', 500], ['classic', 750], ['classic', 1000], ['steady', 750], ['steady', 1000], ['steady', 1500], ['steady', 2000], ['wild', 150], ['wild', 200], ['wild', 250], ['wild', 300], ['wild', 400]];
   const sens: Record<string, unknown>[] = [];
   for (const pack of catalog.packs) for (const [level, oneIn] of alts) {
-    const l = solve(pack, rowsFor(pack.pool), level, { steady: oneIn, classic: oneIn, wild: oneIn });
-    if (typeof l === 'string') { sens.push({ pack: pack.slug, level, chase_one_in: oneIn, status: l }); continue; }
+    const l = solve(pack, rowsFor(pack.pool), level, { ...pack.chaseOneIn, new: { steady: oneIn, classic: oneIn, wild: oneIn } });
+    if (typeof l === 'string') { sens.push({ pack: pack.slug, level, new_one_in: oneIn, status: l }); continue; }
     const e = exact(l);
     const b = business(l, {}, RUNS, [1_000], ['worst_mix'])[0]!;
-    sens.push({ pack: pack.slug, level, chase_one_in: oneIn, status: 'ok', ev_pct: f(e.ev_pct), chase_pct: f(e.chase_pct), everyday_ev_pct: f(e.everyday_ev_pct), everyday_at_price_pct: f(e.everyday_at_price_pct), top_item: e.top_key, top_item_pct: f(e.top_pct), ...Object.fromEntries(SCENARIOS.map((k) => [`margin_${k}`, f(e.margins[k]!)])), worst_mix_1000_packs_loss_pct: b.loss_pct, worst_mix_1000_packs_reserve_99_usd: b.reserve_99_usd });
+    sens.push({ pack: pack.slug, level, new_one_in: oneIn, status: 'ok', ev_pct: f(e.ev_pct), chase_pct: f(e.chase_pct), everyday_ev_pct: f(e.everyday_ev_pct), everyday_at_price_pct: f(e.everyday_at_price_pct), top_item: e.top_key, top_item_pct: f(e.top_pct), ...Object.fromEntries(SCENARIOS.map((k) => [`margin_${k}`, f(e.margins[k]!)])), worst_mix_1000_packs_loss_pct: b.loss_pct, worst_mix_1000_packs_reserve_99_usd: b.reserve_99_usd });
   }
   writeFileSync(`${OUT}/sensitivity.csv`, csv(sens));
   writeFileSync(`${OUT}/README.md`, `# Gaming simulation output\n\nGenerated by \`pnpm exec tsx tools/catalog/gaming-sim.ts --seed ${SEED} --pulls ${PULLS} --runs ${RUNS} --players ${PLAYERS}\` from \`packages/categories/gaming/data/catalog.json\`.\nEvery cost figure is modeled; see docs/designs/gaming-research.md.\n`);

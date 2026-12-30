@@ -1,0 +1,13 @@
+[
+  { "key": "g-microcenter-695288", "name": "Nintendo Switch 2", "store": "microcenter", "sku": "695288", "platform": "Nintendo Switch 2", "price": 499.99, "group": "new", "confirmed": false },
+  { "key": "g-microcenter-707656", "name": "PlayStation 5 Slim", "store": "microcenter", "sku": "707656", "platform": "PlayStation 5", "price": 649.99, "group": "new", "confirmed": false },
+  { "key": "g-xbox-series-s-512", "name": "Xbox Series S 512GB", "store": "xbox", "sku": "xbox-series-s", "platform": "Xbox Series X|S", "price": 499.99, "group": "new", "confirmed": false },
+  { "key": "g-estarland-57009", "name": "Mega RetroN HD", "store": "estarland", "sku": "57009", "platform": "Retro", "price": 54.95, "group": "retro", "confirmed": false },
+  { "key": "g-estarland-77830", "name": "RetroN 3 AV Gaming Console Hyper Beach", "store": "estarland", "sku": "77830", "platform": "Retro", "price": 67.95, "group": "retro", "confirmed": false },
+  { "key": "g-estarland-63047", "name": "SupaRetroN HD Gaming Console Space Black", "store": "estarland", "sku": "63047", "platform": "Retro", "price": 69.95, "group": "retro", "confirmed": false },
+  { "key": "g-estarland-64957", "name": "RetroN 77 HD Gaming Console Retro Amber", "store": "estarland", "sku": "64957", "platform": "Retro", "price": 71.95, "group": "retro", "confirmed": false },
+  { "key": "g-estarland-68099", "name": "RetroN 2 HD 2-in-1 Retro Gaming Console Gray", "store": "estarland", "sku": "68099", "platform": "Retro", "price": 74.95, "group": "retro", "confirmed": false },
+  { "key": "g-estarland-80839", "name": "RetroN GX HD Retro Gaming Console Black Yellow", "store": "estarland", "sku": "80839", "platform": "Retro", "price": 94.95, "group": "retro", "confirmed": false },
+  { "key": "g-estarland-84183", "name": "SupaBoy Portable Pocket SNES Console Crimson", "store": "estarland", "sku": "84183", "platform": "Retro", "price": 121.95, "group": "retro", "confirmed": false },
+  { "key": "g-estarland-64955", "name": "RetroN 5 Gaming Console Hyper Beach", "store": "estarland", "sku": "64955", "platform": "Retro", "price": 159.95, "group": "retro", "confirmed": false }
+]

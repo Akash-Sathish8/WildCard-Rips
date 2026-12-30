@@ -180,8 +180,8 @@ export interface VolatilityOption {
   oddsVersion?: string | null;
   /** Hash of the price and this level's odds and item values as shown; send it back with a purchase. Null when not offered, absent from older servers. */
   offerVersion?: string | null;
-  /** Fixed chance of any chase item at this level, "1 in N", split equally between them. Null or absent: none. */
-  chaseOneIn?: number | null;
+  /** Fixed chance of any chase item of each group at this level ("1 in N"), split equally between its items. Absent or empty: none. */
+  chaseGroups?: ChaseGroupOdds[];
 }
 
 /** One of a pack's Top pulls: the N of "1 in N" at the pack's own odds. Absent from servers before 2026-12-29. */
@@ -222,6 +222,12 @@ export interface PackSummary {
   volatilities?: VolatilityOption[];
 }
 
+export interface ChaseGroupOdds {
+  group: 'new' | 'retro';
+  oneIn: number;
+  items: number;
+}
+
 export interface OddsRow {
   item: ItemCard;
   rarity: Rarity;
@@ -229,8 +235,8 @@ export interface OddsRow {
   probabilityPpm: number;
   /** This item's chance at each level (null where the level isn't offered). */
   probabilityPpmBy?: Record<Volatility, number | null>;
-  /** Shares the level's chaseOneIn equally with the other chase items. Absent from older servers. */
-  chase?: boolean;
+  /** The chase group whose odds (VolatilityOption.chaseGroups) it shares equally. Null or absent: everyday. */
+  chaseGroup?: 'new' | 'retro' | null;
 }
 
 export interface RarityOdds {

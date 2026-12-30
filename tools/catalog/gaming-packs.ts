@@ -1,26 +1,28 @@
-// Builds the Gaming default pools from a price CSV, solves the $10, $25 and $75 packs at the fixed console odds,
-// and prices each pack's margin with tax and delivery, prizes bought and shipped singly or from the owner's stock.
-//   pnpm exec tsx tools/catalog/gaming-packs.ts --console-name "Nintendo Switch" --console-price 339.99 --console-store gamestop \
-//     --console-platform "Nintendo Switch" [--console-sku SKU] [--console-shipping 0] [--csv FILE] \
-//     [--postage 5.00] [--bulk-discount 0] [--tax 0.075] [--ship-fee 9.99] [--manual gamestop,...] [--own-stock] [--write]
-// --own-stock lets stores we check by hand into the pools (the owner buys ahead and holds the goods); the catalog records
-// stockModel "owned", and a pack sells only when every unit is in hand (gamingPackSellable). Default is strict.
+// Builds the Gaming default pools from a price CSV and the console list, solves the $15 and $25 packs at the fixed
+// "new" and "retro" console odds, and prices each pack's margin with tax and delivery, prizes bought and shipped singly.
+//   pnpm exec tsx tools/catalog/gaming-packs.ts [--consoles docs/designs/gaming-consoles.json] [--csv FILE] \
+//     [--postage 5.00] [--bulk-discount 0] [--tax 0.075] [--ship-fee 9.99] [--manual gamestop,...] [--now ISO] [--write]
+// Stock model is buy_on_win: nothing is held, and each prize is bought from its store after it is won. So only what is
+// easy to buy now counts: in stock (never "limited availability"), and --write refuses any everyday row checked more
+// than 7 days before --now (default: the clock).
 // The CSV is docs/designs/gaming-prices.csv or a list in the helper format (key, store, name, brand, type, platform,
 // upc_or_model, url, condition, regular_price_usd, current_price_usd, stock_text_seen, shipping_usd, sold_by, checked_utc, video, and
 // optionally second_source_url and second_source_stock for items over $100).
-// The console is a named input because no supplier is confirmed: the written catalog records it as unconfirmed, and
-// the category stays unopenable until one is (packages/categories/gaming/src/index.ts, gamingSellable).
-// Default pools leave out character items, Nintendo Store items, stores checked by hand only, and consoles from the CSV.
+// The consoles are named inputs (docs/designs/gaming-consoles.json; their keys name the 3D models), each hand-checked and
+// unconfirmed until the owner confirms it. Switched-off packs build with unconfirmed consoles; --write lists them, and the
+// category stays unopenable until every one is confirmed (packages/categories/gaming/src/index.ts, gamingSellable). They may come from a
+// store we check by hand; nothing else may. A pack publishes a group's odds only when the list has a console in it.
+// Default pools leave out character items, sale items, Nintendo Store items, stores checked by hand only, and consoles from the CSV.
 // Classic is held to at most 40% non-video (tabletop) items; an everyday item over 3% or a type over 40% is reported, not hidden.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { solveLevel } from '../../packages/core/src/packs/chase';
+import { CHASE_GROUPS, solveLevel, type ChaseGroup } from '../../packages/core/src/packs/chase';
 import type { Volatility } from '../../packages/core/src/packs/volatility';
 import { GAMING_SOURCES, parseGamingCatalog } from '../../packages/categories/gaming/src/index';
 
 /** Never in any pool: the Nintendo Store, Antonline (retail orders "not for resale") and Razer (held for the owner's lawyer and Razer's business team). */
 export const NEVER = ['nintendo', 'antonline', 'razer'];
-/** Stores we may only check by hand. Strict mode leaves them out; own-stock mode lets them in, since a person buys in bulk ahead of time and checks the price then. */
+/** Stores we may only check by hand: out of the everyday pools (a console may still come from one). */
 export const MANUAL_ONLY = ['gamestop', 'logitech', 'microcenter', 'hori', 'estarland', '8bitdo'];
 /** Stores whose search can't find an item by SKU: the item number is the product page's path (apps/api/src/buy-from.ts). */
 export const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'retrofighters', 'hori', 'estarland']);
@@ -35,23 +37,41 @@ export function retailerSku(r: Pick<Row, 'key' | 'store' | 'id' | 'url'>): strin
   return sku;
 }
 /** Whole-dollar value range per pool. */
-export const BANDS: Record<string, [number, number]> = { g10: [4, 40], g25: [12, 100], g75: [35, 250] };
+export const BANDS: Record<string, [number, number]> = { g15: [6, 60], g25: [12, 100] };
+const NEW = { steady: 1000, classic: 500, wild: 250 };
+/** The packs, as the owner set them. A group's odds are published only when the console list has one of its consoles. */
+export const PACKS: Pack[] = [
+  // Wild is off on $15: it put one everyday item at 29% of Wild pulls.
+  { slug: 'gaming-15', name: 'Gaming 15', tier: 'starter', price: 15, pool: 'g15', ev: 88.0, classicShape: 'centered', offerWild: false, chaseOneIn: { new: NEW, retro: { steady: 400, classic: 200, wild: 100 } } },
+  { slug: 'gaming-25', name: 'Gaming 25', tier: 'core', price: 25, pool: 'g25', ev: 86.7, classicShape: 'centered', chaseOneIn: { new: NEW, retro: { steady: 200, classic: 100, wild: 50 } } },
+];
+/** Days an everyday row's check stays good for --write: prizes are bought after a win, at the price checked. */
+export const MAX_CHECK_AGE_DAYS = 7;
 export const LEVELS: Volatility[] = ['steady', 'classic', 'wild'];
 export const TABLETOP_MAX = 0.4, TOP_MAX = 0.03, TYPE_MAX = 0.4;
 const CATALOG = 'packages/categories/gaming/data/catalog.json';
+const CONSOLES = 'docs/designs/gaming-consoles.json';
 
 export interface Row {
   key: string; store: string; name: string; brand: string; type: string; platform: string; id: string; url: string;
   condition: string; regular: number | null; current: number | null; stock: string; shipping: number | null; soldBy: string;
   video: boolean; character: boolean; held: string | null; secondSource: boolean;
+  /** When the page was read (ISO), '' when not recorded. */
+  checked: string;
   /** Marked down below the store's own regular price or MSRP: valued at the selling price, and out until the owner agrees to sale items. */
   onSale?: boolean;
 }
-export interface Item { key: string; name: string; type: string; video: boolean; value: number; cost: number; shipping: number; chase: boolean; row?: Row }
-export interface Console { name: string; store: string; priceCents: number; shippingCents: number; sku?: string; platform?: string }
+export interface Item { key: string; name: string; type: string; video: boolean; value: number; cost: number; shipping: number; chase: ChaseGroup | null; row?: Row }
+/** A console from the console list: price in dollars, as reported; `key` names its 3D model. */
+export interface Console { key: string; name: string; store: string; sku: string | null; platform: string; price: number; group: ChaseGroup; confirmed: boolean }
 /** Delivery and tax. `postage` is the owner's cost per parcel from its own stock; single purchases use each row's store shipping. */
 export interface ShipModel { postage: number; bulkDiscount: number; tax: number; shipFee: number }
-export interface Pack { slug: string; price: number; pool: string; ev: number; classicShape?: 'standard' | 'centered'; chaseOneIn: Record<Volatility, number> }
+export interface Pack {
+  slug: string; name: string; tier: string; price: number; pool: string; ev: number; classicShape?: 'standard' | 'centered';
+  /** False: Wild isn't offered. */
+  offerWild?: boolean;
+  chaseOneIn: Partial<Record<ChaseGroup, Record<Volatility, number>>>;
+}
 
 export function parseCsv(text: string): Record<string, string>[] {
   const rows: string[][] = [];
@@ -99,6 +119,7 @@ export function readRows(text: string): Row[] {
       character: r.character === 'yes',
       onSale: r.on_sale === 'yes',
       held: ours && r.in_catalog !== 'yes' ? heldReason(r.exclusion ?? '') : null,
+      checked: r.checked_utc ?? '',
       secondSource: Boolean(r.second_source_url && /^(InStock|In stock)/.test(r.second_source_stock ?? '')),
     };
   });
@@ -106,24 +127,25 @@ export function readRows(text: string): Row[] {
 
 const MANUAL_CLAUSE = /needs_manual_or_feed_check:.*?\(last read [^)]*\)/g;
 
-/** A row held only because its store is checked by hand can come back in own-stock mode; a row with any other reason stays out. */
+/** Why a row left out in the CSV is out: only because its store is checked by hand, or for another reason (its exclusion column). */
 export function heldReason(exclusion: string): string {
   const other = exclusion.replace(MANUAL_CLAUSE, '').replace(/^[\s;]+|[\s;]+$/g, '');
   return /needs_manual_or_feed_check/.test(exclusion) && !other ? 'store checked by hand only' : 'left out in the CSV (see its exclusion column)';
 }
 
-const IN_STOCK = /^(InStock|In stock|LimitedAvailability)|in stock|add to cart|usually ships/i;
-const NOT_IN_STOCK = /out of stock|sold out|unavailable|pre-?order|backorder/i;
+const IN_STOCK = /^(InStock|In stock)|in stock|add to cart|usually ships/i;
+/** Limited availability is not easy to buy after a win, so it is not in stock. */
+const NOT_IN_STOCK = /out of stock|sold out|unavailable|pre-?order|backorder|limited ?availability/i;
 
 /** Why a row is not in the default packs, or null when it is. */
-export function leftOut(r: Row, opts: { ownStock?: boolean; manual?: readonly string[] } = {}): string | null {
+export function leftOut(r: Row, opts: { manual?: readonly string[] } = {}): string | null {
   if (r.character) return 'character item';
   if (r.onSale) return 'on sale (the owner has not agreed to sale items)';
   if (r.store === 'nintendo') return 'Nintendo Store item';
   if (NEVER.includes(r.store)) return 'store barred in every mode';
-  if (!opts.ownStock && (opts.manual ?? MANUAL_ONLY).includes(r.store)) return 'store checked by hand only';
-  if (r.held && !(opts.ownStock && r.held === 'store checked by hand only')) return r.held;
-  if (r.type === 'Console') return 'console (the console is a named input)';
+  if ((opts.manual ?? MANUAL_ONLY).includes(r.store)) return 'store checked by hand only';
+  if (r.held) return r.held;
+  if (r.type === 'Console') return 'console (consoles come from the console list)';
   if (!/^new$/i.test(r.condition)) return 'not New';
   if (!IN_STOCK.test(r.stock) || NOT_IN_STOCK.test(r.stock)) return 'not in stock';
   if (r.soldBy && /marketplace|third.?party|other seller/i.test(r.soldBy)) return 'not sold by the store itself';
@@ -135,8 +157,43 @@ export function leftOut(r: Row, opts: { ownStock?: boolean; manual?: readonly st
 
 /** What the store charges: never more than its selling price, whatever the regular price says. */
 export const sellingPrice = (r: Row): number => Math.min(...[r.regular, r.current].filter((c): c is number => c !== null));
-export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(sellingPrice(r)), cost: r.current ?? r.regular!, shipping: r.shipping ?? 0, chase: false, row: r });
-export const consoleItem = (c: Console): Item => ({ key: `g-console-${c.store}`, name: c.name, type: 'Console', video: true, value: dollarsUp(c.priceCents), cost: c.priceCents, shipping: c.shippingCents, chase: true });
+export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(sellingPrice(r)), cost: r.current ?? r.regular!, shipping: r.shipping ?? 0, chase: null, row: r });
+/** The console's brand: the retro group is Hyperkin's consoles; a new console is named after its maker's brand. */
+export const consoleBrand = (c: Pick<Console, 'name' | 'group'>) => (c.group === 'retro' ? 'Hyperkin' : c.name.split(' ')[0]!);
+export const consoleItem = (c: Console): Item => ({ key: c.key, name: c.name, type: 'Console', video: true, value: dollarsUp(Math.round(c.price * 100)), cost: Math.round(c.price * 100), shipping: 0, chase: c.group });
+
+/** The console list (docs/designs/gaming-consoles.json), checked. */
+export function readConsoles(text: string): Console[] {
+  const list = JSON.parse(text) as Console[];
+  if (!Array.isArray(list)) throw new Error('the console list must be a JSON array');
+  const keys = new Set<string>();
+  for (const c of list) {
+    const where = `console "${c.name}"`;
+    if (!c.name?.trim()) throw new Error('a console has no name');
+    if (!/^g-[a-z0-9-]+$/.test(c.key ?? '')) throw new Error(`${where}: key must look like g-store-id`);
+    storeId(c.store, where);
+    consolePlatform(c.platform);
+    if (!(CHASE_GROUPS as readonly string[]).includes(c.group)) throw new Error(`${where}: group must be ${CHASE_GROUPS.join(' or ')}`);
+    if (!(c.price > 0)) throw new Error(`${where}: no price`);
+    if (typeof c.confirmed !== 'boolean') throw new Error(`${where}: confirmed must be true or false`);
+    if (c.sku !== null && typeof c.sku !== 'string') throw new Error(`${where}: sku must be text or null`);
+    if (keys.has(c.key)) throw new Error(`${where}: key ${c.key} is listed twice`);
+    keys.add(c.key);
+  }
+  return list;
+}
+
+/** The pack as published: only the chase groups that have a console. */
+export const published = (pack: Pack, consoles: readonly Item[]): Pack => ({
+  ...pack,
+  chaseOneIn: Object.fromEntries(CHASE_GROUPS.filter((g) => pack.chaseOneIn[g] && consoles.some((c) => c.chase === g)).map((g) => [g, pack.chaseOneIn[g]!])),
+});
+
+/** Keys of everyday items checked more than MAX_CHECK_AGE_DAYS before `now` (or never). */
+export function staleKeys(items: readonly Item[], now: Date): string[] {
+  const oldest = now.getTime() - MAX_CHECK_AGE_DAYS * 86_400_000;
+  return items.filter((x) => !x.chase && x.row && !(Date.parse(x.row.checked) >= oldest)).map((x) => x.key);
+}
 
 /** Whop: $0.37 + 4.7% of 107% of the deposit, as in tools/catalog/gaming-sim.ts. */
 const depositFee = (c: number) => 37 + 0.047 * 1.07 * c;
@@ -158,9 +215,10 @@ export function margins(price: number, items: Item[], weights: number[], ship: S
 }
 
 export function solve(pack: Pack, items: Item[], level: Volatility, ship: ShipModel) {
+  if (level === 'wild' && pack.offerWild === false) return { ok: false as const, reason: 'not offered' };
   const target = Math.round(pack.ev * 100), price = pack.price * 100;
   const band = { priceCents: BigInt(price), targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
-  const r = solveLevel(items.map((x) => BigInt(x.value)), items.map((x) => x.chase), band, level, level === 'wild' ? 'standard' : pack.classicShape ?? 'standard', pack.chaseOneIn[level]);
+  const r = solveLevel(items.map((x) => BigInt(x.value)), items.map((x) => x.chase), band, level, level === 'wild' ? 'standard' : pack.classicShape ?? 'standard', Object.fromEntries(CHASE_GROUPS.filter((g) => pack.chaseOneIn[g]).map((g) => [g, pack.chaseOneIn[g]![level]])));
   if (!r.ok) return { ok: false as const, reason: r.reason };
   const total = r.weights.reduce((s, w) => s + w, 0);
   const share = (pick: (x: Item) => boolean) => items.reduce((s, x, i) => s + (pick(x) ? r.weights[i]! : 0), 0) / total;
@@ -171,7 +229,8 @@ export function solve(pack: Pack, items: Item[], level: Volatility, ship: ShipMo
     weights: r.weights,
     payout: items.reduce((s, x, i) => s + x.value * r.weights[i]!, 0) / total / price,
     atLeastPrice: share((x) => x.value >= price),
-    consoleOneIn: 1 / share((x) => x.chase),
+    /** 1 in N for each published group, from the solved weights. */
+    consoleOneIn: Object.fromEntries(CHASE_GROUPS.filter((g) => pack.chaseOneIn[g]).map((g) => [g, 1 / share((x) => x.chase === g)])) as Partial<Record<ChaseGroup, number>>,
     top: everyday[0]!,
     tabletop: share((x) => !x.chase && !x.video),
     topType: types[0]!,
@@ -179,7 +238,6 @@ export function solve(pack: Pack, items: Item[], level: Volatility, ship: ShipMo
   };
 }
 
-/** One pack's pool: the band's items plus the console, with non-video items taken out (most drawn first) until Classic is under the cap. */
 /** n items spaced evenly through a list sorted by value, so the cheap end keeps some items. */
 export function spread(sorted: Item[], n: number): Item[] {
   return sorted.filter((_, i) => Math.floor(((i + 1) * n) / sorted.length) > Math.floor((i * n) / sorted.length));
@@ -192,8 +250,8 @@ const classicTop = (pack: Pack, items: Item[], ship: ShipModel) => {
 };
 
 /** Old method: take out the most-drawn non-video item until Classic is under the tabletop cap. */
-export function dropMostDrawn(pack: Pack, band: Item[], console_: Item, ship: ShipModel): Item[] {
-  let items = [...band, console_];
+export function dropMostDrawn(pack: Pack, band: Item[], consoles: Item[], ship: ShipModel): Item[] {
+  let items = [...band, ...consoles];
   for (let classic = solve(pack, items, 'classic', ship); classic.ok && classic.tabletop > TABLETOP_MAX; classic = solve(pack, items, 'classic', ship)) {
     const heaviest = items.map((x, i) => ({ x, w: classic.weights[i]! })).filter((e) => !e.x.chase && !e.x.video).sort((a, b) => b.w - a.w)[0]!;
     const next = items.filter((x) => x !== heaviest.x);
@@ -204,15 +262,15 @@ export function dropMostDrawn(pack: Pack, band: Item[], console_: Item, ship: Sh
 }
 
 /** Evenly priced method: keep every video item and an evenly spaced set of n tabletop items, with the n that gives the least common top item. */
-export function evenSpread(pack: Pack, band: Item[], console_: Item, ship: ShipModel): Item[] {
-  const all = [...band, console_];
+export function evenSpread(pack: Pack, band: Item[], consoles: Item[], ship: ShipModel): Item[] {
+  const all = [...band, ...consoles];
   const classic = solve(pack, all, 'classic', ship);
   if (!classic.ok || classic.tabletop <= TABLETOP_MAX) return all;
   const video = band.filter((x) => x.video);
   const table = band.filter((x) => !x.video).sort((a, b) => a.value - b.value || a.key.localeCompare(b.key));
   let best: Item[] | null = null, bestTop = Infinity;
   for (let n = 0; n < table.length; n++) {
-    const items = [...video, ...spread(table, n), console_];
+    const items = [...video, ...spread(table, n), ...consoles];
     const top = classicTop(pack, items, ship);
     if (top < bestTop) { best = items; bestTop = top; }
   }
@@ -220,10 +278,10 @@ export function evenSpread(pack: Pack, band: Item[], console_: Item, ship: ShipM
 }
 
 /** Both methods, keeping whichever gives the less common top item in Classic while under the tabletop cap. */
-export function buildPack(pack: Pack, eligible: Item[], console_: Item, ship: ShipModel) {
+export function buildPack(pack: Pack, eligible: Item[], consoles: Item[], ship: ShipModel) {
   const [lo, hi] = BANDS[pack.pool]!;
   const band = eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100);
-  const old = dropMostDrawn(pack, band, console_, ship), even = evenSpread(pack, band, console_, ship);
+  const old = dropMostDrawn(pack, band, consoles, ship), even = evenSpread(pack, band, consoles, ship);
   const useEven = classicTop(pack, even, ship) < classicTop(pack, old, ship);
   const items = useEven ? even : old;
   const kept = new Set(items.map((x) => x.key));
@@ -246,65 +304,80 @@ export function consolePlatform(platform: string): string {
 function main() {
   const args = process.argv.slice(2);
   const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-  const need = (name: string) => opt(name) ?? (() => { throw new Error(`--${name} is required`); })();
   const usd = (name: string, fallback: string) => cents(opt(name) ?? fallback)!;
-  const con: Console = { name: need('console-name'), store: need('console-store'), priceCents: usd('console-price', ''), shippingCents: usd('console-shipping', '0'), sku: opt('console-sku'), platform: consolePlatform(need('console-platform')) };
   const ship: ShipModel = { postage: usd('postage', '5.00'), bulkDiscount: Number(opt('bulk-discount') ?? 0), tax: Number(opt('tax') ?? 0.075), shipFee: usd('ship-fee', '9.99') };
   const manual = opt('manual')?.split(',') ?? MANUAL_ONLY;
-  const ownStock = args.includes('--own-stock');
-  const packs = (JSON.parse(readFileSync(CATALOG, 'utf8')) as { packs: Pack[] }).packs;
+  const now = new Date(opt('now') ?? Date.now());
+  if (Number.isNaN(now.getTime())) throw new Error(`--now ${opt('now')} is not a date`);
+  const list = readConsoles(readFileSync(opt('consoles') ?? CONSOLES, 'utf8'));
+  const consoles = list.map(consoleItem);
 
   const rows = readRows(readFileSync(opt('csv') ?? 'docs/designs/gaming-prices.csv', 'utf8'));
   const why = new Map<string, number>();
   const eligible: Item[] = [];
   for (const r of rows) {
-    const reason = leftOut(r, { ownStock, manual });
+    const reason = leftOut(r, { manual });
     if (reason) why.set(reason, (why.get(reason) ?? 0) + 1);
     else eligible.push(asItem(r));
   }
-  const chase = consoleItem(con);
-  console.log(`${ownStock ? 'Own-stock mode: hand-checked stores are in, and a pack sells only with every unit in hand.\n' : ''}${rows.length} rows, ${eligible.length} in the default pools. Left out: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}`);
-  console.log(`Console (named input, unconfirmed): ${con.name}, $${(con.priceCents / 100).toFixed(2)} from ${con.store}. Shipping model: tax ${pct(ship.tax)}, own-stock postage $${(ship.postage / 100).toFixed(2)} a parcel, bulk discount ${pct(ship.bulkDiscount)}, winner pays $${(ship.shipFee / 100).toFixed(2)} to ship.\n`);
+  console.log(`${rows.length} rows, ${eligible.length} in the default pools. Left out: ${[...why].map(([k, n]) => `${n} ${k}`).join('; ')}`);
+  console.log(`Consoles (named inputs): ${list.map((c) => `${c.name} $${c.price.toFixed(2)} (${c.group}${c.confirmed ? '' : ', unconfirmed'})`).join('; ')}. Shipping model: tax ${pct(ship.tax)}, winner pays $${(ship.shipFee / 100).toFixed(2)} to ship.\n`);
 
   const pools: Record<string, string[]> = {};
+  const packs = PACKS.map((p) => published(p, consoles));
   for (const pack of packs) {
-    const built = buildPack(pack, eligible, chase, ship);
+    for (const g of CHASE_GROUPS) if (PACKS.find((p) => p.slug === pack.slug)!.chaseOneIn[g] && !pack.chaseOneIn[g]) console.log(`${pack.slug}: no ${g} console in the list, so its ${g} odds are not published.`);
+    const built = buildPack(pack, eligible, consoles, ship);
     pools[pack.pool] = built.items.map((x) => x.key);
     const [lo, hi] = BANDS[pack.pool]!;
-    console.log(`## $${pack.price} (${pack.pool}): ${built.items.length - 1} everyday items, $${lo}-$${hi}${built.dropped.length ? `; ${built.dropped.length} non-video items left out for the 40% cap (${built.method})` : ''}`);
-    console.log('| Level | Result | Payout | Pulls worth the price or more | Console | Top everyday item | Non-video | Largest type | Margin, all sold back | Margin, all shipped singly | Margin, all shipped from stock | Worst mix, singly | Worst mix, from stock |');
-    console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    const groups = CHASE_GROUPS.filter((g) => pack.chaseOneIn[g]);
+    console.log(`## $${pack.price} (${pack.pool}): ${built.items.filter((x) => !x.chase).length} everyday items, $${lo}-$${hi}${built.dropped.length ? `; ${built.dropped.length} non-video items left out for the 40% cap (${built.method})` : ''}`);
+    console.log(`| Level | Result | Payout | Pulls worth the price or more | ${groups.map((g) => `Any ${g} console`).join(' | ')} | Top everyday item | Non-video | Largest type | Margin, all sold back | Margin, all shipped | Worst mix |`);
+    console.log(`|---|---|---|---|${groups.map(() => '---|').join('')}---|---|---|---|---|---|`);
     for (const level of LEVELS) {
       const s = built.levels[level];
-      if (!s.ok) { console.log(`| ${level} | ${s.reason} |${' |'.repeat(11)}`); continue; }
+      if (!s.ok) { console.log(`| ${level} | ${s.reason} |${' |'.repeat(8 + groups.length)}`); continue; }
       const flag = (v: number, max: number) => `${pct(v)}${level === 'classic' && v > max ? ' (over target)' : ''}`;
       const m = s.margin;
-      console.log(`| ${level} | ok | ${pct(s.payout)} | ${pct(s.atLeastPrice)} | 1 in ${Math.round(s.consoleOneIn)} | ${flag(s.top.s, TOP_MAX)} ${s.top.x.name} | ${flag(s.tabletop, TABLETOP_MAX)} | ${flag(s.topType.s, TYPE_MAX)} ${s.topType.type} | ${pct(m.soldBack)} | ${pct(m.shippedSingle)} | ${pct(m.shippedBulk)} | ${pct(m.worstSingle)} | ${pct(m.worstBulk)} |`);
+      console.log(`| ${level} | ok | ${pct(s.payout)} | ${pct(s.atLeastPrice)} | ${groups.map((g) => `1 in ${Math.round(s.consoleOneIn[g]!)}`).join(' | ')} | ${flag(s.top.s, TOP_MAX)} ${s.top.x.name} | ${flag(s.tabletop, TABLETOP_MAX)} | ${flag(s.topType.s, TYPE_MAX)} ${s.topType.type} | ${pct(m.soldBack)} | ${pct(m.shippedSingle)} | ${pct(m.worstSingle)} |`);
     }
     console.log('');
   }
 
   if (!args.includes('--write')) return;
+  const inPools = eligible.filter((x) => Object.values(pools).some((p) => p.includes(x.key)));
+  const stale = staleKeys(inPools, now);
+  if (stale.length) throw new Error(`Not written: ${stale.length} everyday rows were checked more than ${MAX_CHECK_AGE_DAYS} days before ${now.toISOString()}; re-check them first: ${stale.join(', ')}`);
   const products: Record<string, unknown> = {};
-  for (const x of eligible) {
-    if (!Object.values(pools).some((p) => p.includes(x.key))) continue;
+  for (const x of inPools) {
     const r = x.row!;
     products[x.key] = {
       brand: r.brand, product: r.name, type: r.type, platform: r.platform || null, retailer: r.store,
       retailerSku: retailerSku(r),
-      valueCents: x.value, costCents: x.cost, units: 1, chase: false,
+      valueCents: x.value, costCents: x.cost, units: 1,
     };
   }
-  products[chase.key] = {
-    brand: con.name.split(' ')[0], product: con.name, type: 'Console', platform: con.platform!,
-    retailer: con.store, retailerSku: con.sku ?? con.name, valueCents: chase.value, costCents: con.priceCents, units: 1, chase: true,
-  };
+  for (const c of list) {
+    if (products[c.key]) throw new Error(`console key ${c.key} is also an everyday product`);
+    products[c.key] = {
+      brand: consoleBrand(c), product: c.name, type: 'Console', platform: c.platform,
+      retailer: storeId(c.store), retailerSku: c.sku ?? c.name, valueCents: consoleItem(c).value, costCents: consoleItem(c).cost, units: 1, chase: c.group,
+    };
+  }
   for (const keys of Object.values(pools)) keys.sort((a, b) => (products[b] as { valueCents: number }).valueCents - (products[a] as { valueCents: number }).valueCents || a.localeCompare(b));
-  const file = JSON.parse(readFileSync(CATALOG, 'utf8')) as object;
-  const out = { ...file, stockModel: ownStock ? 'owned' : 'buy_on_win', console: { product: con.name, store: con.store, priceCents: con.priceCents, confirmed: false }, products: Object.fromEntries(Object.entries(products).sort(([a], [b]) => a.localeCompare(b))), pools };
+  const out = {
+    version: 1,
+    packs: packs.map(({ slug, name, tier, price, pool, ev, classicShape, offerWild, chaseOneIn }) => ({ slug, name, tier, price, pool, ev, classicShape, ...(offerWild === false ? { offerWild } : {}), chaseOneIn })),
+    stockModel: 'buy_on_win',
+    consoles: list.map((c) => ({ key: c.key, name: c.name, store: storeId(c.store), sku: c.sku, platform: c.platform, priceCents: Math.round(c.price * 100), group: c.group, confirmed: c.confirmed })),
+    products: Object.fromEntries(Object.entries(products).sort(([a], [b]) => a.localeCompare(b))),
+    pools,
+  };
   parseGamingCatalog(out);
   writeFileSync(CATALOG, JSON.stringify(out, null, 1) + '\n');
   console.log(`Wrote ${CATALOG}: ${Object.keys(products).length} products.`);
+  const unconfirmed = list.filter((c) => !c.confirmed);
+  if (unconfirmed.length) console.log(`Unconfirmed consoles (packs can't launch until each is confirmed): ${unconfirmed.map((c) => `${c.key} ${c.name} $${c.price.toFixed(2)}`).join('; ')}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

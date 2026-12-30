@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BANDS, buildPack, sellingPrice, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, readRows, TABLETOP_MAX, asItem, type Pack, type ShipModel } from '../../../../tools/catalog/gaming-packs';
+import { BANDS, buildPack, sellingPrice, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, PACKS, published, readConsoles, readRows, staleKeys, TABLETOP_MAX, asItem, type Console, type ShipModel } from '../../../../tools/catalog/gaming-packs';
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
   [key, o.store ?? 'stoneagegamer', o.name ?? `Made-up item ${key}`, 'Brand', o.type ?? 'Accessory', '', `M-${key}`, `https://example.com/${key}`, o.condition ?? 'New',
     price.toFixed(2), price.toFixed(2), o.stock ?? 'In stock', price < 59 ? '5.99' : '0', o.soldBy ?? 'Stone Age Gamer', '2026-12-30T05:00:00Z', o.video ?? 'yes'].join(',');
 
-// A made-up pool shaped like the targets: cheap items for $10, a middle for $25, step-ups for $75, plenty of tabletop.
+// A made-up pool shaped like the targets: cheap items for $15, a middle for $25, dearer items, plenty of tabletop.
 const prices = [
   ...Array.from({ length: 34 }, (_, i) => 4 + (i % 4) + 0.99),
   ...Array.from({ length: 45 }, (_, i) => 8 + (i % 8) + 0.99),
@@ -29,8 +29,9 @@ const csv = [
 ].join('\n');
 
 const rows = readRows(csv).map((r) => (r.key === 'g-test-character' ? { ...r, character: true } : r));
-const packs = (JSON.parse(readFileSync(new URL('../data/catalog.json', import.meta.url), 'utf8')) as { packs: Pack[] }).packs;
-const console_ = consoleItem({ name: 'Made-up Console', store: 'stoneagegamer', priceCents: 33999, shippingCents: 0 });
+const made = (key: string, price: number, group: 'new' | 'retro'): Console => ({ key, name: `Made-up console ${key}`, store: 'estarland', sku: key, platform: 'Retro', price, group, confirmed: false });
+const consoles = [made('g-c-1', 499.99, 'new'), made('g-c-2', 649.99, 'new'), made('g-c-3', 499.99, 'new'), ...[54.95, 67.95, 69.95, 71.95, 74.95, 94.95, 121.95, 159.95].map((p, i) => made(`g-r-${i}`, p, 'retro'))].map(consoleItem);
+const packs = PACKS.map((p) => published(p, consoles));
 const ship: ShipModel = { postage: 500, bulkDiscount: 0, tax: 0.075, shipFee: 999 };
 const eligible = rows.filter((r) => !leftOut(r)).map(asItem);
 
@@ -42,7 +43,7 @@ describe('gaming pack builder', () => {
       'g-test-hand': 'store checked by hand only',
       'g-test-antonline': 'store barred in every mode',
       'g-test-nintendo': 'Nintendo Store item',
-      'g-test-console': 'console (the console is a named input)',
+      'g-test-console': 'console (consoles come from the console list)',
       'g-test-used': 'not New',
       'g-test-gone': 'not in stock',
       'g-test-market': 'not sold by the store itself',
@@ -54,30 +55,52 @@ describe('gaming pack builder', () => {
     expect(eligible[1]).toMatchObject({ value: 600, cost: 599, shipping: 599, video: true });
   });
 
-  it('own-stock mode lets hand-checked stores in, but never characters, the Nintendo Store or stores that bar resale', () => {
-    const owned = Object.fromEntries(rows.filter((r) => !/^g-test-\d+$/.test(r.key)).map((r) => [r.key, leftOut(r, { ownStock: true })]));
-    expect(owned['g-test-hand']).toBeNull();
-    expect(owned['g-test-character']).toBe('character item');
-    expect(owned['g-test-nintendo']).toBe('Nintendo Store item');
-    expect(owned['g-test-antonline']).toBe('store barred in every mode');
+  it('keeps hand-checked stores out (only a console may come from one), and tells why a CSV row is out', () => {
     const held = { ...rows.find((r) => r.key === 'g-test-hand')!, store: 'gamestop', held: 'store checked by hand only' };
     expect(leftOut(held)).toBe('store checked by hand only');
-    expect(leftOut(held, { ownStock: true })).toBeNull();
-    expect(leftOut({ ...held, store: 'razer' }, { ownStock: true })).toBe('store barred in every mode');
-    const eightBitDo = { ...rows.find((r) => r.key === 'g-test-1')!, store: '8bitdo' };
-    expect(leftOut(eightBitDo)).toBe('store checked by hand only');
-    expect(leftOut(eightBitDo, { ownStock: true })).toBeNull();
+    expect(leftOut({ ...rows.find((r) => r.key === 'g-test-1')!, store: '8bitdo' })).toBe('store checked by hand only');
+    expect(consoleItem(made('g-mc-1', 499.99, 'new'))).toMatchObject({ key: 'g-mc-1', chase: 'new', value: 50000, cost: 49999 });
     const manual = 'needs_manual_or_feed_check: the store answered with a 429 (last read 2026-12-30T05:00:00Z)';
     expect(heldReason(manual)).toBe('store checked by hand only');
     expect(heldReason(`sold in several editions; ${manual}`)).toBe('left out in the CSV (see its exclusion column)');
     expect(heldReason(`on sale: regular price not verified on the page; ${manual}`)).toBe('left out in the CSV (see its exclusion column)');
   });
 
-  it('keeps sale items out in both modes and values them at the selling price, never the regular one', () => {
+  it('counts limited availability as not in stock: a prize is bought after it is won', () => {
+    const at = (stock: string) => leftOut(readRows([HEAD, line('g-x', 9.99, { stock })].join('\n'))[0]!);
+    expect(at('LimitedAvailability')).toBe('not in stock');
+    expect(at('In stock - limited availability')).toBe('not in stock');
+    expect(at('InStock')).toBeNull();
+  });
+
+  it('finds everyday rows checked more than 7 days before now, consoles aside', () => {
+    const now = new Date('2027-01-10T00:00:00Z');
+    const items = readRows([HEAD, line('g-old', 9.99), line('g-new', 9.99)].join('\n')).map((r) => (r.key === 'g-new' ? { ...r, checked: '2027-01-05T00:00:00Z' } : r)).map(asItem);
+    expect(staleKeys([...items, { ...items[0]!, key: 'g-none', row: { ...items[0]!.row!, checked: '' } }, ...consoles], now)).toEqual(['g-old', 'g-none']);
+    expect(staleKeys(items, new Date('2027-01-06T00:00:00Z'))).toEqual([]);
+  });
+
+  it('reads the console list and refuses a bad row', () => {
+    const one = { key: 'g-estarland-1', name: 'RetroN', store: 'estarland', sku: '1', platform: 'Retro', price: 54.95, group: 'retro', confirmed: false };
+    expect(readConsoles(JSON.stringify([one]))).toEqual([one]);
+    expect(() => readConsoles(JSON.stringify([{ ...one, group: 'old' }]))).toThrow('group must be new or retro');
+    expect(() => readConsoles(JSON.stringify([{ ...one, store: 'some shop' }]))).toThrow('Unknown store');
+    expect(() => readConsoles(JSON.stringify([one, one]))).toThrow('listed twice');
+    expect(() => readConsoles(JSON.stringify([{ ...one, confirmed: 'no' }]))).toThrow('confirmed must be');
+    const real = readConsoles(readFileSync(new URL('../../../../docs/designs/gaming-consoles.json', import.meta.url), 'utf8'));
+    expect(real.map((c) => c.group).sort()).toEqual([...Array(3).fill('new'), ...Array(8).fill('retro')]);
+    expect(real.every((c) => c.confirmed === false)).toBe(true);
+  });
+
+  it("publishes a group's odds only when the list has a console in it", () => {
+    expect(Object.keys(published(PACKS[0]!, consoles.filter((c) => c.chase === 'new')).chaseOneIn)).toEqual(['new']);
+    expect(Object.keys(published(PACKS[0]!, consoles).chaseOneIn)).toEqual(['new', 'retro']);
+  });
+
+  it('keeps sale items out and values them at the selling price, never the regular one', () => {
     const sale = readRows('key,in_catalog,retailer_id,name,type,condition,regular_price_usd,current_price_usd,stock,on_sale\ng-test-sale,no,stoneagegamer,Made-up pad,Accessory,New,69.99,48.99,InStock,yes')[0]!;
     expect(sale.onSale).toBe(true);
     expect(leftOut(sale)).toBe('on sale (the owner has not agreed to sale items)');
-    expect(leftOut(sale, { ownStock: true })).toBe('on sale (the owner has not agreed to sale items)');
     expect(asItem(sale).value).toBe(4900);
   });
 
@@ -92,14 +115,18 @@ describe('gaming pack builder', () => {
     expect(() => named('Some Other Shop')).toThrow('Unknown store "Some Other Shop" on g-x');
   });
 
-  it('solves every pack at the fixed console odds, with Classic held to the tabletop cap', () => {
+  it('solves every pack with each console group at exactly its own odds, Classic held to the tabletop cap, and Wild off on $15', () => {
     for (const pack of packs) {
-      const built = buildPack(pack, eligible, console_, ship);
+      const built = buildPack(pack, eligible, consoles, ship);
       for (const level of LEVELS) {
         const s = built.levels[level];
+        if (level === 'wild' && pack.offerWild === false) {
+          expect(s).toEqual({ ok: false, reason: 'not offered' });
+          continue;
+        }
         expect(s.ok, `${pack.slug} ${level}`).toBe(true);
         if (!s.ok) continue;
-        expect(Math.round(s.consoleOneIn)).toBe(pack.chaseOneIn[level]);
+        for (const g of ['new', 'retro'] as const) expect(s.consoleOneIn[g]!, `${pack.slug} ${level} ${g}`).toBeCloseTo(pack.chaseOneIn[g]![level], 6);
         if (level === 'classic') expect(s.tabletop).toBeLessThanOrEqual(TABLETOP_MAX);
       }
     }
@@ -107,24 +134,24 @@ describe('gaming pack builder', () => {
 
   it('keeps the tabletop method whose Classic top item is least common, never above the old method and always under the cap', () => {
     for (const pack of packs) {
-      const built = buildPack(pack, eligible, console_, ship);
+      const built = buildPack(pack, eligible, consoles, ship);
       const c = built.levels.classic;
       expect(c.ok, pack.slug).toBe(true);
       if (!c.ok) continue;
       expect(c.tabletop).toBeLessThanOrEqual(TABLETOP_MAX);
       const [lo, hi] = BANDS[pack.pool]!;
       const band = eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100);
-      const old = solve(pack, dropMostDrawn(pack, band, console_, ship), 'classic', ship);
+      const old = solve(pack, dropMostDrawn(pack, band, consoles, ship), 'classic', ship);
       if (old.ok && old.tabletop <= TABLETOP_MAX) expect(c.top.s).toBeLessThanOrEqual(old.top.s);
     }
   });
 
   it('prices shipping both ways: cheap prizes cost more shipped singly than from stock', () => {
-    const s = buildPack(packs[0]!, eligible, console_, ship).levels.classic;
+    const s = buildPack(packs[1]!, eligible, consoles, ship).levels.classic;
     expect(s.ok).toBe(true);
     if (!s.ok) return;
     expect(s.margin.shippedBulk).toBeGreaterThan(s.margin.shippedSingle);
-    const dearer = buildPack(packs[0]!, eligible, console_, { ...ship, postage: 900 }).levels.classic;
+    const dearer = buildPack(packs[1]!, eligible, consoles, { ...ship, postage: 900 }).levels.classic;
     if (dearer.ok) {
       expect(dearer.margin.shippedBulk).toBeLessThan(s.margin.shippedBulk);
       expect(dearer.margin.soldBack).toBeCloseTo(s.margin.soldBack, 10);

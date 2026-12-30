@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PackDetail, Rarity, RarityOdds, VolatilityOption } from '../src/api/types';
 import { boardTiers } from '../src/features/packs/VolatilityBoard';
-import { chaseOddsAt, chaseOddsLine, effectiveLevel, optionsOf, rarityOddsAt } from '../src/lib/volatility';
+import { chaseOddsAt, chaseOddsLines, effectiveLevel, optionsOf, rarityOddsAt } from '../src/lib/volatility';
 
 // The board's caption reads the category's noun from the browser-only app shell; the rows don't.
 vi.mock('../src/lib/categories', () => ({ aNoun: (n: string) => n, useCategoryNoun: () => 'item', useChaseNoun: () => ({ one: 'console', many: 'consoles' }) }));
@@ -59,15 +59,17 @@ describe('volatility', () => {
     });
   });
 
-  it('reads the fixed chase odds at a level and how they split', () => {
-    const odds = [{ chase: true }, { chase: true }, { chase: true }, { chase: false }, {}] as PackDetail['odds'];
-    const volatilities = [{ ...opt('steady'), chaseOneIn: 1000 }, { ...opt('classic'), chaseOneIn: 500 }, { ...opt('wild'), chaseOneIn: 250 }];
-    const classic = chaseOddsAt({ odds, volatilities }, 'classic')!;
-    expect(classic).toEqual({ oneIn: 500, count: 3 });
-    expect(chaseOddsLine(classic, { one: 'console', many: 'consoles' })).toBe('Any console: 1 in 500 · each of 3 consoles: 1 in 1,500');
-    expect(chaseOddsLine(chaseOddsAt({ odds, volatilities }, 'steady')!, { one: 'console', many: 'consoles' })).toContain('1 in 1,000');
-    expect(chaseOddsLine({ oneIn: 250, count: 1 }, { one: 'console', many: 'consoles' })).toBe('Any console: 1 in 250');
-    expect(chaseOddsAt({ odds: odds.slice(3), volatilities }, 'classic')).toBeNull();
-    expect(chaseOddsAt({ odds, volatilities: [opt('classic')] }, 'classic')).toBeNull();
+  it("reads each chase group's fixed odds at a level, one line per group, never added up", () => {
+    const consoles = { one: 'console', many: 'consoles' };
+    const groups = (n: number, r: number) => [{ group: 'new' as const, oneIn: n, items: 3 }, { group: 'retro' as const, oneIn: r, items: 8 }];
+    const volatilities = [{ ...opt('steady'), chaseGroups: groups(1000, 400) }, { ...opt('classic'), chaseGroups: groups(500, 200) }, { ...opt('wild'), chaseGroups: groups(250, 100) }];
+    const classic = chaseOddsAt({ volatilities }, 'classic');
+    expect(classic).toEqual([{ group: 'new', oneIn: 500, count: 3 }, { group: 'retro', oneIn: 200, count: 8 }]);
+    expect(chaseOddsLines(classic, consoles)).toEqual(['Any new console: 1 in 500 · each of 3: 1 in 1,500', 'Any retro console: 1 in 200 · each of 8: 1 in 1,600']);
+    expect(chaseOddsLines(chaseOddsAt({ volatilities }, 'steady'), consoles)[0]).toContain('1 in 1,000');
+    expect(chaseOddsLines([{ group: 'new', oneIn: 500, count: 3 }], consoles)).toEqual(['Any console: 1 in 500 · each of 3: 1 in 1,500']);
+    expect(chaseOddsLines([{ group: 'new', oneIn: 250, count: 1 }], consoles)).toEqual(['Any console: 1 in 250']);
+    expect(chaseOddsAt({ volatilities: [opt('classic')] }, 'classic')).toEqual([]);
+    expect(chaseOddsAt({ volatilities: [{ ...opt('classic'), chaseGroups: [{ group: 'retro', oneIn: 200, items: 0 }] }] }, 'classic')).toEqual([]);
   });
 });

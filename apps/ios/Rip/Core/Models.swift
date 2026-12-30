@@ -276,8 +276,8 @@ struct OddsRow: Codable, Hashable, Sendable {
     let probabilityPpm: Int
     /// This item's chance at each level (missing or nil where the level isn't offered).
     var probabilityPpmBy: [String: Int?]? = nil
-    /// Shares the level's chaseOneIn equally with the other chase items. Nil from older servers.
-    var chase: Bool? = nil
+    /// The chase group ("new" or "retro") whose odds (VolatilityOption.chaseGroups) it shares equally. Nil: everyday.
+    var chaseGroup: String? = nil
 }
 
 /// The odds a player picks before a rip: same pack and price, different spread of item value
@@ -321,8 +321,15 @@ struct VolatilityOption: Codable, Hashable, Sendable, Identifiable {
     var oddsVersion: String? = nil
     /// Hash of the price and this level's odds and item values as shown; sent back with a purchase. Nil when not offered or from older servers.
     var offerVersion: String? = nil
-    /// Fixed chance of any chase item at this level, "1 in N", split equally between them. Nil: none, or an older server.
-    var chaseOneIn: Int? = nil
+    /// Fixed chance of any chase item of each group at this level ("1 in N"), split equally between its items. Nil or empty: none.
+    var chaseGroups: [ChaseGroupOdds]? = nil
+}
+
+/// One chase group's published odds at a level: "Any new console: 1 in 500".
+struct ChaseGroupOdds: Codable, Hashable, Sendable {
+    let group: String
+    let oneIn: Int
+    let items: Int
 }
 
 struct RarityOdds: Codable, Hashable, Sendable {

@@ -27,22 +27,27 @@ export function rarityOddsAt(detail: PackDetail, level: Volatility): PackDetail[
 }
 
 export interface ChaseOdds {
-  /** "1 in N" for any chase item at this level. */
+  group: 'new' | 'retro';
+  /** "1 in N" for any chase item of the group at this level. */
   oneIn: number;
-  /** Chase items sharing it, equally. */
+  /** Items sharing it, equally. */
   count: number;
 }
 
-/** The pack's fixed published chase odds at a level; null when it has none. */
-export function chaseOddsAt(detail: Pick<PackDetail, 'volatilities' | 'odds'>, level: Volatility): ChaseOdds | null {
-  const oneIn = detail.volatilities?.find((o) => o.id === level)?.chaseOneIn;
-  const count = detail.odds.filter((r) => r.chase).length;
-  return oneIn && count > 0 ? { oneIn, count } : null;
+/** The pack's fixed published chase odds at a level, one per group; empty when it has none. */
+export function chaseOddsAt(detail: Pick<PackDetail, 'volatilities'>, level: Volatility): ChaseOdds[] {
+  const groups = detail.volatilities?.find((o) => o.id === level)?.chaseGroups ?? [];
+  return groups.filter((g) => g.oneIn > 0 && g.items > 0).map((g) => ({ group: g.group, oneIn: g.oneIn, count: g.items }));
 }
 
-/** "Any console: 1 in 500", then "each of 3: 1 in 1,500" when several share it. */
-export function chaseOddsLine(odds: ChaseOdds, noun: { one: string; many: string }): string {
+/**
+ * One line per group, never one combined number: "Any new console: 1 in 500 · each of 3: 1 in 1,500".
+ * A pack with one group leaves the group's name out ("Any console: 1 in 500").
+ */
+export function chaseOddsLines(groups: readonly ChaseOdds[], noun: { one: string; many: string }): string[] {
   const n = (x: number) => x.toLocaleString('en-US');
-  const any = `Any ${noun.one}: 1 in ${n(odds.oneIn)}`;
-  return odds.count > 1 ? `${any} · each of ${odds.count} ${noun.many}: 1 in ${n(odds.oneIn * odds.count)}` : any;
+  return groups.map((g) => {
+    const any = `Any ${groups.length > 1 ? `${g.group} ` : ''}${noun.one}: 1 in ${n(g.oneIn)}`;
+    return g.count > 1 ? `${any} · each of ${g.count}: 1 in ${n(g.oneIn * g.count)}` : any;
+  });
 }

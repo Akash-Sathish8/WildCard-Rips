@@ -284,15 +284,21 @@ What this means:
   - HORI cancels orders whose billing and shipping addresses differ.
   - eStarland holds such orders for a check.
   - Per-order minimums make one-item orders dearer.
-- So own stock is the workable way for cheap prizes.
+- So own stock is the workable way for cheap prizes. The owner chose buy_on_win for launch anyway (Launch decisions, below).
 
-Per-pack margins need the real list: `pnpm exec tsx tools/catalog/gaming-packs.ts --csv <list> --console-name ... --console-price ... --console-store ...`, adding `--own-stock` for the owned model. Today's permitted pool is infeasible.
+**Launch decisions (2026-12-30, owner):**
+- Two packs: $15 (`g15`, values $6–$60, 88% payout, centered, Steady and Classic only: Wild put one item at 29% of pulls) and $25 (`g25`, 86.7%, centered, all three levels). The $10 and $75 packs are gone.
+- Two console groups, each with its own published odds per level:
 
-**Own-stock mode (`--own-stock`):**
-- Lets stores we check by hand into the pools: GameStop, Logitech G, Micro Center, HORI, eStarland and 8BitDo. A row left out for any other reason as well (on sale, out of stock, edition unconfirmed) stays out. A person checks the price when buying in bulk.
-- Never lets in character items, the Nintendo Store, Antonline (retail orders "not for resale") or Razer (held for the owner's lawyer and Razer's business team).
-- The catalog records `"stockModel": "owned"`.
-- `gamingPackSellable` sells a pack only when every unit of every pooled product, the console included, is in hand. Nothing is bought after a win.
+| Pack | New consoles (Steady / Classic / Wild) | Retro consoles |
+|---|---|---|
+| $15 | 1 in 1,000 / 500 / — | 1 in 400 / 200 / — |
+| $25 | 1 in 1,000 / 500 / 250 | 1 in 200 / 100 / 50 |
+
+- Consoles come from `docs/designs/gaming-consoles.json` (key, name, store, sku, platform, price, group). Every one is `confirmed: false` until hand-checked before launch, and opening needs every one confirmed (`gamingSellable`). They are the only items that may come from a store we check by hand.
+- Stock model is buy_on_win: nothing is held, and each prize is bought after it is won. So only what is easy to buy counts: in stock (never "limited availability"), and `gaming-packs.ts --write` refuses any everyday row checked more than 7 days before `--now`.
+- Sale items stay out; the tabletop cap stays 40%.
+- Rebuild: `pnpm exec tsx tools/catalog/gaming-packs.ts --write` (rule check first: `python3 tools/catalog/build_gaming.py`), then `pnpm exec tsx tools/catalog/gaming-sim.ts`.
 
 ## Settled left-outs (2026-12-30, SteelSeries, PowerA, Stone Age Gamer)
 

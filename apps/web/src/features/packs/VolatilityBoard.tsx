@@ -9,7 +9,7 @@ import type { PackDetail, Rarity } from '../../api/types';
 import { aNoun, useCategoryNoun, useChaseNoun } from '../../lib/categories';
 import { cents, formatMoneyCompact, type Cents } from '../../lib/money';
 import { RARITIES, RARITY_LABEL, rarityColor, rarityRank } from '../../lib/rarity';
-import { chaseOddsAt, chaseOddsLine, rarityOddsAt } from '../../lib/volatility';
+import { chaseOddsAt, chaseOddsLines, rarityOddsAt } from '../../lib/volatility';
 import './volatility.css';
 
 interface TierRange {
@@ -115,7 +115,11 @@ export function OddsPanel({ detail }: { detail: PackDetail }) {
         </h2>
       </div>
       <OddsBoard detail={detail} />
-      {chase && <p className="vb-chase">{chaseOddsLine(chase, chaseNoun)}</p>}
+      {chaseOddsLines(chase, chaseNoun).map((line) => (
+        <p className="vb-chase" key={line}>
+          {line}
+        </p>
+      ))}
       <p className="vb-caption">Tiers compare {detail.tier === 'joker' ? 'an item' : aNoun(noun)}’s value to the pack price.</p>
     </section>
   );

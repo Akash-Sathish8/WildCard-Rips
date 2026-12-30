@@ -13,12 +13,15 @@
  * Docs: https://docs.whop.com (checkout configurations, payments, payouts, webhooks). Auth is an
  * account API key as a Bearer token.
  */
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { DomainError, type Alert, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { inTransaction, schema } from '@rip/db';
 import type { Env } from './env';
+import { inWords, reasonSaid, statusSaid, whatWasSaid, whyNoAnswer, type Said } from './provider-said';
 import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount } from './payouts';
+import type { DeliverableAlertSink } from './providers';
+import { sendAlertSafely } from './reminders';
 
 export type WhopEnv = 'sandbox' | 'production';
 
@@ -37,20 +40,25 @@ export interface WhopConfig {
   /**
    * Told about every call Whop refused or that never got an answer, before the caller sees it.
    * Callers turn refusals into "declined", "retry" or a message for the player; this is how a
-   * person still hears what Whop actually said (whopErrorAlerts). Must not throw.
+   * person still hears of it (whopErrorAlerts). `same` is equal for two failures that said the same thing;
+   * it stays out of the failure, which is shown. Must not throw.
    */
-  onError?: (failure: WhopFailure) => void;
+  onError?: (failure: WhopFailure, same?: SameAnswer) => void;
 }
 
-/** One call Whop refused (its status and words) or that got no answer (status 0). */
+/** One call Whop refused or that got no answer (status 0): only what may be shown of it (provider-said.ts). */
 export interface WhopFailure {
   method: string;
   /** The path without its query, ids replaced: `/payments/:id/refund`. */
   path: string;
   status: number;
-  /** Whop's `error.type` and `error.code`, when it sent them. */
+  /** Whop's `error.type` and `error.code`, when it sent them and they look like codes. */
   type: string | null;
   code: string | null;
+  /** The fields or permissions Whop's answer names. */
+  about?: string[];
+  /** Characters of Whop's message that aren't shown. */
+  hidden?: number;
   message: string;
 }
 
@@ -67,18 +75,82 @@ export function whopConfigFromEnv(env: Env): WhopConfig | null {
 
 export const whopApiBase = (env: WhopEnv) => (env === 'production' ? 'https://api.whop.com/api/v1' : 'https://sandbox-api.whop.com/api/v1');
 
+/**
+ * The error types that mean "no" on their own: Whop sends `code` only with some errors (its docs show
+ * `bad_request` with a message and no code; read 2026-12-30). Not `api_error`, `conflict`, `rate_limit`
+ * and the like, which say nothing about the request itself.
+ */
+const REFUSAL_TYPES = new Set(['bad_request', 'invalid_parameters', 'invalid_request', 'not_found', 'unprocessable_entity']);
+/** The statuses those types come with. Another one (a 425, say) with such a type isn't an answer we know. */
+const REFUSAL_STATUSES = new Set([400, 404, 422]);
+/** A 4xx that means "try again", whatever code comes with it: timed out, in conflict with something under way, too early, too many. */
+const TRY_AGAIN_STATUSES = new Set([408, 409, 425, 429]);
+/** A 4xx other than those: asking again won't help. */
+const isFinal = (status: number): boolean => status >= 400 && status < 500 && !TRY_AGAIN_STATUSES.has(status);
+
+/**
+ * Whop's own codes in an error answer: `error.code`, or each when it is a list. `clear` is true only
+ * for one that says no as Whop documents it: a code in text, or without one a type on REFUSAL_TYPES
+ * with a status on REFUSAL_STATUSES; and never with a 5xx or a status that means "try again". Anything else says neither yes nor no: never read it as a refusal.
+ */
+export function readRefusal(status: number, body: unknown): { codes: string[]; clear: boolean } {
+  const e = (body as { error?: unknown } | null)?.error;
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return { codes: [], clear: false };
+  const { code, type } = e as { code?: unknown; type?: unknown };
+  if (code === undefined || code === null || (typeof code === 'string' && !code.trim())) {
+    return { codes: [], clear: REFUSAL_STATUSES.has(status) && typeof type === 'string' && REFUSAL_TYPES.has(type) };
+  }
+  if (typeof code === 'string') return { codes: [code], clear: isFinal(status) };
+  return { codes: Array.isArray(code) ? code.filter((c) => typeof c === 'string') : [], clear: false };
+}
+
+const RATE_LIMIT_WORDS = ['rate_limit_exceeded', 'rate_limit', 'too_many_requests'];
+/** Whop itself turned the request away before doing anything. A 429 that doesn't say so (a proxy's page) isn't known to be that. */
+export function isRateLimit(status: number, body: unknown): boolean {
+  const e = (body as { error?: { type?: unknown; code?: unknown } | null } | null)?.error;
+  return status === 429 && [e?.type, e?.code].some((v) => typeof v === 'string' && RATE_LIMIT_WORDS.includes(v));
+}
+
+/**
+ * Whop refused a call. `body` is its answer as it came, for the code that decides what to do; its
+ * words can repeat what we sent, so printing the error shows only what provider-said.ts lets through.
+ */
 export class WhopError extends Error {
+  // Private: the log and inspect() print an error's own fields.
+  readonly #body: unknown;
+  readonly #said: Said;
   constructor(
     readonly status: number,
-    readonly body: unknown,
+    body: unknown,
   ) {
-    const b = body as { error?: { message?: string }; message?: string } | null;
-    const msg = b?.error?.message ?? b?.message;
-    super(`Whop error ${status}${msg ? `: ${msg}` : ''}`);
+    const said = whatWasSaid(body);
+    super(inWords(`Whop error ${status}`, said));
+    this.#body = body;
+    this.#said = said;
   }
-  /** A 4xx other than rate limiting and conflicts: asking again won't help. */
+  get body(): unknown {
+    return this.#body;
+  }
+  get said(): Said {
+    return this.#said;
+  }
+  /** What the answer says, for deciding, not for showing. */
+  get decision(): { codes: string[]; clear: boolean } {
+    return readRefusal(this.status, this.#body);
+  }
+  /** A 4xx that asking again won't help (isFinal). */
   get permanent(): boolean {
-    return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 409 && this.status !== 429;
+    return isFinal(this.status);
+  }
+}
+
+/** Whop never answered a call (a timeout, a dropped connection). The network's error may quote the request, so only its kind is kept. */
+export class WhopNoAnswer extends Error {
+  readonly why: string;
+  constructor(err: unknown) {
+    const why = whyNoAnswer(err);
+    super(`Whop didn't answer (${why})`);
+    this.why = why;
   }
 }
 
@@ -88,6 +160,9 @@ export class WhopError extends Error {
  */
 const DECLINED_PAYMENT_STATUSES = ['failed', 'canceled', 'cancelled', 'void', 'uncollectible', 'declined', 'requires_payment_method'];
 export const isDeclinedPaymentStatus = (status: string | null | undefined): boolean => DECLINED_PAYMENT_STATUSES.includes((status ?? '').toLowerCase());
+
+/** Taken, by Whop's word (apps/web/src/lib/walletPayStatus.ts reads the same). */
+export const isPaidPaymentStatus = (status: string | null | undefined): boolean => ['paid', 'succeeded'].includes((status ?? '').toLowerCase());
 
 type Method = 'GET' | 'POST';
 
@@ -120,9 +195,9 @@ export function whopClient(cfg: WhopConfig) {
     };
     if (opts.idempotencyKey) headers['idempotency-key'] = idempotencyHeader(opts.idempotencyKey);
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
-    const report = (failure: Omit<WhopFailure, 'method' | 'path'>) => {
+    const report = (failure: Omit<WhopFailure, 'method' | 'path'>, same = sameAnswer(failure)) => {
       try {
-        cfg.onError?.({ method, path: pathTemplate(path), ...failure });
+        cfg.onError?.({ method, path: pathTemplate(path), ...failure }, same);
       } catch {
         // Reporting is the extra: it never changes what the caller gets.
       }
@@ -138,19 +213,25 @@ export function whopClient(cfg: WhopConfig) {
       });
       text = await res.text();
     } catch (err) {
-      report({ status: 0, type: null, code: null, message: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
-      throw err;
+      const silent = new WhopNoAnswer(err);
+      report({ status: 0, type: null, code: null, message: silent.why });
+      throw silent;
     }
     let json: unknown = null;
     try {
       json = text ? JSON.parse(text) : null;
     } catch {
-      json = { message: text.slice(0, 200) };
+      json = { message: text };
     }
     if (!res.ok) {
       const err = new WhopError(res.status, json);
-      const e = (json as { error?: { type?: unknown; code?: unknown } } | null)?.error;
-      report({ status: res.status, type: typeof e?.type === 'string' ? e.type : null, code: typeof e?.code === 'string' ? e.code : null, message: err.message });
+      const { message: _, ...said } = err.said;
+      const top = (json && typeof json === 'object' ? json : {}) as { error?: unknown };
+      const e = (top.error && typeof top.error === 'object' ? top.error : top) as { code?: unknown; type?: unknown; message?: unknown; param?: unknown; params?: unknown };
+      report(
+        { status: res.status, ...said, message: err.message },
+        sameAnswer({ code: e.code, type: e.type, about: [e.param, e.params, ...said.about], message: typeof e.message === 'string' ? e.message : text }),
+      );
       throw err;
     }
     return json as T;
@@ -159,55 +240,233 @@ export function whopClient(cfg: WhopConfig) {
 
 /** A Whop id (`pay_1AbC…`, `potk_…`): a short prefix, then letters and digits with a capital or a digit among them (so not `payment_quotes`). */
 const WHOP_ID = '[a-z]{2,8}_(?=[A-Za-z0-9]*[A-Z0-9])[A-Za-z0-9]{6,}';
-const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}';
 
-/** A path as a kind of call: no query, Whop ids and UUIDs as `:id`. */
-function pathTemplate(path: string): string {
-  const id = new RegExp(`^(${WHOP_ID}|${UUID})$`);
-  return path
-    .split('?')[0]!
-    .split('/')
-    .map((part) => (id.test(part) ? ':id' : part))
-    .join('/');
+/** The fixed parts of the paths we call. Anything else in one is an id, however it looks. */
+const PATH_PARTS = new Set([
+  '', 'accounts', 'checkout_configurations', 'disputes', 'methods', 'payment_quotes', 'payments', 'payouts', 'permissions', 'plaid_link_tokens',
+  'quotes', 'refund', 'refunds', 'supported_methods', 'transfers', 'verifications',
+]);
+
+/** A path as a kind of call: no query, ids as `:id`. */
+const pathTemplate = (path: string): string => path.split('?')[0]!.split('/').map((part) => (PATH_PARTS.has(part) ? part : ':id')).join('/');
+
+/** Made anew by each process and kept nowhere: `sameAnswer` can't be worked back to an answer without it. */
+const SAME_KEY = randomBytes(32);
+
+/** Two answers the same: `answer`, whole; `kind`, in their code and type alone. */
+interface SameAnswer {
+  answer: string;
+  kind: string;
 }
 
-/** The same refusal tells ops again this often. */
+/**
+ * Equal for two answers with the same code, type and fields at fault whose messages differ only in
+ * ids, numbers and emails, so one problem is one alert and two are two. Never shown.
+ */
+export function sameAnswer(a: { code?: unknown; type?: unknown; about?: unknown[]; message: string }): SameAnswer {
+  const id = new RegExp(`^${WHOP_ID}$`);
+  // As they came: text, numbers, and the first of those in a list. Anything else says only what it
+  // is (it can be nested too deep to print).
+  const plain = (v: unknown) => (v === undefined || v === null ? null : typeof v === 'object' ? { is: 'object' } : v);
+  const exact = (v: unknown) => (Array.isArray(v) ? { list: v.slice(0, 20).map(plain), of: v.length } : plain(v));
+  const shape = a.message
+    .slice(0, 4_000)
+    .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;:]+/g, '#')
+    .replace(/[\w-]+/g, (word) => (/\d/.test(word) || id.test(word) ? '#' : word.toLowerCase()))
+    .replace(/#(?:[.,:/-]#)+/g, '#')
+    .replace(/\s+/g, ' ');
+  const digest = (parts: unknown[]) => createHmac('sha256', SAME_KEY).update(JSON.stringify(parts)).digest('hex');
+  const kind = [exact(a.code), exact(a.type)];
+  return { answer: digest([...kind, (a.about ?? []).map(exact), shape]), kind: digest(kind) };
+}
+
+/** The same refusal tells ops again this long after it was told. */
 const WHOP_ALERT_EVERY_MS = 6 * 60 * 60_000;
-/** Different refusals remembered at once (the oldest are forgotten past this). */
-const WHOP_ALERT_KINDS = 500;
+/** Past this many warnings in that time, only a new kind of refusal (another call, status, code or type) has its own; the rest are counted in one summary. */
+export const WHOP_ALERTS_AT_MOST = 50;
+/** Past this many, only a kind that is new by what we list (provider-said.ts), so codes made up as they go can't get past it. */
+export const WHOP_ALERT_KINDS_AT_MOST = 75;
+/** Never more warnings than this, sent or waiting to be. */
+export const WHOP_ALERTS_LIMIT = 100;
+/** Critical ones have their own room, which warnings can't use up: never more than this... */
+export const WHOP_CRITICAL_LIMIT = 20;
+/** ...and past this many, only a new kind. */
+const WHOP_CRITICAL_SAME_KIND_AT_MOST = 10;
+/** After an alert didn't go out, how long until the next round (the last one repeats). */
+const WHOP_ALERT_RETRY_MS = [60_000, 5 * 60_000, 10 * 60_000];
+
+/** Our key refused, or missing a permission: money stops for everyone. */
+const isCritical = (f: WhopFailure): boolean => f.status === 401 || f.status === 403;
+
+/** An alert waiting to go out. `due`: it may be tried now; else in the next round. */
+interface Waiting {
+  group: 'critical' | 'summary' | 'warning';
+  alert: () => Alert;
+  due: boolean;
+  failed: boolean;
+  sent: () => void;
+}
+
+/** Refusals counted for the next summary: by call and status, and the critical ones by kind. */
+class Counted {
+  readonly calls = new Map<string, number>();
+  readonly critical = new Map<string, number>();
+  add(to: 'calls' | 'critical', name: string, n = 1): void {
+    this[to].set(name, (this[to].get(name) ?? 0) + n);
+  }
+  addAll(other: Counted): void {
+    for (const to of ['calls', 'critical'] as const) other[to].forEach((n, name) => this.add(to, name, n));
+  }
+}
 
 /**
  * `onError` for the running API: every kind of failed Whop call emails ops once, then at most every
- * six hours. A kind is the call, the status and Whop's words with ids and numbers taken out, so a
- * hundred declined cards are one email and a new way of failing is a new one.
+ * six hours. The same refusal is the call, the status and what Whop's answer said (sameAnswer), shown
+ * or not: a hundred declined cards are one email and a new way of failing is a new one.
+ *
+ * Each is logged and counted at once, then emailed from one outbox, one at a time, until it goes. In
+ * a round critical ones go first, then the summary, then warnings. One that fails goes behind the
+ * others and waits for the next round. Two different ones failing with none sent between means email
+ * is down: the rest of that sort wait too, and until the next round only a new critical one is tried.
+ * The outbox is bounded: past the limits above refusals are only counted, and the counts
+ * go out in one summary every six hours.
  *
  * Why: on 2026-12-11 Whop was answering 400 to every payout (our Idempotency-Key was too long) and
  * the code read it as "retry later". Whatever a caller makes of a refusal, a person sees it too.
  * A 401 or 403 means our key lost a permission, which stops money for everyone: critical.
  */
-export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now): (failure: WhopFailure) => void {
-  const alertedAt = new Map<string, number>();
-  return (f) => {
-    const words = f.message.replace(new RegExp(`${WHOP_ID}|${UUID}|\\d+(\\.\\d+)?`, 'g'), '#').slice(0, 160);
-    const kind = `${f.method} ${f.path} ${f.status} ${f.code ?? f.type ?? ''} ${words}`;
+export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now): (failure: WhopFailure, same?: SameAnswer) => void {
+  /** Told in the last six hours, or `waiting` in the outbox: when, and its kind as it came and as we list it. */
+  const told = new Map<string, { at: number; kind: string; listed: string; critical: boolean; waiting: boolean }>();
+  const outbox: Waiting[] = [];
+  let counted = new Counted();
+  /** What the summary being sent right now says: back in `counted` if it doesn't go. */
+  let inSummary: Counted | null = null;
+  let summaryAt = Number.NEGATIVE_INFINITY;
+  /** What failed since the last one that went. */
+  const failing = new Set<Waiting>();
+  let misses = 0;
+  let sending = false;
+  let retryAt: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const emailDown = () => failing.size >= 2;
+  const record = (alert: Alert) => {
+    try {
+      (alerts as Partial<DeliverableAlertSink>).record?.(alert);
+    } catch {
+      // The email still goes.
+    }
+  };
+  const queue = (group: Waiting['group'], alert: () => Alert, sent: () => void) => {
+    record(alert());
+    outbox.push({ group, alert, due: group === 'critical' || !emailDown(), failed: false, sent });
+  };
+  const summaryDueAt = () => (counted.calls.size && !outbox.some((w) => w.group === 'summary') ? summaryAt + WHOP_ALERT_EVERY_MS : null);
+
+  const run = async (): Promise<void> => {
+    if (sending) return;
+    sending = true;
+    for (;;) {
+      const dueAt = summaryDueAt();
+      if (dueAt !== null && now() >= dueAt) queue('summary', () => summaryFor(counted), () => void (summaryAt = now()));
+      const next = (['critical', 'summary', 'warning'] as const).flatMap((g) => [false, true].map((failed) => outbox.find((w) => w.due && w.group === g && w.failed === failed))).find((w) => w);
+      if (!next) break;
+      const alert = next.alert();
+      // What is counted while the summary is on its way is for the next one.
+      if (next.group === 'summary') {
+        inSummary = counted;
+        counted = new Counted();
+      }
+      const ok = await sendAlertSafely(alerts, alert, () => undefined, true);
+      outbox.splice(outbox.indexOf(next), 1);
+      if (!ok && inSummary) counted.addAll(inSummary);
+      inSummary = null;
+      if (ok) {
+        next.sent();
+        failing.clear();
+        misses = 0;
+        continue;
+      }
+      next.failed = true;
+      failing.add(next);
+      outbox.push(next);
+      next.due = false;
+      if (emailDown()) for (const w of outbox) if (w.group === next.group && (w.group === 'warning' || w.failed)) w.due = false;
+    }
+    sending = false;
+    if (!outbox.length) retryAt = null;
+    else retryAt ??= now() + WHOP_ALERT_RETRY_MS[Math.min(misses++, WHOP_ALERT_RETRY_MS.length - 1)]!;
+    clearTimeout(timer);
+    const wakeAt = Math.min(retryAt ?? Infinity, summaryDueAt() ?? Infinity);
+    if (wakeAt === Infinity) return;
+    timer = setTimeout(() => {
+      if (retryAt !== null && now() >= retryAt) {
+        retryAt = null;
+        for (const w of outbox) w.due = true;
+      }
+      void run();
+    }, Math.max(0, wakeAt - now()));
+    timer.unref();
+  };
+
+  return (f, same = sameAnswer(f)) => {
     const t = now();
-    if (t - (alertedAt.get(kind) ?? Number.NEGATIVE_INFINITY) < WHOP_ALERT_EVERY_MS) return;
-    alertedAt.delete(kind);
-    alertedAt.set(kind, t);
-    if (alertedAt.size > WHOP_ALERT_KINDS) alertedAt.delete(alertedAt.keys().next().value!);
-    const call = `${f.method} ${f.path}`;
-    // An alert that fails to send (now or later) never reaches the Whop call that reported.
-    void (async () =>
-      alerts.send(
-        f.status === 0
-          ? { severity: 'warning', code: 'WHOP_NO_ANSWER', message: `Whop did not answer ${call} (${f.message.slice(0, 200)}).`, data: { ...f } }
-          : {
-              severity: f.status === 401 || f.status === 403 ? 'critical' : 'warning',
-              code: f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
-              message: `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}`,
-              data: { ...f },
-            },
-      ))().catch(() => undefined);
+    for (const [key, a] of told) if (!a.waiting && t - a.at >= WHOP_ALERT_EVERY_MS) told.delete(key);
+    const call = `${f.method} ${f.path} ${f.status}`;
+    const key = `${call} ${same.answer}`;
+    if (told.has(key)) return;
+    const critical = isCritical(f);
+    const kind = `${call} ${same.kind}`;
+    const listed = `${call} ${f.code} ${f.type}`;
+    const others = [...told.values()].filter((a) => a.critical === critical);
+    const newKind = !others.some((a) => a.kind === kind);
+    const most = critical
+      ? newKind ? WHOP_CRITICAL_LIMIT : WHOP_CRITICAL_SAME_KIND_AT_MOST
+      : !others.some((a) => a.listed === listed) ? WHOP_ALERTS_LIMIT : newKind ? WHOP_ALERT_KINDS_AT_MOST : WHOP_ALERTS_AT_MOST;
+    if (others.length < most) {
+      const mine = { at: t, kind, listed, critical, waiting: true };
+      told.set(key, mine);
+      queue(critical ? 'critical' : 'warning', () => alertFor(f), () => Object.assign(mine, { at: now(), waiting: false }));
+    } else {
+      // The first of each is logged as it is counted: the summary may wait, and the process end first.
+      const count = (to: 'calls' | 'critical', name: string, pastLimit: string): boolean => {
+        const as = counted[to].has(name) || counted[to].size < WHOP_ALERTS_LIMIT ? name : pastLimit;
+        const first = !counted[to].has(as) && !inSummary?.[to].has(as);
+        counted.add(to, as);
+        return first;
+      };
+      const newCall = count('calls', call, 'other calls');
+      // Critical ones by what we list of them too; past that many names, by the call alone (those are few).
+      const newCritical = critical && count('critical', `${call} (${[...new Set([f.code, f.type])].filter(Boolean).join(', ') || 'no code'})`, call);
+      if (newCall || newCritical) record(alertFor(f));
+    }
+    void run();
+  };
+}
+
+function summaryFor(counted: Counted): Alert {
+  const most = (of: Map<string, number>) => [...of].sort((a, b) => b[1] - a[1]);
+  const list = (of: [string, number][]) => of.map(([name, n]) => `${name} (${n})`).join(', ');
+  const calls = most(counted.calls);
+  const critical = most(counted.critical);
+  const total = calls.reduce((sum, [, n]) => sum + n, 0);
+  return {
+    severity: critical.length ? 'critical' : 'warning',
+    code: 'WHOP_REFUSED_MANY',
+    message: `Whop is failing in more ways than are emailed one by one: ${total} more not emailed. ${critical.length ? `Our key refused: ${list(critical)}. In all: ` : ''}${list(calls.slice(0, 5))}${calls.length > 5 ? ', and others' : ''}. The next count is in 6 hours. Look at Whop's dashboard.`,
+    data: { total, calls: Object.fromEntries(calls.slice(0, 50)), ...(critical.length ? { critical: Object.fromEntries(critical) } : {}) },
+  };
+}
+
+function alertFor(f: WhopFailure): Alert {
+  const call = `${f.method} ${f.path}`;
+  if (f.status === 0) return { severity: 'warning', code: 'WHOP_NO_ANSWER', message: `Whop did not answer ${call} (${f.message.slice(0, 200)}).`, data: { ...f } };
+  return {
+    severity: isCritical(f) ? 'critical' : 'warning',
+    code: f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
+    message: `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}`,
+    data: { ...f },
   };
 }
 
@@ -281,9 +540,11 @@ function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
   // webhook refuses these too, and alerts): a player could pay themselves and be credited.
   if (r.account_id && r.account_id !== accountId) return null;
   const depositId = r.metadata?.deposit_id;
+  const chargeId = r.metadata?.charge_id;
   return {
     paymentId: r.id,
     depositId: typeof depositId === 'string' ? depositId : null,
+    chargeId: typeof chargeId === 'string' ? chargeId : null,
     // The same reading as the webhook's (whop-webhook.ts): the subtotal is what's credited.
     amountCents: centsFromDecimal(r.subtotal?.amount),
     currency: r.subtotal?.currency ?? r.currency ?? '',
@@ -324,7 +585,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       if (!quote.id || total === null || (quote.total?.currency ?? 'usd').toLowerCase() !== 'usd') throw new Error('Whop returned no usable quote');
       return { quoteId: quote.id, totalCents: total, sheet: { accountId: cfg.accountId, environment: cfg.env === 'production' ? 'production' : 'sandbox' } };
     },
-    async payWallet({ depositId, userId, amount, payer, quoteId, confirmationToken }) {
+    async payWallet({ depositId, chargeId, userId, amount, payer, quoteId, confirmationToken }) {
       const payment = await call<{ id?: string; status?: string; client_secret?: string | null; failure_message?: string | null; decline_code?: string | null }>('POST', '/payments', {
         // One charge per token: a retried request can't charge the same sheet twice.
         idempotencyKey: `wallet:${depositId}:${confirmationToken}`,
@@ -335,13 +596,13 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
           variant: depositVariant(amount),
           shipping_address: taxAddress(payer),
           email: payer.email,
-          // Copied onto every webhook about the payment: the webhook credits the deposit.
-          metadata: { deposit_id: depositId, user_id: userId },
+          // Copied onto every webhook about the payment: the webhook credits the deposit and settles the charge.
+          metadata: { deposit_id: depositId, user_id: userId, charge_id: chargeId },
           return_url: cfg.returnUrls.web,
         },
       });
       if (!payment.id) throw new Error('Whop returned no payment');
-      return { paymentId: payment.id, status: payment.status ?? 'pending', clientSecret: payment.client_secret ?? null, declineReason: payment.failure_message ?? payment.decline_code ?? null };
+      return { paymentId: payment.id, status: payment.status ?? 'pending', clientSecret: payment.client_secret ?? null, declineReason: reasonSaid(payment.decline_code, payment.failure_message) };
     },
     async refundPayment(paymentId) {
       const path = `/payments/${encodeURIComponent(paymentId)}`;
@@ -705,25 +966,34 @@ const dateOrNull = (v: unknown): Date | null => {
 /** A Whop payout as the withdrawal's view of it; null when it carries no id or no status. */
 export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState | null {
   if (!p || typeof p.id !== 'string' || !p.id || typeof p.status !== 'string' || !p.status) return null;
-  const detail = typeof p.status_detail === 'string' && p.status_detail && p.status_detail !== p.status ? ` (${p.status_detail})` : '';
-  const failure = [p.failure?.code, p.failure?.message].filter((v): v is string => typeof v === 'string' && v !== '').join(': ');
+  const detail = p.status_detail && p.status_detail !== p.status ? ` (${statusSaid(p.status_detail)})` : '';
   const withdrawalId = payoutWithdrawalId(p);
+  const phase = WHOP_PAYOUT_PHASE[p.status] ?? 'unknown';
   return {
     reference: p.id,
-    phase: WHOP_PAYOUT_PHASE[p.status] ?? 'unknown',
-    status: `${p.status}${detail}`.slice(0, 80),
+    phase,
+    status: `${statusSaid(p.status)}${detail}`,
+    // Without a key: the reminder it names (payout-watch.ts) has to be the same after a restart.
+    ...(phase === 'unknown' ? { statusHash: sha256(JSON.stringify([p.status, p.status_detail ?? null])) } : {}),
     expectedAt: dateOrNull(p.estimated_arrival),
     expectedBy: dateOrNull(p.estimated_arrival_end),
     delayed: p.delayed === true,
     traceCode: typeof p.trace_code === 'string' && p.trace_code ? p.trace_code : null,
     receiveCents: centsFromDecimal(p.net_amount),
-    failure: failure ? failure.slice(0, 300) : null,
+    failure: reasonSaid(p.failure?.code, p.failure?.message),
     withdrawalId,
   };
 }
 
-/** Whop's error codes for a balance short of a payout or transfer, should it send one (it documents none). */
-const INSUFFICIENT_CODES = new Set(['insufficient_balance', 'insufficient_funds']);
+/** An answer to a payout that can't be read as a refusal: the withdrawal stays open and is tried again, and ops hear (alertPayoutError). */
+const unclearAnswer = (err: WhopError) => new Error(`Whop's answer isn't one we can read as a refusal, retrying later: ${err.message}`);
+
+/**
+ * Whop's error codes for a payout the balance it is paid from doesn't cover. It documents the first,
+ * with a 400 (https://docs.whop.com/developer/payouts/common-payout-and-verification-errors, read
+ * 2026-12-30); a limit of the method or the bank has other codes. The other two are in case.
+ */
+const INSUFFICIENT_CODES = new Set(['withdrawal_amount_over_available', 'insufficient_balance', 'insufficient_funds']);
 
 /** Whop's code when the bank couldn't confirm the holder's name and we sent `acknowledge_bank_warning: false`. */
 const NAME_UNCONFIRMED_CODE = 'bank_warning_not_acknowledged';
@@ -745,8 +1015,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
   };
   /**
    * Our balance short of `amount`, as a PayoutWaiting('funds'); null when it isn't short or Whop
-   * won't say. Asked after Whop refuses a payout or a transfer out of our balance: Whop documents no
-   * error code for "insufficient balance" (only a 400, "for example insufficient balance"), and its
+   * won't say. Asked after Whop refuses a payout or a transfer out of our balance with no code
+   * for it (it documents one for a payout, INSUFFICIENT_CODES, and none for a transfer): its
    * words are never read (CLAUDE.md rule 1), so the balance itself tells a shortfall from a refusal.
    */
   const shortOf = async (amount: Cents): Promise<PayoutWaiting | null> => {
@@ -826,7 +1096,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         const unplaced = (listed.data ?? []).find((p) => payoutWithdrawalId(p) === null && (p.source === 'api' || p.source == null));
         if (unplaced) {
           throw new Error(
-            `payout ${unplaced.id ?? '(no id)'} on the player's Whop sub-account ${accountId} names no withdrawal (notes ${JSON.stringify(unplaced.notes ?? null)}): cannot rule out that it is withdrawal ${withdrawalId}'s, so nothing is sent (ops: check Whop)`,
+            `payout ${unplaced.id ?? '(no id)'} on the player's Whop sub-account ${accountId} names no withdrawal (its notes aren't ours): cannot rule out that it is withdrawal ${withdrawalId}'s, so nothing is sent (ops: check Whop)`,
           );
         }
       }
@@ -926,11 +1196,11 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     if (!back.id) throw new Error('Whop returned no transfer');
     if (back.status === 'succeeded') return back.id;
     if (back.status === 'failed') {
-      throw new Error(`the transfer back from the player's Whop sub-account ${source} failed (${back.id}: ${[back.failure_code, back.failure_reason].filter(Boolean).join(': ') || 'no reason given'}): ops must move it back by hand`);
+      throw new Error(`the transfer back from the player's Whop sub-account ${source} failed (${back.id}: ${reasonSaid(back.failure_code, back.failure_reason) ?? 'no reason given'}): ops must move it back by hand`);
     }
     // Most settle in seconds; a few are reviewed for hours. Waiting, not an error.
     if (back.status === 'processing') throw new PayoutWaiting(`the transfer back from the player's Whop sub-account ${source} is processing (${back.id})`);
-    throw new Error(`the transfer back from the player's Whop sub-account ${source} is ${back.status ?? 'in an unknown state'} (${back.id}): asked again next tick`);
+    throw new Error(`the transfer back from the player's Whop sub-account ${source} is ${back.status ? statusSaid(back.status) : 'in an unknown state'} (${back.id}): asked again next tick`);
   };
 
   /** The fee and minimum for `amount` to a method on the player's sub-account (no balance needed). */
@@ -1036,7 +1306,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return { reference: po.id, state: whopPayoutState(po) ?? undefined, refused: po.status === 'failed' || po.status === 'denied' || po.status === 'canceled' || po.status === 'reversed' };
     };
     const refuse = async (why: string, earlier = false): Promise<never> => {
-      // Whop's words, kept before the money moves: the transfer back can take a while,
+      // Whop's reason, kept before the money moves: the transfer back can take a while,
       // and the try that finishes it only knows that a transfer back exists.
       if (!earlier) await p.onRefusing?.(why);
       // The money is in the sub-account: back to ours first, then refused (which refunds the player).
@@ -1053,7 +1323,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return { reference: s.reference, state: s.state };
     }
     // An earlier attempt was refused and its money already came back: the refusal stands (that
-    // attempt recorded Whop's words through onRefusing).
+    // attempt recorded Whop's reason through onRefusing).
     if (p.transferId && (await earlierTransfer('back', withdrawalId, source, cfg.accountId, createdAt))) return refuse('an earlier try was refused', true);
 
     // 2. The money into the sub-account, once.
@@ -1083,9 +1353,9 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     if (out.status === 'failed') {
       // Whop says a failed transfer is final and moved nothing: nothing to bring back.
       await p.onTransferFailed?.();
-      throw new PayoutRefused(`the transfer to the player's Whop sub-account failed (${out.id}: ${[out.failure_code, out.failure_reason].filter(Boolean).join(': ') || 'no reason given'})`);
+      throw new PayoutRefused(`the transfer to the player's Whop sub-account failed (${out.id}: ${reasonSaid(out.failure_code, out.failure_reason) ?? 'no reason given'})`);
     }
-    if (out.status !== 'succeeded') throw new PayoutWaiting(`the transfer to the player's Whop sub-account is ${out.status ?? 'in an unknown state'} (${out.id})`);
+    if (out.status !== 'succeeded') throw new PayoutWaiting(`the transfer to the player's Whop sub-account is ${out.status ? statusSaid(out.status) : 'in an unknown state'} (${out.id})`);
     const credited = transferCents(out);
     if (credited !== amount) {
       throw new Error(`the transfer ${out.id} put ${credited ?? 'an unknown amount'}c in the player's Whop sub-account, not ${amount}c: not paid out (ops: check Whop)`);
@@ -1109,15 +1379,16 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       });
     } catch (err) {
       if (err instanceof WhopError) {
-        const code = String((err.body as { error?: { code?: string } } | null)?.error?.code ?? '');
-        if (code.startsWith('idempotency_')) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
+        const { codes, clear } = err.decision;
+        if (codes.some((c) => c.startsWith('idempotency_'))) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
         if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
         if (err.permanent) {
           // Short of settled money in the sub-account (by Whop's code, or by the sub-account's own
-          // balance read again: Whop documents no code for it): wait, never bounce it back.
-          if (INSUFFICIENT_CODES.has(code)) throw new PayoutWaiting(err.message);
+          // balance read again, should it send none): wait, never bounce it back.
+          if (codes.some((c) => INSUFFICIENT_CODES.has(c))) throw new PayoutWaiting(err.message);
           const there = await availableIn(source).catch(() => null);
           if (there !== null && there < amount) throw new PayoutWaiting(`the player's Whop sub-account has ${there}c available, needs ${amount}c (${err.message})`);
+          if (!clear) throw unclearAnswer(err);
           return refuse(err.message);
         }
       }
@@ -1212,23 +1483,23 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         return settle(paid);
       } catch (err) {
         if (err instanceof WhopError) {
-          const code = String((err.body as { error?: { code?: string } } | null)?.error?.code ?? '');
+          const { codes, clear } = err.decision;
           // Idempotency trouble means "unclear", not "no": leave it in progress and look again next tick.
           // By Whop's documented codes (idempotency_key_mismatch, idempotency_request_in_progress), never its words.
-          if (code.startsWith('idempotency_')) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
+          if (codes.some((c) => c.startsWith('idempotency_'))) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
           // Our key refused (revoked, a permission taken away) is our problem, never the player's: the
           // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
           // than every withdrawal bouncing back to its player.
           if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
-          if (code === NAME_UNCONFIRMED_CODE) throw new PayoutRefused(err.message, false, true);
-          // Whop answers 400 "insufficient balance" when settled money ran short in between (another
-          // payout spent it): wait for funds, don't refuse. Told by Whop's code should it send one, else
-          // by our balance read again (Whop documents no code for it), never by its words.
-          if (err.permanent && INSUFFICIENT_CODES.has(code)) throw new PayoutWaiting(err.message, 'funds');
+          if (err.permanent && codes.includes(NAME_UNCONFIRMED_CODE)) throw new PayoutRefused(err.message, false, true);
+          // Settled money ran short in between (another payout spent it): wait for funds, don't
+          // refuse. Told by Whop's code, else by our balance read again, never by its words.
+          if (err.permanent && codes.some((c) => INSUFFICIENT_CODES.has(c))) throw new PayoutWaiting(err.message, 'funds');
           if (err.permanent) {
             const short = await shortOf(amount);
             if (short) throw short;
           }
+          if (err.permanent && !clear) throw unclearAnswer(err);
           if (err.permanent) throw new PayoutRefused(err.message);
         }
         throw err;

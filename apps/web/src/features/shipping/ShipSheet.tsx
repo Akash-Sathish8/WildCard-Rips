@@ -42,6 +42,7 @@ export function ShipSheet(props: ShipSheetProps) {
 
 function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
   const app = useApp();
+  const { refresh } = app;
   const [quote, setQuote] = useState<ShipQuote | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,9 +60,10 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
       setQuote((await api.shipQuote(pull.id)).quote);
       setLoadError(null);
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'NOT_FOUND') void refresh();
       setLoadError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
     }
-  }, [pull.id]);
+  }, [pull.id, refresh]);
 
   useEffect(() => {
     void load();

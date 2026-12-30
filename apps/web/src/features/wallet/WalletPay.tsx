@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isWalletCancel } from '../../lib/walletCancel';
 import { WhopElements, useWhop } from '@whop/elements-react';
 import type { Whop } from '@whop/elements';
-import { ApiError, api } from '../../api/client';
+import { ApiError, api, newChargeId } from '../../api/client';
 import { reportPayProblem } from '../../app/problems';
 import type { Cents } from '../../lib/money';
 import { chargeMayHaveGoneThrough, isUnknownWalletStatus, mayNeedStep, walletPayState } from '../../lib/walletPayStatus';
@@ -35,14 +35,19 @@ export interface WalletPayProps {
   onStart: () => void;
   /** Make (or reuse) the pending deposit for this amount; resolves with its id. */
   createDeposit: () => Promise<string>;
+  /** The charge is about to be sent: kept on this device from here, so a reload mid-charge never forgets it. */
+  onCharge: (depositId: string, chargeId: string) => void;
   /**
    * Charged, or maybe charged: wait for the webhook to credit this deposit, and never invite a
    * second payment meanwhile. `unconfirmed`: no clear answer (timed out, our server failed); the
    * charge may have gone through. `processing`: Whop's status isn't final yet.
    */
   onPaid: (depositId: string, how?: 'unconfirmed' | 'processing') => void;
-  /** Not charged. null: the player closed the sheet, so nothing to say. */
-  onFail: (message: string | null) => void;
+  /**
+   * Not charged. null: the player closed the sheet, so nothing to say. `newDeposit`: the server may
+   * not know yet that this one was declined, so the next try needs a deposit of its own.
+   */
+  onFail: (message: string | null, newDeposit?: boolean) => void;
 }
 
 const DECLINED = 'That payment didn’t go through. Try again or pay by card.';
@@ -65,7 +70,7 @@ interface Ready {
   art: { color: string; image: string } | null;
 }
 
-function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, onStart, createDeposit, onPaid, onFail }: WalletPayProps) {
+function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, onStart, createDeposit, onCharge, onPaid, onFail }: WalletPayProps) {
   const w = useWhop();
   const [ready, setReady] = useState<Ready | null>(null);
   // Bumped to price again: a quote is used once, and lapses.
@@ -143,7 +148,7 @@ function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, on
     }
     const state = walletPayState(status);
     if (state === 'paid') return onPaid(depositId);
-    if (state === 'declined') return onFail(DECLINED);
+    if (state === 'declined') return onFail(DECLINED, walletPayState(res.status) !== 'declined');
     return onPaid(depositId, 'processing');
   };
 
@@ -172,8 +177,10 @@ function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, on
         return onFail(e instanceof Error ? e.message : DECLINED);
       }
       let res: { status: string; clientSecret: string | null };
+      const chargeId = newChargeId();
+      onCharge(depositId, chargeId);
       try {
-        res = await api.payDepositWithWallet(depositId, ready.quoteId, ctok);
+        res = await api.payDepositWithWallet(depositId, ready.quoteId, ctok, chargeId);
       } catch (e) {
         // A clear refusal (declined, a quote that lapsed, busy): nothing was charged.
         if (!chargeMayHaveGoneThrough(e instanceof ApiError ? e.status : null, e instanceof ApiError ? e.code : null)) return onFail(e instanceof Error ? e.message : DECLINED);

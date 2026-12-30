@@ -5,7 +5,7 @@
  * by a page (deploy/worker.ts falls back to the original when there's no .br).
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -130,7 +130,9 @@ export async function carryOver(dist, site, get = fetch) {
 if (import.meta.main) {
   const dist = fileURLToPath(new URL('../dist/', import.meta.url));
   if (process.env.SKIP_KEEP_PREVIOUS === '1') {
-    console.warn('WARNING: SKIP_KEEP_PREVIOUS=1. Previous assets will be missing. Open tabs may stop working until reloaded.');
+    const warning = 'WARNING: SKIP_KEEP_PREVIOUS=1. Previous assets will be missing. Open tabs may stop working until reloaded.';
+    console.warn(warning);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**${warning}**\n\n`);
     writeManifest(dist);
   } else {
     try {

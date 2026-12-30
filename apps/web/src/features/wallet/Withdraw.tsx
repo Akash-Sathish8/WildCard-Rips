@@ -8,7 +8,7 @@
  * to it (Plaid) or the account and routing number typed in (sent straight to the API, never
  * kept in the page). With manual payouts we confirm the bank by email and send the transfer by hand.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
@@ -39,7 +39,6 @@ interface WithdrawSheetProps {
   /** Saving a bank now would need a fresh sign-in: ask for it before the bank form, not after. */
   signInFirst?: boolean;
   /** Someone else is signed in now (another tab), and the form is gone: say so on the page. */
-  onAccountChanged: (message: string) => void;
 }
 
 /** Asked again within this long, the same amount is the same withdrawal. Later, it's a new one they mean. */
@@ -48,10 +47,13 @@ const SAME_WITHDRAWAL_MS = 60 * 60_000;
 /** How much to withdraw. Only deposits used on rips (and sell-backs) can go. */
 export function WithdrawSheet(props: WithdrawSheetProps) {
   // A fresh sheet (amount, key, sent state) every time it opens, like a SwiftUI sheet's @State.
+  // The sheet keeps showing what it had while it slides away: this says it's on its way out.
+  const up = useRef(props.open);
+  up.current = props.open;
   return (
     <Sheet open={props.open} onClose={props.onClose} label="Withdraw">
       <div className="ios-sheet">
-        <WithdrawBody {...props} />
+        <WithdrawBody {...props} up={up} />
       </div>
     </Sheet>
   );
@@ -89,7 +91,7 @@ type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } 
 /** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. name: the bank couldn't confirm it. */
 type Step = 'amount' | 'choose' | 'bank' | 'name';
 
-function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false, onAccountChanged }: WithdrawSheetProps) {
+function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false, up }: WithdrawSheetProps & { up: RefObject<boolean> }) {
   const app = useApp();
   // As it was when the form opened: the amount on screen never changes by itself.
   const [withdrawable] = useState(available);
@@ -108,6 +110,14 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   const [refusedId, setRefusedId] = useState<string>();
   /** The key each amount was asked for with, until it's answered (when storage is full, only here). */
   const keys = useRef(new Map<string, string>());
+  // Closed before the answer came: nobody saw it, so it stays unsettled, as a rip's does.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const [quotes, setQuotes] = useState<Quotes>({ status: 'none' });
   const [quoteTry, setQuoteTry] = useState(0);
   // Once saved here, the sign-in was fresh enough.
@@ -162,23 +172,24 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   };
 
   const submit = async (confirmsName?: string) => {
+    const userId = app.pageUser;
     const asked = amount.toString();
-    const what = withdrawalAttempt(app.user?.id ?? '', asked);
+    const what = withdrawalAttempt(userId ?? '', asked);
     const answered = () => {
       keys.current.delete(asked);
-      settleAttempt(what, app.user?.id, asked);
+      settleAttempt(what, userId, asked);
     };
     setWorking(true);
     setError(null);
     try {
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
-      const before = readAttempt<string>(what, app.user?.id, Date.now(), asked);
+      const before = readAttempt<string>(what, userId, Date.now(), asked);
       const use = before && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : (keys.current.get(asked) ?? newIdempotencyKey('withdraw'));
       keys.current.set(asked, use);
-      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: asked, since: Date.now() });
-      const res = await api.withdraw(asked, use, app.user?.id, confirmsName);
-      answered();
+      if (userId) saveAttempt(what, { key: use, userId, request: asked, since: Date.now() });
+      const res = await api.withdraw(asked, use, userId, confirmsName);
+      if (here.current && up.current) answered();
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         if (res.withdrawal.nameUnconfirmed) {
@@ -198,11 +209,10 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
         });
       }
     } catch (e) {
-      // Signed in as someone else in another tab: the page starts over as them. The key stays for
+      // Signed in as someone else in another tab: the app starts over as them. The key stays for
       // when this player is back: an earlier try with it may have gone.
       if (e instanceof ApiError && e.details.accountChanged === true) {
-        await app.refresh();
-        onAccountChanged(message(e));
+        setError(message(e));
         return;
       }
       // The bank was removed elsewhere: ask for it again (iOS does the same).
@@ -507,6 +517,7 @@ function ChooseDestination({
   onSignIn: () => void;
   onSaved: (a: PayoutAccount) => void;
 }) {
+  const userId = useApp().pageUser;
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -521,7 +532,7 @@ function ChooseDestination({
         if (result.error) setError('Your bank didn’t link. Try again, or enter your account and routing number.');
         return;
       }
-      onSaved(await api.savePlaid(result.publicToken));
+      onSaved(await api.savePlaid(result.publicToken, userId));
     } catch (e) {
       if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') onSignIn();
       else setError(e instanceof ApiError ? e.message : 'Couldn’t open your bank’s sign-in. Try again.');

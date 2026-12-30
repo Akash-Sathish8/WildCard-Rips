@@ -95,19 +95,19 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
   const purchaseFrom = useCallback(async (from: readonly Purchase['kind'][]) => {
     if (!from.includes(purchaseRef.current.kind)) return;
     setPurchase({ kind: 'buying' });
-    const what = purchaseAttempt(pack.id);
+    const what = purchaseAttempt(pack.id, userId ?? '');
     const send = async (key: string, request: PurchaseRequest) => {
       if (userId) saveAttempt<PurchaseRequest>(what, { key, userId, request, since: Date.now() });
       try {
-        const res = await api.purchase(request.packId, request.priceCents, key, request.volatility, request.oddsVersion, request.offerVersion);
-        if (here.current) settleAttempt(what);
+        const res = await api.purchase(request.packId, request.priceCents, key, request.volatility, request.oddsVersion, request.offerVersion, userId);
+        if (here.current) settleAttempt(what, userId ?? undefined);
         return res;
       } catch (e) {
         // Settled only when the server refused this very request: nothing was bought, and the next
         // try is new. A dropped connection, a 5xx or a session that ended may follow a completed
         // purchase, so asking again sends the same request and gets that same pull back.
         if (neverHappened(asApiError(e))) {
-          settleAttempt(what);
+          settleAttempt(what, userId ?? undefined);
           purchaseKey.current = newIdempotencyKey('purchase');
         }
         throw e;

@@ -21,6 +21,12 @@ export function effectiveLevel(pack: Pick<PackSummary, 'volatilities' | 'evRatio
   return optionsOf(pack).some((o) => o.id === chosen && o.available) ? chosen : 'classic';
 }
 
+/** What a rip of this pack is at this moment: its price, odds and item values. Two that differ are two offers. */
+export function offerOf(pack: Pick<PackSummary, 'priceCents' | 'volatilities'>, level: Volatility = 'classic'): string {
+  const v = pack.volatilities?.find((o) => o.id === level);
+  return [pack.priceCents, v?.oddsVersion ?? '', v?.offerVersion ?? ''].join(' ');
+}
+
 /** Tier odds at a level (Classic's when the level isn't there). */
 export function rarityOddsAt(detail: PackDetail, level: Volatility): PackDetail['rarityOdds'] {
   return detail.rarityOddsBy?.[level] ?? detail.rarityOdds;

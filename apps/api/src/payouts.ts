@@ -21,6 +21,7 @@ import { schema } from '@rip/db';
 import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, resolveFlag, writeAudit, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 import { recordPayoutSent } from './payout-watch';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { recordedReason } from './provider-said';
 
 export interface PayoutAccount {
   /** The provider's id for it (Whop: the payout method `potk_…`). */
@@ -99,8 +100,10 @@ export interface PayoutState {
   /** The provider's id for the payout (Whop: `wdrl_…`). */
   reference: string;
   phase: PayoutPhase;
-  /** The provider's own words, e.g. "processing (in_transit)". */
+  /** The provider's own status, e.g. "processing (in_transit)"; one we don't list is `unlisted`. */
   status: string;
+  /** For a status nobody knows: a hash of it as it came, so another one is told apart (never shown). */
+  statusHash?: string;
   /** When the provider expects the money in the bank, and the end of its window. Null: it hasn't said yet. */
   expectedAt: Date | null;
   expectedBy: Date | null;
@@ -131,10 +134,10 @@ export class PayoutRefused extends Error {
   }
 }
 
-/** The audit entry onRefusing writes: the provider's words for a refusal, before its money comes back. */
+/** The audit entry onRefusing writes: why the provider refused, before its money comes back. */
 const PAYOUT_REFUSED_AUDIT = 'withdrawal.payout_refused';
 
-/** The provider's words for the last refusal of a withdrawal's payout (onRefusing), or null. */
+/** Why a withdrawal's payout was last refused (onRefusing), as it may be told, or null. */
 async function refusedBefore(ctx: CoreContext, withdrawalId: string): Promise<string | null> {
   const [row] = await ctx.db
     .select({ reason: schema.auditLog.reason })
@@ -142,7 +145,7 @@ async function refusedBefore(ctx: CoreContext, withdrawalId: string): Promise<st
     .where(and(eq(schema.auditLog.entityType, 'withdrawal'), eq(schema.auditLog.entityId, withdrawalId), eq(schema.auditLog.action, PAYOUT_REFUSED_AUDIT)))
     .orderBy(desc(schema.auditLog.id))
     .limit(1);
-  return row?.reason ?? null;
+  return row?.reason ? recordedReason(row.reason) : null;
 }
 
 /**
@@ -207,7 +210,7 @@ export interface PayoutsProvider {
     transferId?: string | null;
     onTransfer?: (transferId: string) => Promise<void>;
     onReturned?: (transferId: string) => Promise<void>;
-    /** The provider refused the payout, in its words: called before the money is brought back. */
+    /** The provider refused the payout, and why: called before the money is brought back. */
     onRefusing?: (why: string) => Promise<void>;
     /**
      * Recorded before a transfer is asked for (TRANSFER_STARTED): from then until it's known whether
@@ -654,7 +657,7 @@ async function tellOpsShortOfFunds(ctx: CoreContext, payouts: PayoutsProvider, w
  * A payout attempt ended in an error nobody planned for (not a refusal, not a wait for funds). It
  * is retried, but a retry that fails the same way every time pays nobody: ops hear about the first
  * failure (often a blip), again once it has failed for twenty minutes (it isn't one, so critical)
- * and then hourly, each with the provider's own words. Until 2026-12-11 these only reached the log,
+ * and then hourly, each with why. Until 2026-12-11 these only reached the log,
  * and a withdrawal sat unpaid.
  */
 async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: { id: string; userId: string; amountCents: Cents }, err: unknown, log: FastifyBaseLogger): Promise<void> {

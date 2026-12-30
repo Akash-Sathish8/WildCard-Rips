@@ -376,6 +376,13 @@ export interface Deposit {
   amountCents: CentsString;
 }
 
+/** An Apple Pay / Google Pay charge of a deposit, as the server has it. `id` is the one this app gave it. */
+export interface DepositCharge {
+  id: string;
+  status: 'in_flight' | 'declined' | 'unknown' | 'paid';
+  reason: string | null;
+}
+
 export interface ShipQuote {
   pullId: string;
   valueCents: CentsString;

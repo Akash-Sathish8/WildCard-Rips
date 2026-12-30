@@ -4,7 +4,7 @@
  * the sign-in check did; a failed redirect deploy, a site that never answered 200 or the wrong
  * security headers left the new version live and the script just stopped.
  */
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ afterEach(() => {
 
 type Fail = 'overlap' | 'none' | 'redirect' | 'up' | 'assets' | 'headers' | 'signin';
 
-function deploy(fail: Fail, skip = '0'): { code: number; log: string } {
+function deploy(fail: Fail, skip = '0') {
   const root = mkdtempSync(join(tmpdir(), 'web-sh-'));
   dirs.push(root);
   const log = join(root, 'calls.log');
@@ -43,16 +43,11 @@ function deploy(fail: Fail, skip = '0'): { code: number; log: string } {
   stub('node', '[[ "$1" == *deploy-assets* ]] && echo "keep-skip=$SKIP_KEEP_PREVIOUS" >> "$CALLS"; echo "node $*" >> "$CALLS"; [ "$FAIL" = overlap ] && [[ "$1" == *deploy-assets* ]] && exit 1; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
   stub('git', 'echo abc1234');
   stub('sleep', ':');
-  let code = 0;
-  try {
-    execFileSync('bash', [join(root, 'tools/deploy/web.sh')], {
-      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, HOME: join(root, 'home'), CALLS: log, FAIL: fail, SKIP_KEEP_PREVIOUS: skip },
-      stdio: 'pipe',
-    });
-  } catch (err) {
-    code = (err as { status: number }).status;
-  }
-  return { code, log: readFileSync(log, 'utf8') };
+  const { status, stderr } = spawnSync('bash', [join(root, 'tools/deploy/web.sh')], {
+    env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, HOME: join(root, 'home'), CALLS: log, FAIL: fail, SKIP_KEEP_PREVIOUS: skip },
+    encoding: 'utf8',
+  });
+  return { code: status, stderr, log: readFileSync(log, 'utf8') };
 }
 
 describe('the web deploy', () => {
@@ -64,15 +59,17 @@ describe('the web deploy', () => {
   });
 
   it('passes the emergency switch to asset preparation and still checks sign-in twice', () => {
-    const { code, log } = deploy('none', '1');
+    const { code, log, stderr } = deploy('none', '1');
     expect(code).toBe(0);
     expect(log).toContain('keep-skip=1');
     expect(log).toContain('signin-build');
     expect(log).toContain('signin-live');
+    expect(stderr).toMatch(/WARNING: SKIP_KEEP_PREVIOUS=1.*Open tabs/);
   });
 
   it('leaves a deploy that passes every check live', () => {
-    const { code, log } = deploy('none');
+    const { code, log, stderr } = deploy('none');
+    expect(stderr).not.toContain('SKIP_KEEP_PREVIOUS');
     expect(code).toBe(0);
     expect(log.indexOf('deploy-assets.mjs')).toBeGreaterThan(log.indexOf('@rip/web build'));
     expect(log.indexOf('signin-build')).toBeGreaterThan(log.indexOf('deploy-assets.mjs'));

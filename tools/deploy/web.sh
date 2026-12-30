@@ -74,3 +74,6 @@ if ! live_ok; then
     || echo "Rolled back, and sign-in STILL fails: look now (API? Whop? Cloudflare?)." >&2
   exit 1
 fi
+if [ "${SKIP_KEEP_PREVIOUS:-0}" = 1 ]; then
+  echo "WARNING: SKIP_KEEP_PREVIOUS=1. Previous assets were not kept. Open tabs may stop working until reloaded." >&2
+fi

@@ -1139,6 +1139,20 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     await ledgerOk();
   });
 
+  it('a closed deposit whose last decline was recorded in Whop\'s words: the alert leaves them out', async () => {
+    const depositId = await openDeposit(await newPlayer(), '10000');
+    const paymentId = newPaymentId();
+    paidAtWhop = [payment(paymentId, depositId, '100.00', '0.00', 40)];
+    refundsAtWhop = [];
+    const old = 'Whop error 400: No card for Zephyrine';
+    await handle.db.update(schema.deposits).set({ status: 'failed', failureReason: old }).where(eq(schema.deposits.id, depositId));
+    const { alerts } = await depositWatch();
+    expect(alerts.map((a) => a.code)).toEqual(['DEPOSIT_PAID_NOT_CREDITED']);
+    expect(alerts[0]!.message).toContain("for a deposit that was closed (Whop error 400 (a reason we don't list: see Whop's dashboard))");
+    expect(JSON.stringify(alerts)).not.toContain('Zephyrine');
+    expect((await deposit(depositId)).failureReason).toBe(old);
+  });
+
   it('closed as refunded with only part of the price refunded: retries still refund nothing (ops choose)', async () => {
     const { depositId, paymentId } = await paidAndRefunded('30.00', [['rf_o1', '30.00']]);
     await handle.db.update(schema.deposits).set({ status: 'failed', failureReason: REFUNDED_BEFORE_CREDIT, providerRef: paymentId }).where(eq(schema.deposits.id, depositId));

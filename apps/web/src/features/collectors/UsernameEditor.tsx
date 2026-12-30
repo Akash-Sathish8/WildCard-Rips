@@ -60,7 +60,7 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
     try {
       const res = await api.setUsername(normalizeUsername(name));
       app.updateUser(res.user);
-      if (inSheet && !res.user.collectionPublic) app.updateUser((await api.setCollectionPublic(true)).user);
+      if (inSheet && !res.user.collectionPublic) app.updateUser((await api.setCollectionPublic(true, res.user.id)).user);
       onDone();
     } catch (err) {
       // USERNAME_TAKEN: "That username is taken." USERNAME_NOT_ALLOWED: "That username isn’t available."

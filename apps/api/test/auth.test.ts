@@ -302,7 +302,7 @@ describe('Wrong codes', () => {
       // Five tries a code: the right one is refused once they're spent.
       expect((await verify(email, code)).statusCode).toBe(401);
     }
-    expect(alerts.slice(before)).toEqual([expect.objectContaining({ severity: 'warning', code: 'AUTH_CODE_GUESSING', data: { email, purpose: 'login' } })]);
+    expect(alerts.slice(before)).toEqual([expect.objectContaining({ severity: 'warning', code: 'AUTH_CODE_GUESSING', data: { userId: expect.any(String), purpose: 'login' } })]);
 
     // The player can reset their password at once...
     const resets = resetCodes();

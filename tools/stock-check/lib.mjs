@@ -1,7 +1,7 @@
 /**
  * The daily store check's pure parts (tools/stock-check/check.mjs runs them): what one store page
  * says about one product, and how a day's reads become the price feed `ops reprice --feed` takes.
- * Tested by lib.test.mjs (node --test tools/stock-check).
+ * Tested in apps/api/test/stock-check.test.ts.
  */
 
 /** A read that worked. Prices are cents. `regularCents` is the store's list price,
@@ -262,6 +262,8 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
       entry = { regularCents: before?.regularCents ?? p.valueCents, currentCents: before?.currentCents ?? p.valueCents, inStock: true, readAt: now.toISOString() };
     } else if (r?.status === 'ok' && s.trusted) {
       entry = { regularCents: r.regularCents, currentCents: r.currentCents, inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null), readAt: now.toISOString() };
+      // A new price can carry older stock. Keep the price date for CARRY_DAYS.
+      if (!s.stockTrusted && before) entry.stockReadAt = before.stockReadAt ?? before.readAt;
       if (entry.inStock === false && before?.inStock !== false) changes.soldOut.push(p.key);
       if (entry.inStock === true && before?.inStock === false) changes.back.push(p.key);
       const was = before ? worth(p, before) : p.valueCents;
@@ -281,8 +283,8 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
       entry = before ?? { regularCents: p.valueCents, currentCents: p.valueCents, inStock: null, readAt: now.toISOString() };
     }
     next[p.key] = entry;
-    // as_of is when it was read, so an old reading looks old.
-    rows.push({ key: p.key, retailCents: worth(p, entry), costCents: entry.currentCents, inStock: entry.inStock, source: `store-check:${p.retailer}${p.fixed && !fixed.includes(p.retailer) ? '-fixed' : ''}`, asOf: entry.readAt.slice(0, 10), ...(isSaleMove(p, before, entry) ? { saleMove: true } : {}) });
+    // The API uses as_of to decide when stock needs manual verification.
+    rows.push({ key: p.key, retailCents: worth(p, entry), costCents: entry.currentCents, inStock: entry.inStock, source: `store-check:${p.retailer}${p.fixed && !fixed.includes(p.retailer) ? '-fixed' : ''}`, asOf: (entry.stockReadAt ?? entry.readAt).slice(0, 10), ...(isSaleMove(p, before, entry) ? { saleMove: true } : {}) });
   }
   return { rows, state: next, stores, changes };
 }

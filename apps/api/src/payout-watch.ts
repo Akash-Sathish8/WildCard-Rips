@@ -24,7 +24,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gt, inArray, isNull, isNotNull, like, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { closedAccountForfeitKey, formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type ReturnedTo, type Tx, type WithdrawalRow } from '@rip/core';
+import { closedAccountForfeitKey, formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type Cents, type CoreContext, type ReturnedTo, type Tx, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, SENDING_MS, sendAlertSafely, sendReminderAlert } from './reminders';
@@ -146,6 +146,28 @@ function payoutDueAt(w: Promised): Date {
 export const payoutLate = (w: Promised, now: Date): boolean => w.payoutDelayed === true || now > payoutDueAt(w);
 
 /**
+ * A webhook about a payout for a withdrawal still `requested`: the send's answer was lost, and this is
+ * the first word of what became of it. The payout's id is kept on the withdrawal, so the next try
+ * settles that payout and sends none. Only when it is this withdrawal's beyond doubt (it names it, for
+ * its amount, from the account it is paid from). Returns the withdrawal as it is now, or what
+ * doesn't match. Null: nothing to do (not open, already has a payout, or not a webhook).
+ */
+async function claimNamedPayout(ctx: CoreContext, w: WithdrawalRow, state: PayoutState, seen: { amountCents: Cents | null; accountId: string | null; ourAccountId: string | null } | undefined): Promise<WithdrawalRow | string | null> {
+  if (!seen || w.status !== 'requested' || w.reference) return null;
+  const from = w.payoutSource ?? seen.ourAccountId;
+  if (state.withdrawalId !== w.id) return `it names ${state.withdrawalId ?? 'none'}`;
+  if (seen.amountCents !== w.amountCents) return `it is for ${seen.amountCents === null ? 'an amount it does not say' : formatUsd(seen.amountCents)}, not ${formatUsd(w.amountCents)}`;
+  if (!from || seen.accountId !== from) return `it is from ${seen.accountId ?? 'an account it does not say'}, not ${from ?? 'our account'}`;
+  await ctx.db
+    .update(schema.withdrawals)
+    .set({ reference: state.reference })
+    .where(and(eq(schema.withdrawals.id, w.id), eq(schema.withdrawals.status, 'requested'), isNull(schema.withdrawals.reference)));
+  // Read again: the sender, or another webhook, may have got here first.
+  const [now] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
+  return now ?? null;
+}
+
+/**
  * Bring a withdrawal in step with the provider's record of its payout. Safe to repeat, from the
  * webhook and the tick at once: the money moves back at most once (reversePaidWithdrawal and
  * rejectWithdrawal each act on one state), and "arrived" is recorded and announced once.
@@ -157,11 +179,20 @@ export async function applyPayoutState(
   state: PayoutState,
   log: FastifyBaseLogger,
   /** Brings a whop_own withdrawal's money back from the player's sub-account (PayoutsProvider.reclaim). Without it such a bounce is only recorded. */
-  opts: { reclaim?: PayoutsProvider['reclaim'] } = {},
+  opts: {
+    reclaim?: PayoutsProvider['reclaim'];
+    /** From a webhook: what it says of the payout, checked before a withdrawal not yet recorded as sent takes it for its own. */
+    seen?: { amountCents: Cents | null; accountId: string | null; ourAccountId: string | null };
+  } = {},
 ): Promise<PayoutOutcome> {
+  const named = await claimNamedPayout(ctx, w, state, opts.seen);
+  const wrong = typeof named === 'string' ? named : null;
+  if (named && typeof named !== 'string') w = named;
+  // Refunded, and now a payout for it that isn't the one that came back: paid and refunded both.
+  const refundedToo = w.status === 'rejected' && !w.reference && state.phase !== 'bounced';
   // A payout that isn't the one recorded for this withdrawal, or that the provider files under
   // another withdrawal, says nothing about this one.
-  if ((w.reference && w.reference !== state.reference) || (state.withdrawalId && state.withdrawalId !== w.id)) {
+  if (wrong || refundedToo || (w.reference && w.reference !== state.reference) || (state.withdrawalId && state.withdrawalId !== w.id)) {
     log.warn({ withdrawalId: w.id, reference: w.reference, payout: state.reference, payoutWithdrawalId: state.withdrawalId }, 'payout does not belong to this withdrawal; ignored');
     // Two payouts for one withdrawal (one paid by hand, one by the provider) is the player paid
     // twice; a payout naming a withdrawal it isn't recorded for is worth a look either way.
@@ -174,9 +205,13 @@ export async function applyPayoutState(
         [mismatchReminder],
         mismatchAt,
         {
-          severity: 'warning',
+          severity: refundedToo ? 'critical' : 'warning',
           code: 'WITHDRAWAL_PAYOUT_MISMATCH',
-          message: `${provider} payout ${state.reference} ("${state.status}") names withdrawal ${w.id}, which is recorded with ${w.reference ? `payout ${w.reference}` : 'no payout'}. Nothing was changed. If both went out, the player was paid twice: check ${provider}.`,
+          message: refundedToo
+            ? `${provider} payout ${state.reference} ("${state.status}") is for withdrawal ${w.id}, which was already refunded to the balance. Nothing was changed. The player may have the money twice: check ${provider} now.`
+            : wrong
+              ? `${provider} payout ${state.reference} ("${state.status}") names withdrawal ${w.id}, still open here, but ${wrong}. Nothing was changed: check ${provider}.`
+              : `${provider} payout ${state.reference} ("${state.status}") names withdrawal ${w.id}, which is recorded with ${w.reference ? `payout ${w.reference}` : 'no payout'}. Nothing was changed. If both went out, the player was paid twice: check ${provider}.`,
           data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, recorded: w.reference, status: state.status },
         },
         (err) => log.error({ err, withdrawalId: w.id }, 'could not send payout mismatch alert'),
@@ -245,6 +280,12 @@ export async function applyPayoutState(
         return 'ignored';
       }
     }
+    // A send we have no answer to: this payout may be its outcome or an older one's. The next try,
+    // which knows this payout now, finds out before anything is refunded.
+    if (w.status === 'requested' && w.payoutSend) {
+      await record();
+      return 'ignored';
+    }
     // The alert is owed from the moment the money moves: nothing asks about a closed withdrawal again,
     // so a marker written any later is lost with the process, or with the write. If it can't be
     // written the money waits too, and the webhook or the next tick does both.
@@ -252,7 +293,7 @@ export async function applyPayoutState(
       await tx.insert(schema.alertReminders).values({ key: returnedRetryKey(w.id, to), toldAt: now }).onConflictDoNothing();
     };
     if (w.status === 'paid') await reversePaidWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney });
-    else if (w.status === 'requested') await rejectWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney });
+    else if (w.status === 'requested') await rejectWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney, bounced: state.reference });
     else {
       // Already returned or rejected (the other source got here first).
       await record();
@@ -264,8 +305,8 @@ export async function applyPayoutState(
     return (await sendReturnedWithdrawalAlert(ctx, provider, w, { reference: state.reference, status: state.status, failure: state.failure }, log)) === 'ignored' ? 'ignored' : 'bounced';
   }
 
-  // Not recorded as sent yet (the sender is mid-flight, or died before recording it): the retry
-  // tick finds this payout at the provider and records it, and it is looked at again after that.
+  // Not recorded as sent yet (the sender is mid-flight, or died before recording it): its id is on the
+  // withdrawal now (claimNamedPayout), and the retry tick reads that payout and records it as sent.
   if (w.status !== 'paid') return 'ignored';
 
   if (state.phase === 'arrived') {

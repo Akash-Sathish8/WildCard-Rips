@@ -409,6 +409,11 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - **Account on hold:** `ops user:identity <email>` lists why; once each is settled, `ops user:release <email> <code>`, or `ops wd:reject <id> <reason>` (the money goes back to
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.
+- **Whop's answer was unclear** (a timeout, a 5xx, a page that isn't its API's, a list that can't be read): the withdrawal
+  stays open and the next tick repeats the same request, same key and quote, which gets the same payout. Nothing to do
+  unless it lasts. If Whop refuses the repeat, nothing is refunded: a new quote is asked for once the old one is over. Until the answer is known, `ops wd:reject`, `wd:pay` and `wd:reclaim` refuse and say from when they
+  can: 5 minutes after the quote ends, or 24 hours after sending when Whop gave no end. `WHOP_REFUSED` with code
+  `unreadable_list`: Whop answered 200 with something that isn't a whole list. If it goes on, ask Whop.
 - **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in
   the player's balance. Tell the player, and ask them to check their bank details. To tell whose problem it is, never
   go by the wording: use the HTTP status and Whop's `code` in the `WHOP_REFUSED` alert for the same call (one per kind
@@ -447,7 +452,9 @@ isn't checked. Linked banks and the iPhone app never send it.
   itself (`ops wd:check` to do it now). By hand, if Whop's API won't: transfer it back in Whop's dashboard,
   `ops wd:returned <id> <ctt_…>`, then `ops wd:reject` or `ops wd:return`.
 - `WITHDRAWAL_PAYOUT_MISMATCH` or `WITHDRAWAL_PAYOUT_STATUS_UNKNOWN`: nothing was changed. Look at Whop before
-  you touch it. `WITHDRAWAL_WATCH_FAILING`: Whop can't be read, so bounces go unseen until it can be.
+  you touch it. A mismatch is a payout that isn't the one on record, or a webhook naming an open withdrawal with another
+  amount or account. Critical: the withdrawal was already refunded. Find the payout at Whop, and if it's really that
+  player's, ask Whop to cancel it. `WITHDRAWAL_WATCH_FAILING`: Whop can't be read, so bounces go unseen until it can be.
 - A bank can send a payout back weeks after it arrived. The tick keeps asking Whop about every `paid`
   payout: twice a day for the first week, daily until day 90, weekly after that (25 of these per tick, the
   longest unasked first). So a return whose webhook never came is put back within a day (a week past day

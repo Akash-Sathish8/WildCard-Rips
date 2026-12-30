@@ -178,7 +178,7 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
+import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, ruleOutPayout, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
@@ -325,20 +325,17 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
    * already has a payout for it that hasn't bounced. A payout can be accepted and then go
    * unrecorded here (a crash or a database error between the two); the tick finds and records it,
    * but paying or refunding by hand in that window pays the player twice. When the provider can't
-   * be asked, nothing is settled either: "none found" has to mean none.
+   * be asked, or a send it never answered may still be made, nothing is settled either: "none found"
+   * has to mean none. Returns the payout that bounced, if there was one.
    */
-  const assertNotSentAlready = async (id: string, why: string) => {
+  const assertNotSentAlready = async (id: string, why: string): Promise<string | undefined> => {
     const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
     if (!w || w.status !== 'requested' || !(WHOP_PAYOUT_METHODS as readonly string[]).includes(w.payoutMethod ?? '')) return;
     const payouts = payoutsProvider();
     // A transfer whose answer was lost: ask Whop whether it was made before anything else (throws when it can't tell).
     await settleStartedTransfer(ctx, payouts, w);
     assertMoneyNotInSubAccount(w, why);
-    if (!payouts.findPayout) return;
-    const sent = await payouts.findPayout({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource });
-    if (sent && sent.phase !== 'bounced') {
-      throw new Error(`${payouts.name} already has payout ${sent.reference} for this withdrawal (${sent.status}): ${why}. The jobs tick records it as paid; if the account is on hold, release it first (user:release).`);
-    }
+    return ruleOutPayout(ctx, payouts, w, (sent) => `${payouts.name} already has payout ${sent.reference} for this withdrawal (${sent.status}): ${why}. The jobs tick records it as paid; if the account is on hold, release it first (user:release).`);
   };
 
   /**
@@ -997,8 +994,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:pay'(args) {
       need(args, 2, 'wd:pay <id> <reference>');
-      await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
-      const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
+      const bounced = await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
+      const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!, { bounced });
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
     },
 
@@ -1229,8 +1226,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:reject'(args) {
       need(args, 2, 'wd:reject <id> <reason...>');
-      await assertNotSentAlready(args[0]!, 'returning the money to the balance would pay the player twice');
-      const w = await rejectWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      const bounced = await assertNotSentAlready(args[0]!, 'returning the money to the balance would pay the player twice');
+      const w = await rejectWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '), { bounced });
       io.out(`Withdrawal ${w.id} rejected; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
     },
 

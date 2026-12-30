@@ -49,7 +49,7 @@ export async function assertNoHold(db: DbOrTx, userId: string, who: 'self' | 'op
   if (s.paymentsHoldAt) {
     throw new DomainError(
       'PAYMENTS_HOLD',
-      who === 'self' ? 'Your account is on hold. Contact support.' : `The owner is on hold (${s.holdReason ?? 'no reason given'}). Run ops user:release first.`,
+      who === 'self' ? 'Your account is on hold. Contact support@ripwildcard.com.' : `The owner is on hold (${s.holdReason ?? 'no reason given'}). Run ops user:release first.`,
       { userId, ...(who === 'ops' ? { holdReason: s.holdReason } : {}) },
     );
   }

@@ -11,6 +11,7 @@ export type Tx = Db;
 /** Anything that can run queries. */
 export type DbOrTx = Db;
 export { DbBusy, DbUnavailable, LedgerUnbalanced, inTransaction, pgCode, rawAll, rawRun, runtimeOf, Runtime, sessionOptions, type RuntimeOptions, type WriterStats } from './runtime';
+export { DbError } from './db-error';
 export { NOW_MS, UUID_SQL } from './schema';
 
 export interface DbHandle {
@@ -40,21 +41,27 @@ export function openDb(opts: RuntimeOptions): DbHandle {
 }
 
 /**
- * Apply pending migrations, each in its own transaction, holding an advisory lock so two processes
+ * Apply pending migrations in one transaction (all of them or none), holding an advisory lock so two processes
  * starting at once (a rolling deploy) can't both run them. Returns the names applied.
  */
 export async function migrate(rt: Runtime, list = migrations()): Promise<string[]> {
   const ran: string[] = [];
-  await rt.sql.begin(async (sql) => {
-    await sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK})`;
-    await sql.unsafe(`CREATE TABLE IF NOT EXISTS _migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
-    const done = new Set((await sql<Array<{ name: string }>>`SELECT name FROM _migrations`).map((r) => r.name));
+  const run = (text: string, params: unknown[] = []) => rt.route(text, params, 'object');
+  await rt.begin('', async () => {
+    await run('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
+    await run(`CREATE TABLE IF NOT EXISTS _migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
+    const done = new Set(((await run('SELECT name FROM _migrations')) as Array<{ name: string }>).map((r) => r.name));
     for (const m of list) {
       if (done.has(m.name)) continue;
-      await sql.savepoint(async (sp) => {
-        for (const s of m.statements) await sp.unsafe(s);
-        await sp`INSERT INTO _migrations (name) VALUES (${m.name})`;
-      });
+      try {
+        for (const s of m.statements) await run(s);
+        // What is checked at COMMIT is checked here, while it is known whose it is.
+        await run('SET CONSTRAINTS ALL IMMEDIATE');
+        await run('SET CONSTRAINTS ALL DEFERRED');
+      } catch (err) {
+        throw new Error(`migration ${m.name} failed: ${(err as Error).message}`, { cause: err });
+      }
+      await run('INSERT INTO _migrations (name) VALUES ($1)', [m.name]);
       ran.push(m.name);
     }
   });

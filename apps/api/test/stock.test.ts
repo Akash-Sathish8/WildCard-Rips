@@ -281,6 +281,10 @@ describe('ops joker:draft', () => {
     await draft(['--dry-run']);
     expect(out.at(-1)).toContain('Would draft 3 Joker pack(s)');
     expect(await handle.db.select().from(schema.packs)).toHaveLength(before.length);
+    // Production has existing store quotes. Intake rounds these up to the next dollar.
+    await handle.db.insert(schema.productPrices).values({
+      productKey: 'michael-kors-pour-homme-edp-5', retailCents: 1099n, source: 'test', asOf: new Date(),
+    }).onConflictDoUpdate({ target: schema.productPrices.productKey, set: { retailCents: 1099n } });
     await draft([]);
     await draft([]);
     expect(out.at(-1)).toContain('Drafted 0 Joker pack(s). Skipped 3');

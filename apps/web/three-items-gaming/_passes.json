@@ -112,8 +112,8 @@
   "title": "Chessex 12mm d6 Set: Opaque - Light Blue w/White (36)"
  },
  {
-  "id": "g-miniaturemarket-chx25865",
-  "title": "Chessex 12mm d6 Dice Set: Opaque - Pastel Green/Black (36)"
+  "id": "g-miniaturemarket-chx25818",
+  "title": "Chessex 12mm d6 Set: Opaque - Black w/Red (36)"
  },
  {
   "id": "g-miniaturemarket-cmm200",
@@ -424,6 +424,10 @@
   "title": "Joy-Con Charging Dock for Nintendo Switch"
  },
  {
+  "id": "g-powera-1502970-02",
+  "title": "Premium Game Card Case for Nintendo Switch"
+ },
+ {
   "id": "g-powera-1510925-01",
   "title": "Spectra Enhanced Wired Controller for Nintendo Switch"
  },
@@ -448,12 +452,20 @@
   "title": "Wired Controller for XBOX Series X|S - Black"
  },
  {
+  "id": "g-powera-1519366-01",
+  "title": "Wired Controller for XBOX Series X|S - Red"
+ },
+ {
   "id": "g-powera-1522651-01",
   "title": "Slim Case for Nintendo Switch - OLED Model, Nintendo Switch or Nintendo Switch Lite – Charcoal"
  },
  {
   "id": "g-powera-1522652-01",
   "title": "Slim Case for Nintendo Switch - OLED Model, Nintendo Switch or Nintendo Switch Lite – Grey"
+ },
+ {
+  "id": "g-powera-1522767-02",
+  "title": "Duo Charging Station for XBOX Series X|S - Black"
  },
  {
   "id": "g-powera-1524375-01",
@@ -466,6 +478,10 @@
  {
   "id": "g-powera-cphs0625-01",
   "title": "LucidSound LS10 Wired Gaming Headset - Ocean Waves"
+ },
+ {
+  "id": "g-powera-cphs0626-01",
+  "title": "LucidSound LS10 Wired Gaming Headset - Midnight Surf"
  },
  {
   "id": "g-powera-mqac0322-01",
@@ -500,6 +516,10 @@
   "title": "PowerA Slim Case for Nintendo Switch 2"
  },
  {
+  "id": "g-powera-nscs0552-01",
+  "title": "Protection Case for Nintendo Switch 2 - Black"
+ },
+ {
   "id": "g-powera-nsgp0143-01",
   "title": "Wired Controller for Nintendo Switch - Grape Purple"
  },
@@ -508,8 +528,16 @@
   "title": "Wireless Controller for Nintendo Switch - Jet Black"
  },
  {
+  "id": "g-powera-nsgp0524-01",
+  "title": "Advantage Wired Controller for Nintendo Switch 2 with Lumectra - White"
+ },
+ {
   "id": "g-powera-nsgp0608-01",
   "title": "PowerA Wireless Controller for Nintendo Switch 2"
+ },
+ {
+  "id": "g-powera-nsgp0632-01",
+  "title": "Advantage Wireless Controller for Nintendo Switch 2 with Lumectra - Black"
  },
  {
   "id": "g-powera-nshs0531-01",
@@ -518,6 +546,14 @@
  {
   "id": "g-powera-nshs0581-01",
   "title": "PowerA Wired Stereo Headset for Nintendo Switch 2"
+ },
+ {
+  "id": "g-powera-pcgp0381-01",
+  "title": "OPS v1 Wireless Controller for PC and Cloud Gaming"
+ },
+ {
+  "id": "g-powera-pcgp0382-01",
+  "title": "OPS v3 Pro Wireless Controller for PC and Cloud Gaming with Lumectra"
  },
  {
   "id": "g-powera-psac0388-01",
@@ -532,12 +568,24 @@
   "title": "Protection Case for DualSense Wireless Controller - White"
  },
  {
+  "id": "g-powera-pscs0534-01",
+  "title": "Protection Case for PlayStation Portal Remote Player - Black"
+ },
+ {
   "id": "g-powera-pshs0468-01",
   "title": "LucidSound LS10P Gen 2 Wired Gaming Headset for PlayStation - White"
  },
  {
   "id": "g-powera-pshs0482-01",
   "title": "LucidSound LS10P Gen 2 Wired Gaming Headset for PlayStation - Black"
+ },
+ {
+  "id": "g-powera-pshs0510-01",
+  "title": "LucidSound LS500P Wireless Gaming Headset for PlayStation - Black"
+ },
+ {
+  "id": "g-powera-pshs0511-01",
+  "title": "LucidSound LS500P Wireless Gaming Headset for PlayStation - White"
  },
  {
   "id": "g-powera-pspw0358-01",
@@ -548,12 +596,24 @@
   "title": "4-Port USB 5Gbps Hub for XBOX Series X|S"
  },
  {
+  "id": "g-powera-xbgp0140-02",
+  "title": "Advantage Wired Controller for XBOX Series X|S with Lumectra - Black"
+ },
+ {
   "id": "g-powera-xbgp0166-01",
   "title": "Advantage Wired Controller for XBOX Series X|S - Red"
  },
  {
+  "id": "g-powera-xbgp0379-01",
+  "title": "Wired Controller for XBOX Series X|S - Violet"
+ },
+ {
   "id": "g-powera-xbgp0440-01",
   "title": "Symmetric Wired Controller for XBOX Series X|S - Blue"
+ },
+ {
+  "id": "g-powera-xbgp0520-01",
+  "title": "Advantage Wired Controller for XBOX Series X|S - Blue Wave"
  },
  {
   "id": "g-powera-xbgp0522-01",
@@ -566,6 +626,10 @@
  {
   "id": "g-powera-xbhs0466-01",
   "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - White"
+ },
+ {
+  "id": "g-powera-xbhs0540-01",
+  "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - Red Blaze"
  },
  {
   "id": "g-powera-xbpw0077-01",

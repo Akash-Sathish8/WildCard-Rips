@@ -245,6 +245,22 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 
 ## 4. Money
 
+**Whop settings.** For an immediate pause use the switches in section 1.1. For a provider change,
+edit `apps/api/deploy/wrangler.jsonc`. Set `PAYMENTS_PROVIDER=none` to close deposits,
+`PAYOUTS_PROVIDER=manual` for manual transfers (requires `SUPPORT_EMAIL`) or `KYC_PROVIDER=manual`
+for manual ID checks. Keep the webhook and keys for payments already in flight.
+
+- In Whop → Developer, retain checkout, payment, refund and payout permissions. ID checks need
+  `company:create_child`, `identity:read`, `identity:write` and `webhook_receive:identity_profiles`.
+  Subscribe `https://api.ripwildcard.com/webhooks/whop` to `identity_profile.updated` alongside
+  payment, refund, dispute and payout events.
+- To rotate a secret, update the operator copy in `~/.config/wildcard/prod.env`. From
+  `apps/api/deploy` on `main`, run `pnpm exec wrangler secret put WHOP_API_KEY` or
+  `pnpm exec wrangler secret put WHOP_WEBHOOK_SECRET` and enter the value at the prompt.
+  During webhook rotation, comma-separate the old and new secrets until deliveries switch over.
+- After either change, run `tools/deploy/api.sh` from the repo root on clean, pushed `main`.
+  Check readiness and webhook deliveries before retiring old credentials.
+
 ### 4.1 A player paid and wasn't credited
 - **See:** a player writes in; `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (the 10-minute watch credited it);
   `DEPOSIT_PAID_NOT_CREDITED` (it couldn't).
@@ -270,7 +286,7 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - `WHOP_WEBHOOK_REFUSED`: the signature check failed. Deposits still get credited by the 10-minute watch,
   but refunds and disputes are no longer applied until it's fixed. Set the secret from Whop's webhook page
   with `npx -y wrangler@4.156.0 secret put WHOP_WEBHOOK_SECRET` in `apps/api/deploy`. Commas separate several
-  secrets, so old and new can overlap. This restarts the container. Then, in Whop → Developer → Webhooks,
+  secrets, so old and new can overlap. Redeploy as above. In Whop → Developer → Webhooks,
   resend every delivery that failed meanwhile (the refunds and disputes among them).
 - `WHOP_EVENT_OTHER_ACCOUNT` (critical, naming a deposit): someone may be paying their own sub-account to get
   credited. Nobody was credited. `ops user:hold` the player, then look in Whop.

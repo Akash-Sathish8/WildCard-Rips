@@ -18,7 +18,7 @@
 - **Cleanup**: Redis/Postgres/Railway/Expo leftovers, the web parity harness and art preview, dead
   CSS, unused core functions, `prettier`, old QA screenshots and docs. TestFlight (Beta) builds
   no longer ship the unlicensed dev photos.
-- Launch: `tools/launch/whop-on.sh` (production stays on USDC until then). See TODO-payments.md.
+- At the time of this change production still used USDC pending the switch to Whop.
 
 ## Details at the first deposit; ID checks on their own provider
 

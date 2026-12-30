@@ -428,6 +428,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - Last resort only (if Akash confirms it truly cannot be had anywhere): `ops ship:cancel <id> <reason>`
   (refunds the $9.99 fee, item back in their collection), then `ops pull:buyout <shipment id> <reason>`:
   100% of its value at the reveal goes to their balance, booked like a sell-back. Tell the player first.
+- Confirm the request and address in `ops ship:list` before buying. When the carrier confirms delivery,
+  run `ops ship:delivered <id>`. Daily cleanup clears delivered addresses for closed accounts.
 - `SHIPMENT_CANCELLED_BY_DELETION`: a player deleted their account with a shipment waiting. If you already
   bought the item, keep it for stock; nothing goes to the player.
 - `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
@@ -500,6 +502,13 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
   `store_check_stale_products` (5.2), `live_price_failed`, `maintenance_failed` (the nightly cleanup; the next tick retries).
 
 ---
+
+### Account closure requests
+
+Verify the request from the account email. Check holds, unsettled payments and transfers first.
+For unused funds, escalate to Akash for review of the original payment. Never ask for a purchase.
+Explain the resolution and any remaining forfeiture before confirmation. Confirm closure only after
+the account is closed.
 
 ## 6. Telling players
 

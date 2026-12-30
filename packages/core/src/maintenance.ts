@@ -6,9 +6,9 @@
  * - pruneExpired: rows nothing reads any more (expired sessions and sign-in codes, old idempotency
  *   keys and wallet-link requests). Small transactions, so writes from players keep flowing.
  */
-import { and, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { inTransaction, rawAll, rawRun, schema } from '@rip/db';
-import type { CoreContext } from './context';
+import type { CoreContext, DbOrTx } from './context';
 import { poolSnapshotKey, type PoolSnapshotEntry } from './fairness/fairness';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -47,6 +47,25 @@ export async function compactAllPullSnapshots(ctx: CoreContext, batch = 50, maxB
   return total;
 }
 
+/** At closure and again after delivery. Leave in-transit parcels and order references intact. */
+export async function clearClosedAccountDetails(db: DbOrTx, userId?: string): Promise<void> {
+  const u = schema.users;
+  const s = schema.shipments;
+  const closed = and(isNotNull(u.deletedAt), userId ? eq(u.id, userId) : undefined);
+  const ids = db.select({ id: u.id }).from(u).where(closed);
+  await db.update(u)
+    .set({ signupCreator: null, signupRegion: null, payoutOwnLabel: null })
+    .where(and(closed, or(isNotNull(u.signupCreator), isNotNull(u.signupRegion), isNotNull(u.payoutOwnLabel))));
+  await db.delete(schema.payoutDestinations).where(inArray(schema.payoutDestinations.userId, ids));
+  await db.update(s)
+    .set({ recipientName: '', line1: '', line2: null, city: '', region: '', postalCode: '', country: '' })
+    .where(and(
+      inArray(s.userId, ids),
+      inArray(s.status, ['canceled', 'delivered']),
+      or(ne(s.recipientName, ''), ne(s.line1, ''), isNotNull(s.line2), ne(s.city, ''), ne(s.region, ''), ne(s.postalCode, ''), ne(s.country, '')),
+    ));
+}
+
 export interface PruneReport {
   sessions: number;
   emailCodes: number;
@@ -79,6 +98,7 @@ export async function pruneExpired(ctx: CoreContext, opts: { batch?: number; max
   const s = schema.sessions;
   const c = schema.emailLoginCodes;
   const w = schema.walletLinkRequests;
+  await clearClosedAccountDetails(ctx.db);
   return {
     // Expired or signed out more than a day ago (a day of grace for "why was I signed out" questions).
     sessions: await deleteInBatches(ctx, 'sessions', or(lt(s.expiresAt, new Date(dayAgo)), and(isNotNull(s.revokedAt), lt(s.revokedAt, new Date(dayAgo))))!, batch, maxBatches),

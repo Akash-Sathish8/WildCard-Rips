@@ -370,9 +370,10 @@ interface Address {
 
 - It needs a recent sign-in: if the session was opened more than 10 minutes ago the answer is `403 REAUTH_REQUIRED` (`details.windowSeconds`), and the app asks the user to sign in again first. A stolen session alone can't wipe a balance and collection.
 
-- Erased: sign-in links, address, sessions, login codes, and the email, password, names and birthdays on the user row. The email can sign up again as a new account.
-- Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and bottles still in the vault (back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
-- Kept, with nothing personal in them: the blank user row, ledger entries, pulls and the audit log (append-only financial records).
+- `GET /me/deletion` shows holds (`paymentsHold`), pending withdrawals, cash available now or after clearing, and unused funds that still buy a pack (`ripFirstCents`). For a hold or unused funds, offer support.
+- Erased on success: sign-in links, address, sessions, login codes, invitation, want list, wallet links, saved payout destination and profile details including creator, regions and bank label. Invite-only sign-up requires a new invite.
+- Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and items in the vault or waiting to ship (shipment canceled, fee kept, back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
+- Kept: user ID, terms acceptance, verification and payment references, financial records, orders, tracking, pulls, proofs and audit history.
 - Apple refresh tokens are revoked at Apple after the deletion commits; a failed revocation raises an `APPLE_REVOKE_FAILED` alert and does not undo the deletion.
 
 ### Onboarding
@@ -418,7 +419,7 @@ interface Shipment {
 
 - Free for bottles worth $100 or more (the item's current value), $9.99 otherwise, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
 - Needs a saved address with a recipient name: `409 ADDRESS_REQUIRED` otherwise. Fragrance ships by ground only: `451 SHIP_REGION_BLOCKED` for AK, HI and US territories.
-- The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits or account deletion don't change it.
+- The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits do not reroute it. Account deletion clears canceled and delivered addresses. For shipped items, daily maintenance clears the address after delivery is recorded.
 - Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the bottle returns to the collection.
 
 ### Withdrawals and ID verification

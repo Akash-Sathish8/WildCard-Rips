@@ -701,7 +701,7 @@ describe('added funds go on rips before an account can be deleted (Akash, 2026-1
       inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), { expectedBalanceCents: 5_000n, expectedItems: 0, withdrawalsEnabled: true, cheapestRipCents }));
     // $50 of added funds, a $15 pack open to them: rip first, and the preview says the same.
     const err = await del(1_500n).catch((e: unknown) => e);
-    expect(err).toMatchObject({ code: 'RIP_FIRST', message: 'Your $50.00 in added funds is for rips. Use it, then delete your account.', details: { ripFirstCents: '5000' } });
+    expect(err).toMatchObject({ code: 'RIP_FIRST', message: 'Your $50.00 in added funds is unused. Email support@ripwildcard.com to close without buying a pack.', details: { ripFirstCents: '5000' } });
     expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), 1_500n)).ripFirstCents).toBe(5_000n);
     expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), null)).ripFirstCents).toBe(0n);
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);

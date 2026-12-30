@@ -229,6 +229,8 @@ describe('a wallet charge is written down before Whop is asked', () => {
     ["a code that isn't text", 402, '{"error":{"type":"invalid_request","code":["card_declined"]}}'],
     ["a blank code and a type we don't know", 422, '{"error":{"type":"something_new","code":" "}}'],
     ["a type that doesn't come with that status", 402, '{"error":{"type":"invalid_request"}}'],
+    ['a code, though an earlier request is still running', 409, '{"error":{"type":"conflict","code":"idempotency_request_in_progress"}}'],
+    ['a code, though it was only too early', 425, '{"error":{"type":"invalid_request","code":"too_early"}}'],
     ['an empty body', 400, ''],
     ['a page of HTML', 403, '<html><body>Payment declined</body></html>'],
   ] as const) {

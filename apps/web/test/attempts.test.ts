@@ -64,6 +64,20 @@ describe('a withdrawal, kept under two names', () => {
     saveAttempt(what, mine);
     expect(readAttempt('withdraw', 'u1')).toEqual(mine);
   });
+  it('another amount asked for, answered or refused, never loses this one', () => {
+    const [twenty, thirty] = [withdrawalAttempt('u1', '2000'), withdrawalAttempt('u1', '3000')];
+    saveAttempt(twenty, mine);
+    saveAttempt(thirty, { ...newer, request: '3000' });
+    expect(readAttempt(twenty, 'u1', Date.now(), '2000')).toEqual(mine);
+    settleAttempt(thirty, 'u1', '3000');
+    expect(readAttempt(thirty, 'u1', Date.now(), '3000')).toBeNull();
+    expect(readAttempt(twenty, 'u1', Date.now(), '2000')).toEqual(mine);
+    saveAttempt(thirty, { ...newer, request: '3000' });
+    settleAttempt(twenty, 'u1', '2000');
+    expect(readAttempt<string>(thirty, 'u1', Date.now(), '3000')?.key).toBe('k2');
+    settleAttempt(thirty, 'u1', '3000');
+    expect(store.size).toBe(0);
+  });
   it('storage full: the old one is found, and gone once answered', () => {
     saveAttempt('withdraw', mine);
     vi.stubGlobal('sessionStorage', { ...sessionStorage, setItem: () => { throw new Error('QuotaExceededError'); } });

@@ -281,6 +281,8 @@ export interface Withdrawal {
   expectedAt?: IsoDate | null;
   expectedBy?: IsoDate | null;
   arrivedAt?: IsoDate | null;
+  /** The bank it goes to, as it was asked for: not always the one saved now. */
+  destination?: string | null;
   /** 'funds': not sent yet because our payout balance is short. */
   waitingFor?: 'funds' | null;
   /** Where it is, in one word. This and the rest are absent from an API older than 2026-12-30. */

@@ -8,7 +8,7 @@
  * to it (Plaid) or the account and routing number typed in (sent straight to the API, never
  * kept in the page). With manual payouts we confirm the bank by email and send the transfer by hand.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
@@ -106,7 +106,8 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   /** The withdrawal the bank couldn't confirm the name for: what "Yes" answers. */
   const [refusedId, setRefusedId] = useState<string>();
-  const [key, setKey] = useState(() => newIdempotencyKey('withdraw'));
+  /** The key each amount was asked for with, until it's answered (when storage is full, only here). */
+  const keys = useRef(new Map<string, string>());
   const [quotes, setQuotes] = useState<Quotes>({ status: 'none' });
   const [quoteTry, setQuoteTry] = useState(0);
   // Once saved here, the sign-in was fresh enough.
@@ -161,20 +162,25 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   };
 
   const submit = async (confirmsName?: string) => {
-    const what = withdrawalAttempt(app.user?.id ?? '');
+    const asked = amount.toString();
+    const what = withdrawalAttempt(app.user?.id ?? '', asked);
+    const answered = () => {
+      keys.current.delete(asked);
+      settleAttempt(what, app.user?.id, asked);
+    };
     setWorking(true);
     setError(null);
     try {
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
-      const before = readAttempt<string>(what, app.user?.id);
-      const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
-      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
-      const res = await api.withdraw(amount.toString(), use, app.user?.id, confirmsName);
-      settleAttempt(what, app.user?.id);
+      const before = readAttempt<string>(what, app.user?.id, Date.now(), asked);
+      const use = before && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : (keys.current.get(asked) ?? newIdempotencyKey('withdraw'));
+      keys.current.set(asked, use);
+      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: asked, since: Date.now() });
+      const res = await api.withdraw(asked, use, app.user?.id, confirmsName);
+      answered();
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
-        setKey(newIdempotencyKey('withdraw'));
         if (res.withdrawal.nameUnconfirmed) {
           setRefusedId(res.withdrawal.id);
           setStep('name');
@@ -187,7 +193,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
         setOutcome({
           text: outcomeText(res.withdrawal),
           amount: cents(res.withdrawal.amountCents),
-          destination: account?.label ?? null,
+          destination: res.withdrawal.destination ?? account?.label ?? null,
           quote: finalFigures(res.withdrawal, quote),
         });
       }
@@ -205,9 +211,13 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
         setStep(addStep);
         return;
       }
-      // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
-      if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
-      if (e instanceof ApiError && neverHappened(e)) settleAttempt(what, app.user?.id);
+      // The same key is replayed on a retry, until the server says this one never happened: then the next try is new.
+      if (e instanceof ApiError && neverHappened(e)) answered();
+      // Another bank was saved elsewhere: show that one (and its wait), never ask for it again.
+      if (e instanceof ApiError && automatic && (e.details.bankChanged === true || e.details.readyAt)) {
+        const now = await api.payoutAccount().catch(() => null);
+        if (now?.account) setAccount(now.account);
+      }
       setError(message(e));
     } finally {
       // Every way out, including back from the bank form: never a spinner that stays.
@@ -363,7 +373,6 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
           disabled={working}
           onChange={(e) => {
             setText(e.target.value);
-            setKey(newIdempotencyKey('withdraw'));
             setError(null);
           }}
         />

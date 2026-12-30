@@ -35,6 +35,7 @@ import {
   requestShipment,
   listShipments,
   withdrawalLimits,
+  earlierWithdrawal,
   requestWithdrawal,
   listWithdrawals,
   listWalletTransactions,
@@ -1057,19 +1058,19 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (speed === 'instant') throw new DomainError('VALIDATION', 'Instant payouts are off. Choose 1–5 days.');
   };
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional(), asksName: z.boolean().optional(), confirmsName: Uuid.optional() }) } }, async (req) => {
-    const user = requireUser(req);
-    // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
-    // nothing about an earlier try with this key: that one may have gone.
-    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'Another account is signed in now. Sign back in and check your withdrawals.', { accountChanged: true });
-    await withdrawPerUser(req);
+  /** Every check on a withdrawal not made yet, then the withdrawal. */
+  const makeWithdrawal = async (
+    req: FastifyRequest,
+    user: UserRow,
+    asked: { userId: string; amountCents: bigint; idempotencyKey: string },
+    name: { asksName?: boolean; confirmsName?: string },
+  ) => {
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
     const account = await payouts.payoutAccount(user.id);
     if (user.kycStatus === 'verified' && !account) {
       throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Add your bank account first');
     }
-    standardOnly(req.body.speed);
     // A destination that just replaced another waits 48 hours (an account taken over can't swap in a
     // bank and cash out before the player reads the email about it). Read after the destination, and
     // from the database, not the session's copy: a change writes its time with the destination.
@@ -1088,28 +1089,43 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         .from(schema.withdrawals)
         .where(and(eq(schema.withdrawals.userId, user.id), eq(schema.withdrawals.status, 'requested'), eq(schema.withdrawals.payoutMethod, 'whop_own')))
         .limit(1);
-      // A retry of the request that made it is its replay, not a second one.
-      const replay = open
-        ? (await ctx.db.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(and(eq(schema.withdrawals.userId, user.id), eq(schema.withdrawals.idempotencyKey, idempotencyKey(req)))).limit(1)).length > 0
-        : false;
-      if (open && !replay) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again in a few minutes.');
-      await payouts.quote({ amount: BigInt(req.body.amountCents), account });
+      if (open) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again in a few minutes.');
+      await payouts.quote({ amount: asked.amountCents, account });
     }
-    const { withdrawal } = await requestWithdrawal(ctx, {
-      userId: user.id,
-      amountCents: BigInt(req.body.amountCents),
-      idempotencyKey: idempotencyKey(req),
+    return requestWithdrawal(ctx, {
+      ...asked,
       geo: await geoOf(req),
       payout: !payouts.auto || !account
         ? { method: 'bank' }
         : account.source
           ? { method: 'whop_own', payoutMethodId: account.token, source: account.source, label: account.label }
-          : { method: 'whop_bank', payoutMethodId: account.token, label: account.label, asksName: req.body.asksName, confirmsName: req.body.confirmsName },
+          : { method: 'whop_bank', payoutMethodId: account.token, label: account.label, ...name },
+    });
+  };
+
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional(), asksName: z.boolean().optional(), confirmsName: Uuid.optional() }) } }, async (req) => {
+    const user = requireUser(req);
+    // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
+    // nothing about an earlier try with this key: that one may have gone.
+    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'Another account is signed in now. Sign back in and check your withdrawals.', { accountChanged: true });
+    standardOnly(req.body.speed);
+    const asked = { userId: user.id, amountCents: BigInt(req.body.amountCents), idempotencyKey: idempotencyKey(req) };
+    const answer = async (w: WithdrawalRow) => ({ withdrawal: withdrawalDto(user, ctx.now())(w), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() });
+    // A repeat (the answer was lost) gets the withdrawal it made, before every check below: the bank, a
+    // hold, the balance or the switch may have changed since. Nothing is sent: the first try or the jobs tick does.
+    const earlier = await earlierWithdrawal(ctx, asked);
+    if (earlier) return answer(earlier);
+    await withdrawPerUser(req);
+    const made = await makeWithdrawal(req, user, asked, { asksName: req.body.asksName, confirmsName: req.body.confirmsName }).catch(async (err: unknown) => {
+      // The first try may have been saved while this one was looked at: the page forgets a refused key.
+      const first = err instanceof DomainError ? await earlierWithdrawal(ctx, asked, err) : null;
+      if (!first) throw err;
+      return { withdrawal: first, replayed: true };
     });
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
-    if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
-    const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawal.id));
-    return { withdrawal: withdrawalDto(user, ctx.now())(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+    if (payouts.auto && !made.replayed && made.withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, made.withdrawal.id, req.log);
+    const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, made.withdrawal.id));
+    return answer(fresh ?? made.withdrawal);
   });
 
   // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).

@@ -1168,8 +1168,119 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       } finally {
         await release();
       }
-      expect((await asked)[0]).toMatchObject({ status: 'fulfilled', value: { error: { code: 'PAYOUT_ACCOUNT_REQUIRED' } } });
+      expect((await asked)[0]).toMatchObject({ status: 'fulfilled', value: { error: { code: 'INVALID_STATE', message: 'Your bank changed. Check it and try again.', details: { bankChanged: true } } } });
       expect(payoutBodies).toHaveLength(0);
+    });
+
+    /** Asked again with the same key: the same withdrawal, nothing sent, nothing more taken. */
+    async function repeats(token: string, k: string, id: string, status: string, over: object = {}) {
+      const [calls, before] = [whopCalls.length, await balance(token)];
+      const again = await withdraw(token, over, k);
+      expect(again.statusCode, again.body).toBe(200);
+      expect(again.json()).toMatchObject({ withdrawal: { id, status }, balanceCents: before });
+      expect(whopCalls.slice(calls)).toEqual([]);
+      expect(await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.idempotencyKey, k))).toHaveLength(1);
+    }
+
+    it.each(['replaced', 'linked', 'corrected'])('the answer was lost and the bank was %s: a repeat gets the withdrawal it made', async (how) => {
+      const { token } = await verifiedWithBank();
+      await richer(token);
+      nameAtBank = null;
+      const { id: userId, email } = await userRow(token);
+      const k = key();
+      const first = (await withdraw(token, { asksName: undefined }, k)).json().withdrawal;
+      expect(first.status).toBe('paid');
+      if (how === 'replaced') expect((await saveBank(token)).statusCode).toBe(200);
+      else if (how === 'linked') await dbPayoutMethodStore(ctx).setOwn(userId, { token: `potk_own${userId.slice(0, 8)}`, label: 'Other Bank', kind: 'bank' });
+      else await correctName(email);
+      await repeats(token, k, first.id, 'paid');
+      // It may have moved on: as it is now.
+      await handle.db.update(schema.withdrawals).set({ status: 'returned' }).where(eq(schema.withdrawals.id, first.id));
+      await repeats(token, k, first.id, 'returned');
+      // A new one is still refused, and so is this key for something else.
+      expect((await withdraw(token)).json().error.code).toBe(how === 'corrected' ? 'PAYOUT_ACCOUNT_REQUIRED' : 'INVALID_STATE');
+      expect((await withdraw(token, { amountCents: '1001' }, k)).json().error.code).toBe('IDEMPOTENCY_CONFLICT');
+      expect((await withdraw(token, { speed: 'instant' }, k)).json().error.code).toBe('VALIDATION');
+      // Someone else with the same key: their own request, and nothing of this one.
+      const other = await verifiedWithBank();
+      const theirs = await withdraw(other.token, {}, k);
+      expect(theirs.json().withdrawal).toMatchObject({ status: 'paid' });
+      expect(theirs.json().withdrawal.id).not.toBe(first.id);
+    });
+
+    it('a repeat gets it whatever else changed: a hold, the ID, the profile, the balance, the switch, too many tries', async () => {
+      const { token } = await verifiedWithBank();
+      const { id: userId } = await userRow(token);
+      const users = schema.users;
+      const k = key();
+      const all = { amountCents: await balance(token) };
+      const first = (await withdraw(token, { asksName: undefined, ...all }, k)).json().withdrawal;
+      expect(first.status).toBe('paid');
+      expect((await withdraw(token)).json().error.code).toBe('INSUFFICIENT_FUNDS');
+      await repeats(token, k, first.id, 'paid', all);
+
+      await ops['flag:set']!(['withdrawals', '*', 'off']);
+      try {
+        expect((await withdraw(token)).json().error.code).toBe('FEATURE_DISABLED');
+        await repeats(token, k, first.id, 'paid', all);
+      } finally {
+        await ops['flag:set']!(['withdrawals', '*', 'clear']);
+      }
+      const { homeRegion, onboardedAt } = await userRow(token);
+      await handle.db.update(users).set({ onboardedAt: null, homeRegion: null }).where(eq(users.id, userId));
+      await repeats(token, k, first.id, 'paid', all);
+      await handle.db.update(users).set({ onboardedAt, homeRegion, kycStatus: 'rejected' }).where(eq(users.id, userId));
+      expect((await withdraw(token)).json().error.code).toBe('KYC_REQUIRED');
+      await repeats(token, k, first.id, 'paid', all);
+      await handle.db.update(users).set({ kycStatus: 'verified' }).where(eq(users.id, userId));
+      await holdUser(ctx, { type: 'system', name: 'test' }, userId, 'test');
+      expect((await withdraw(token)).json().error.code).toBe('PAYMENTS_HOLD');
+      await repeats(token, k, first.id, 'paid', all);
+      let limited = '';
+      for (let i = 0; i < 31 && limited !== 'RATE_LIMITED'; i++) limited = (await withdraw(token)).json().error.code;
+      expect(limited).toBe('RATE_LIMITED');
+      await repeats(token, k, first.id, 'paid', all);
+    });
+
+    it('a repeat of one still waiting sends nothing: the jobs tick does', async () => {
+      const { token } = await verifiedWithBank();
+      const had = available;
+      available = '0.00';
+      try {
+        const k = key();
+        const first = (await withdraw(token, { asksName: undefined }, k)).json().withdrawal;
+        expect(first.status).toBe('requested');
+        available = '1000.00';
+        await repeats(token, k, first.id, 'requested');
+        await retryWithdrawalPayouts({ ...ctx, now: () => new Date(Date.now() + 5 * 60_000) }, whopPayouts(whop, dbPayoutMethodStore(ctx)), app.log);
+        await repeats(token, k, first.id, 'paid');
+      } finally {
+        available = had;
+      }
+    });
+
+    it('a repeat refused while the first is still being made waits for it: one withdrawal, never a refusal', async () => {
+      const { token } = await verifiedWithBank();
+      const { id: userId } = await userRow(token);
+      const k = key();
+      const release = await holding((tx) => lockUserCash(tx, userId));
+      const asked = [Promise.allSettled([withdraw(token, { asksName: undefined }, k)])];
+      try {
+        await waitingForLock(1);
+        // Past its own checks, not saved yet. Now a new request would have to wait 48 hours.
+        await handle.db.update(schema.users).set({ payoutChangedAt: new Date() }).where(eq(schema.users.id, userId));
+        asked.push(Promise.allSettled([withdraw(token, { asksName: undefined }, k)]));
+        await waitingForLock(2);
+      } finally {
+        await release();
+      }
+      const [first, again] = (await Promise.all(asked)).flat().map((r) => (r.status === 'fulfilled' ? r.value.json() : r.reason));
+      expect(first.withdrawal.status).toBe('paid');
+      expect(again.withdrawal?.id).toBe(first.withdrawal.id);
+      expect(await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, userId))).toHaveLength(1);
+      expect(payoutBodies).toHaveLength(1);
+      // The other way round: the first is refused too, so nothing was made and the refusal stands.
+      expect((await withdraw(token)).json().error.code).toBe('INVALID_STATE');
     });
 
     it('a bank being saved under the old name as it is corrected isn\'t kept', async () => {

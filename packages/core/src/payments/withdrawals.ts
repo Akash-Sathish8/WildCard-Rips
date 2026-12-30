@@ -18,7 +18,7 @@ import { writeAudit } from '../audit';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
 import { DomainError } from '../errors';
-import { withIdempotency } from '../idempotency';
+import { idempotentResult, withIdempotency, type IdempotencyScope } from '../idempotency';
 import { getUserCashBalance, getUserReceivable, lockUserCash, userReceivableAccountCode } from '../ledger/ledger';
 import { postClosedAccountForfeit, postReceivableCollected, postWithdrawalPaid, postWithdrawalRequested, postWithdrawalReturned, postWithdrawalReversed } from '../ledger/operations';
 import type { Cents } from '../money';
@@ -135,6 +135,39 @@ export interface RequestWithdrawalInput {
     | { method: 'bank' };
 }
 
+type AskedWithdrawal = Pick<RequestWithdrawalInput, 'userId' | 'amountCents' | 'idempotencyKey'>;
+const withdrawalKey = (input: AskedWithdrawal): IdempotencyScope => ({
+  principal: `user:${input.userId}`,
+  scope: 'wallet.withdraw',
+  key: input.idempotencyKey,
+  // Not the name's answer: one key is one withdrawal, so a retry without it gets the first answer, never a second payout.
+  request: { amountCents: input.amountCents },
+});
+
+/**
+ * The withdrawal this player already made with this key, as it is now, or null. Ask before anything
+ * that can change between a request and its repeat (the bank, a hold, the balance): a repeat gets what
+ * the first one made, whatever changed since. The same key for another amount is refused.
+ *
+ * `refusal`: about to refuse the request with this. Waits for one with the same key that is still being
+ * made, so a refusal always means none was.
+ */
+export async function earlierWithdrawal(ctx: CoreContext, input: AskedWithdrawal, refusal?: DomainError): Promise<WithdrawalRow | null> {
+  const key = withdrawalKey(input);
+  const made = refusal
+    ? await inTransaction(ctx.db, (tx) =>
+        withIdempotency<{ id: string }>(tx, key, () => Promise.reject(refusal)),
+      ).catch((err: unknown) => {
+        if (err === refusal) return null;
+        throw err;
+      })
+    : await idempotentResult<{ id: string }>(ctx.db, key);
+  if (!made) return null;
+  const [withdrawal] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, made.result.id));
+  if (!withdrawal) throw new Error(`withdrawal ${made.result.id} vanished`);
+  return withdrawal;
+}
+
 export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdrawalInput): Promise<{ withdrawal: WithdrawalRow; replayed: boolean }> {
   if (input.amountCents < MIN_WITHDRAWAL_CENTS) {
     throw new DomainError('VALIDATION', 'The minimum withdrawal is $10', { minCents: MIN_WITHDRAWAL_CENTS.toString() });
@@ -145,13 +178,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>
     withIdempotency(
       tx,
-      {
-        principal: `user:${input.userId}`,
-        scope: 'wallet.withdraw',
-        key: input.idempotencyKey,
-        // Not the name's answer: one key is one withdrawal, so a retry without it gets the first answer, never a second payout.
-        request: { amountCents: input.amountCents },
-      },
+      withdrawalKey(input),
       async () => {
         const cash = await lockUserCash(tx, input.userId);
         // Again under the lock: demo funding takes this lock, so an account flagged and funded
@@ -175,6 +202,8 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             deletedAt: schema.users.deletedAt,
             bank: schema.users.payoutProviderAccountId,
             ownId: schema.users.payoutOwnMethodId,
+            ownKind: schema.users.payoutOwnKind,
+            source: schema.users.whopAccountId,
           })
           .from(schema.users)
           .where(eq(schema.users.id, input.userId))
@@ -185,9 +214,12 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         if (u.kyc !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID before your first withdrawal', { kycStatus: u.kyc });
         // The bank was read before the lock: it may have been replaced or removed since. Nothing stored at all
         // is a provider that keeps its banks itself: a stored one is only ever replaced or marked, never cleared.
-        const stored = u.bank?.split('|')[0] ?? u.ownId;
-        if (input.payout?.method === 'whop_bank' && stored && stored !== input.payout.payoutMethodId) {
-          throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Your bank details changed. Check them and try again.');
+        if ((input.payout?.method === 'whop_bank' || input.payout?.method === 'whop_own') && (u.bank ?? u.ownId)) {
+          // As the API reads it (dbPayoutMethodStore): a linked one first, on older rows with both; never Venmo.
+          const linked = u.ownId && u.source && u.ownKind !== 'venmo' ? u.ownId : null;
+          const now = linked ?? (u.bank?.startsWith('potk_') ? u.bank.split('|')[0]! : null);
+          if (!now) throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Add your bank account first');
+          if (now !== input.payout.payoutMethodId) throw new DomainError('INVALID_STATE', 'Your bank changed. Check it and try again.', { bankChanged: true });
         }
         // What they owe us comes out first (locked: the cash row above serializes this user).
         const owedRows = await tx.execute<{ balance: string }>(sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(input.userId)} FOR UPDATE`);

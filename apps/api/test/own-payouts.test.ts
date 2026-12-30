@@ -592,6 +592,40 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
+  it.each([
+    ['another linked', savePlaid],
+    ['one typed in', saveBank],
+  ] as const)('a linked bank read before %s was saved isn\'t paid', async (_, save) => {
+    const { token, sub, userId } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const inner = base.payouts!;
+    const racing = Object.assign(Object.create(inner), {
+      async payoutAccount(id: string) {
+        const read = await inner.payoutAccount(id);
+        expect((await save(token)).statusCode).toBe(200);
+        // Not what the 48 hours catch: the old id itself.
+        await handle.db.update(schema.users).set({ payoutChangedAt: null }).where(eq(schema.users.id, userId));
+        return read;
+      },
+    });
+    const raceApp = await buildApp({ ...base, payoutLinking: true, payouts: racing });
+    try {
+      const res = await raceApp.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '1000' } });
+      expect(res.json().error).toMatchObject({ code: 'INVALID_STATE', details: { bankChanged: true } });
+    } finally {
+      await raceApp.close();
+    }
+    expect(transfersOfSub(sub)).toEqual([]);
+  });
+
+  it('an older account with a linked and a typed-in bank still pays the linked one', async () => {
+    const { token, sub, userId } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    await handle.db.update(schema.users).set({ payoutProviderAccountId: `potk_r${randomUUID()}|Old Bank` }).where(eq(schema.users.id, userId));
+    const res = await withdraw(token, '1000');
+    expect(res.json().withdrawal, res.body).toMatchObject({ status: 'paid', destination: 'Second Bank ••1234' });
+  });
+
   for (const [name, saves] of [
     ['two banks typed in', [saveBank, saveBank]],
     ['a typed-in bank and a Plaid link', [saveBank, savePlaid]],

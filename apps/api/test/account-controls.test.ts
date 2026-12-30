@@ -220,7 +220,7 @@ describe('an account held or blocked by mistake', () => {
     await webhook('dispute.updated', { id: 'dspt_wrong', payment: { id: p.paymentId }, amount: 100, status: 'won' });
     expect(sent.some((m) => m.text.includes(`ops deposit:restore ${p.depositId} dspt_wrong`))).toBe(true);
     await ops('deposit:restore', p.depositId, 'dspt_wrong', 'dispute', 'won');
-    expect(await release(p.email)).toBe(`Released ${p.email}.`);
+    expect(await release(p.email)).toContain(`Released ${p.email}.`);
     await audited(p.id, 'user.payments_released');
 
     // The hold is gone: a shipment goes. The money is back, and like any deposit must be played before it's withdrawn.

@@ -36,6 +36,10 @@ const performance = (tab, hi) => ({ parts: [
   ...rolled({ w: 4.9, d: 4.2, t: 0.042, r: 0.16, turns: 0.3, R: 0.6, side: -1, hem: '43464d', top: '2a2c31', base: '1b1c20', wide: 0.05 }),
   box([0.2, 0.014, 0.42, 0.005], tab, [2.5, 0.024, -1.45], { f: 'satin' }), box([0.02, 0.018, 0.34, 0.004], hi, [2.55, 0.024, -1.45], { f: 'matte' }),
 ], view: [-0.4, 0.8] });
+const wide = (tab, hi) => ({ parts: [
+  ...rolled({ w: 9, d: 4, t: 0.042, r: 0.14, turns: 0.8, R: 0.42, side: -1, hem: '4a4d54', top: '2a2c31', base: '1b1c20', wide: 0.06 }),
+  box([0.2, 0.014, 0.42, 0.005], tab, [4.55, 0.024, -1.4], { f: 'satin' }), box([0.02, 0.018, 0.34, 0.004], hi, [4.6, 0.024, -1.4], { f: 'matte' }),
+], view: [-0.4, 0.8] });
 const curl = (o) => ({ parts: mat({ L: 1.7, rise: 0.62, power: 2.2, ...o }), view: FLAT });
 const roll = (o) => ({ parts: rolled(o), view: [-0.4, 0.8] });
 
@@ -51,4 +55,7 @@ export default {
   [G('67504')]: roll({ w: 9, d: 4, t: 0.05, r: 0.14, turns: 1.5, R: 0.56, side: 1, top: 'dedfe1', base: '202125' }),
   [G('63429')]: roll({ w: 9, d: 4, t: 0.03, r: 0.16, turns: 1.1, R: 0.46, side: -1, ...DARK }), [G('63843')]: roll({ w: 12.2, d: 5.9, t: 0.035, r: 0.18, turns: 1.6, R: 0.62, side: 1, ...DARK }),
   [G('63462')]: curl({ w: 4.5, d: 4, t: 0.025, r: 0.34, top: '62b0c8', base: '43808f' }),
+  // The desk-wide ones: 900 by 400, the same tab. The medium: 320 by 270, 6 mm thick.
+  [G('63435')]: wide('e8c81e', 'fff08a'), [G('5707119057035')]: wide('f03a9c', 'ff9ad0'), [G('63432')]: performance('1fa98c', '7fe0c8'),
+  [G('63836')]: curl({ w: 3.2, d: 2.7, t: 0.06, r: 0.24, ...DARK }), [G('67503')]: curl({ w: 4.5, d: 4, t: 0.06, r: 0.24, top: 'dedfe1', base: '202125' }), [G('67505')]: roll({ w: 9, d: 4, t: 0.05, r: 0.14, turns: 1.5, R: 0.56, side: 1, top: 'cc1a60', base: '202125' }),
 };

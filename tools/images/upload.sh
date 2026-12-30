@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Upload every photo in docs/bottle-images.json to the R2 bucket behind IMAGE_BASE_URL
-# (img.ripwildcard.com, ripswildcard Cloudflare account). Paths are content-addressed, so
+# (img.ripwildcard.com, production Cloudflare account). Paths are content-addressed, so
 # objects are cached for a year and re-running only re-sends what's there already.
 #
 #   tools/images/upload.sh [bucket=wildcard-images]
 #
-# Needs wrangler logged in as the ripswildcard account. Run tools/images/manifest.py first.
+# Needs wrangler logged in to that account. Run tools/images/manifest.py first.
 # JOBS=<n> sets the parallel uploads (default 8).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BUCKET="${1:-wildcard-images}"
-export CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-ac70971995455ea013592df704d40a3a}"  # ripswildcard
+export CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-ac70971995455ea013592df704d40a3a}"
 export BUCKET
 
 node -e '

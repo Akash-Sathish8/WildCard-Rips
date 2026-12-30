@@ -117,7 +117,7 @@ const EnvSchema = z.object({
   /** Invite-only launch: only emails in the `invites` table can create an account. */
   INVITE_ONLY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   /**
-   * Cash withdrawals. Off until counsel and the payment processor sign off; the app shows
+   * Cash withdrawals. Off by default; the app shows
    * the Withdraw section as closed while this is false.
    */
   WITHDRAWALS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),

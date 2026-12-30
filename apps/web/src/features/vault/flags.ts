@@ -12,8 +12,7 @@
  *
  * The tell lights the door's seams in the pull's tier colour during the held breath, before the
  * blast, for epic and legendary pulls only, and only when the pull really is that tier. A hint
- * of the outcome before the reveal is the kind of anticipation cue the gaming-law review is
- * about, so it stays OFF until Akash decides, after counsel has weighed in.
+ * of the outcome before the reveal, so it stays OFF.
  */
 export const VaultFlags = {
   firstLight: import.meta.env.VITE_VAULT_LIGHT !== '0',

@@ -14,7 +14,7 @@ harvested at human pace through a signed-in Chrome from the retailers' own listi
 
 Every product is a new, full-price item from an authorized retailer (sale, outlet and
 pre-owned listings were left out at harvest). Shown value = the retailer's price rounded up
-to the dollar (docs/decisions.md); cost = the same (dropshipped at retail).
+to the dollar; cost = the same (dropshipped at retail).
 
 Photos: each product's retailer image is downloaded once (cache in tools/catalog/data/img/),
 lifted with tools/cutout (Apple Vision), trimmed and saved as

@@ -68,8 +68,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip
-        # Akash Sathish (paid team; same as MailSentry). Automatic signing for device runs.
-        # Moving to another Apple Developer account: see "Switching Apple Developer accounts" in TODO.md.
+        # Automatic signing for device runs.
         DEVELOPMENT_TEAM: 6LUH3937N2
         CODE_SIGN_STYLE: Automatic
         INFOPLIST_KEY_CFBundleDisplayName: Wildcard

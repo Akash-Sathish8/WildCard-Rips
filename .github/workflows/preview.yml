@@ -120,6 +120,16 @@ jobs:
             jq -e '.success and .result.name == env.PREVIEW_NAME' <<< "$result" >/dev/null
             pnpm exec wrangler preview delete --config "$config" --name "$PREVIEW_NAME" -y
           done
+          # Deleting a Preview leaves its container running and its images stored.
+          app="wildcard-api_${PREVIEW_NAME}_ApiContainer"
+          pnpm exec wrangler containers list --json > "$RUNNER_TEMP/apps.json"
+          for id in $(jq -r --arg app "$app" '.[] | select(.name == $app) | .id' "$RUNNER_TEMP/apps.json"); do
+            pnpm exec wrangler containers delete "$id" </dev/null
+          done
+          pnpm exec wrangler containers images list --json > "$RUNNER_TEMP/images.json"
+          for tag in $(jq -r --arg pr "pr-$PR-" '.[] | select(.name == "wc-api") | .tags[] | select(startswith($pr))' "$RUNNER_TEMP/images.json"); do
+            pnpm exec wrangler containers images delete "wc-api:$tag" -y
+          done
 
       - name: Fetch the official Neon create action
         if: steps.check.outputs.mode == 'deploy'
@@ -199,7 +209,7 @@ jobs:
       - name: Build the PR image without provider tokens
         if: steps.check.outputs.mode == 'deploy'
         run: |
-          image="wc-api:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          image="wc-api:pr-$PR-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           # Only the image can attest to its build while the container app rolls out.
           { cat candidate/Dockerfile; printf '\nENV PREVIEW_BUILD=%s\n' "$image"; } |
             docker build --platform linux/amd64 -t "$image" -f - candidate

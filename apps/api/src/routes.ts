@@ -9,7 +9,6 @@ import {
   DomainError,
   assertIdempotencyKey,
   assertRegionAllows,
-  decryptSecret,
   listCategories,
   viewerFeatures,
   VOLATILITIES,
@@ -62,14 +61,12 @@ import {
   PASSWORD_MAX,
   addressFor,
   bearerToken,
-  deleteAccount,
   endAppleAccess,
   finishPasswordReset,
   loadUserDto,
   normalizeEmail,
   revokeSession,
   saveAppleRefreshToken,
-  decodeAppleRefreshToken,
   signInWithIdentity,
   startEmailLogin,
   startPasswordReset,
@@ -100,7 +97,7 @@ import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } fr
 import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
-import { closeOpenDeposits } from './deposit-credit';
+import { closeAccount } from './accounts';
 import { AppleTokenError } from './identity';
 import { fakeKyc, recordKycResult } from './kyc';
 
@@ -624,26 +621,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const user = requireUser(req);
     assertRecentSignIn(req, ctx.now(), 'For your security, sign in again, then delete your account.');
     // Forfeit exactly what the user confirmed. An app too old to say only deletes an empty account.
-    const deleted = await deleteAccount(ctx, user.id, {
-      expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
-      expectedItems: req.body?.expectedItems ?? 0,
-      withdrawalsEnabled: deps.withdrawalsEnabled === true,
-      cheapestRipCents: await cheapestRip(ctx, await geoOf(req), user.id),
-    });
+    const deleted = await closeAccount(
+      ctx,
+      user.id,
+      {
+        expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
+        expectedItems: req.body?.expectedItems ?? 0,
+        withdrawalsEnabled: deps.withdrawalsEnabled === true,
+        cheapestRipCents: await cheapestRip(ctx, await geoOf(req), user.id),
+      },
+      { appleTokens: deps.appleTokens, log: req.log },
+    );
     if (isWebClient(req)) clearSessionCookie(reply, web);
-    // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
-    await closeOpenDeposits(ctx, user.id);
-    // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
-    for (const enc of deleted.appleRefreshTokens) {
-      try {
-        if (!deps.appleTokens) throw new Error('Sign in with Apple key is not configured');
-        const refresh = decodeAppleRefreshToken(decryptSecret(enc, ctx.seedKey));
-        await deps.appleTokens.revoke(refresh.token, refresh.clientId);
-      } catch (err) {
-        req.log.error({ err }, 'Apple token revocation failed');
-        await ctx.alerts.send({ severity: 'warning', code: 'APPLE_REVOKE_FAILED', message: 'Could not revoke an Apple token for a deleted account', data: { userId: user.id } });
-      }
-    }
     return { ok: true, forfeitedCents: deleted.forfeitedCents.toString(), forfeitedItems: deleted.forfeitedItems };
   });
 

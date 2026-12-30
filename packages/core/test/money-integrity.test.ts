@@ -687,7 +687,7 @@ describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
     const [s] = await env.ctx.db.select().from(schema.shipments).where(eq(schema.shipments.pullId, pullId));
     const [title] = await env.ctx.db.select({ t: schema.items.title }).from(schema.items).where(eq(schema.items.id, s!.itemId));
     // Each canceled shipment, named, so the caller can tell ops (the team may have bought the bottle).
-    expect(done).toEqual({ cents: preview.balanceCents, items: 1, shipmentsCanceled: 1, canceledShipments: [{ shipmentId: s!.id, itemId: s!.itemId, itemTitle: title!.t }] });
+    expect(done).toEqual({ cents: preview.balanceCents, items: 1, shipmentsCanceled: 1, canceledShipments: [{ shipmentId: s!.id, itemId: s!.itemId, itemTitle: title!.t }], code: expect.any(String) });
     expect(s!.status).toBe('canceled');
     const [count] = await rawAll<{ n: number }>(env.ctx.db, sql`SELECT count(*)::int AS n FROM items WHERE owner_user_id = ${user}`);
     expect(count!.n).toBe(0);
@@ -767,7 +767,7 @@ describe('added funds go on rips before an account can be deleted (Akash, 2026-1
     // Unplayed counts only up to the balance.
     await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 9_000n }).where(eq(schema.users.id, user));
     expect(await del(5_000n).catch((e: unknown) => e)).toMatchObject({ code: 'RIP_FIRST', details: { ripFirstCents: '5000' } });
-    expect(await del(5_001n)).toEqual({ cents: 5_000n, items: 0, shipmentsCanceled: 0, canceledShipments: [] });
+    expect(await del(5_001n)).toEqual({ cents: 5_000n, items: 0, shipmentsCanceled: 0, canceledShipments: [], code: expect.any(String) });
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
     await expectInvariants();
   });

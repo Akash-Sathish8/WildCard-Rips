@@ -1,7 +1,7 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { buildApp } from './app';
 import { devCodes, googleAudiences, list, loadEnv } from './env';
-import { appleTokenClient, jwtIdentityVerifier } from './identity';
+import { appleTokensFromEnv, jwtIdentityVerifier } from './identity';
 import {
   cloudflareClientIp,
   cloudflareGeoProvider,
@@ -99,10 +99,7 @@ const app = await buildApp({
     appleAudiences: [env.APPLE_BUNDLE_ID, ...(env.APPLE_WEB_CLIENT_ID ? [env.APPLE_WEB_CLIENT_ID] : [])],
     googleAudiences: googleAudiences(env),
   }),
-  appleTokens:
-    env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
-      ? appleTokenClient({ clientId: env.APPLE_BUNDLE_ID, teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_KEY_ID, privateKey: env.APPLE_PRIVATE_KEY })
-      : null,
+  appleTokens: appleTokensFromEnv(env),
   appleWebClientId: env.APPLE_WEB_CLIENT_ID,
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: devCodes(env),

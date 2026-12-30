@@ -471,6 +471,9 @@ items in the audit log before making any further changes. A dry run will count u
   Run the two commands one right after the other: in between, the item can be sold back at today's lower
   offer, and the buyout then answers `INVALID_STATE`. If that happens, the player is owed the rest of the
   reveal value: tell Akash before replying to them.
+- A parcel lost, damaged or wrong **after** it left: `ship:cancel` and `pull:buyout` refuse it. When Akash has decided,
+  `ops ship:credit <id> <lost|damaged|wrong> --dry-run`, then the line it prints; or, when another one was sent,
+  `ops ship:replaced <id> <lost|damaged|wrong> --dry-run` and its line. One or the other, once ever.
 - Confirm the request and address in `ops ship:list` before buying. When the carrier confirms delivery,
   run `ops ship:delivered <id>`. Daily cleanup clears delivered addresses for closed accounts.
 - `SHIPMENT_CANCELLED_BY_DELETION`: a player deleted their account with a shipment waiting. If you already
@@ -545,7 +548,11 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 - `DEPOSIT_WALLET_PAY_FAILED`: Apple Pay or Google Pay failed without a refusal from Whop. If Whop took the
   money, the webhook or the watch credits it; check with `ops deposit:check --dry-run` after 10 minutes.
 - `KYC_REVIEW_REQUESTED`: only with `KYC_PROVIDER=manual` (production uses Whop). Follow the steps in the alert.
-- `APPLE_REVOKE_FAILED`: a deleted account's Apple token wasn't revoked. Nothing for players; retry later is fine.
+- `APPLE_REVOKE_FAILED`: the Apple token of an account that was deleted or moved to a new email wasn't revoked. Nothing for players.
+- `ACCOUNT_EMAIL_MOVED`: someone ran `user:move-email`. Check it was meant. If not, leave it blocked and on hold (it already is)
+  and move it back with the same command. "Already belongs to an account": the old address has signed in again and opened a new one.
+  `ops user:close <old email> --dry-run`: only if that shows $0.00 and 0 items, run the line it prints, then move back.
+  Anything in it: stop and ask Akash. Then `user:release` and `user:unblock` the account moved back.
 - `DEPOSIT_RESTORED`: someone ran `deposit:restore`. Check it was meant, then `user:release` when it's fine.
 - Routine, no action: `WITHDRAWAL_REQUESTED`, `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`, `SHIPMENT_REQUESTED`
   (buy it and `ship:mark`, 5.2), `daily_reprice`.
@@ -560,9 +567,9 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 ### Account closure requests
 
 Verify the request from the account email. Check holds, unsettled payments and transfers first.
-For unused funds, escalate to Akash for review of the original payment. Never ask for a purchase.
-Explain the resolution and any remaining forfeiture before confirmation. Confirm closure only after
-the account is closed.
+Any unused added funds: stop before closing and ask Akash, who has them refunded or lets the player play them first. Never ask
+for a purchase. `user:close` refuses until none are left. Explain the resolution and any remaining forfeiture before confirmation. Confirm closure only after
+the account is closed. The commands are `ops user:close <email> --dry-run`, then the line it prints ([support.md](support.md)).
 
 ### Support replies
 

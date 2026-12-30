@@ -17,6 +17,14 @@
  *   user:block <username|email> <reason...>   block sign-in, hide the collection, end sessions and hold payments
  *                                             (their requested withdrawals and shipments stay queued, held)
  *   user:unblock <username|email>
+ *   user:close <username|email> --dry-run     close an account for a player who asked: what they'd give up, or what is in
+ *                                             the way (the app's own rules). Then, with the code it showed (each dry run
+ *                                             gives one; it's refused if the account or parcel isn't as it was shown):
+ *   user:close <username|email> <code> <how they asked...>
+ *   user:move-email <username|email> <new email> --dry-run, then
+ *   user:move-email <username|email> <new email> <code> --checked <how identity was checked...>
+ *                                             the player lost the old address: ends every session, code, password and
+ *                                             Apple or Google link, blocks and holds the account, emails both addresses
  *   user:identity <username|email>           legal name, birthday, address, ID-check status, and whether blocked or on hold (every reason)
  *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (KYC_PROVIDER=manual); also revokes one; errors if nothing changed
  *   user:kyc-sync <username|email>            read the ID check's result back from the provider (KYC_PROVIDER=whop) and record it
@@ -24,6 +32,11 @@
  *   ship:mark <id> <carrier> <tracking>       parcel left: record carrier + tracking
  *   ship:delivered <id>
  *   ship:cancel <id> <reason...>              before it leaves: refund the fee, bottle back to the collection
+ *   ship:credit <id> <lost|damaged|wrong> --dry-run   a parcel that left went wrong: what crediting it pays (the item's
+ *                                             value at the pull, plus the shipping fee). Then, once ever:
+ *   ship:credit <id> <lost|damaged|wrong> <code> <reason...>
+ *   ship:replaced <id> <lost|damaged|wrong> --dry-run, then ship:replaced <id> <lost|damaged|wrong> <code> <reason...>
+ *                                             another one was sent instead: it can't be credited after
  *   pull:buyout <pullId|shipmentId> <reason...>   a won item nobody can buy (sold out everywhere): pay the player 100%
  *                                             of its value at the reveal (ship:cancel a requested shipment first)
  *   wd:list [status=requested]                withdrawal requests; a paid one shows where its payout is (Whop's word),
@@ -117,7 +130,7 @@
  * Over HTTP that is the API's own OPS_ACTOR_EMAIL, the one identity OPS_SECRET proves: a caller
  * can't name another admin (app.ts /ops/run).
  */
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
@@ -125,10 +138,16 @@ import {
   blockUser,
   cancelShipment,
   collectReceivable,
+  creditParcel,
+  deletionPreview,
   holdLabel,
+  holdStateOf,
   openHold,
   holdUser,
   inTransaction,
+  isDomainError,
+  PARCEL_PROBLEMS,
+  recordParcelReplaced,
   releaseHold,
   reverseDeposit,
   reversePaidWithdrawal,
@@ -149,6 +168,9 @@ import {
   writeAudit,
   type Actor,
   type CoreContext,
+  type DeletionExpectation,
+  type ParcelProblem,
+  type ParcelShown,
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -163,7 +185,10 @@ import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { lockUser, setUsername } from '../community';
 import type { Env } from '../env';
-import type { EmailSender } from '../providers';
+import type { AccountNotice, EmailSender } from '../providers';
+import { closeAccount, moveAccountEmail } from '../accounts';
+import { deleteAccount } from '../auth';
+import { appleTokensFromEnv, type AppleTokenClient } from '../identity';
 import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
@@ -180,6 +205,8 @@ export interface OpsOptions {
   readTextFile?: (path: string) => Promise<string>;
   metrics?: RequestMetrics;
   alertHistory?: AlertHistory;
+  /** Default: made from the environment's Sign in with Apple key. */
+  appleTokens?: AppleTokenClient | null;
 }
 
 export type OpsFileSlot =
@@ -343,6 +370,74 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     io.out(`Invited ${r.added.length} new, ${r.restored.length} restored, ${r.existing.length} already invited.`);
   }
 
+  const accountDeps = () => ({ appleTokens: opts?.appleTokens ?? appleTokensFromEnv(env), log: opsLog });
+
+  /** Takes `--dry-run` out of the rest; any other flag is refused, never read as part of a reason. */
+  function dryRunOf(args: string[], usage: string): { rest: string[]; dryRun: boolean } {
+    if (args.some((a) => a.startsWith('--') && a !== '--dry-run')) throw new Error(`usage: ${usage}`);
+    return { rest: args.filter((a) => a !== '--dry-run'), dryRun: args.includes('--dry-run') };
+  }
+
+  /** The words after a code: why, or how they checked. The placeholder a dry run printed isn't an answer. */
+  function wordsArg(words: string, usage: string): string {
+    if (/^[^a-z]*$/.test(words) && /\b(HOW|WHY)\b/.test(words)) throw new Error(`Replace ${words} with your own words. usage: ${usage}`);
+    return words;
+  }
+
+  /** Our own addresses that aren't staff. */
+  const reservedEmails = env.REVIEW_ACCOUNT_EMAIL ? [env.REVIEW_ACCOUNT_EMAIL] : [];
+
+  /** The code a dry run printed. A reason in its place is a usage error. */
+  function codeArg(raw: string | undefined, usage: string): string {
+    if (!/^[0-9a-f]{8}$/.test(raw ?? '')) throw new Error(`usage: ${usage}`);
+    return raw!;
+  }
+
+  /** Email the player about a change already made; when it doesn't go, ops write it themselves. */
+  async function tellPlayer(to: string, notice: AccountNotice): Promise<void> {
+    if (!email?.sendNotice) return io.out(`No email sender here: ${to} was not told.`);
+    try {
+      await email.sendNotice(to, notice);
+      io.out(`Emailed ${to}.`);
+    } catch (err) {
+      io.out(`It is done, but the email to ${to} didn't send (${err instanceof Error ? err.message : String(err)}). Tell them yourself.`);
+    }
+  }
+
+  /** What stops an account closing, for the operator: forfeitHoldings decides, this only words it. */
+  function closingBlocker(err: unknown, holdReason: string | null | undefined): Error {
+    if (!isDomainError(err)) return err as Error;
+    const d = (err.details ?? {}) as Record<string, string | number | undefined>;
+    const cents = (k: string) => usd(BigInt(d[k] ?? 0));
+    switch (err.code) {
+      case 'PAYMENTS_HOLD':
+        return new Error(`Can't close yet: ${BigInt(d.owedCents ?? 0) > 0n ? `they owe ${cents('owedCents')} from a payment taken back` : `the account is on hold (${holdReason ?? 'no reason given'}; user:identity lists every reason)`}. Settle that first.`);
+      case 'WITHDRAW_FIRST':
+        return new Error(
+          `Can't close yet: ${
+            d.pendingWithdrawals ? `${d.pendingWithdrawals} withdrawal(s) still on the way. Wait until they arrive`
+            : d.withdrawableLaterCents ? `${cents('withdrawableLaterCents')} can be withdrawn once it clears on ${String(d.clearsAt).slice(0, 10)}. They withdraw it first`
+            : `${cents('withdrawableCents')} can be withdrawn. They withdraw it first`
+          }.`,
+        );
+      case 'RIP_FIRST':
+        return new Error(`Can't close yet: ${cents('ripFirstCents')} in added funds is unused. Refund it or let them play it first: ask Akash (runbook, section 6). Never ask for a purchase.`);
+      case 'ACCOUNT_BLOCKED':
+        return new Error("Can't close yet: the account is blocked. user:unblock it first if closing is right.");
+      default:
+        return err;
+    }
+  }
+
+  const parcelProblem = (raw: string | undefined, usage: string): ParcelProblem => {
+    if (!PARCEL_PROBLEMS.includes(raw as ParcelProblem)) throw new Error(`usage: ${usage}`);
+    return raw as ParcelProblem;
+  };
+
+  /** The parcel's item and player, for the operator to check against the message. */
+  const parcelLine = ({ shipment: s, title, email, closed }: ParcelShown): string =>
+    `${title}, ${s.status} ${day(s.deliveredAt ?? s.shippedAt)} (${s.carrier} ${s.trackingNumber}), ${closed ? 'account closed' : email}`;
+
   const commands: Record<string, (args: string[]) => Promise<void>> = {
     async 'invite:add'(args) {
       need(args, 1, 'invite:add <email...>');
@@ -482,6 +577,14 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         .innerJoin(d, sql`${d.id} = (${tx.metadata}->>'depositId')::uuid`)
         .where(and(eq(tx.kind, 'deposit_reversed'), real(d.userId)));
 
+      // Parcels credited after they left: the item still counts as kept, and its value was paid too.
+      const [credits] = await db
+        .select(countAndSum(tx.createdAt, schema.ledgerEntries.amount))
+        .from(tx)
+        .innerJoin(schema.ledgerEntries, and(eq(schema.ledgerEntries.transactionId, tx.id), gt(schema.ledgerEntries.amount, 0n)))
+        .innerJoin(s, sql`${s.id} = (${tx.metadata}->>'shipmentId')::uuid`)
+        .where(and(eq(tx.kind, 'parcel_credit'), real(s.userId)));
+
       for (const [i, [label, from]] of windows.entries()) {
         const [rips] = await db
           .select({
@@ -509,7 +612,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         io.out(`  GMV (packs opened)      ${usd(gmv)}  ${rips!.packs} ${rips!.packs === 1 ? 'pack' : 'packs'}, ${rips!.players} ${rips!.players === 1 ? 'player' : 'players'}`);
         io.out(`  Sold back               ${usd(soldCents)}  ${sold!.count} bottles`);
         io.out(`  Kept (value at pull)    ${usd(keptCents)}  ${kept!.count} bottles in collections or shipped`);
-        io.out(`  House kept              ${usd(gmv - soldCents - keptCents)}  GMV − sold back − kept bottles`);
+        const creditedCents = n(credits![`c${i}`]);
+        io.out(`  Credited parcels        ${usd(creditedCents)}  ${credits![`n${i}`]} lost, damaged or wrong`);
+        io.out(`  House kept              ${usd(gmv - soldCents - keptCents - creditedCents)}  GMV − sold back − kept bottles − credited parcels`);
         io.out(`  Deposits                ${usd(n(dep![`c${i}`]))}  ${dep![`n${i}`]}`);
         io.out(`  Withdrawals sent        ${usd(n(sent![`c${i}`]))}  ${sent![`n${i}`]}`);
         io.out(`  Payouts arrived         ${usd(n(arrived![`c${i}`]))}  ${arrived![`n${i}`]} (Whop said so)`);
@@ -567,6 +672,67 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         return now.username;
       });
       io.out(`Cleared @${before}; collection is private.`);
+    },
+
+    async 'user:close'(args) {
+      const usage = 'user:close <username|email> --dry-run, then user:close <username|email> <code> <how they asked...>';
+      const { rest, dryRun } = dryRunOf(args, usage);
+      need(rest, dryRun ? 1 : 3, usage);
+      const code = dryRun ? '' : codeArg(rest[1], usage);
+      const u = await findUser(rest[0]!);
+      const reason = dryRun ? '' : wordsArg(rest.slice(2).join(' '), usage);
+      // Unlike in the app, any unused added funds wait for a person, whatever is on sale.
+      const rules: DeletionExpectation = { withdrawalsEnabled: env.WITHDRAWALS_ENABLED, cheapestRipCents: 0n };
+      try {
+        if (dryRun) {
+          const unused = (await deletionPreview(db, u.id, ctx.now(), 0n)).ripFirstCents;
+          io.out(`Unused added funds: ${usd(unused)}${unused > 0n ? '. Refund it or let them play it first: ask Akash' : ''}.`);
+          const p = await deleteAccount(ctx, u.id, rules, { reserved: reservedEmails });
+          io.out(`${p.email} would give up ${usd(p.forfeitedCents)} and ${p.forfeitedItems} item(s)${p.shipmentsCanceled ? `, ${p.shipmentsCanceled} of them waiting to ship (canceled, the fee is kept)` : ''}. It can't be undone.`);
+          io.out('Nothing was done. Tell the player that, and once they agree in writing:');
+          io.out(`  ops user:close ${p.email} ${p.code} "HOW THEY ASKED"`);
+          return;
+        }
+        const closed = await closeAccount(
+          ctx,
+          u.id,
+          rules,
+          { ...accountDeps(), operator: { reserved: reservedEmails, confirmed: { actor: await adminActor(), reason, code } } },
+        );
+        if (closed.alreadyClosed) return io.out(`${u.email} was already closed. Nothing was done.`);
+        io.out(`Closed ${closed.email} (account ${u.id}): ${usd(closed.forfeitedCents)} and ${closed.forfeitedItems} item(s) given up. Now tell the player it is closed.`);
+      } catch (err) {
+        throw closingBlocker(err, (await holdStateOf(db, u.id))?.holdReason);
+      }
+    },
+
+    async 'user:move-email'(args) {
+      const usage = 'user:move-email <username|email> <new email> --dry-run, then user:move-email <username|email> <new email> <code> --checked <how identity was checked...>';
+      const at = args.indexOf('--checked');
+      const { rest, dryRun } = dryRunOf(at < 0 ? args : args.slice(0, at), usage);
+      const checked = at < 0 ? '' : wordsArg(args.slice(at + 1).join(' ').trim(), usage);
+      if (rest.length !== (dryRun ? 2 : 3)) throw new Error(`usage: ${usage}`);
+      const code = dryRun ? undefined : codeArg(rest[2], usage);
+      if (/(^|\s)--/.test(checked)) throw new Error(`Put --checked last. usage: ${usage}`);
+      if (!dryRun && checked.split(/\s+/).length < 3) throw new Error(`Say how you checked who they are, in a few words. usage: ${usage}`);
+      const u = await findUser(rest[0]!);
+      const m = await moveAccountEmail(
+        ctx,
+        await adminActor(),
+        { userId: u.id, from: u.email, to: rest[1]!, checked, reserved: reservedEmails },
+        { ...accountDeps(), dryRun, code },
+      );
+      io.out(`${dryRun ? 'Would move' : 'Moved'} ${m.from} to ${m.to}.`);
+      io.out(`  Signed out everywhere; the password${m.unlinked.length ? ` and the ${m.unlinked.map((p) => (p === 'apple' ? 'Apple' : 'Google')).join(' and ')} sign-in` : ''} removed.`);
+      io.out(`  Blocked and on hold: nobody signs in, plays or withdraws. After the wait: user:release, then user:unblock. Whoever reads ${m.to} can sign in from then on.${m.holdReasons.length > 1 ? ` ${m.holdReasons.length} reasons, to settle one by one: ${m.holdReasons.join('; ')}.` : ''}`);
+      if (m.wasBlocked) io.out('  It was blocked before this too: settle why before user:unblock.');
+      if (m.atWhop) io.out(`  Whop still has ${m.from} on their sub-account: change it in Whop's dashboard before user:release.`);
+      if (dryRun) {
+        io.out(`Nothing was done. ${m.from} and ${m.to} are both emailed when it is. Check the new address letter by letter against the message they sent from it, then:`);
+        return io.out(`  ops user:move-email ${m.from} ${m.to} ${m.code} --checked "HOW YOU CHECKED WHO THEY ARE"`);
+      }
+      await tellPlayer(m.from, { kind: 'email_moved_from' });
+      await tellPlayer(m.to, { kind: 'email_moved_to' });
     },
 
     async 'user:identity'(args) {
@@ -680,6 +846,41 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
           ? `Shipment ${s.id} canceled; the account was deleted, so the fee stays forfeited and the bottle is back in inventory.`
           : `Shipment ${s.id} canceled; ${usd(s.feeCents)} refunded, bottle back in the collection.`,
       );
+    },
+
+    async 'ship:credit'(args) {
+      const usage = 'ship:credit <id> <lost|damaged|wrong> --dry-run, then ship:credit <id> <lost|damaged|wrong> <code> <reason...>';
+      const { rest, dryRun } = dryRunOf(args, usage);
+      need(rest, dryRun ? 2 : 4, usage);
+      const problem = parcelProblem(rest[1], usage);
+      const code = dryRun ? undefined : codeArg(rest[2], usage);
+      const r = await creditParcel(ctx, await adminActor(), rest[0]!, problem, wordsArg(rest.slice(3).join(' '), usage), { dryRun, code });
+      const sum = `${usd(r.totalCents)} (${usd(r.valueCents)} for the item, its value at the pull, and ${usd(r.feeCents)} shipping)`;
+      if (dryRun) {
+        io.out(parcelLine(r));
+        io.out(`Would credit ${sum} to their balance, once. They can withdraw it. It can't be replaced after.`);
+        io.out(`Nothing was done. To do it: ops ship:credit ${r.shipmentId} ${problem} ${r.code} "WHY"`);
+        return;
+      }
+      io.out(`Credited ${sum} for shipment ${r.shipmentId}.`);
+      await tellPlayer(r.email, { kind: 'parcel_credited', title: r.title, valueCents: r.valueCents, feeCents: r.feeCents });
+    },
+
+    async 'ship:replaced'(args) {
+      const usage = 'ship:replaced <id> <lost|damaged|wrong> --dry-run, then ship:replaced <id> <lost|damaged|wrong> <code> <reason...>';
+      const { rest, dryRun } = dryRunOf(args, usage);
+      need(rest, dryRun ? 2 : 4, usage);
+      const problem = parcelProblem(rest[1], usage);
+      const code = dryRun ? undefined : codeArg(rest[2], usage);
+      const p = await recordParcelReplaced(ctx, await adminActor(), rest[0]!, problem, wordsArg(rest.slice(3).join(' '), usage), { dryRun, code });
+      if (dryRun) {
+        io.out(parcelLine(p));
+        io.out("Would record it as replaced. No money moves, and it can't be credited after.");
+        if (p.closed) io.out('The account is closed: answer them in the support thread.');
+        io.out(`Nothing was done. To do it: ops ship:replaced ${p.shipment.id} ${problem} ${p.code} "WHY"`);
+        return;
+      }
+      io.out(`Recorded shipment ${p.shipment.id} as replaced. No money moved, and it can't be credited now. ${p.closed ? 'The account is closed: send the new tracking in the support thread.' : `Email ${p.email} the new tracking.`}`);
     },
 
     async 'pull:buyout'(args) {

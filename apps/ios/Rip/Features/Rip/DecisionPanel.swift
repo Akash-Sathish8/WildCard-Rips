@@ -261,7 +261,7 @@ struct DecisionPanel: View {
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
                 ActionTile(icon: "shippingbox", title: "Ship it",
-                           detail: Rules.shippingLabel(value: pull.item.fmvCents),
+                           detail: Rules.shippingLabel,
                            action: onShip)
                     .disabled(isWorking)
             }

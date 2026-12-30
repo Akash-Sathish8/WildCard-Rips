@@ -76,7 +76,7 @@ export const users = pgTable('users', {
   signupRegion: text('signup_region'),
   /**
    * The creator whose link the player signed up from (`creatorTag` in auth.ts), null when there was
-   * none. Written once, by the insert that creates the account, and never changed afterwards.
+   * none. Set at sign-up and cleared at account deletion.
    */
   signupCreator: text('signup_creator'),
   /**
@@ -140,7 +140,7 @@ export const users = pgTable('users', {
   blockedAt: ts('blocked_at'),
   /**
    * Set when the user deletes their account. The row stays (the ledger and audit log point
-   * at it and are append-only) but every personal field on it has been blanked.
+   * at it). Payment and verification references stay with the financial records.
    */
   deletedAt: ts('deleted_at'),
   createdAt: ts('created_at').notNull().default(NOW_MS),

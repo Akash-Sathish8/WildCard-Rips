@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isValidPostalCode, normalizeUsername, relativeTime, sellOfferCaption, stateCode, usernameProblem } from '../src/lib/rules';
+import { FRAGRANCE_SHIPPING, isValidPostalCode, normalizeUsername, relativeTime, sellOfferCaption, stateCode, usernameProblem } from '../src/lib/rules';
 
 describe('rules (mirrors the iOS app)', () => {
   it('usernames', () => {
@@ -21,8 +22,18 @@ describe('rules (mirrors the iOS app)', () => {
     expect(isValidPostalCode('2751')).toBe(false);
   });
 
+  it.each(['terms', 'support'])('shows the same offer and shipping rules on %s', (page) => {
+    const copy = readFileSync(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
+    expect(copy).toContain('2 minutes after the pull, 90% for the next 24 hours, then 80%');
+    expect(copy).toContain('$9.99 per item');
+    expect(copy).toContain('5–10 business days');
+    expect(copy).toContain(FRAGRANCE_SHIPPING);
+    expect(copy).toContain('credit your balance with the shipping fee and the full value at the pull');
+  });
+
   it('sell offer caption', () => {
     expect(sellOfferCaption(10000, 9000, 102)).toBe('Full value for 1:42 · then 90%');
+    expect(sellOfferCaption(9000, 8000, 86_400)).toBe('90% of value for 24h 0m · then 80%');
     expect(sellOfferCaption(9000, 8000, 23 * 3600 + 5 * 60 + 30)).toBe('90% of value for 23h 5m · then 80%');
     expect(sellOfferCaption(9000, 8000, 59 * 60 + 1)).toBe('90% of value for 60m · then 80%');
     expect(sellOfferCaption(9000, 8000, 20)).toBe('90% of value for 1m · then 80%');

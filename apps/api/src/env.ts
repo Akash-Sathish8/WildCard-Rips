@@ -161,7 +161,7 @@ const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
  * Whether the `postgres` driver connects to this machine. Reads the URL the way the driver does
  * (its parseUrl and hosts): `?host=` wins, else what follows the last @ before the path.
  */
-function connectsLocally(databaseUrl: string): boolean {
+export function connectsLocally(databaseUrl: string): boolean {
   const rest = databaseUrl.slice(databaseUrl.indexOf('://') + 3);
   const end = rest.search(/[/?]/);
   const authority = end === -1 ? rest : rest.slice(0, end);

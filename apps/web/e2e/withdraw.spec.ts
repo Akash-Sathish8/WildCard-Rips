@@ -570,6 +570,7 @@ test.describe('the bank changed since', () => {
       }
     });
   }
+});
 
 test('account type radio group supports roving tabindex and arrow keys', async ({ page, context }) => {
   const user = createUser({ tag: 'wd-radio' });

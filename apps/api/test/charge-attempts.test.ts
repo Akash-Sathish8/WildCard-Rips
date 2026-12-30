@@ -168,7 +168,7 @@ describe('a wallet charge is written down before Whop is asked', () => {
   });
 
   for (const [how, reply, reason] of [
-    ['refused', { http: 402 }, 'declined'],
+    ['refused', { http: 400 }, 'declined'],
     ['answered as failed', { status: 'failed' }, 'declined'],
     ['turned away as too busy', { http: 429 }, 'busy'],
   ] as const) {
@@ -228,6 +228,7 @@ describe('a wallet charge is written down before Whop is asked', () => {
     ['an empty error', 400, '{"error":{}}'],
     ["a code that isn't text", 402, '{"error":{"type":"invalid_request","code":["card_declined"]}}'],
     ["a blank code and a type we don't know", 422, '{"error":{"type":"something_new","code":" "}}'],
+    ["a type that doesn't come with that status", 402, '{"error":{"type":"invalid_request"}}'],
     ['an empty body', 400, ''],
     ['a page of HTML', 403, '<html><body>Payment declined</body></html>'],
   ] as const) {
@@ -247,10 +248,14 @@ describe('a wallet charge is written down before Whop is asked', () => {
     });
   }
 
-  for (const error of [{ code: 'card_declined' }, { type: 'bad_request', message: DECLINE_WORDS }, { type: 'invalid_request', code: '', message: DECLINE_WORDS }]) {
-    it(`a refusal that says no is a decline at once: ${JSON.stringify(error)}`, async () => {
+  for (const [http, error] of [
+    [402, { code: 'card_declined' }],
+    [400, { type: 'bad_request', message: DECLINE_WORDS }],
+    [422, { type: 'invalid_request', code: '', message: DECLINE_WORDS }],
+  ] as const) {
+    it(`a refusal that says no is a decline at once: ${http} ${JSON.stringify(error)}`, async () => {
       const p = await newPlayer();
-      answer = { http: 402, body: JSON.stringify({ error }) };
+      answer = { http, body: JSON.stringify({ error }) };
       const res = await p.pay(randomUUID());
       expect([res.statusCode, res.json().error.code]).toEqual([402, 'PAYMENT_DECLINED']);
       expect(await chargeOf(p)).toMatchObject({ status: 'declined', reason: 'declined' });

@@ -102,7 +102,7 @@ import { EMAILS_PER_NETWORK_DAY, EMAILS_PER_NETWORK_MINUTE, LIMIT_KEYS, OTHERS_P
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { payoutLate } from './payout-watch';
-import { WhopError, isDeclinedPaymentStatus, isPaidPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
+import { WhopError, isDeclinedPaymentStatus, isPaidPaymentStatus, readRefusal, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeAccount } from './accounts';
@@ -1439,7 +1439,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
         // Whop's own refusal, in so many words (a card declined, a token refused): nothing was charged.
-        if (err instanceof WhopError && err.permanent && err.decision.clear) {
+        if (err instanceof WhopError && err.permanent && readRefusal(err.status, err.body).clear) {
           await ended({ status: 'declined', reason: 'declined' });
           // Recorded like a card declined at checkout, so many players declined at once is heard
           // (decline-watch.ts): Whop refusing every wallet payment looks like this from here.

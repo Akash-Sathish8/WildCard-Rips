@@ -393,6 +393,7 @@ interface Address {
 - 3 to 20 of `a-z 0-9 _ .`, no dot at either end or twice in a row, stored lower-case, unique ignoring case. A leading `@` is ignored.
 - Refused with `422 USERNAME_NOT_ALLOWED`: reserved names (admin, support, wildcard, …) and a basic offensive-word list (`apps/api/src/community.ts`).
 - Collections are private by default. A public one shows only each bottle's card, rarity and pack name: no prices paid, sell-back offers or fairness proofs. Private and unknown usernames both answer `404`.
+- A name ops renamed or cleared can't be chosen again by the same account (`422 USERNAME_NOT_ALLOWED`); `ops user:rename` can give it back.
 - Deleting the account frees the username and makes the collection private.
 
 ### Sell-back rules

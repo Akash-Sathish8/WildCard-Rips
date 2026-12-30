@@ -154,7 +154,7 @@ import { loadCatalogs, lookupCatalogs, productKeysBySku, productKeysByTitle } fr
 import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
-import { setUsername } from '../community';
+import { lockUser, setUsername } from '../community';
 import type { Env } from '../env';
 import type { EmailSender } from '../providers';
 import { verifyLedger } from '../database';
@@ -468,27 +468,35 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'user:rename <username|email> <new>');
       const u = await findUser(args[0]!);
       const actor = await adminActor();
-      const updated = await setUsername(ctx, u, args[1]!);
-      await writeAudit(db, {
-        actor,
-        action: 'ops.username_renamed',
-        entityType: 'user',
-        entityId: u.id,
-        before: { username: u.username },
-        after: { username: updated.username },
+      const [before, after] = await inTransaction(db, async (tx) => {
+        const now = await lockUser(tx, u.id);
+        if (now.username !== u.username) throw new Error(`@${u.username} just became @${now.username}. Nothing was changed: check the new name and run this again.`);
+        const updated = await setUsername(tx, now, args[1]!);
+        await writeAudit(tx, {
+          actor,
+          action: 'ops.username_renamed',
+          entityType: 'user',
+          entityId: u.id,
+          before: { username: now.username },
+          after: { username: updated.username },
+        });
+        return [now.username, updated.username];
       });
-      io.out(`@${u.username} -> @${updated.username}`);
+      io.out(`@${before} -> @${after}`);
     },
 
     async 'user:clear-username'(args) {
       need(args, 1, 'user:clear-username <username|email>');
       const u = await findUser(args[0]!);
       const actor = await adminActor();
-      await inTransaction(db, async (tx) => {
+      const before = await inTransaction(db, async (tx) => {
+        const now = await lockUser(tx, u.id);
+        if (now.username !== u.username) throw new Error(`@${u.username} just became @${now.username}. Nothing was changed: check the new name and run this again.`);
         await tx.update(schema.users).set({ username: null, collectionPublic: false }).where(eq(schema.users.id, u.id));
-        await writeAudit(tx, { actor, action: 'ops.username_cleared', entityType: 'user', entityId: u.id, before: { username: u.username } });
+        await writeAudit(tx, { actor, action: 'ops.username_cleared', entityType: 'user', entityId: u.id, before: { username: now.username } });
+        return now.username;
       });
-      io.out(`Cleared @${u.username}; collection is private.`);
+      io.out(`Cleared @${before}; collection is private.`);
     },
 
     async 'user:identity'(args) {

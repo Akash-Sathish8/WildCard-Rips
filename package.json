@@ -34,6 +34,10 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "@typescript-eslint/typescript-estree>minimatch": "^11.0.31",
+      "@esbuild-kit/core-utils>esbuild": "^0.25.12"
+    }
   }
 }

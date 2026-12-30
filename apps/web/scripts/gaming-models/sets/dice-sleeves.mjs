@@ -579,7 +579,7 @@ const clear = (c, deep, ink, o) => ({ c, f: 'clear', ink, core: { c: deep }, ...
 /** Colours from the shop's photos. `many`: specks to a unit of skin (dice sets) or to a die (cubes). */
 const SPECK = {
   fire: { c: 'd8391c', specks: ['f7b52c', 'f2742a', '9c1f12', 'fbd564'], ink: '1c1a1b', many: 150, size: 0.022 },
-  rust: { c: 'cfcdc6', specks: ['c4682a', 'b0541c', 'd9813c', 'a04a18'], ink: '1c1a1b', many: 158, size: 0.036 },
+  rust: { c: 'b8551c', specks: ['ece8e0', 'dcd8d0', 'f4f1ea', 'd9813c'], ink: '1c1a1b', many: 158, size: 0.036 },
   passion: { c: '5a57c4', specks: ['c65cc0', '8d8be8', '34309a', 'e08ad4'], ink: 'f4647c', many: 155, size: 0.031 },
   pink: { c: 'f6eef0', specks: ['e0609c', 'ea86b4', 'd84488'], ink: '1c1a1b', many: 88, size: 0.034 },
   birthday: { c: 'f5f1e8', specks: ['e0483c', '3a7ad8', 'f0b02c', '46a858', '8a58c8', 'f2803a'], ink: '1c1a1b', many: 80, size: 0.02 },

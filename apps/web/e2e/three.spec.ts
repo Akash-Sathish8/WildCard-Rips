@@ -73,6 +73,21 @@ const empty = async (page: Page): Promise<Spot> => {
   return [b.x + 24, b.y + b.height * 0.5];
 };
 
+test('replacing the 3D stage releases its renderer', async ({ page }) => {
+  // The hand-built bottle needs no downloaded stills. Changing motion replaces the stage in place.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  type Preview = { __three: { renderer: object; frames: number } };
+  await page.goto('/3d');
+  await page.waitForFunction(() => (window as unknown as Preview).__three?.frames > 0);
+  const old = await page.evaluateHandle(() => new WeakRef((window as unknown as Preview).__three.renderer));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(async () => {
+    await page.requestGC();
+    return old.evaluate((ref) => ref.deref() === undefined);
+  }).toBe(true);
+  await becomes(page, 'item', 'bottle');
+});
+
 test('a drag turns the view to any angle, it keeps turning, then nothing is drawn at rest', async ({ page }) => {
   await open(page, 'Bottle');
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');

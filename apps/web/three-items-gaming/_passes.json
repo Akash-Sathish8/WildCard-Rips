@@ -176,10 +176,6 @@
   "title": "Pulsar Lab XPad Mini Macro Pad White"
  },
  {
-  "id": "g-centralcomputer-qat-00007",
-  "title": "Xbox Wireless Controller Carbon Black"
- },
- {
   "id": "g-centralcomputer-rog-sheath",
   "title": "ROG Sheath Extra-Large Gaming Mouse Pad"
  },
@@ -250,6 +246,10 @@
  {
   "id": "g-colamco-ep2-29919",
   "title": "Xbox Wireless Controller Robot White"
+ },
+ {
+  "id": "g-colamco-ep2-29929",
+  "title": "Xbox Wireless Controller Carbon Black"
  },
  {
   "id": "g-colamco-forgegk100",
@@ -1914,6 +1914,34 @@
  {
   "id": "g-ultrapro-074427166403",
   "title": "PATCHCRAFT™ ALCOVE® Flip DECK BOX® Black"
+ },
+ {
+  "id": "g-videogamesnewyork-andro-dunos-2-3ds",
+  "title": "Andro Dunos 2 - Nintendo 3DS"
+ },
+ {
+  "id": "g-videogamesnewyork-andro-dunos-2-switch",
+  "title": "Andro Dunos 2 - Nintendo Switch"
+ },
+ {
+  "id": "g-videogamesnewyork-dariusburst-ex-switch",
+  "title": "Dariusburst: Another Chronicle EX+ - Nintendo Switch"
+ },
+ {
+  "id": "g-videogamesnewyork-g-darius-hd-switch",
+  "title": "G-Darius HD - Nintendo Switch"
+ },
+ {
+  "id": "g-videogamesnewyork-hyper-sentinel-switch",
+  "title": "Hyper Sentinel - Nintendo Switch"
+ },
+ {
+  "id": "g-videogamesnewyork-risk-system-switch",
+  "title": "Risk System - Nintendo Switch"
+ },
+ {
+  "id": "g-videogamesnewyork-stellar-interface-switch",
+  "title": "Stellar Interface Standard Edition - Nintendo Switch"
  },
  {
   "id": "g-xbox-series-s-512",

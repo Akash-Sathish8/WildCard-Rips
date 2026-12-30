@@ -534,7 +534,7 @@ struct WalletResponse: Codable, Sendable {
     /// Deposited money that still has to be spent on boxes before it can be withdrawn.
     var unplayedCents: Cents? = nil
     var kycStatus: User.KycStatus? = nil
-    /// Withdrawals are switched off server-side until legal and payments sign off.
+    /// Whether the server has withdrawals switched on.
     var withdrawalsEnabled: Bool? = nil
     var withdrawals: [Withdrawal]? = nil
     /// How withdrawals are paid: "whop" = to the bank saved in the app, sent at once; "manual" =

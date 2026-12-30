@@ -90,6 +90,6 @@ test('a saved model keeps its original key and an unavailable variant stays out 
   await expect(pool.getByRole('status')).toContainText('No matching products');
   await expect(pool.locator('.pk-row')).toHaveCount(0);
   await pool.getByRole('searchbox').fill('apple vision pro');
-  await expect(pool.locator('.pk-row-sub')).toHaveText('On your want list. Headset');
+  await expect(pool.locator('.pk-row-sub')).toHaveText('On your want list. Headset · M5 · 256 GB');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wildcard.savedProducts.v1')!))).toEqual(saved);
 });

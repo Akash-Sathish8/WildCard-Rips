@@ -6,7 +6,7 @@
  * (unisex): the apps show them in the Vault tab. See packages/categories/README.md.
  */
 import { z } from 'zod';
-import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin, type ItemArtKind } from '@rip/core';
+import { DEFAULT_BUYBACK_POLICY, nameSays, type CategoryCatalog, type CategoryPlugin, type ItemArtKind } from '@rip/core';
 
 /** Where a unit is bought new. Only these count as authorized. */
 export const RETAIL_SOURCES = ['apple', 'target', 'pgatss', 'lego', 'brand'] as const;
@@ -90,14 +90,16 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
     presentItem(a) {
       const product = a.brand === 'Apple' ? a.product.replace(/\bI(Phone|Mac|Pad)\b/g, 'i$1') : a.product;
       const spec = a.spec ?? a.confirmed?.spec;
-      const detail = [a.type, spec].filter(Boolean).join(' · ');
+      // The store's own "Other" says nothing to a player.
+      const type = a.type === 'Other' ? null : a.type;
+      const detail = [type && !nameSays(product, type) ? type : null, spec].filter(Boolean).join(' · ') || null;
       return {
-        subtitle: a.spec ? detail : a.type,
+        subtitle: a.spec ? [a.type, spec].join(' · ') : a.type,
         badges: [],
         facts: [
           { label: 'Brand', value: a.brand },
           { label: 'Product', value: product },
-          { label: 'Type', value: a.type },
+          ...(type ? [{ label: 'Type', value: type }] : []),
           ...(spec ? [{ label: 'Ships as', value: spec }] : []),
           { label: 'Condition', value: 'New' },
         ],

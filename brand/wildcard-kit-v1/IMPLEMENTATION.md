@@ -1,6 +1,6 @@
 # Wildcard Brand Kit v1: how it maps onto the code
 
-Source: Robby's Dropbox kit (Nov 2026). Everything else in this folder is the kit itself, unedited
+Source: the brand kit (Nov 2026). Everything else in this folder is the kit itself, unedited
 (minus the social banners and the vault-timer badges, which the app has no use for yet). Read
 `00_START_HERE.pdf`, `04_Colors/RULES.txt`, `09_Voice_Copy/Wildcard_Voice_and_Copy.md` first.
 
@@ -77,7 +77,7 @@ uses this polyline, scaled; no other W shape.
 - Display: **Russo One** (one weight). Headlines, pack names, static prices, buttons, nav. Always caps.
   Tracking: h1 .04em, pack name .06em, price .02em, button .12em, small-caps label .3em (sage).
 - Stamp: **Black Ops One**. Badges and hit moments only. Never body text.
-- Body: the iOS and web apps keep the system font (Akash's call); the site keeps Inter.
+- Body: the iOS and web apps keep the system font; the site keeps Inter.
 - Counting/animated money values keep the system font with tabular figures (Russo One has no tnum).
 - Files: TTF in `05_Typography/fonts`, woff2 in `05_Typography/web`.
 

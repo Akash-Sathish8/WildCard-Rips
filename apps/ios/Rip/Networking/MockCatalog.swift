@@ -224,7 +224,7 @@ enum MockCatalog {
 
     // MARK: Photos
 
-    /// Best available photo: a dev placeholder (retailer or brand shot, unlicensed, never in
+    /// Best available photo: a development placeholder (never in Beta or
     /// Release) when present, else a licensed fixture, else nil and the app draws the bottle.
     static func photo(for key: String) -> (url: URL, credit: String)? {
         if let dev = devPhotos[key], Demo.value("DEMO_NO_DEV_PHOTOS") != "1" {

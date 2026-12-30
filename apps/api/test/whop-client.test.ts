@@ -379,6 +379,15 @@ describe("Whop payouts to a player's bank", () => {
       expect(await tried({ error: { type, code, message: 'x' } }), type).toBeInstanceOf(PayoutRefused);
     }
     expect(await tried({ error: { code: 'a_code_whop_adds_later' } })).toBeInstanceOf(PayoutRefused);
+    // A type alone counts only with the statuses it comes with; a code says no with any.
+    const as = (status: number, error: object) => send(whopWith(['50.00'], Response.json({ error }, { status })));
+    for (const status of [400, 404, 422]) expect(await as(status, { type: 'not_found' }), String(status)).toBeInstanceOf(PayoutRefused);
+    for (const status of [402, 405, 410, 418, 425, 451]) {
+      const e = await as(status, { type: 'not_found' });
+      expect(e, String(status)).not.toBeInstanceOf(PayoutRefused);
+      expect((e as Error).message).toMatch(/^Whop's answer isn't one we can read as a refusal/);
+      expect(await as(status, { code: 'payout_method_invalid' }), String(status)).toBeInstanceOf(PayoutRefused);
+    }
     // As documented, with a code or with only a type: a refusal, as before.
     expect(await tried({ error: { type: 'invalid_request', code: 'payout_method_invalid', message: 'x' } })).toBeInstanceOf(PayoutRefused);
     expect(await tried({ error: { type: 'invalid_request', message: 'x' } })).toBeInstanceOf(PayoutRefused);

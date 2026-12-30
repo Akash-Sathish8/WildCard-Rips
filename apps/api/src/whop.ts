@@ -67,6 +67,13 @@ export function whopConfigFromEnv(env: Env): WhopConfig | null {
 
 export const whopApiBase = (env: WhopEnv) => (env === 'production' ? 'https://api.whop.com/api/v1' : 'https://sandbox-api.whop.com/api/v1');
 
+/**
+ * The error types that mean "no" on their own: Whop sends `code` only with some errors (its docs show
+ * `bad_request` with a message and no code; read 2026-12-30). Not `api_error`, `conflict`, `rate_limit`
+ * and the like, which say nothing about the request itself.
+ */
+const REFUSAL_TYPES = new Set(['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']);
+
 export class WhopError extends Error {
   constructor(
     readonly status: number,
@@ -75,6 +82,19 @@ export class WhopError extends Error {
     const b = body as { error?: { message?: string }; message?: string } | null;
     const msg = b?.error?.message ?? b?.message;
     super(`Whop error ${status}${msg ? `: ${msg}` : ''}`);
+  }
+  /**
+   * Whop's own codes, for deciding, not for showing: `error.code`, or each when it is a list. `clear`
+   * is true only for an answer that says no as Whop documents it: a code in text, or without one a
+   * type on REFUSAL_TYPES. Anything else says neither yes nor no, so it is never read as a refusal.
+   */
+  get decision(): { codes: string[]; clear: boolean } {
+    const e = (this.body as { error?: unknown } | null)?.error;
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return { codes: [], clear: false };
+    const { code, type } = e as { code?: unknown; type?: unknown };
+    if (code === undefined || code === null || (typeof code === 'string' && !code.trim())) return { codes: [], clear: typeof type === 'string' && REFUSAL_TYPES.has(type) };
+    if (typeof code === 'string') return { codes: [code], clear: true };
+    return { codes: Array.isArray(code) ? code.filter((c) => typeof c === 'string') : [], clear: false };
   }
   /** A 4xx other than rate limiting and conflicts: asking again won't help. */
   get permanent(): boolean {

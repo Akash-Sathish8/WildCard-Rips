@@ -1438,8 +1438,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         paid = await provider.payWallet!({ depositId: dep.id, chargeId, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
-        // Whop's own refusal (a card declined, a token refused): nothing was charged.
-        if (err instanceof WhopError && err.permanent) {
+        // Whop's own refusal, in so many words (a card declined, a token refused): nothing was charged.
+        if (err instanceof WhopError && err.permanent && err.decision.clear) {
           await ended({ status: 'declined', reason: 'declined' });
           // Recorded like a card declined at checkout, so many players declined at once is heard
           // (decline-watch.ts): Whop refusing every wallet payment looks like this from here.
@@ -1457,10 +1457,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           throw err;
         }
         await ended({ status: 'unknown' });
-        // Anything else (no answer in time, Whop failing on its side, an answer we can't read) may
+        // Anything else (no answer in time, Whop failing on its side, a 4xx or an answer we can't read) may
         // have charged the player. Calling it a decline invited a second payment on the same deposit.
-        // Whop's own failures are told by whopClient; the rest are told here.
-        if (!(err instanceof WhopError)) {
+        // Whop's own failures are told by whopClient; the rest are told here, with a 4xx that doesn't say no.
+        if (!(err instanceof WhopError) || err.permanent) {
           await Promise.resolve(
             ctx.alerts.send({
               severity: 'warning',

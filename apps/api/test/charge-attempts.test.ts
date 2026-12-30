@@ -20,11 +20,12 @@ import { whopSignedHeaders } from './whop-sign';
 
 const handle = createTestDb();
 let clockSkewMs = 0;
+const alerts: string[] = [];
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
   seedKey: randomBytes(32),
-  alerts: { send: () => undefined },
+  alerts: { send: (a) => void alerts.push(a.code) },
   now: () => new Date(Date.now() + clockSkewMs),
 };
 const SECRET = 'ws_test_webhook_secret_for_tests';
@@ -40,7 +41,7 @@ interface Payment {
 /** Every charge that reached Whop, as Whop has it. */
 let atWhop: Payment[] = [];
 /** How Whop answers the next charges: a payment in this status, an HTTP refusal, or no answer at all. */
-let answer: { status: string } | { http: number } | 'never' = { status: 'pending' };
+let answer: { status: string } | { http: number; body?: string } | 'never' = { status: 'pending' };
 /** Whop takes this long over a charge: until it is let go. */
 let hold: Promise<void> | null = null;
 
@@ -73,6 +74,7 @@ const whopFetch = withWhopContract(
       atWhop.push(p);
       if (hold) await hold;
       if (now === 'never') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      if ('http' in now && now.body !== undefined) return new Response(now.body, { status: now.http });
       if ('http' in now) return json({ error: { type: 'invalid_request', message: DECLINE_WORDS } }, now.http);
       return json(asWhop(p));
     }
@@ -107,6 +109,7 @@ afterEach(() => {
   answer = { status: 'pending' };
   hold = null;
   clockSkewMs = 0;
+  alerts.length = 0;
 });
 afterAll(async () => {
   expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
@@ -220,6 +223,41 @@ describe('a wallet charge is written down before Whop is asked', () => {
     await webhook('payment.failed', { ...asWhop(atWhop[0]!), status: 'failed' });
     expect(await chargeOf(p)).toMatchObject({ status: 'paid' });
   });
+
+  for (const [what, http, body] of [
+    ['an empty error', 400, '{"error":{}}'],
+    ["a code that isn't text", 402, '{"error":{"type":"invalid_request","code":["card_declined"]}}'],
+    ["a blank code and a type we don't know", 422, '{"error":{"type":"something_new","code":" "}}'],
+    ['an empty body', 400, ''],
+    ['a page of HTML', 403, '<html><body>Payment declined</body></html>'],
+  ] as const) {
+    it(`a ${http} with ${what} is not a decline: unknown, ops hear, no other charge goes out, and the deposit watch credits it`, async () => {
+      const p = await newPlayer();
+      const id = randomUUID();
+      answer = { http, body };
+      expect((await p.pay(id)).json().error.code).toBe('PAYMENT_UNCONFIRMED');
+      expect(await chargeOf(p)).toEqual({ id, status: 'unknown', reason: null });
+      expect(alerts).toContain('DEPOSIT_WALLET_PAY_FAILED');
+      expect(await handle.db.select().from(schema.paymentDeclines).where(eq(schema.paymentDeclines.depositId, p.id))).toEqual([]);
+      await refusesAnother(p);
+      // Whop had taken it after all.
+      atWhop[0]!.status = 'paid';
+      expect(await creditMissedDeposits(ctx, whop, quiet)).toMatchObject({ credited: 1 });
+      expect(await p.look()).toMatchObject({ deposit: { status: 'succeeded' }, charge: { id, status: 'paid' }, balanceCents: '2500' });
+    });
+  }
+
+  for (const error of [{ code: 'card_declined' }, { type: 'bad_request', message: DECLINE_WORDS }, { type: 'invalid_request', code: '', message: DECLINE_WORDS }]) {
+    it(`a refusal that says no is a decline at once: ${JSON.stringify(error)}`, async () => {
+      const p = await newPlayer();
+      answer = { http: 402, body: JSON.stringify({ error }) };
+      const res = await p.pay(randomUUID());
+      expect([res.statusCode, res.json().error.code]).toEqual([402, 'PAYMENT_DECLINED']);
+      expect(await chargeOf(p)).toMatchObject({ status: 'declined', reason: 'declined' });
+      expect(alerts).not.toContain('DEPOSIT_WALLET_PAY_FAILED');
+      expect((await handle.db.select().from(schema.paymentDeclines).where(eq(schema.paymentDeclines.depositId, p.id))).length).toBe(1);
+    });
+  }
 
   it('two charges sent together: one reaches Whop, the other is told to wait', async () => {
     const p = await newPlayer();

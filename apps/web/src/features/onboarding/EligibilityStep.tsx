@@ -12,7 +12,6 @@ import { likelyState, stateName, US_STATES } from '../../lib/rules';
 import { ExclamationCircleFill } from '../auth/icons';
 import { LINKS } from '../auth/links';
 import { UpDownChevron } from './icons';
-import './onboarding.css';
 
 export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) {
   const { user } = useApp();

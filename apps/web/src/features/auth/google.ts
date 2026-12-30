@@ -12,11 +12,11 @@ export const GOOGLE_CLIENT_ID: string | undefined = import.meta.env.VITE_GOOGLE_
 
 export const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 export const GOOGLE_CALLBACK_PATH = '/auth/google/callback';
-import { GOOGLE_OUTCOME_KEY, hasOutcome } from './googleOutcome';
-export { GOOGLE_OUTCOME_KEY, hasOutcome };
 /** The postMessage / BroadcastChannel envelope the callback page sends. */
 export const GOOGLE_MESSAGE = 'rip:google-callback';
 export const GOOGLE_CHANNEL = 'rip-google-sign-in';
+/** What a sign-in that finished on the callback page (redirect fallback) leaves for the account step. */
+export const GOOGLE_OUTCOME_KEY = 'rip.google.outcome';
 const PENDING_KEY = 'rip.google.pending';
 /** A started sign-in is good for this long (Google's ID tokens live an hour; nobody takes ten minutes). */
 const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -148,6 +148,15 @@ export function takeOutcome(storage: Storage): GoogleOutcome | null {
     return (o.kind === 'invite' || o.kind === 'error') && typeof o.message === 'string' ? o : null;
   } catch {
     return null;
+  }
+}
+
+/** A redirect-mode sign-in left something for the account step (without taking it). */
+export function hasOutcome(storage: Storage): boolean {
+  try {
+    return storage.getItem(GOOGLE_OUTCOME_KEY) != null;
+  } catch {
+    return false;
   }
 }
 

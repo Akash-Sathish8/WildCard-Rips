@@ -1,6 +1,6 @@
 /** Two-handled pads from Stone Age Gamer: Retro Fighters, Old Skool, XYAB, Armor3. Outlines and places measured on product photos 700 wide; no picture is used, no lettering, and only what is in the box. */
-import { blob, box, cut, cyl, ring, tube, turn } from '../kit.mjs';
-import { brawler, circle, clipped, cross, dense, disc, even, facing, flat, F, gem, GRAY, handle, height, hill, inset, joined, lead, leans, lighter, oblong, pill, pose, range, screw, seam, shells, stick, trigger, USB, wing } from './retro-fighters.mjs';
+import { box, cut, cyl, ring, tube } from '../kit.mjs';
+import { brawler, circle, clipped, cross, dense, disc, even, facing, flat, F, gem, GRAY, handle, height, hill, inset, lead, leans, lighter, oblong, pose, range, screw, seam, shells, stick, trigger, USB, wing } from './retro-fighters.mjs';
 
 const g = (id) => `g-stoneagegamer-${id}`;
 const { cos, sin, PI } = Math;
@@ -155,6 +155,6 @@ function classic() {
 const NSO = { ...GRAY, shell: 'b3b3b6', back: 'a0a0a4', dish: 'a7a7ab', edge: 'cfcfd3', line: '77777c', fold: 'bfbfc4', gate: '97979c', bump: '5b5c62' };
 const MODELS = {
   [g('sagdefendbt')]: defender(), [g('sag0btlrgcpro')]: battler(), [g('sag0dsred-zz-1e')]: doubleShock(), [g('sag0ps3xyab-bb-3h')]: eclipse(), [g('sag0nurival-lll-3d')]: nurival(), [g('sag0wiicproxyab')]: classic(),
-  [g('rfb64btnso')]: brawler(NSO, { wired: false, alone: true }), [g('sag00b64v2')]: brawler(GRAY, { wired: true }),
+  [g('rfb64btnso')]: brawler(NSO, { wired: false, alone: true }), [g('sag00b64v2')]: brawler({ ...GRAY, mid: '7b7c82', skin: 'b9babf' }, { wired: true }),
 };
 export default Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, { ...m, parts: m.parts.map(lighter) }]));

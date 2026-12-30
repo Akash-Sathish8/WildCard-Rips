@@ -102,11 +102,36 @@ async function previewPacks(): Promise<PreviewPack[] | null> {
   }
 }
 
+/**
+ * The tag a browser gives back to ask whether its copy of a page still stands. Cloudflare drops the file's
+ * own when the page is rewritten, and every return visit then took the whole page again. This one stands
+ * for the file and for all that is written into it. REWRITE: one more whenever withPreview writes
+ * something new from the same facts.
+ */
+const REWRITE = 1;
+async function pageTag(file: string | null, facts: unknown): Promise<string | null> {
+  if (!file) return null;
+  const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([REWRITE, file.replace(/^W\//, ''), facts])));
+  return `W/"${[...new Uint8Array(sum)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('')}"`;
+}
+
+/** Whether an If-None-Match names this tag (weakly: a W/ in front says nothing). */
+const names = (asked: string | null, tag: string): boolean => !!asked && asked.split(',').some((t) => t.trim().replace(/^W\//, '') === tag.replace(/^W\//, ''));
+
 /** The page's title, canonical address and preview lines, written into index.html's head. Any failure: the page as it was. */
-async function withPreview(res: Response, path: string, bot: boolean, state: string | null, away: boolean): Promise<Response> {
+async function withPreview(res: Response, path: string, bot: boolean, state: string | null, away: boolean, asked: string | null): Promise<Response> {
   try {
     const packs = bot && /^\/packs\/[^/]+\/?$/.test(path) ? await previewPacks() : null;
     const p = previewFor(path, packs);
+    const shelf = /^\/(packs\/?)?$/.test(path);
+    const tag = await pageTag(res.headers.get('etag'), [p, state, away, shelf]);
+    if (tag && names(asked, tag)) {
+      await res.body?.cancel();
+      const headers = new Headers(res.headers);
+      for (const h of ['content-length', 'content-encoding', 'content-type']) headers.delete(h);
+      headers.set('etag', tag);
+      return new Response(null, { status: 304, headers });
+    }
     const set = (attr: string, value: string) => ({ element: (el: RewrittenElement) => el.setAttribute(attr, value) });
     let rw = new HTMLRewriter()
       .on('title', { element: (el: RewrittenElement) => el.setInnerContent(p.title) })
@@ -117,7 +142,7 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
       .on('meta[property="og:image:alt"]', set('content', p.imageAlt))
       .on('meta[name="twitter:image"]', set('content', p.image));
     // The shelf's first packs, drawn into the page (scripts/early-boxes.mjs), are for the shelf only.
-    if (!/^\/(packs\/?)?$/.test(path)) rw = rw.on('.early-boxes', { element: (el: RewrittenElement) => el.remove() });
+    if (!shelf) rw = rw.on('.early-boxes', { element: (el: RewrittenElement) => el.remove() });
     // Where the visitor is, so "Before you rip" starts on their state (src/lib/rules.ts likelyState).
     if (state) rw = rw.on('html', set('data-state', state));
     // Or that they're outside the US, so the sign-up sheet says it's US only (src/lib/rules.ts isAbroad).
@@ -125,7 +150,11 @@ async function withPreview(res: Response, path: string, bot: boolean, state: str
     if (p.description) {
       rw = rw.on('meta[property="og:description"]', set('content', p.description)).on('meta[name="description"]', set('content', p.description));
     }
-    return rw.transform(res);
+    const page = rw.transform(res);
+    if (!tag) return page;
+    const headers = new Headers(page.headers);
+    headers.set('etag', tag);
+    return new Response(page.body, { status: page.status, headers });
   } catch {
     return res;
   }
@@ -187,7 +216,7 @@ export default {
       const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
       if (!appPage) return res;
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
-      return withPreview(res, url.pathname, bot, stateOf(request), abroad(request));
+      return withPreview(res, url.pathname, bot, stateOf(request), abroad(request), request.headers.get('if-none-match'));
     }
     // Apple's files have no extension, so the asset server would call them text/html (and the
     // check below would 404 them); say what they are. A missing file is still a 404 below.

@@ -10,6 +10,7 @@ import { drawPackFace, PACK_ASPECT, packArtReady } from '../art/drawPack';
 import { loadImage } from '../art/images';
 import { packTheme } from '../art/packTheme';
 import { prepare } from '../art/paths';
+import { endIntro } from './intro';
 import { alpha, packColors } from '../features/packs/theme';
 import { cents, formatMoney } from '../lib/money';
 import { shelfGroups, shelfKey, shelvesFor } from '../lib/shelves';
@@ -45,7 +46,8 @@ function boxesHold(catalog: Catalog): boolean {
     boxes.forEach((b, i) => (b.hidden = !right[i]));
     return true;
   }
-  for (const k of ['boxes', 'intro', 'earlyOver', 'earlyTap']) delete root.dataset[k];
+  for (const k of ['boxes', 'earlyTap']) delete root.dataset[k];
+  endIntro();
   return false;
 }
 

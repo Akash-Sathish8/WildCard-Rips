@@ -13,7 +13,7 @@ export interface JokerItem {
   accent: string;
   cap?: string;
   label?: string;
-  joker: 'spray' | 'dab' | 'liner' | 'mascara' | 'balm' | 'tin' | 'ball' | 'tees' | 'step';
+  joker: 'spray' | 'dab' | 'liner' | 'gloss' | 'mascara' | 'balm' | 'tin' | 'ball' | 'tees' | 'step';
 }
 
 type Ink = CanvasRenderingContext2D;
@@ -142,13 +142,13 @@ function cosmetics(p: JokerItem, body: T.Group, lid: T.Group) {
       g.translate(512, 512);
       g.rotate(-Math.PI / 2);
       g.fillStyle = '#ffffff';
-      print(g, 'e.l.f.', 0, 174, 300, 'normal Arial', -282);
+      print(g, p.brand, 0, 174, 300, 'normal Arial', -282);
       print(g, line, 0, 88, 510, 'bold Arial', 171);
     });
   if (p.joker === 'liner') {
     barrel(body, black, 0.032, 0, 0.778);
     barrel(body, shade, 0.0322, 0, 0.111);
-    wrap(body, wordmark('CREAM GLIDE', '#17151a'), 0.0322, 0.22, 0.591);
+    wrap(body, wordmark(p.line, '#17151a'), 0.0322, 0.22, 0.591);
     barrel(body, silver, 0.0324, 0.758, 0.767);
     turned(body, finish('#d7af89'), [
       [0, 0.778],
@@ -171,36 +171,24 @@ function cosmetics(p: JokerItem, body: T.Group, lid: T.Group) {
       [0.032, 0.995],
       [0.032, 0.77],
     ]);
-  } else if (p.joker === 'mascara') {
-    const clear = new T.MeshPhysicalMaterial({ color: '#d7f0fa', transparent: true, opacity: 0.32, depthWrite: false, clearcoat: 1, roughness: 0.1 });
-    barrel(lid, black, 0.059, 0.302, 0.698);
-    wrap(lid, wordmark('BROW & LASH', '#18171b'), 0.0594, 0.31, 0.69);
-    for (const sign of [-1, 1]) {
-      const socket = new T.Group();
-      socket.position.y = 0.5;
-      socket.rotation.z = sign < 0 ? Math.PI : 0;
-      (sign > 0 ? body : lid).add(socket);
-      barrel(socket, clear, 0.059, 0.2, 0.5);
-      barrel(socket, silver, 0.059, 0.198, 0.213);
-      barrel(socket, silver, 0.058, 0.483, 0.492);
-      const wand = new T.Group();
-      wand.position.y = 0.5;
-      wand.rotation.z = socket.rotation.z;
-      lid.add(wand);
-      barrel(wand, black, 0.009, 0.18, 0.457);
-      const brush = finish('#29252a');
-      const teeth = new T.InstancedMesh(new T.CylinderGeometry(0.001, 0.003, 0.026, 5), brush, 192);
-      for (let i = 0; i < 192; i++) {
-        const a = i * 2.4;
-        teeth.setMatrixAt(
-          i,
-          new T.Matrix4()
-            .makeRotationY(a)
-            .multiply(new T.Matrix4().makeRotationZ(Math.PI / 2))
-            .setPosition(0.017 * Math.cos(a), 0.302 + i * 0.0008, -0.017 * Math.sin(a)),
-        );
+  } else if (p.joker === 'mascara' || p.joker === 'gloss') {
+    const gloss = p.joker === 'gloss';
+    const radius = gloss ? 0.066 : 0.078;
+    barrel(body, shade, radius, 0, 0.57);
+    wrap(body, wordmark(p.line, '#' + p.accent), radius + 0.0004, 0.04, 0.54);
+    barrel(body, silver, radius, 0.57, 0.59);
+    barrel(body, black, radius * 0.7, 0.59, 0.64);
+    barrel(lid, black, radius, 0.59, 1);
+    barrel(lid, gloss ? silver : black, 0.011, 0.27, 0.59);
+    if (gloss) {
+      const tip = add(lid, new T.SphereGeometry(0.021, 20, 12), finish('#e6adb2'), 0.233);
+      tip.scale.y = 2.8;
+      tip.rotation.z = -0.18;
+    } else {
+      barrel(lid, shade, 0.017, 0.137, 0.28);
+      for (let i = 0; i < 18; i++) {
+        add(lid, new T.TorusGeometry(0.022, 0.003, 6, 24), shade, 0.14 + i * 0.008).rotation.x = Math.PI / 2;
       }
-      wand.add(teeth);
     }
   } else {
     const tube = new T.CylinderGeometry(0.118, 0.087, 0.7, 80, 40, true, Math.PI);
@@ -212,15 +200,15 @@ function cosmetics(p: JokerItem, body: T.Group, lid: T.Group) {
     tube.computeVertexNormals();
     const map = artwork('#' + p.accent, (g) => {
       g.fillStyle = '#812339';
-      print(g, 'e.l.f.', 342, 216, 296, 'normal Arial');
-      print(g, 'SQUEEZE ME', 651, 67, 246);
+      print(g, p.brand, 342, 216, 296, 'normal Arial');
+      print(g, p.line, 651, 67, 246);
       print(g, 'LIP BALM', 733, 52, 210, 'normal Arial');
     });
     add(body, tube, new T.MeshStandardMaterial({ map, roughness: 0.38 }), 0.627);
     add(body, new RoundedBoxGeometry(0.317, 0.028, 0.016, 2, 0.004), shade, 0.986);
     barrel(body, shade, 0.087, 0.244, 0.278);
     barrel(body, finish('#fff1ef'), 0.049, 0.166, 0.245);
-    barrel(lid, finish('#ee7091'), 0.088, 0, 0.242);
+    barrel(lid, finish('#628b38'), 0.088, 0, 0.242);
   }
 }
 
@@ -229,6 +217,17 @@ function golf(p: JokerItem, body: T.Group, lid: T.Group) {
     const map = artwork(
       '#fff',
       (g) => {
+        if (p.brand === 'Callaway') {
+          g.fillStyle = '#' + p.accent;
+          g.fillRect(0, 0, 1024, 512);
+          g.fillStyle = '#17181b';
+          for (const x of [256, 768]) {
+            print(g, p.brand, 202, 35, 188, 'bold Georgia', x);
+            print(g, '1', 245, 25, 60, 'bold Arial', x);
+            print(g, p.line, 310, 19, 148, 'italic bold Arial', x);
+          }
+          return;
+        }
         g.fillStyle = '#' + p.accent;
         g.fillRect(0, 205, 1024, 102);
         g.fillStyle = '#15171b';
@@ -344,8 +343,8 @@ export function makeJoker(host: StageHost, p: JokerItem): Item {
   const tees = p.joker === 'tees' || p.joker === 'step';
   const tin = p.joker === 'tin';
   const ball = p.joker === 'ball';
-  const brush = p.joker === 'mascara';
-  const travel = brush ? -0.44 : p.joker === 'balm' ? -0.16 : p.joker === 'dab' ? 0.64 : 0.235;
+  const brush = p.joker === 'mascara' || p.joker === 'gloss';
+  const travel = brush ? 0.55 : p.joker === 'balm' ? -0.16 : p.joker === 'dab' ? 0.64 : 0.235;
   const width = new T.Box3().setFromObject(group).getSize(new T.Vector3()).x;
   const action = ball ? 'Spin' : tees ? 'Fan out' : tin ? 'Lift lid' : brush ? 'Pull wand' : 'Uncap';
   let t = 0,

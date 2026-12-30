@@ -9,7 +9,7 @@ R = os.environ.get('RESEARCH_DIR', 'research-out').rstrip('/') + '/'
 
 # host -> (retailer_id, retailer, brand, shipping rule (value -> usd), shipping source)
 STORES = {
-    'www.razer.com': ('razer', 'Razer', 'Razer', lambda v: 0 if v >= 59 else 7.99, 'modeled: Razer terms of sale say prices exclude shipping unless the order qualifies for free shipping; threshold not shown, $7.99 under $59 modeled'),
+    'www.razer.com': ('razer', 'Razer', 'Razer', lambda v: 8.95, 'modeled: Razer terms of sale say prices exclude shipping unless the order qualifies for free shipping; no threshold shown, so $8.95 on every order (same as the existing Razer rows)'),
     'www.powera.com': ('powera', 'PowerA', 'PowerA', lambda v: 0 if v >= 49 else 6.99, 'store banner: "Free ground shipping on orders $49+"; under that $6.99 modeled'),
     'stoneagegamer.com': ('stoneagegamer', 'Stone Age Gamer', None, lambda v: 6.99, 'modeled: $6.99 per order (shipping page shows no rates)'),
     'www.gloriousgaming.com': ('glorious', 'Glorious', 'Glorious', lambda v: 0 if v >= 49 else 6.99, 'modeled: help page says free shipping depends on the address; $6.99 under $49 modeled'),
@@ -40,6 +40,7 @@ def evaluate(j):
     reg = strikes[0] if len(strikes) == 1 and cur and strikes[0] > cur else cur
     st = ' '.join(j.get('stockText') or []); av = (j.get('ldAvail') or '').split('/')[-1]
     if cur is None: reasons.append('price not readable')
+    if cur is not None and any(v != cur for v in strikes): reasons.append('on sale: regular price not verified on the page')
     if re.search(r'sold out|out of stock|currently unavailable|notify me|coming soon|pre-?order', st, re.I) or (av and av not in ('InStock', 'LimitedAvailability')): reasons.append('not in stock: ' + (av or st)[:40])
     if not re.search(r'add to cart|buy now', st, re.I): reasons.append('no add-to-cart')
     if rid == 'razer': ident, idt = j['url'].rstrip('/').split('/')[-1], 'SKU'
@@ -60,7 +61,7 @@ def evaluate(j):
         seg = j['url'].split('/p/')[1].split('/')[1] if '/p/' in j['url'] else ''
         platform = {'nintendo-switch-2': 'Nintendo Switch 2', 'nintendo-switch': 'Nintendo Switch', 'xbox-series-x-s': 'Xbox Series X|S', 'playstation-5': 'PlayStation 5', 'pc': 'PC'}.get(seg, '')
     if not platform: platform = next((p for k, p in PLAT if re.search(k, n)), '')
-    ty = 'Controller' if re.search(r'controller|gamepad|arcade stick|fight ?stick|fightpad|joystick', n) else 'Accessory'
+    ty = 'Controller' if re.search(r'controller|gamepad|arcade stick|fight ?stick|fightpad|joystick|wolverine|kishi|raiju|\bprio\b', n) else 'Accessory'
     if re.search(r'\bfor (dreamcast|genesis|mega drive|snes|super nintendo|nes|game ?boy|n64|nintendo 64|colecovision|atari|neo ?geo|saturn|playstation 1|ps1|jaguar|virtual boy|turbografx)\b', n) and not re.search(r'case|cover|stand|protector|storage|box|grip|organizer|holder|rack|controller', n): ty = 'Game'
     if ty == 'Game': reasons.append('game: not in this accessories batch')
     if BANNED.search(name): reasons.append('banned type (part, cable, used, code or apparel)')

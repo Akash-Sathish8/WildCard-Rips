@@ -66,6 +66,7 @@ export function opsRunner(env: Env, ctx: CoreContext, email?: EmailSender, opts?
 
     let dir: string | null = null;
     try {
+      if (command === 'catalog:facts' && !args.length) throw new Error('Run catalog:facts with the ops CLI to save the item ids locally');
       const uploads = parseUploads(files);
       const slots = resolveOpsFileArgs(command, args);
       if (slots.length === 0 && uploads.size > 0) {

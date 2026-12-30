@@ -134,6 +134,7 @@ interface ItemDisplay {
   name: string;                // the big line: "Aventus" (default: title)
   label: string;               // brand and name on one line, for rows and sentences: "Creed Aventus",
                                // "Hugo Boss Bottled" (never brand + " " + name yourself: a house is said once)
+  fullLabel: string;           // name, variant and badges as shown on a shipment receipt
   detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
   highlight: string | null;    // the one badge put on the art: "Tester", "Discontinued"
   scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)
@@ -266,7 +267,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
-| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
+| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }`. Here and at `/auth/apple`: `503 SIGNIN_UNAVAILABLE` when Google's or Apple's signing keys can't be read (the same token can be sent again) |
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account). The want list goes with it. |
@@ -390,6 +391,7 @@ interface Address {
 - 3 to 20 of `a-z 0-9 _ .`, no dot at either end or twice in a row, stored lower-case, unique ignoring case. A leading `@` is ignored.
 - Refused with `422 USERNAME_NOT_ALLOWED`: reserved names (admin, support, wildcard, …) and a basic offensive-word list (`apps/api/src/community.ts`).
 - Collections are private by default. A public one shows only each bottle's card, rarity and pack name: no prices paid, sell-back offers or fairness proofs. Private and unknown usernames both answer `404`.
+- A name ops renamed or cleared can't be chosen again by the same account (`422 USERNAME_NOT_ALLOWED`); `ops user:rename` can give it back.
 - Deleting the account frees the username and makes the collection private.
 
 ### Sell-back rules
@@ -405,7 +407,7 @@ interface Shipment {
   id: string;
   pullId: string;
   /** What's in the parcel: the item's title and its photo (items.photos[0]). */
-  item: { title: string; imageUrl: string | null } | null;
+  item: { title: string; imageUrl: string | null } | null; // title is display.fullLabel
   status: 'requested' | 'shipped' | 'delivered' | 'canceled';
   feeCents: string;
   address: { recipientName: string; line1: string; line2: string | null; city: string; region: string; postalCode: string };

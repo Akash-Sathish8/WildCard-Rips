@@ -142,6 +142,19 @@ Maker stores tried on 2026-12-30 for the Stone Age Gamer and maker-store batch (
 | ZOWIE | Not read | Its store is https://buy.benq.com/us-buy-zowie/. The [shopping FAQ](https://zowie.benq.com/en-us/shopping-faqs.html): "Sometimes we cannot process your order if your billing address does not match your credit card's billing address OR if your billing address does not match your shipping address." So it can't ship to winners; no terms of sale were found. Could be checked by hand only, like HORI, if the owner wants it. |
 | Retro Fighters (own store) | Read, 24 product pages | robots.txt (https://retrofighters.com/robots.txt): `Crawl-delay: 30`, disallows only `/my-account/`, `/cart/`, `/checkout/`; read 31 s apart. As it happened: the first three requests (robots.txt at 07:58:00Z, the home page at 07:58:14Z, the terms at 07:58:36Z) were 14 s and 22 s apart, before the 30 s delay had been read; every product page after that was 31 s or more apart (24 page loads), and the colour photos came from its image CDN (i0.wp.com) 13 s apart. Its [terms of use](https://retrofighters.com/terms-of-use/) page shows no terms text, so nothing bars resale or automated reading. Prices in USD; [FAQ](https://retrofighters.com/faqs/): "we use USPS with tracking for both Domestic (U.S.) and International orders" from Chatsworth, CA (no rate given, $6.99 modeled). Each colour's stock, SKU, price and photo come from the page's own colour list. |
 
+Handheld and small-console makers (2026-12-30, 09:15-09:17Z; robots.txt first, then the terms; at most one request a store every 12 s):
+
+| Store | Result | Clause or response (URL) |
+|---|---|---|
+| Panic (Playdate), Analogue | not opened again | already in these notes: Playdate links no store terms; Analogue's terms bar robots and scrapers |
+| Special Reserve Games | stopped | specialreservegames.com/robots.txt redirects to devolverdigital.com, which answered 429 |
+| ModRetro, Polymega, Premium Edition Games, First Press Games, Bitmap Bureau (shop.bitmapbureau.com) | ruled out | each store's /policies/terms-of-service: "(i) to spam, phish, pharm, pretext, spider, crawl, or scrape" and "We reserve the right to limit or prohibit orders that, in our sole judgment, appear to be placed by dealers, resellers or distributors" (as for 8BitMods) |
+| TinyCircuits (Thumby) | stopped | robots.txt and [terms](https://tinycircuits.com/policies/terms-of-service) allowed it (no resale or scraping clause), but its first product listing (/collections/all) answered 429 |
+| Nex Playground | ruled out | [nex.inc terms](https://www.nex.inc/content/legal/terms): "solely for your own personal, non-commercial use" and no "automated agents or scripts ... to generate automated searches, requests, or queries to (or to strip, scrape, or mine data from) the Services" |
+| Arduboy | not until terms are found | robots.txt groups AI agents with every other agent (no bar), but the Squarespace store has no terms (its store settings give `"termsOfService":null`) |
+
+No product page was opened at any of these stores, so no rows were added.
+
 ## Exclusions
 
 Banned by the brief and enforced by the build or its tests: used, refurbished, recertified and

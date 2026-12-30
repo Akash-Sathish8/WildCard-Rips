@@ -3,21 +3,33 @@
  * signs up at Rip and is back on the pack. A second API on the run's database, with INVITE_ONLY off.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { createServer, type AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
-import { API_ENV, API_PORT, API_URL } from './env';
+import { API_ENV, API_URL } from './env';
 import { sql, uniqueEmail } from './support/backend';
 import { enterCode, expectPacks, expectSignedOut, gate, submitEmailAndPassword } from './support/ui';
 
 let api: ChildProcess;
 let openUrl: string;
 
+/** A port nobody is listening on: other runs of the suite sit on ports next to this one's. */
+const freePort = () =>
+  new Promise<number>((done, failed) => {
+    const probe = createServer().once('error', failed).listen(0, () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => done(port));
+    });
+  });
+
 test.beforeAll(async () => {
-  // A port each: the browsers run this side by side.
-  const port = API_PORT + 1 + test.info().parallelIndex;
+  const port = await freePort();
   openUrl = `http://localhost:${port}`;
+  // The API says which build it is; this name is this test's own, so no other server can answer for it.
+  const name = randomUUID();
   // Its own process group, so stopping it stops the server under pnpm too.
-  api = spawn('pnpm', ['--silent', '--filter', '@rip/api', 'start'], { env: { ...process.env, ...API_ENV, API_PORT: String(port), INVITE_ONLY: 'false' }, stdio: 'ignore', detached: true });
-  await expect.poll(() => fetch(`${openUrl}/health`).then((r) => r.status, () => 0), { timeout: 60_000 }).toBe(200);
+  api = spawn('pnpm', ['--silent', '--filter', '@rip/api', 'start'], { env: { ...process.env, ...API_ENV, API_PORT: String(port), INVITE_ONLY: 'false', RELEASE_SHA: name }, stdio: 'ignore', detached: true });
+  await expect.poll(() => fetch(`${openUrl}/health/ready`).then(async (r) => ((await r.json()) as { releaseSha?: string }).releaseSha, () => null), { timeout: 60_000 }).toBe(name);
 });
 test.afterAll(() => {
   if (api?.pid) process.kill(-api.pid, 'SIGTERM');

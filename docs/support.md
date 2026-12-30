@@ -94,7 +94,8 @@ hold you checked: if anything was added or released since, it's refused.
 3. All settled: run it with the code from step 1. Refused: read the list again from the start, don't just paste the new code.
 
 ### Parcel late
-1. `ops ship:list`: not sent yet. Say so, with the day it goes (runbook 5.2).
+1. `ops ship:list`: not sent yet. Marked `HOLD` or `BLOCKED`: it can't be sent, so don't buy it or promise a day; settle the
+   hold first (above). Otherwise say so, with the day it goes (runbook 5.2).
 2. `ops ship:list shipped`: follow the tracking on the carrier's site and send them what it says. Delivery is usually 5 to 10 business days.
 3. Arrived: `ops ship:delivered <id>`, or it never counts as delivered in `ops stats`.
 4. No scan for 7 days, or marked delivered and not there: check the address with the player, open a claim with the carrier or store, pass to Money.

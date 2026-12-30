@@ -475,7 +475,8 @@ items in the audit log before making any further changes. A dry run will count u
   run `ops ship:delivered <id>`. Daily cleanup clears delivered addresses for closed accounts.
 - `SHIPMENT_CANCELLED_BY_DELETION`: a player deleted their account with a shipment waiting. If you already
   bought the item, keep it for stock; nothing goes to the player.
-- `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
+- `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`: one marked `HOLD` or `BLOCKED` can't
+  be sent, so settle that first (`docs/support.md`) and don't buy it yet. Otherwise buy it, then
   `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
 - The evening store check (`docs/stock-check.md`) is what knows an item is sold out; it no longer
   takes it out of its packs. `store_check_stale` names stores missing last evening's check.
@@ -567,7 +568,7 @@ the account is closed.
 
 - After confirming no store can ship, before canceling, tell the player “We couldn’t source your item.
   We’ll cancel the shipment and credit your balance with the $9.99 fee plus [amount], its full value when you pulled it.”
-- For the wrong item or damage, ask for the order number and a photo if available. For a missing
+- For the wrong item or damage, ask for the item name, the tracking number and a photo if there are any. For a missing
   credit, ask for the amount, date and payment reference. Check the payment before suggesting a retry.
 
 ### Service updates
@@ -621,8 +622,8 @@ The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main
 **Who is paged:** the alert inbox and the texts go to Akash's phone; UptimeRobot emails and pushes to its
 app. Decide before T0 who else watches the inbox, and who may run the switches in section 1.
 
-**T+3 days:** count the strangers who deposited, deposited twice, shipped and withdrew. `ops stats 3` gives first-time
-and repeat depositors, and how many parcels and withdrawals (not how many people). Write the numbers down.
+**T+3 days:** run `ops stats 3` and write down first-time depositors, repeat depositors (paid in these days, and not for
+the first time ever), parcels and withdrawals. The last two count parcels and withdrawals, not people.
 
 ---
 

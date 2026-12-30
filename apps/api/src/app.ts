@@ -101,7 +101,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger:
       deps.logger === false
         ? false
-        : { level: deps.logLevel ?? 'info', redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', `req.headers["${ORIGIN_SECRET_HEADER}"]`] },
+        : {
+            level: deps.logLevel ?? 'info',
+            redact: [
+              'req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]',
+              `req.headers["${ORIGIN_SECRET_HEADER}"]`, 'req.headers["x-ops-secret"]', 'req.headers["x-job-secret"]',
+            ],
+          },
     // One line per request is a lot under load; the hook below logs only failures and slow requests.
     disableRequestLogging: true,
     bodyLimit: 64 * 1024,

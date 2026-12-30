@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from '../deploy/src/edge-cache';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { inTransaction, openDb, rawAll } from '@rip/db';
@@ -97,6 +97,26 @@ async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
 }
 
 const auth = (token: string, extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
+
+it('redacts credentials when request and response headers are logged', async () => {
+  const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const logged = await buildApp({ ...appDeps, logger: true, logLevel: 'warn' });
+  try {
+    // Fastify normally omits headers. Include them here to exercise Pino's redaction.
+    const log = logged.log.child({}, { serializers: { req: (r) => r, res: (r) => r } });
+    const headers = {
+      authorization: 'secret-bearer', cookie: 'secret-session', 'x-origin-secret': 'secret-origin',
+      'x-ops-secret': 'secret-ops', 'x-job-secret': 'secret-job',
+    };
+    log.warn({ req: { headers: { ...headers, accept: 'application/json' } }, res: { headers: { 'set-cookie': 'secret-renewal' } } });
+    const output = write.mock.calls.map(([line]) => String(line)).join('');
+    expect(output).toContain('application/json');
+    for (const value of [...Object.values(headers), 'secret-renewal']) expect(output).not.toContain(value);
+  } finally {
+    write.mockRestore();
+    await logged.close();
+  }
+});
 
 describe('API main flow', () => {
   it('auth -> deposit -> browse -> purchase -> sell', async () => {

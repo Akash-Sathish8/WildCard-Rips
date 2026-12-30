@@ -34,6 +34,8 @@ __pycache__/
 
 # Stills of the 3D items (apps/web/scripts/three-stills.mjs): drawn from three-items*/ by pnpm --filter @rip/web three:stills
 apps/web/three-stills/
+# The live shelf's first packs, drawn into the page by a deploy (apps/web/scripts/early-boxes.mjs)
+apps/web/early-boxes.json
 # Picture skins and meshes of 3D items: made from product pictures, never committed.
 apps/web/three-items*/*.skin.webp
 apps/web/three-items*/*.mesh.bin

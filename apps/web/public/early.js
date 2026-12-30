@@ -23,7 +23,52 @@
   var shelf = /^\/(packs\/?)?$/.test(location.pathname);
   if (!tag || (!pack && !shelf)) return;
   // Which first screen (index.html).
-  document.documentElement.setAttribute('data-early', pack ? 'pack' : 'shelf');
+  var root = document.documentElement;
+  root.setAttribute('data-early', pack ? 'pack' : 'shelf');
+  if (shelf && tag.getAttribute('data-ready')) ready();
+
+  /*
+   * The first packs are in the page already (scripts/early-boxes.mjs): shown unless this visitor picked
+   * another shelf, the rule of firstPack (app/earlyBox.ts). Once a visit they arrive as an intro
+   * (index.html): it runs over the page, never holds it up, and any tap or key ends it.
+   */
+  function ready() {
+    var intro = false;
+    try {
+      if (localStorage.getItem('rip.in') === '1') root.setAttribute('data-in', '');
+      var kept = function (key) {
+        return sessionStorage.getItem(key) || localStorage.getItem(key);
+      };
+      if (/[?&](shelf|audience)=/.test(location.search)) return;
+      if (location.pathname !== '/' && (kept('packs.shelf') || kept('packs.audience') || kept('packs.focus'))) return;
+      intro = !sessionStorage.getItem('rip.intro') && document.visibilityState === 'visible' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (intro) sessionStorage.setItem('rip.intro', '1');
+    } catch {
+      // Private mode: the packs, without the intro.
+    }
+    root.setAttribute('data-boxes', '');
+    // A tap on the pack before the app can answer: kept, and opened by the page (PacksView.tsx).
+    document.addEventListener('click', function (e) {
+      var box = root.getAttribute('data-early') === 'shelf' && e.target && e.target.closest && e.target.closest('.early-box');
+      if (box) root.setAttribute('data-early-tap', box.getAttribute('data-slug'));
+    });
+    if (!intro) return;
+    root.setAttribute('data-intro', '');
+    var end = function () {
+      root.removeAttribute('data-intro');
+      // The page took over meanwhile (app/EarlyPage.tsx): these are done.
+      if (root.getAttribute('data-early-over') === null) return;
+      root.removeAttribute('data-early-over');
+      root.removeAttribute('data-boxes');
+    };
+    window.addEventListener('pointerdown', end, { capture: true, once: true });
+    window.addEventListener('keydown', end, { capture: true, once: true });
+    document.addEventListener('animationend', function (e) {
+      if (e.animationName === 'intro-shine') end();
+    });
+    // An animation that never ran (a tab put away at once).
+    setTimeout(end, 4000);
+  }
 
   var api = tag.getAttribute('data-api');
   if (!api || typeof fetch !== 'function') return;
@@ -64,7 +109,7 @@
             var it = linked(list);
             if (!it) return null;
             // Its name and price, on screen while the app is still on its way (cents, as formatMoney).
-            if (document.documentElement.getAttribute('data-early') === 'pack' && /^\d+$/.test(it.priceCents)) {
+            if (root.getAttribute('data-early') === 'pack' && /^\d+$/.test(it.priceCents)) {
               fill('name', it.name);
               fill('price', '$' + String(Math.floor(it.priceCents / 100)).replace(/\B(?=(\d{3})+$)/g, ',') + '.' + ('0' + (it.priceCents % 100)).slice(-2));
             }

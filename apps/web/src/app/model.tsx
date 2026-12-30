@@ -97,6 +97,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
   }, [viewer, phase, qc]);
 
+  // For the next visit's first screen (public/early.js): signed in, the shelf stands a line higher.
+  useEffect(() => {
+    if (phase !== 'signedIn' && phase !== 'signedOut') return;
+    try {
+      if (phase === 'signedIn') localStorage.setItem('rip.in', '1');
+      else localStorage.removeItem('rip.in');
+    } catch {
+      // Private mode: the next first screen starts a line low.
+    }
+  }, [phase]);
+
   const clearSession = useCallback(() => {
     setUser(null);
     setBalanceState(0n);

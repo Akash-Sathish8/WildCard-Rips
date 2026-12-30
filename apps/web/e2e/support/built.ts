@@ -24,7 +24,8 @@ export interface BuiltSite {
   close(): void;
 }
 
-export async function serveBuilt(tag: string): Promise<BuiltSite> {
+/** `boxes`: the first packs to have inside the page (scripts/early-boxes.mjs --out); none if left out. */
+export async function serveBuilt(tag: string, boxes = ''): Promise<BuiltSite> {
   let site = '';
   // The API, compressed as in production. It only knows the test site's address, so it is told that one,
   // and where the player is, which Cloudflare says in production.
@@ -57,7 +58,7 @@ export async function serveBuilt(tag: string): Promise<BuiltSite> {
   const build = spawnSync('pnpm', ['exec', 'vite', 'build', '--mode', 'e2e', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], {
     cwd: webDir,
     encoding: 'utf8',
-    env: { ...process.env, NODE_ENV: 'production', VITE_API_BASE_URL: `http://localhost:${apiPort}`, VITE_DEV_REGION: DEV_REGION, VITE_GOOGLE_CLIENT_ID: '', VITE_MAPKIT_TOKEN: '' },
+    env: { ...process.env, NODE_ENV: 'production', EARLY_BOXES: boxes, VITE_API_BASE_URL: `http://localhost:${apiPort}`, VITE_DEV_REGION: DEV_REGION, VITE_GOOGLE_CLIENT_ID: '', VITE_MAPKIT_TOKEN: '' },
   });
   if (build.status !== 0) throw new Error(`the build failed:\n${build.stdout}${build.stderr}`);
 

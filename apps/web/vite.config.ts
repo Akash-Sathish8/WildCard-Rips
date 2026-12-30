@@ -157,6 +157,19 @@ function appStylesOnce(): Plugin {
   };
 }
 
+/**
+ * The shelf's first packs as pictures inside the page (early-boxes.json, drawn from the live shelf by
+ * scripts/early-boxes.mjs just before a deploy). Without the file the first screen draws them a moment later.
+ */
+function earlyBoxes(): { html: string; ready: string } {
+  const file = process.env.EARLY_BOXES ?? fileURLToPath(new URL('early-boxes.json', import.meta.url));
+  if (!existsSync(file)) return { html: '', ready: '' };
+  const boxes = JSON.parse(readFileSync(file, 'utf8')) as { slug: string; name: string; key: string; image: string }[];
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const box = (b: (typeof boxes)[number]) => `<span class="early-box" data-slug="${esc(b.slug)}" data-key="${esc(b.key)}"><img src="${b.image}" alt="" /><span class="early-shine"></span></span>`;
+  return { ready: ' data-ready="1"', html: `<div class="early-boxes"><b class="early-light"></b>${boxes.map(box).join('')}<h3>${esc(boxes[0]!.name)}</h3></div>` };
+}
+
 /** The page with its two scripts and the app's stylesheet inside it. */
 function selfContained(html: string, bundle: Rolldown.OutputBundle): string {
   const missing = missingHashes();
@@ -232,7 +245,8 @@ export function earlyFiles(): Plugin {
         const attrs = [`data-api="${config.env.VITE_API_BASE_URL ?? 'http://localhost:4000'}"`, `data-box="${box.join(' ')}"`];
         if (config.command === 'serve') attrs.push(`data-region="${config.env.VITE_DEV_REGION ?? 'US-NC'}"`);
         if (bundle) attrs.push(`data-shelf="${screenOf('/features/packs/PacksView.tsx')}"`, `data-pack="${screenOf('/features/packs/PackDetailView.tsx')}"`);
-        const out = (bundle ? selfContained(html, bundle) : html).replace('id="early-js"', attrs.join(' '));
+        const boxes = bundle ? earlyBoxes() : { html: '', ready: '' };
+        const out = (bundle ? selfContained(html, bundle) : html).replace('id="early-js"', () => attrs.join(' ') + boxes.ready).replace('<!--early-boxes-->', () => boxes.html);
         // The worker's data-state (deploy/worker.ts), in development.
         const state = /^US-([A-Z]{2})$/.exec(config.env.VITE_DEV_REGION ?? 'US-NC')?.[1];
         return config.command === 'serve' && state ? out.replace('<html lang="en">', `<html lang="en" data-state="${state}">`) : out;

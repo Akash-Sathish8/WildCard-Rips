@@ -283,6 +283,13 @@ export default function PacksView() {
     );
   };
   const open = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
+  // Tapped on the first screen, before this page was in (public/early.js): opened now.
+  useEffect(() => {
+    if (!current) return;
+    const slug = document.documentElement.dataset.earlyTap;
+    delete document.documentElement.dataset.earlyTap;
+    if (slug === current.slug) open(current);
+  }, [!current]);
   // A box, its name or View pack with ⌘/Ctrl or the middle button opens the pack in a new tab, as a
   // link would (desktop-08); they stay buttons, for the carousel's own keys and taps.
   const inNewTab = (e: ReactMouseEvent) => {

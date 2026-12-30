@@ -38,6 +38,8 @@ if [ "${SKIP_PAY_CHECK:-}" = 1 ]; then
 else
   pnpm --filter @rip/web paycheck || { echo "Refusing to deploy: the pay check failed (above)." >&2; exit 1; }
 fi
+# The live shelf's first packs, drawn into the page itself (apps/web/scripts/early-boxes.mjs).
+pnpm --filter @rip/web early-boxes || { echo "Refusing to deploy: the first packs couldn't be drawn from the live shelf (above)." >&2; exit 1; }
 pnpm --filter @rip/web build
 signin_check_build "$ROOT" || { echo "Refusing to deploy: this build fails the sign-in check (above)." >&2; exit 1; }
 cd apps/web/deploy

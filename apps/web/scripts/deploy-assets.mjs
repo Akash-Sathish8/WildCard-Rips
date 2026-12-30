@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const MANIFEST = '/build-assets.json';
@@ -37,7 +38,7 @@ function stillPaths(index) {
   });
 }
 
-export async function carryOver(dist, site, get = fetch) {
+export function writeManifest(dist) {
   const own = {};
   for (const file of readdirSync(join(dist, 'assets'))) {
     if (file === 'stills' || /\.(br|map)$/.test(file)) continue;
@@ -47,19 +48,33 @@ export async function carryOver(dist, site, get = fetch) {
   }
   // Exclusive creation also prevents a second run from listing carried files as ours.
   writeFileSync(join(dist, MANIFEST), JSON.stringify(own), { flag: 'wx' });
+  return own;
+}
 
+export async function carryOver(dist, site, get = fetch) {
+  const own = writeManifest(dist);
   const read = async (path) => {
-    const url = new URL(path, site);
-    url.searchParams.set('deploy', String(Date.now()));
-    const res = await get(url.href, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) });
-    if (path === MANIFEST && res.status === 404) {
-      await res.body?.cancel();
-      return null;
+    let res, bytes;
+    for (let attempt = 1; ; attempt++) {
+      const url = new URL(path, site);
+      url.searchParams.set('deploy', String(Date.now()));
+      try {
+        res = await get(url.href, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) });
+        if (res.status !== 200) {
+          await res.body?.cancel();
+          if (path === MANIFEST && res.status === 404) return null;
+          throw new Error(`HTTP ${res.status}`);
+        }
+        bytes = Buffer.from(await res.arrayBuffer());
+        break;
+      } catch (error) {
+        if (attempt === 3) throw new Error(`${path}: ${error.message} after 3 attempts`);
+        await wait(250 * attempt);
+      }
     }
     const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     const ext = extname(path);
-    if (res.status !== 200 || !TYPES[ext].includes(type)) throw new Error(`${path}: ${res.status} ${type}`);
-    const bytes = Buffer.from(await res.arrayBuffer());
+    if (!TYPES[ext].includes(type)) throw new Error(`${path}: unexpected content type ${type}`);
     if (!bytes.length || bytes.length > 25 * 1024 * 1024 ||
         (ext === '.webp' && (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WEBP')) ||
         (ext === '.png' && !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) ||
@@ -94,6 +109,7 @@ export async function carryOver(dist, site, get = fetch) {
     const file = join(dist, path);
     const follow = !listed && /\.(js|css)$/.test(path);
     if (existsSync(file)) {
+      if (listed?.[path] && listed[path] !== own[path]) console.warn(`WARNING: ${path} has different bytes on the live site. Keeping the new file.`);
       if (follow) references(readFileSync(file, 'utf8')).forEach(add);
       return;
     }
@@ -111,7 +127,19 @@ export async function carryOver(dist, site, get = fetch) {
   return added;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const added = await carryOver(fileURLToPath(new URL('../dist/', import.meta.url)), 'https://ripwildcard.com/');
-  console.log(`Kept ${added} files for the previous live page.`);
+if (import.meta.main) {
+  const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+  if (process.env.SKIP_KEEP_PREVIOUS === '1') {
+    console.warn('WARNING: SKIP_KEEP_PREVIOUS=1. Previous assets will be missing. Open tabs may stop working until reloaded.');
+    writeManifest(dist);
+  } else {
+    try {
+      const added = await carryOver(dist, 'https://ripwildcard.com/');
+      console.log(`Kept ${added} files for the previous live page.`);
+    } catch (error) {
+      console.error(`Refusing to deploy: could not keep the previous web assets. ${error.message}`);
+      console.error('Only if the live site is blocking its own repair, use SKIP_KEEP_PREVIOUS=1 or select Skip keeping previous assets in Release.');
+      process.exit(1);
+    }
+  }
 }

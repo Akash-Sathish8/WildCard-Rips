@@ -212,6 +212,8 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   CLAUDE.md rule 6 (alerts, `wd:list`, the live pay sheet).
 
 ### 3.3 A bad web deploy, or a blank site
+- Only if the broken site blocks fetching its files for a repair, run `SKIP_KEEP_PREVIOUS=1 tools/deploy/web.sh`.
+  Open tabs may need a reload. All checks still run and the new build publishes its asset list.
 - `web.sh` rolls itself back if any live check fails. By hand:
   `cd apps/web/deploy && pnpm exec wrangler rollback -y --message "<why>"`. The web can be rolled back; the API can't.
 - **Check:** `node apps/web/paycheck/live-signin.mjs` (iPhone Safari, Mac Safari and Chrome against the live

@@ -19,7 +19,7 @@ afterEach(() => {
 
 type Fail = 'overlap' | 'none' | 'redirect' | 'up' | 'assets' | 'headers' | 'signin';
 
-function deploy(fail: Fail): { code: number; log: string } {
+function deploy(fail: Fail, skip = '0'): { code: number; log: string } {
   const root = mkdtempSync(join(tmpdir(), 'web-sh-'));
   dirs.push(root);
   const log = join(root, 'calls.log');
@@ -40,13 +40,13 @@ function deploy(fail: Fail): { code: number; log: string } {
   const stub = (name: string, body: string) => file(`bin/${name}`, `#!/bin/bash\n${body}\n`, true);
   stub('pnpm', 'echo "pnpm $(basename "$PWD") $*" >> "$CALLS"; [[ "$*" == *rollback* && -c /dev/stdin ]] && echo "rollback cannot prompt" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
   stub('curl', '[ "$FAIL" = up ] && echo 503 || echo 200');
-  stub('node', 'echo "node $*" >> "$CALLS"; [ "$FAIL" = overlap ] && [[ "$1" == *deploy-assets* ]] && exit 1; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
+  stub('node', '[[ "$1" == *deploy-assets* ]] && echo "keep-skip=$SKIP_KEEP_PREVIOUS" >> "$CALLS"; echo "node $*" >> "$CALLS"; [ "$FAIL" = overlap ] && [[ "$1" == *deploy-assets* ]] && exit 1; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
   stub('git', 'echo abc1234');
   stub('sleep', ':');
   let code = 0;
   try {
     execFileSync('bash', [join(root, 'tools/deploy/web.sh')], {
-      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, HOME: join(root, 'home'), CALLS: log, FAIL: fail },
+      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, HOME: join(root, 'home'), CALLS: log, FAIL: fail, SKIP_KEEP_PREVIOUS: skip },
       stdio: 'pipe',
     });
   } catch (err) {
@@ -59,7 +59,16 @@ describe('the web deploy', () => {
   it('stops before deploying if the previous files could not be kept', () => {
     const { code, log } = deploy('overlap');
     expect(code).toBe(1);
+    expect(log).toContain('keep-skip=0');
     expect(log).not.toContain('wrangler');
+  });
+
+  it('passes the emergency switch to asset preparation and still checks sign-in twice', () => {
+    const { code, log } = deploy('none', '1');
+    expect(code).toBe(0);
+    expect(log).toContain('keep-skip=1');
+    expect(log).toContain('signin-build');
+    expect(log).toContain('signin-live');
   });
 
   it('leaves a deploy that passes every check live', () => {

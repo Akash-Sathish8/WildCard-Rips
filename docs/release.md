@@ -51,6 +51,9 @@ The build checks every listed hash and size and fails if any required file is ab
 
 ## Rehearse and publish
 
+Leave **Skip keeping previous assets** unchecked unless the broken site blocks fetching its files for a repair.
+Open tabs may need a reload. All checks still run and the new build publishes its asset list.
+
 1. Wait for push CI on the current `main` commit. CI retains the tested Linux image
    for seven days. Rerun CI on that commit if the artifact expired.
 2. In Actions → Release → Run workflow, choose `main` and leave **Publish** unchecked.

@@ -1,12 +1,14 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { carryOver } from '../scripts/deploy-assets.mjs';
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -126,4 +128,52 @@ it('rejects HTML labeled as a still and paths outside the stills directory', asy
   expect(existsSync(join(dist, path))).toBe(false);
   const bad = live({ [manifest]: response('missing', 'text/html', 404), [stills]: response('{"../cup":{"hash":"abc"}}') });
   await expect(carryOver(build({}), site, bad)).rejects.toThrow('Invalid still');
+});
+
+it('retries a dropped connection and an unavailable file, checking the bytes it finally gets', async () => {
+  const dist = build({});
+  const get = live({ [manifest]: response(JSON.stringify({ [entry]: hash('entry') })), [entry]: script('entry') });
+  let attempts = 0;
+  await carryOver(dist, site, async (url, init) => {
+    if (new URL(url).pathname === entry) {
+      attempts++;
+      if (attempts === 1) throw new Error('connection reset');
+      if (attempts === 2) return response('unavailable', 'text/plain', 503);
+    }
+    return get(url, init);
+  });
+  expect(attempts).toBe(3);
+  expect(readFileSync(join(dist, entry), 'utf8')).toBe('entry');
+});
+
+it('warns on the same name with different bytes and keeps the new file', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const dist = build({ [entry]: 'new' });
+  await carryOver(dist, site, live({ [manifest]: response(JSON.stringify({ [entry]: hash('old') })) }));
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining(entry));
+  expect(readFileSync(join(dist, entry), 'utf8')).toBe('new');
+});
+
+it('refuses a new asset type even when preparing only the manifest', async () => {
+  await expect(carryOver(build({ '/assets/other-11223344.woff2': 'font' }), site, live({}))).rejects.toThrow('Unexpected build asset');
+});
+
+it.each(['0', '1'])('reports a broken site or an explicit emergency override and always lists the new build (skip=%s)', (skip) => {
+  const root = mkdtempSync(join(tmpdir(), 'overlap-cli-'));
+  dirs.push(root);
+  const script = join(root, 'scripts/deploy-assets.mjs');
+  mkdirSync(join(root, 'scripts'));
+  copyFileSync(new URL('../scripts/deploy-assets.mjs', import.meta.url), script);
+  mkdirSync(join(root, 'dist/assets'), { recursive: true });
+  writeFileSync(join(root, 'dist', entry), 'new');
+  const stub = 'globalThis.fetch = async () => { console.log("requested"); return new Response(null, { status: 503 }); };';
+  const result = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(stub), script], {
+    env: { SKIP_KEEP_PREVIOUS: skip }, encoding: 'utf8',
+  });
+  expect(result.status).toBe(skip === '1' ? 0 : 1);
+  expect(result.stderr).toContain('SKIP_KEEP_PREVIOUS=1');
+  expect(result.stderr).toContain(skip === '1' ? 'WARNING' : 'Refusing to deploy');
+  if (skip === '1') expect(result.stdout).toBe('');
+  else expect(result.stderr).toContain('HTTP 503 after 3 attempts');
+  expect(JSON.parse(readFileSync(join(root, 'dist', manifest), 'utf8'))).toEqual({ [entry]: hash('new') });
 });

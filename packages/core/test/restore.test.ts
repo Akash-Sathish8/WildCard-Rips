@@ -81,6 +81,21 @@ describe('restorePools', () => {
     await expectLedgerClean();
   });
 
+  it('a restocked chase unit is still a chase unit', async () => {
+    const user = await createUser(env, 5000n);
+    const items = await createItems(env, [500n, 1300n]);
+    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: 10, chase: i === 1 })), { priceCents: 1000n });
+    await legacyPull(packId, items[1]!, user);
+    await restorePools(env.ctx, env.admin);
+    const active = await env.ctx.db
+      .select({ itemId: schema.poolEntries.itemId, chase: schema.poolEntries.chase })
+      .from(schema.poolEntries)
+      .where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.status, 'active')));
+    expect(active).toHaveLength(2);
+    expect(active.find((a) => a.itemId === items[0])!.chase).toBe(false);
+    expect(active.find((a) => !items.includes(a.itemId))!.chase).toBe(true);
+  });
+
   it('skips a sold-back unit that is already in another active pool', async () => {
     const user = await createUser(env);
     const items = await createItems(env, [500n, 900n]);

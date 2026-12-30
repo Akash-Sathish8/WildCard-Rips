@@ -287,7 +287,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       report.packs.push({ slug: spec.slug, added: missing.reduce((n, c) => n + c.units, 0), products: missing.map((c) => c.key) });
       opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (opts.dryRun) continue;
-      const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number }> = [];
+      const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number; chase: boolean }> = [];
       for (const c of missing) {
         for (let u = 0; u < c.units; u++) {
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
@@ -301,7 +301,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/R${String(entries.length + 1).padStart(3, '0')}`,
           });
           if (!authenticated) throw new Error(`restock item failed auth: ${c.title}: ${reasons.join('; ')}`);
-          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1 });
+          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1, chase: c.chase === true });
         }
       }
       await addToPool(ctx, actor, pack.id, entries);

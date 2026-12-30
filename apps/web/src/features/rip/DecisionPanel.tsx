@@ -183,8 +183,6 @@ export function DecisionPanel(p: DecisionPanelProps) {
   useEffect(() => {
     if (decision.kind !== 'none') return;
     choicesRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-    // Focus once when this pull's choices appear.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pull.id]);
 
   return (

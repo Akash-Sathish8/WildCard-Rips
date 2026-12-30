@@ -102,8 +102,8 @@ async function measureHitArea(locator: Locator): Promise<{ width: number; height
       const target = document.elementFromPoint(x, y);
       return target !== null && (target === el || el.contains(target));
     };
-    let minX = Math.floor(r.left) - 24;
-    let maxX = Math.ceil(r.right) + 24;
+    const minX = Math.floor(r.left) - 24;
+    const maxX = Math.ceil(r.right) + 24;
     let left = cx;
     let right = cx;
     for (let x = Math.round(cx); x >= minX; x--) {
@@ -114,8 +114,8 @@ async function measureHitArea(locator: Locator): Promise<{ width: number; height
       if (hits(x, cy)) right = x;
       else break;
     }
-    let minY = Math.floor(r.top) - 24;
-    let maxY = Math.ceil(r.bottom) + 24;
+    const minY = Math.floor(r.top) - 24;
+    const maxY = Math.ceil(r.bottom) + 24;
     let top = cy;
     let bottom = cy;
     for (let y = Math.round(cy); y >= minY; y--) {

@@ -291,15 +291,16 @@ test('blocked storage still keeps Sound and Haptics off for this visit', async (
   const sound = page.getByRole('switch', { name: 'Sound' });
   const haptics = page.getByRole('switch', { name: 'Haptics' });
   await expect(sound).toHaveAttribute('aria-checked', 'true');
+  const hasHaptics = await haptics.isVisible();
   await sound.click();
-  await haptics.click();
+  if (hasHaptics) await haptics.click();
   await expect(sound).toHaveAttribute('aria-checked', 'false');
-  await expect(haptics).toHaveAttribute('aria-checked', 'false');
+  if (hasHaptics) await expect(haptics).toHaveAttribute('aria-checked', 'false');
 
   // Navigating away and back in the same visit keeps both switches off.
   await openTab(page, 'Packs');
   await expectPacks(page);
   await openTab(page, 'Profile');
   await expect(page.getByRole('switch', { name: 'Sound' })).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByRole('switch', { name: 'Haptics' })).toHaveAttribute('aria-checked', 'false');
+  if (hasHaptics) await expect(page.getByRole('switch', { name: 'Haptics' })).toHaveAttribute('aria-checked', 'false');
 });

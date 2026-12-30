@@ -170,9 +170,9 @@ export function whopClient(cfg: WhopConfig) {
     };
     if (opts.idempotencyKey) headers['idempotency-key'] = idempotencyHeader(opts.idempotencyKey);
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
-    const report = (failure: Omit<WhopFailure, 'method' | 'path'>, answer = '') => {
+    const report = (failure: Omit<WhopFailure, 'method' | 'path'>, same = sameAnswer(failure)) => {
       try {
-        cfg.onError?.({ method, path: pathTemplate(path), ...failure }, sameAnswer(answer || failure.message));
+        cfg.onError?.({ method, path: pathTemplate(path), ...failure }, same);
       } catch {
         // Reporting is the extra: it never changes what the caller gets.
       }
@@ -201,8 +201,12 @@ export function whopClient(cfg: WhopConfig) {
     if (!res.ok) {
       const err = new WhopError(res.status, json);
       const { message: _, ...said } = err.said;
-      const e = (json as { error?: { message?: unknown; code?: unknown; type?: unknown } | null } | null)?.error;
-      report({ status: res.status, ...said, message: err.message }, typeof e?.message === 'string' ? [e.code, e.type, e.message].filter((v) => typeof v === 'string').join(' ') : text);
+      const top = (json && typeof json === 'object' ? json : {}) as { error?: unknown };
+      const e = (top.error && typeof top.error === 'object' ? top.error : top) as { code?: unknown; type?: unknown; message?: unknown; param?: unknown; params?: unknown };
+      report(
+        { status: res.status, ...said, message: err.message },
+        sameAnswer({ code: e.code, type: e.type, about: [e.param, ...(Array.isArray(e.params) ? e.params : []), ...said.about], message: typeof e.message === 'string' ? e.message : text }),
+      );
       throw err;
     }
     return json as T;
@@ -226,16 +230,21 @@ function pathTemplate(path: string): string {
 /** Made anew by each process and kept nowhere: `sameAnswer` can't be worked back to an answer without it. */
 const SAME_KEY = randomBytes(32);
 
-/** Equal for two answers that differ only in ids, numbers and emails, so one problem is one alert. Never shown. */
-export function sameAnswer(answer: string): string {
+/**
+ * Equal for two answers with the same code, type and fields at fault whose messages differ only in
+ * ids, numbers and emails, so one problem is one alert and two are two. Never shown.
+ */
+export function sameAnswer(a: { code?: unknown; type?: unknown; about?: unknown[]; message: string }): string {
   const id = new RegExp(`^${WHOP_ID}$`);
-  const shape = answer
+  // As they came. One that isn't text says only what it is: it can be nested too deep to print.
+  const exact = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? v : v === null || v === undefined ? null : { is: typeof v });
+  const shape = a.message
     .slice(0, 4_000)
     .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;:]+/g, '#')
     .replace(/[\w-]+/g, (word) => (/\d/.test(word) || id.test(word) ? '#' : word.toLowerCase()))
     .replace(/#(?:[.,:/-]#)+/g, '#')
     .replace(/\s+/g, ' ');
-  return createHmac('sha256', SAME_KEY).update(shape).digest('hex');
+  return createHmac('sha256', SAME_KEY).update(JSON.stringify([exact(a.code), exact(a.type), (a.about ?? []).map(exact), shape])).digest('hex');
 }
 
 /** The same refusal tells ops again this often. */
@@ -245,8 +254,7 @@ const WHOP_ALERT_KINDS = 500;
 
 /**
  * `onError` for the running API: every kind of failed Whop call emails ops once, then at most every
- * six hours. A kind is the call, the status and what Whop's whole answer said with ids and numbers
- * taken out (sameAnswer), shown or not: a hundred declined cards are one email and a new way of failing is a new one.
+ * six hours. A kind is the call, the status and what Whop's answer said (sameAnswer), shown or not: a hundred declined cards are one email and a new way of failing is a new one.
  *
  * Why: on 2026-12-11 Whop was answering 400 to every payout (our Idempotency-Key was too long) and
  * the code read it as "retry later". Whatever a caller makes of a refusal, a person sees it too.
@@ -254,7 +262,7 @@ const WHOP_ALERT_KINDS = 500;
  */
 export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now): (failure: WhopFailure, same?: string) => void {
   const alertedAt = new Map<string, number>();
-  return (f, same = sameAnswer(f.message)) => {
+  return (f, same = sameAnswer(f)) => {
     const kind = `${f.method} ${f.path} ${f.status} ${same}`;
     const t = now();
     if (t - (alertedAt.get(kind) ?? Number.NEGATIVE_INFINITY) < WHOP_ALERT_EVERY_MS) return;

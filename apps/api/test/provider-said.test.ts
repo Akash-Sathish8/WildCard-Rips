@@ -143,6 +143,25 @@ describe("a provider's answer in alerts and the log", () => {
     expect(await refuse('Invalid card details')).toBe(506);
   });
 
+  it('the same words about another field, or with a code or type that differs only in its digits, are another alert', async () => {
+    const alerts: Alert[] = [];
+    let answer: object = {};
+    const call = whopClient({ env: 'sandbox', apiKey: 'k', accountId: 'biz_ours', returnUrls: { app: 'a://r', web: 'https://w/r' }, onError: whopErrorAlerts({ send: (a) => void alerts.push(a) }), fetch: (async () => Response.json(answer, { status: 400 })) as typeof fetch });
+    const count = async (error: object) => {
+      answer = { error };
+      await expect(call('POST', '/payouts')).rejects.toThrow('Whop error 400');
+      return alerts.length;
+    };
+    const base = { type: 'bad_request', message: 'Invalid value for request 81' };
+    let n = 0;
+    for (const over of [{ param: 'quote_token' }, { param: 'payout_method_id' }, { param: 'made_up_1' }, { param: 'made_up_2' }, { params: ['line1'] }, { params: ['line2'] }, { params: ['line1', 'line2'] }, { code: 'error_1001' }, { code: 'error_1002' }, { type: 'error_1001' }, { type: 'error_1002' }, { code: 1001 }, { code: 1002 }]) {
+      expect(await count({ ...base, ...over }), JSON.stringify(over)).toBe(++n);
+      // Again, with another number in its words: the same one.
+      expect(await count({ ...base, message: 'Invalid value for request 82', ...over }), JSON.stringify(over)).toBe(n);
+    }
+    expect(JSON.stringify(alerts)).not.toMatch(/made_up|error_100|[0-9a-f]{32}/);
+  });
+
   it('an answer from Resend that breaks off is tried again, whatever its status', async () => {
     let calls = 0;
     const broken = () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError(`terminated ${STREET}`)) }), { status: 422 });

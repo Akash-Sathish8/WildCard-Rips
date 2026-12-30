@@ -204,6 +204,13 @@
   color: var(--text-tertiary);
 }
 .acct-footer a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  margin: -11px 0;
   color: var(--text-secondary);
 }
 @media (hover: hover) and (pointer: fine) {

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
@@ -14,6 +15,7 @@ import {
   postDepositSettled,
   purchasePack,
   requestShipment,
+  reverseDeposit,
   sellBack,
   type Alert,
   type CoreContext,
@@ -474,6 +476,106 @@ describe('ops launch (O6)', () => {
       rips: 4,
       ripsToday: 3,
     });
+  });
+
+  const runAdmin = async (command: 'launch' | 'stats', args: string[]) => {
+    const lines: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    await ops[command]!(args);
+    return lines;
+  };
+
+  it('leaves staff out of every count of players, and keeps them in what is waiting', async () => {
+    const today = new Date('2026-12-20T12:00:00.000Z');
+    const staff = await createUser('staff@example.com', { role: 'admin' });
+    await handle.db.update(schema.users).set({ signupCreator: 'mia', createdAt: today }).where(eq(schema.users.id, staff.id));
+    await insertDeposit(staff.id, 2500n, 'succeeded', today);
+    await insertDeposit(staff.id, 2500n, 'failed', today);
+    await insertDeposit(staff.id, 1000n, 'pending', today);
+    await insertWithdrawal(staff.id, 1200n, 'requested', today);
+
+    const data = JSON.parse((await runAdmin('launch', ['--json'])).join('\n'));
+    expect(data.deposits.today).toEqual({ count: 0, totalCents: '0' });
+    expect(data.deposits.allTime).toEqual({ count: 0, totalCents: '0' });
+    expect(data.deposits.failedToday).toBe(0);
+    expect(data.depositors).toEqual({ firstTimeToday: 0, returningToday: 0, depositorsToday: 0, totalAllTime: 0, repeatAllTime: 0 });
+    expect(data.creators).toEqual([]);
+    expect(data.deposits.pending.count).toBe(1);
+    expect(data.withdrawalsWaiting.count).toBe(1);
+
+    const all = JSON.parse((await runAdmin('launch', ['--with-demo', '--json'])).join('\n'));
+    expect(all.deposits.today.count).toBe(1);
+    expect(all.creators[0].signUps).toBe(1);
+  });
+
+  it('ops stats counts each thing on the day it happened, for players only', async () => {
+    const today = new Date('2026-12-20T12:00:00.000Z');
+    const yesterday = new Date('2026-12-19T18:00:00.000Z');
+    const old = new Date('2026-12-01T12:00:00.000Z');
+    const signedUp = async (email: string, at: Date, opts: Parameters<typeof createUser>[1] = {}) => {
+      const u = await createUser(email, opts);
+      await handle.db.update(schema.users).set({ createdAt: at }).where(eq(schema.users.id, u.id));
+      return u;
+    };
+    const paidOut = (userId: string, amountCents: bigint, createdAt: Date, decidedAt: Date, arrivedAt: Date | null, payoutStatus = 'completed') =>
+      handle.db.insert(schema.withdrawals).values({
+        userId, amountCents, status: 'paid', idempotencyKey: randomUUID(), payoutMethod: 'whop_bank', createdAt, decidedAt, payoutArrivedAt: arrivedAt, payoutStatus,
+      });
+    const seed = async (userId: string) => {
+      // Opened yesterday, paid today: today's deposit. The first one was long ago.
+      await insertDeposit(userId, 1000n, 'succeeded', old);
+      await insertDeposit(userId, 2000n, 'succeeded', yesterday, today);
+      // Asked for yesterday, sent today; one sent long ago arrived today; one Whop can't follow.
+      await paidOut(userId, 1100n, yesterday, today, null);
+      await paidOut(userId, 1200n, old, old, today);
+      await paidOut(userId, 1300n, old, old, today, 'untracked');
+    };
+    const ann = await signedUp('ann@example.com', old);
+    await seed(ann.id);
+    // Ben signed up today and paid twice today: one first-time depositor who is a repeat one too.
+    const ben = await signedUp('ben@example.com', today);
+    await insertDeposit(ben.id, 1000n, 'succeeded', today);
+    const refunded = await insertDeposit(ben.id, 3000n, 'succeeded', new Date('2026-12-20T13:00:00.000Z'));
+    await inTransaction(handle.db, async (tx) => {
+      await ensureUserCashAccount(tx, ben.id);
+      await postDepositSettled(tx, { userId: ben.id, amount: 3000n, depositId: refunded, provider: 'whop' });
+    });
+    await reverseDeposit(ctx, actor, refunded, 'refund', { amountCents: 500n, eventKey: 'rfnd_1' });
+    // Demo by flag only, demo by email only, and staff: none of it counts.
+    for (const u of [
+      await signedUp('flagged@example.com', today, { demoFlag: true }),
+      await signedUp(`plain@${DEMO_EMAIL_DOMAIN}`, today),
+      await signedUp('staff@example.com', today, { role: 'admin' }),
+    ])
+      await seed(u.id);
+    // Ann's parcel left yesterday and was marked delivered today.
+    const pullId = await setupPackAndWin(ann.id, 'fragrances:parcel', 'Parcel', { inStock: true, source: 'store-check:sephora', asOf: today }, yesterday);
+    const [pull] = await handle.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    await handle.db.insert(schema.shipments).values({
+      userId: ann.id, pullId, itemId: pull!.itemId, status: 'delivered', feeCents: 999n, recipientName: 'Ann', line1: '1 Main St', city: 'Raleigh', region: 'US-NC', postalCode: '27601',
+      createdAt: yesterday, shippedAt: yesterday, deliveredAt: today,
+    });
+
+    const lines = await runAdmin('stats', ['7']);
+    const section = (label: string) => {
+      const from = lines.indexOf(label);
+      const end = lines.indexOf('', from);
+      return lines.slice(from, end < 0 ? undefined : end).join('\n');
+    };
+    const day = section('Today (UTC)');
+    expect(day).toMatch(/Deposits +\$60\.00 {2}3/);
+    expect(day).toMatch(/Withdrawals paid +\$11\.00 {2}1/);
+    expect(day).toMatch(/Payouts arrived +\$12\.00 {2}1/);
+    expect(day).toMatch(/Refunds and disputes +\$5\.00 {2}1/);
+    expect(day).toMatch(/Sign-ups +1$/m);
+    expect(day).toMatch(/Depositors +1 first-time, 2 repeat/);
+    expect(day).toMatch(/Parcels +0 shipped, 1 marked delivered/);
+    expect(section('Last 7 days')).toMatch(/Parcels +1 shipped, 1 marked delivered/);
+    const ever = section('All time');
+    expect(ever).toMatch(/Deposits +\$70\.00 {2}4/);
+    expect(ever).toMatch(/Withdrawals paid +\$36\.00 {2}3/);
+    expect(ever).toMatch(/Sign-ups +2$/m);
+    expect(ever).toMatch(/Depositors +2 first-time, 2 repeat/);
   });
 
   it('says so when nobody has signed up from a creator link', async () => {

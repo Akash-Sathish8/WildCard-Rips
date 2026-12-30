@@ -7,8 +7,10 @@
  *                                             withdrawals waiting, sold-out wins, sign-ups, first deposits and rips
  *          [--pending-deposits]               per creator link, API errors/p95, and alerts today
  *   stats [days=7] [--with-demo]              the money: GMV (every pack opened, at its price), deposits, sell-backs,
- *                                             withdrawals and what the house kept, for today, the last <days> and all time.
- *                                             Demo accounts (play money) are left out unless --with-demo
+ *                                             withdrawals and what the house kept, plus sign-ups, first and repeat
+ *                                             depositors, parcels, payouts arrived, refunds and disputes, for today,
+ *                                             the last <days> and all time. Demo (play money) and staff accounts are
+ *                                             left out unless --with-demo
  *   reports [days=30]                         recent user reports
  *   user:rename <username|email> <new>        rename a username (e.g. after a report)
  *   user:clear-username <username|email>      remove a username and make the collection private
@@ -112,7 +114,7 @@
  * Over HTTP that is the API's own OPS_ACTOR_EMAIL, the one identity OPS_SECRET proves: a caller
  * can't name another admin (app.ts /ops/run).
  */
-import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
@@ -161,7 +163,7 @@ import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
 import type { AlertHistory, RequestMetrics } from '../metrics';
-import { collectLaunchMetrics, formatLaunchReport } from './launch';
+import { collectLaunchMetrics, formatLaunchReport, playersOnly } from './launch';
 
 export interface OpsIO {
   out: (...parts: unknown[]) => void;
@@ -403,13 +405,22 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         [`Last ${days} days`, new Date(now.getTime() - days * 86_400_000)],
         ['All time', null],
       ];
-      // Real money only: demo accounts play with $10,000 that was never paid in.
-      const real = (userId: PgColumn) =>
-        withDemo ? undefined : sql`${userId} NOT IN (SELECT ${schema.users.id} FROM ${schema.users} WHERE ${schema.users.email} LIKE ${'%@' + DEMO_EMAIL_DOMAIN})`;
+      // Players only: demo accounts play with $10,000 that was never paid in, and staff test.
+      const real = (userId: PgColumn) => (withDemo ? undefined : playersOnly(userId));
+      // Every credited deposit, numbered per player, so a first one is told from a repeat.
+      const credited = db
+        .select({
+          userId: schema.deposits.userId,
+          paidAt: schema.deposits.updatedAt,
+          nth: sql<number>`row_number() over (partition by ${schema.deposits.userId} order by ${schema.deposits.updatedAt}, ${schema.deposits.id})`.as('nth'),
+        })
+        .from(schema.deposits)
+        .where(and(eq(schema.deposits.status, 'succeeded'), real(schema.deposits.userId)))
+        .as('credited');
       const since = (col: PgColumn, from: Date | null) => (from ? gte(col, from) : undefined);
       const n = (v: unknown) => BigInt(String(v ?? 0));
 
-      io.out(withDemo ? 'Including demo accounts (play money).' : 'Real money only (demo accounts left out).');
+      io.out(withDemo ? 'Including demo accounts (play money) and staff.' : 'Real money only (demo and staff accounts left out).');
       for (const [label, from] of windows) {
         const [rips] = await db
           .select({
@@ -431,11 +442,47 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         const [dep] = await db
           .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
           .from(schema.deposits)
-          .where(and(eq(schema.deposits.status, 'succeeded'), since(schema.deposits.createdAt, from), real(schema.deposits.userId)));
+          .where(and(eq(schema.deposits.status, 'succeeded'), since(schema.deposits.updatedAt, from), real(schema.deposits.userId)));
         const [wd] = await db
           .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.withdrawals.amountCents}), 0)` })
           .from(schema.withdrawals)
-          .where(and(eq(schema.withdrawals.status, 'paid'), since(schema.withdrawals.createdAt, from), real(schema.withdrawals.userId)));
+          .where(and(eq(schema.withdrawals.status, 'paid'), since(schema.withdrawals.decidedAt, from), real(schema.withdrawals.userId)));
+        const [signedUp] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(schema.users)
+          .where(and(since(schema.users.createdAt, from), real(schema.users.id)));
+        const [depositors] = await db
+          .select({
+            first: sql<number>`(count(*) filter (where ${credited.nth} = 1))::int`,
+            repeat: sql<number>`(count(distinct ${credited.userId}) filter (where ${credited.nth} > 1))::int`,
+          })
+          .from(credited)
+          .where(from ? gte(credited.paidAt, from) : undefined);
+        const [arrived] = await db
+          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.withdrawals.amountCents}), 0)` })
+          .from(schema.withdrawals)
+          .where(
+            and(
+              eq(schema.withdrawals.status, 'paid'),
+              isNotNull(schema.withdrawals.payoutArrivedAt),
+              sql`${schema.withdrawals.payoutStatus} IS DISTINCT FROM 'untracked'`,
+              since(schema.withdrawals.payoutArrivedAt, from),
+              real(schema.withdrawals.userId),
+            ),
+          );
+        const parcels = async (at: PgColumn) =>
+          (await db.select({ count: sql<number>`count(*)::int` }).from(schema.shipments).where(and(isNotNull(at), since(at, from), real(schema.shipments.userId))))[0]!.count;
+        const shipped = await parcels(schema.shipments.shippedAt);
+        const delivered = await parcels(schema.shipments.deliveredAt);
+        // Refunds and disputes as they were applied to the balance; one won later is not taken off.
+        const [reversed] = await db
+          .select({
+            count: sql<number>`count(*)::int`,
+            cents: sql<string>`coalesce(sum((${schema.ledgerTransactions.metadata}->>'fromCashCents')::bigint + (${schema.ledgerTransactions.metadata}->>'owedCents')::bigint), 0)`,
+          })
+          .from(schema.ledgerTransactions)
+          .innerJoin(schema.deposits, sql`${schema.deposits.id}::text = ${schema.ledgerTransactions.metadata}->>'depositId'`)
+          .where(and(eq(schema.ledgerTransactions.kind, 'deposit_reversed'), since(schema.ledgerTransactions.createdAt, from), real(schema.deposits.userId)));
         const gmv = n(rips!.gmv);
         const soldCents = n(sold!.cents);
         const keptCents = n(kept!.cents);
@@ -447,6 +494,11 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         io.out(`  House kept              ${usd(gmv - soldCents - keptCents)}  GMV − sold back − kept bottles`);
         io.out(`  Deposits                ${usd(n(dep!.cents))}  ${dep!.count}`);
         io.out(`  Withdrawals paid        ${usd(n(wd!.cents))}  ${wd!.count}`);
+        io.out(`  Payouts arrived         ${usd(n(arrived!.cents))}  ${arrived!.count} (Whop said so)`);
+        io.out(`  Refunds and disputes    ${usd(n(reversed!.cents))}  ${reversed!.count}`);
+        io.out(`  Sign-ups                ${signedUp!.count}`);
+        io.out(`  Depositors              ${depositors!.first} first-time, ${depositors!.repeat} repeat`);
+        io.out(`  Parcels                 ${shipped} shipped, ${delivered} marked delivered`);
       }
     },
 

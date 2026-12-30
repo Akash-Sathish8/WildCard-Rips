@@ -90,7 +90,7 @@ $11.17 each · Clerky post-incorporation $299 · Clerky Stock Adoption Plan $199
 4. Choose:
    - **Keep** it in your Collection (a dresser you swipe along, real bottle cutouts).
    - **Ship** it to a US address (free for bottles worth $100+, else $9.99 from the balance; ground only).
-   - **Sell it back** for balance credit: **100% of value for 2 minutes, 90% until 24 hours, 80% after**.
+   - **Sell it back** for balance credit: **100% of value for 2 minutes, 90% for the next 24 hours, 80% after**.
 5. **Withdraw** cash to your own bank after an ID check, once deposited money has been played through.
 
 ### Packs (production database, 2026-11-15)
@@ -245,7 +245,7 @@ Few platforms publish EV; when they do, it's in their own valuation and then cut
 
 | Platform | Stated EV | Buyback | Volatility choice |
 |---|---|---|---|
-| Trove | not published (~93% estimated from a Starter odds table) | 100% for 2 min, 90% to 24h, 80% after (same as ours) | no |
+| Trove | not published (~93% estimated from a Starter odds table) | 100% for 2 min, 90% to 24h, 80% after | no |
 | Arena Club | not published | 90% of its own estimate; "Slab Safe" paid floor | Slab Safe only |
 | Courtyard | 96% of price in its own FMV (third-party) | 90% for 7 days (~86% cash) | no |
 | Collector Crypt / Rarible gacha | ~100–101% card EV; ~93% returned overall | 85–93% of "insured value" | no |

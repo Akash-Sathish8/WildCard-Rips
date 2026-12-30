@@ -847,7 +847,7 @@ final class MockAPIClient: APIClient {
     private func offer(fmv: Cents, createdAt: Date, status: PullStatus) -> BuybackOffer {
         let available = status == .revealed || status == .vaulted
         let elapsed = now().timeIntervalSince(createdAt)
-        let steps: [(until: TimeInterval?, bps: Int)] = [(120, 10_000), (86_400, 9_000), (nil, 8_000)]
+        let steps: [(until: TimeInterval?, bps: Int)] = [(Rules.fullValueWindow, 10_000), (Rules.fullValueWindow + 86_400, 9_000), (nil, 8_000)]
         var bps = 8_000
         var next: Date?
         var nextBps: Int?

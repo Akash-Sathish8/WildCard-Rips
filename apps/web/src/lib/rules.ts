@@ -81,7 +81,7 @@ export const FULL_VALUE_WINDOW_SECONDS = 120;
 /**
  * The sell-back rate, said on the Sell button (the rip's panel and the collection): "Full value
  * for 1:42 · then 90%", "90% of value for 23h 5m · then 80%", "80% of value". The rate is of the
- * value at pull (the server's schedule: 100% for 2 minutes, 90% until 24 hours, then 80%).
+ * value at pull (the server's schedule: 100% for 2 minutes, 90% for the next 24 hours, then 80%).
  */
 export function sellOfferCaption(bps: number, nextBps: number | null, remainingSeconds: number | null): string {
   const pct = percentFromBps(bps, 0);
@@ -94,7 +94,7 @@ export function sellOfferCaption(bps: number, nextBps: number | null, remainingS
 }
 
 /** The whole schedule in one line, for the explainers (collection, terms, help). */
-export const SELL_BACK_SCHEDULE = 'Full value for 2 minutes after the pull, 90% for 24 hours, then 80% of the value at pull.';
+export const SELL_BACK_SCHEDULE = 'Full pull value for 2 minutes, 90% for the next 24 hours, then 80%.';
 
 /** Every shipment pays this, whatever the item is worth (the server decides; this is the label). */
 export const SHIPPING_FEE_CENTS = 999n;

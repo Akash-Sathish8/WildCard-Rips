@@ -395,7 +395,7 @@ interface Address {
 ### Sell-back rules
 
 - Offer = `fmvAtRevealCents * bps / 10000`, rounded down, `bps` from the category policy snapshot stored on the pull.
-- Default policy: 100% while elapsed < 120 s, 90% while elapsed < 86 400 s, 80% after.
+- Default policy: 100% while elapsed < 120 s, 90% until 86 520 s, then 80%. The original default snapshot ending at 86 400 s gets the same extension on read and sale.
 - If `expectedOfferCents` is sent and the current offer is lower (the window just rolled over), the server returns `409 PRICE_CHANGED` with `details.offerCents` so the app can re-confirm. An offer that was live up to 15 s before the server handles the sale is still honoured (a slow answer to the tap, the app's busy-retries, a restart), so a tap just before the window rolls over isn't refused.
 
 ### Shipping

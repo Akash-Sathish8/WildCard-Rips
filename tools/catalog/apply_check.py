@@ -9,8 +9,8 @@ through a signed-in Chrome, like the harvest):
 
     retailerSku|regular price|stock        stock = in | backorder | out | gone
 
-Regular price = the retailer's full price today; a sale price is ignored (docs/decisions.md,
-2026-11-24: value = the retailer's full price rounded up, cost = the same).
+Regular price = the retailer's full price today; a sale price is ignored
+(value = the retailer's full price rounded up, cost = the same).
 
 - value and cost become that price rounded up to the dollar;
 - `gone` products (sold out for good, or the page was removed) leave the catalog and every pool;

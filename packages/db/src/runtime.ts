@@ -17,6 +17,7 @@ import { randomInt } from 'node:crypto';
 import type { SQL } from 'drizzle-orm';
 import { drizzle, type PgRemoteDatabase } from 'drizzle-orm/pg-proxy';
 import postgres from 'postgres';
+import { toDbError } from './db-error';
 import * as schema from './schema';
 
 export type Db = PgRemoteDatabase<typeof schema>;
@@ -137,39 +138,84 @@ export class Runtime {
     }
     this.sql.options.serializers[114] = transparent;
     this.sql.options.serializers[3802] = transparent;
-    this.db = drizzle(async (text, params, method) => ({ rows: (await this.route(text, params, method === 'all' ? 'array' : 'object')) as unknown[] }), { schema });
+    this.db = drizzle(
+      async (text, params, method) => {
+        try {
+          return { rows: await this.route(text, params, method === 'all' ? 'array' : 'object') };
+        } catch (err) {
+          // Thrown when Drizzle reads the rows: from here, it would wrap the error in one of its own
+          // that quotes the statement and the parameters.
+          return {
+            get rows(): never {
+              throw err;
+            },
+          };
+        }
+      },
+      { schema },
+    );
     runtimes.set(this.db, this);
   }
 
-  /** Run one statement: in the current transaction if there is one, else on the pool. */
+  /** Run one statement for its rows: in the current transaction if there is one, else on the pool. */
   async route(text: string, params: unknown[], mode: 'array' | 'object'): Promise<unknown[]> {
-    const st = this.als.getStore();
-    const conn: postgres.Sql | postgres.TransactionSql = st?.open ? st.sql : this.sql;
-    const q = conn.unsafe(text, params.map(toParam) as postgres.ParameterOrJSON<never>[]);
-    const run = async () => {
-      try {
-        return mode === 'array' ? await q.values() : [...(await q)];
-      } catch (err) {
-        throw mapError(err);
-      }
-    };
+    return this.statement(text, params, async (q) => (mode === 'array' ? await q.values() : [...(await q)]));
+  }
+
+  /** Every statement goes through here, and leaves as rows or as an error without values (`mapError`). */
+  async statement<T>(text: string, params: unknown[], read: (q: postgres.PendingQuery<(postgres.Row & Iterable<postgres.Row>)[]>) => Promise<T>): Promise<T> {
     // Behind the pooler a statement outside a transaction has no server-side timeout (the timeouts
     // are set per transaction), and postgres.js queues reads without one: a slow or cold database
     // would pile reads up on every connection. Bounded here instead, waiting included.
     const ms = this.opts.statementTimeoutMs;
-    if (st?.open || !this.pooled || !ms) return run();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        q.cancel();
-        reject(Object.assign(new Error(`no answer from the database in ${ms} ms`), { code: '57014' }));
-      }, ms);
-    });
     try {
-      return await Promise.race([run(), deadline]);
+      const st = this.als.getStore();
+      const conn: postgres.Sql | postgres.TransactionSql = st?.open ? st.sql : this.sql;
+      const q = conn.unsafe(text, params.map(toParam) as postgres.ParameterOrJSON<never>[]);
+      if (st?.open || !this.pooled || !ms) return await read(q);
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          q.cancel();
+          reject(Object.assign(new Error('no answer in time'), { code: '57014' }));
+        }, ms);
+      });
+      return await Promise.race([read(q), deadline]);
+    } catch (err) {
+      throw mapError(err, text);
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * `fn` in a transaction of its own; its statements join it. What `fn` throws comes out as it was
+   * thrown; anything else is the driver's (the connection, the COMMIT) and goes through `mapError`.
+   */
+  async begin<T>(mode: string, fn: () => Promise<T>): Promise<T> {
+    let failed: { with: unknown } | undefined;
+    try {
+      return (await this.sql.begin(mode, async (sql) => {
+        const st: TxState = { sql, open: true };
+        try {
+          return await this.als.run(st, fn);
+        } catch (err) {
+          failed = { with: err };
+          throw err;
+        } finally {
+          st.open = false;
+        }
+      })) as T;
+    } catch (err) {
+      throw failed && failed.with === err ? err : mapError(err);
+    }
+  }
+
+  /** In a transaction: its timeouts, when the pooler refused them at startup. */
+  async setTimeouts(): Promise<void> {
+    const { lockTimeoutMs, statementTimeoutMs } = this.opts;
+    if (!this.pooled || !(lockTimeoutMs || statementTimeoutMs)) return;
+    await this.route(`SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)`, [`${lockTimeoutMs ?? 0}ms`, `${statementTimeoutMs ?? 0}ms`], 'array');
   }
 
   inTransaction(): boolean {
@@ -229,36 +275,21 @@ export class Runtime {
       }, timeout);
     });
     waited.catch(() => {});
-    const run = this.sql
-      .begin(async (sql) => {
-        if (timedOut) throw new DbBusy('the database is busy');
-        started = performance.now();
-        clearTimeout(timer);
-        if (this.pooled && (this.opts.lockTimeoutMs || this.opts.statementTimeoutMs)) {
-          await sql.unsafe(`SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)`, [
-            `${this.opts.lockTimeoutMs ?? 0}ms`,
-            `${this.opts.statementTimeoutMs ?? 0}ms`,
-          ]);
-        }
-        const st: TxState = { sql, open: true };
-        try {
-          return await this.als.run(st, fn);
-        } finally {
-          st.open = false;
-        }
-      })
-      .catch((err: unknown) => {
-        throw mapError(err);
-      })
-      .finally(() => {
-        clearTimeout(timer);
-        if (started) {
-          const ms = performance.now() - started;
-          this.stats.transactions++;
-          this.stats.holdMsTotal += ms;
-          if (ms > this.stats.holdMsMax) this.stats.holdMsMax = ms;
-        }
-      });
+    const run = this.begin('', async () => {
+      if (timedOut) throw new DbBusy('the database is busy');
+      started = performance.now();
+      clearTimeout(timer);
+      await this.setTimeouts();
+      return fn();
+    }).finally(() => {
+      clearTimeout(timer);
+      if (started) {
+        const ms = performance.now() - started;
+        this.stats.transactions++;
+        this.stats.holdMsTotal += ms;
+        if (ms > this.stats.holdMsMax) this.stats.holdMsMax = ms;
+      }
+    });
     return (await Promise.race([run, waited])) as T;
   }
 
@@ -277,16 +308,15 @@ function toParam(v: unknown): unknown {
   return v;
 }
 
-/** Errors the rest of the code knows by class. */
-function mapError(err: unknown): unknown {
-  if (err instanceof LedgerUnbalanced || err instanceof DbBusy || err instanceof DbUnavailable) return err;
-  const code = (err as { code?: unknown })?.code;
-  if (typeof code === 'string' && CONNECTION_LOST.has(code)) return new DbUnavailable(`the database connection failed (${code})`, { cause: err });
-  const message = String((err as Error)?.message ?? '');
-  if (pgCode(err) === '23514' && /ledger transaction .* (unbalanced|entries; at least 2)/.test(message)) {
-    return Object.assign(new LedgerUnbalanced(message), { cause: err });
-  }
-  return err;
+/** The checks behind LedgerUnbalanced, as `ledger_assert_balanced()` names them. */
+const LEDGER_CHECKS = new Set(['ledger_two_entries', 'ledger_balanced']);
+
+/** An error from the database or its driver, as the rest of the code knows it: by class or code, and without values. */
+function mapError(err: unknown, statement?: string): Error {
+  const clean = toDbError(err, statement);
+  if (clean.code && CONNECTION_LOST.has(clean.code)) return new DbUnavailable(`the database connection failed (${clean.code})`, { cause: clean });
+  if (clean.code === '23514' && LEDGER_CHECKS.has(clean.constraint_name ?? '')) return new LedgerUnbalanced(clean.message, { cause: clean });
+  return clean;
 }
 
 const runtimes = new WeakMap<object, Runtime>();
@@ -303,7 +333,11 @@ export function inTransaction<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T>
 }
 
 function toQuery(db: Db, query: SQL): { sql: string; params: unknown[] } {
-  return (db as unknown as { dialect: { sqlToQuery(q: SQL): { sql: string; params: unknown[] } } }).dialect.sqlToQuery(query);
+  try {
+    return (db as unknown as { dialect: { sqlToQuery(q: SQL): { sql: string; params: unknown[] } } }).dialect.sqlToQuery(query);
+  } catch (err) {
+    throw mapError(err);
+  }
 }
 
 /** Raw SQL returning rows as objects (column name → value). */
@@ -315,13 +349,5 @@ export async function rawAll<T = Record<string, unknown>>(db: Db, query: SQL): P
 /** Raw SQL for its effect; returns the number of rows changed. */
 export async function rawRun(db: Db, query: SQL): Promise<{ changes: number }> {
   const q = toQuery(db, query);
-  const rt = runtimeOf(db);
-  const st = rt.als.getStore();
-  const conn: postgres.Sql | postgres.TransactionSql = st?.open ? st.sql : rt.sql;
-  try {
-    const r = await conn.unsafe(q.sql, q.params.map(toParam) as postgres.ParameterOrJSON<never>[]);
-    return { changes: Number(r.count ?? 0) };
-  } catch (err) {
-    throw mapError(err);
-  }
+  return runtimeOf(db).statement(q.sql, q.params, async (r) => ({ changes: Number((await r).count ?? 0) }));
 }

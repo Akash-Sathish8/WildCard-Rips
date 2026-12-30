@@ -631,7 +631,7 @@ export function bankFields(fields: RequiredField[], bank: BankDetails, holder: s
 
 /**
  * A payout as Whop returns it (POST /payouts, GET /payouts/:id) and sends it (the payout.* webhooks).
- * Seen live 2026-12-12 on `wdrl_8JGiSO8ihpxWC`: created `requested` with no arrival estimate, then
+ * As seen live: created `requested` with no arrival estimate, then
  * `processing` / `in_transit` two minutes later with `estimated_arrival` three business days out
  * and `estimated_arrival_end` four days after that. Never trust the shape.
  */
@@ -682,6 +682,9 @@ const WHOP_PAYOUT_PHASE: Record<string, PayoutPhase> = {
   failed: 'bounced',
   denied: 'bounced',
 };
+
+/** What a recorded `withdrawals.payout_status` ("processing (in_transit)") means. */
+export const whopPayoutPhase = (status: string): PayoutPhase => WHOP_PAYOUT_PHASE[status.split(' ', 1)[0]!] ?? 'unknown';
 
 /** Whop's payout statuses that mean the money came back (a webhook records them; the jobs tick acts). */
 export const WHOP_BOUNCED_STATUSES = Object.keys(WHOP_PAYOUT_PHASE).filter((s) => WHOP_PAYOUT_PHASE[s] === 'bounced');
@@ -1023,8 +1026,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return { reference: po.id, state: whopPayoutState(po) ?? undefined, refused: po.status === 'failed' || po.status === 'denied' || po.status === 'canceled' || po.status === 'reversed' };
     };
     const refuse = async (why: string, earlier = false): Promise<never> => {
-      // Whop's words, kept before the money moves: the transfer back can take a while (Robby's,
-      // 2026-12-15), and the try that finishes it only knows that a transfer back exists.
+      // Whop's words, kept before the money moves: the transfer back can take a while,
+      // and the try that finishes it only knows that a transfer back exists.
       if (!earlier) await p.onRefusing?.(why);
       // The money is in the sub-account: back to ours first, then refused (which refunds the player).
       const back = await bringBack(withdrawalId, userId, source, amount, createdAt);

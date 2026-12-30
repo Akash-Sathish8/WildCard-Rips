@@ -18,6 +18,7 @@ import { Motion } from '../vault/curves';
 import { BrandHero } from './BrandHero';
 import { takeOutcome } from './google';
 import { clearCodeStep, readCodeStep, saveCodeStep } from './codeStep';
+import { refusedInApp } from './refused';
 import { GoogleButton } from './GoogleButton';
 import { AppleButton, type AppleCredential } from './AppleButton';
 import { APPLE_SERVICES_ID } from './apple';
@@ -75,7 +76,7 @@ const DevLogin = {
 /** Stagger index for the entrance (Motion.entrance's `index`). */
 const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
+const messageOf = (e: unknown) => refusedInApp(e, IN_APP) ?? (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 /** Sheet titles by what the visitor was doing when it asked. */
 const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', verify: 'Sign in to verify', account: 'Sign in' } as const;
@@ -432,7 +433,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         <p key={`s-${mode}`} className="acct-subtitle enter" style={stagger(2)}>
           {subtitle}
         </p>
-        {/* Before they sign up, not at "Where do you live?" after it. Only said: whether to stop them is Akash's call. */}
+        {/* Before they sign up, not at "Where do you live?" after it. */}
         {(mode === 'providers' || mode === 'email') && isAbroad() && <p className="acct-abroad">You need to live in the US to use Wildcard.</p>}
 
         {/* The sign-in options sit at the bottom, in thumb reach; the space above flexes. */}

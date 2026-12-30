@@ -153,13 +153,13 @@ container and images, and the verified child.
 ## Production (Cloudflare Containers + Postgres)
 
 The API runs as a Cloudflare Container behind a Worker on `api.ripwildcard.com`
-(`apps/api/deploy`, ripswildcard Cloudflare account). The Worker sets the visitor's IP and
+(`apps/api/deploy`, the production Cloudflare account). The Worker sets the visitor's IP and
 location headers from Cloudflare and adds the origin secret; a 5-minute cron keeps the container
 warm. The database is managed Postgres on Neon (us-east-1), through its pooled connection string
 (`DATABASE_URL`). Transactions run in Postgres (READ COMMITTED, `FOR UPDATE` row locks, retried on
 serialization failures and deadlocks; `packages/db/src/runtime.ts`). The API migrates at boot under
 an advisory lock. Neon's point-in-time restore is the backup. The Workers KV switch `MODE`
-(`open`, `readonly`, `closed`) pauses writes or the whole API without a deploy.
+(`open`, `readonly`, `closed`, `frozen`) pauses writes or the whole API without a deploy.
 The separate `wildcard-api-soak` deployment uses its own database for synthetic traffic.
 
 Deploy from clean, pushed `main` with `tools/deploy/api.sh` or `tools/deploy/web.sh` as
@@ -201,11 +201,12 @@ uploaded with `tools/images/upload.sh`.
 
 ## Payments
 
-Whop is the only processor (see [TODO-payments.md](TODO-payments.md)). `PAYMENTS_PROVIDER=fake`
+Whop is the only processor (settings: the [runbook](docs/runbook.md#4-money)). `PAYMENTS_PROVIDER=fake`
 settles deposits instantly; `none` closes them; `whop` makes a Whop checkout per deposit
 (`apps/api/src/whop.ts`): the web embeds it (`WhopCheckout.tsx`), iOS opens the hosted page in a web
-view (`HostedCheckout.swift`), and only Whop's signed `payment.succeeded` webhook
-(`POST /webhooks/whop`, `apps/api/src/whop-webhook.ts`) credits it, once, on the pre-tax subtotal.
+view (`HostedCheckout.swift`), and Whop's signed `payment.succeeded` webhook
+(`POST /webhooks/whop`, `apps/api/src/whop-webhook.ts`) normally credits the pre-tax subtotal, once. The deposit watch and
+`ops deposit:credit` can recover a missed credit; these recovery paths are **not proven live**.
 Refunds and disputes take the money back out. Deposits are $10 to $2,500. Needs `WHOP_API_KEY`,
 `WHOP_ACCOUNT_ID` and `WHOP_WEBHOOK_SECRET` (`WHOP_ENV=sandbox` against sandbox.whop.com).
 
@@ -227,11 +228,21 @@ If work resumes, use a clean checkout of that commit to inspect the snapshot. Fo
 development use the current branch. Install Xcode with the iOS 18+ SDK, Swift 6 and the Metal
 Toolchain, then run `brew install xcodegen` and `cd apps/ios && xcodegen generate && open Rip.xcodeproj`.
 [project.yml](apps/ios/project.yml) declares GoogleSignIn from 10.1.0 and WhopElements at 0.1.4.
-No Swift package resolution is tracked. Run the Rip tests in Debug on a simulator with the default
+No Swift package resolution is tracked. CI doesn't run the native tests. Run the Rip tests in Debug on a simulator with the default
 mock API (`RIP_API_MODE=mock`). See [Demo.swift](apps/ios/Rip/App/Demo.swift) for Debug
 launch options. Beta connects to production.
 
-The project lists Akash Sathish's Apple team.
+Only if the iOS work resumes: to upload a TestFlight build, bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then:
+
+```sh
+cd apps/ios && xcodegen generate
+archive="build/Wildcard-Beta-$(awk '/CURRENT_PROJECT_VERSION:/ {print $2; exit}' project.yml).xcarchive"
+xcodebuild -project Rip.xcodeproj -scheme Rip -configuration Beta -destination 'generic/platform=iOS' \
+  -derivedDataPath build-archive -archivePath "$archive" -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath "$archive" -exportPath build/export \
+  -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates
+```
+
 Signing settings live in `apps/ios/project.yml`, `apps/ios/Rip/Rip.entitlements` and
 `apps/ios/ExportOptions.plist`. Check the authorized Apple Developer account in Xcode Settings,
 the signing Mac's Keychain and the build history in App Store Connect before resuming distribution.

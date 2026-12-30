@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { assertNotDemoAccount } from './demo';
+import { assertConfirmed, confirmationCode } from '../confirmation';
 import type { CoreContext, DbOrTx, Tx } from '../context';
 import { DomainError, isDomainError } from '../errors';
 import { getUserCashBalance, getUserReceivable, lockUserCash } from '../ledger/ledger';
@@ -17,6 +18,8 @@ export interface ForfeitedHoldings {
   shipmentsCanceled: number;
   /** The shipments canceled: the team may already have bought or packed the bottle, so ops hear of each. */
   canceledShipments: Array<{ shipmentId: string; itemId: string; itemTitle: string }>;
+  /** Names this account and exactly these holdings (`confirmationCode`). */
+  code: string;
 }
 
 /**
@@ -46,9 +49,11 @@ function onTheirWay(userId: string) {
 export interface DeletionExpectation {
   expectedBalanceCents?: Cents;
   expectedItems?: number;
+  /** An operator's confirmation instead: the code their dry run showed. */
+  code?: string;
   /** WITHDRAWALS_ENABLED: then money the user could withdraw must be withdrawn first. */
   withdrawalsEnabled?: boolean;
-  /** The cheapest pack this player can open right now (`cheapestRip`), or null when they can't open any. */
+  /** The cheapest pack this player can open right now (`cheapestRip`), or null when they can't open any. 0: any unused added funds wait, packs or not (ops). */
   cheapestRipCents?: Cents | null;
 }
 
@@ -147,7 +152,7 @@ export async function deletionPreview(db: DbOrTx, userId: string, now: Date, che
  * ones waiting to ship (that shipment is canceled; its fee stays revenue). Bottles already shipped
  * are theirs. Lock order matches sell-back: user cash row -> pull rows -> item rows -> system rows.
  *
- * Refused while a withdrawal is still to be paid or on its way to the bank, while added funds can still buy a pack the user
+ * Refused while the account is blocked, on hold or owes money, while a withdrawal is still to be paid or on its way to the bank, while added funds can still buy a pack the user
  * can open (`ripFirstCents`: they're for rips, never refunded), and (with withdrawals on) while the user could
  * withdraw $10 or more (they withdraw first; less than that is given up with the rest). With an expectation, refused with BALANCE_CHANGED when the
  * balance or bottle count differs from what the user confirmed. Checked under the locks, so what
@@ -167,13 +172,21 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
     .where(and(eq(schema.pulls.userId, userId), inArray(schema.pulls.status, [...FORFEITABLE])))
     .orderBy(schema.pulls.id)
     .for('update');
+  // The user's row too: a hold or a block being placed now comes first and is seen below, or waits for this.
+  const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
+  if (!u) throw new DomainError('NOT_FOUND', 'Account not found');
+  const code = confirmationCode('close', u.id, u.email, available, pulls.map((p) => [p.id, p.status]));
+  // Closed already: there is nothing left to give up.
+  if (u.deletedAt) return { cents: 0n, items: 0, shipmentsCanceled: 0, canceledShipments: [], code };
+
+  // A blocked player can't sign in to delete it, and closing would free the email to sign up again.
+  if (u.blockedAt) throw new DomainError('ACCOUNT_BLOCKED', 'This account has been blocked. Contact support@ripwildcard.com.');
 
   // A payment taken back (a refund or chargeback) puts the account on hold and may leave money
   // owed. Deleting then would book the balance as revenue instead of against what is owed, and
   // wipe the details a dispute needs: ops settle it first.
-  const [held] = await tx.select({ holdAt: schema.users.paymentsHoldAt }).from(schema.users).where(eq(schema.users.id, userId));
   const owed = await getUserReceivable(tx, userId);
-  if (held?.holdAt || owed > 0n) {
+  if (u.paymentsHoldAt || owed > 0n) {
     throw new DomainError('PAYMENTS_HOLD', 'A payment on your account is under review. Email support@ripwildcard.com for help closing your account.', {
       owedCents: owed.toString(),
     });
@@ -184,8 +197,7 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
       pendingWithdrawals: pending.length,
     });
   }
-  const [u] = await tx.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
-  const ripFirst = ripFirstCents(available, u?.unplayed ?? 0n, expect.cheapestRipCents);
+  const ripFirst = ripFirstCents(available, u.unplayedDepositCents, expect.cheapestRipCents);
   if (ripFirst > 0n) {
     throw new DomainError('RIP_FIRST', `Your ${formatUsd(ripFirst)} in added funds is unused. Email support@ripwildcard.com to close without buying a pack.`, {
       ripFirstCents: ripFirst.toString(),
@@ -193,7 +205,7 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   }
   if (expect.withdrawalsEnabled) {
     // By a withdrawal's own rules: money owed comes off, card money still clearing waits.
-    const w = await withdrawableNowAndLater(tx, userId, available, u?.unplayed ?? 0n, now);
+    const w = await withdrawableNowAndLater(tx, userId, available, u.unplayedDepositCents, now);
     // Under the $10 minimum (Whop's own floor for a bank payout) it can't be withdrawn: the
     // confirmation warns, and deleting gives it up (Akash, 2026-12-13).
     if (w.now >= MIN_WITHDRAWAL_CENTS) {
@@ -216,6 +228,8 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
       items: pulls.length,
     });
   }
+
+  if (expect.code !== undefined) assertConfirmed(expect.code, code, 'account');
 
   if (available > 0n) await postBalanceForfeited(tx, { userId, amount: available });
 
@@ -248,5 +262,5 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
         .where(eq(schema.pulls.id, pull.id));
     }
   }
-  return { cents: available, items: pulls.length, shipmentsCanceled: shipping.length, canceledShipments };
+  return { cents: available, items: pulls.length, shipmentsCanceled: shipping.length, canceledShipments, code };
 }

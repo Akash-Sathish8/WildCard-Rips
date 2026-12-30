@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
-import type { PayoutAccount, PayoutOption, Wallet, WalletTransaction } from '../../api/types';
+import type { PayoutAccount, PayoutOption, Wallet, WalletTransaction, Withdrawal } from '../../api/types';
 import { ChipRow, PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { useAccountReady, useRequireAccount } from '../auth/AccountGate';
@@ -32,7 +32,7 @@ import { TransactionDetailSheet, signedMoney } from './TransactionDetail';
 import { activityFilters, activitySubject, activityTitle, matchesFilter, readOlderActivity, refreshedWallet, withOlderActivity, type ActivityFilter } from '../../lib/walletActivity';
 import { ShowOlder } from '../../design/ShowOlder';
 import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
-import { DEMO_NOTE, nothingToWithdraw, withdrawNote } from '../../lib/withdrawals';
+import { DEMO_NOTE, nothingToWithdraw, withdrawNote, withdrawalStatus } from '../../lib/withdrawals';
 import { Alert as SystemAlert } from '../../design/dialogs';
 import './wallet.css';
 
@@ -54,13 +54,27 @@ const ICONS: Record<string, Icon> = {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
+/** One page per account: signed in as someone else (another tab), nothing of the last one's stays, open sheets included. */
 export default function WalletView() {
+  const { user } = useApp();
+  // Said over the new page: the one that asked is gone.
+  const [changed, setChanged] = useState<string | null>(null);
+  return (
+    <>
+      <WalletPage key={user?.id ?? ''} onAccountChanged={setChanged} />
+      <Alert title="Withdraw" message={changed} onDismiss={() => setChanged(null)} />
+    </>
+  );
+}
+
+function WalletPage({ onAccountChanged }: { onAccountChanged: (message: string) => void }) {
   const app = useApp();
   // Adding funds goes through the gate, like the header pill: an account that still owes its
   // state + 18+ step does that first, not "Finish sign-up first." with no way to.
   const requireAccount = useRequireAccount();
   const accountReady = useAccountReady();
-  const { balance, holdingsVersion, setBalance } = app;
+  const { balance, holdingsVersion, setBalance, refresh } = app;
+  const userId = app.user?.id;
   const [params, setParams] = useSearchParams();
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,23 +132,31 @@ export default function WalletView() {
     // Mount only: the link has been read.
   }, []);
 
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const load = useCallback(async () => {
     try {
       const w = await api.wallet();
+      if (!here.current) return;
+      // Another account's: this tab hasn't heard of the switch yet. Never shown as this one's.
+      if (w.userId && w.userId !== userId) return void refresh();
       setWallet((shown) => refreshedWallet(shown, w));
       setBalance(cents(w.balanceCents));
       setError(null);
     } catch (e) {
       setError(message(e));
     }
-  }, [setBalance]);
+  }, [setBalance, refresh, userId]);
 
   useEffect(() => {
     void load();
   }, [load, holdingsVersion]);
   useRetryWhenOnline(error !== null, () => void load());
 
-  // Back from Whop's ID page (another tab): read the wallet again, and say so when the check passed.
+  // Back from Whop's ID page (another tab): say so when the check passed.
   const kycBefore = useRef(wallet?.kycStatus);
   useEffect(() => {
     const prev = kycBefore.current;
@@ -142,10 +164,18 @@ export default function WalletView() {
     if (prev === 'pending' && wallet?.kycStatus === 'verified') setIdMessage('You’re verified. Tap Withdraw to add your bank.');
     if (prev === 'pending' && wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
   }, [wallet?.kycStatus]);
+  // Back in this tab after a while: whose wallet it is, and where everything in it is now (even an
+  // arrived withdrawal can come back). Never under an open form: what it says stays as it was opened.
+  const formOpen = useRef(false);
+  formOpen.current = depositing || withdrawing || details !== null;
   useEffect(() => {
-    if (wallet?.kycStatus !== 'pending') return;
-    const back = () => {
-      if (document.visibilityState === 'visible') void load();
+    let checking = false;
+    const back = async () => {
+      if (document.visibilityState !== 'visible' || checking) return;
+      checking = true;
+      await refresh();
+      if (here.current && !formOpen.current) await load();
+      checking = false;
     };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('focus', back);
@@ -153,7 +183,7 @@ export default function WalletView() {
       document.removeEventListener('visibilitychange', back);
       window.removeEventListener('focus', back);
     };
-  }, [wallet?.kycStatus, load]);
+  }, [refresh, load]);
 
   const more = Boolean(wallet?.nextCursor);
   const filters = wallet ? activityFilters(wallet.transactions, more) : [];
@@ -317,7 +347,7 @@ export default function WalletView() {
                 activity.length === 0 && <li className="ig-message tertiary">{more ? 'Nothing recent' : 'Nothing here yet'}</li>
               )}
               {activity.map((tx) => (
-                <TransactionRow key={tx.id} tx={tx} onOpen={() => setSelected(tx)} />
+                <TransactionRow key={tx.id} tx={tx} withdrawal={wallet.withdrawals.find((w) => w.id === tx.detail?.withdrawalId)} onOpen={() => setSelected(tx)} />
               ))}
             </ul>
           ) : error ? (
@@ -362,6 +392,7 @@ export default function WalletView() {
             options={payoutOptions}
             payoutMode={wallet.payoutMode}
             signInFirst={signInFirst}
+            onAccountChanged={onAccountChanged}
           />
         </>
       )}
@@ -377,7 +408,19 @@ export default function WalletView() {
             .finally(() => setCheckingId(false));
         }}
       />
-      <TransactionDetailSheet tx={selected} withdrawals={wallet?.withdrawals ?? []} onClose={() => setSelected(null)} />
+      <TransactionDetailSheet
+        tx={selected}
+        withdrawals={wallet?.withdrawals ?? []}
+        onClose={() => setSelected(null)}
+        onWithdraw={
+          wallet?.withdrawalsEnabled === true
+            ? () => {
+                setSelected(null);
+                void startWithdraw();
+              }
+            : undefined
+        }
+      />
       <Alert title={notice?.title ?? ''} message={notice?.message ?? null} onDismiss={() => setNotice(null)} />
       <SystemAlert
         open={idPage !== null}
@@ -403,10 +446,11 @@ export default function WalletView() {
   );
 }
 
-function TransactionRow({ tx, onOpen }: { tx: WalletTransaction; onOpen: () => void }) {
+function TransactionRow({ tx, withdrawal, onOpen }: { tx: WalletTransaction; withdrawal?: Withdrawal; onOpen: () => void }) {
   const Icon = ICONS[tx.kind] ?? CircleIcon;
   const amount = cents(tx.amountCents);
-  const subject = activitySubject(tx);
+  // Where a withdrawal is, on the row it was asked for in (its money coming back has a row of its own).
+  const subject = withdrawal && tx.kind === 'withdrawal_requested' ? withdrawalStatus(withdrawal) : activitySubject(tx);
   return (
     <li style={{ '--sep-inset': '56px' } as CSSProperties} className="wallet-tx-item">
       <button type="button" className="ig-row" onClick={onOpen}>

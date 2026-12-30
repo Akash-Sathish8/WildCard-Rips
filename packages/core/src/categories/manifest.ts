@@ -42,6 +42,15 @@ export function defaultShelf(manifest: CategoryManifest): string {
   return manifest.shelves[0]?.id ?? '';
 }
 
+/**
+ * Whether a name already says this, as whole words: "Gel Eyeliner Pencil" says "Eyeliner". For what kind of
+ * thing it is, never for a shade or a size: "Black Opium" doesn't say the shade is Black.
+ */
+export function nameSays(name: string, kind: string): boolean {
+  const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  return words(name).includes(words(kind));
+}
+
 /** Full display fields for an item card, from what the plugin gave plus defaults. */
 export function itemDisplay(
   title: string,
@@ -61,7 +70,7 @@ export function itemDisplay(
     brand,
     name,
     label,
-    fullLabel: [label, detail, ...presentation.badges].filter(Boolean).join(' · '),
+    fullLabel: [label, detail, ...presentation.badges.filter((b) => !nameSays(label, b))].filter(Boolean).join(' · '),
     detail,
     highlight: d.highlight ?? null,
     scale,

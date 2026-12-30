@@ -150,7 +150,7 @@ function whopWebhook(type: string, data: Record<string, unknown>) {
 }
 const paid = (depositId: string, paymentId: string, amount = '25.00') => ({
   id: paymentId,
-  // Real payments name the business that took them (checked live 2026-12-15 on pay_dda0tItWnoRyl6).
+  // Real payments name the business that took them (checked live).
   account_id: 'biz_test',
   status: 'paid',
   currency: 'usd',

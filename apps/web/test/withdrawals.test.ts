@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Withdrawal } from '../src/api/types';
-import { destinationWait, nothingToWithdraw, validRoutingNumber, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
+import { destinationWait, nothingToWithdraw, validRoutingNumber, withdrawNote, withdrawalDates, withdrawalExpected, withdrawalNext, withdrawalRef, withdrawalStatus } from '../src/lib/withdrawals';
 
 const w = (over: Partial<Withdrawal>): Withdrawal => ({ id: 'w1', amountCents: '1290', status: 'paid', createdAt: '2026-12-12T00:02:35.000Z', decidedAt: '2026-12-12T04:35:09.000Z', ...over });
 
@@ -8,11 +8,11 @@ describe('how a withdrawal reads', () => {
   it('a sent withdrawal is on its way until the processor says it arrived', () => {
     expect(withdrawalStatus(w({ expectedAt: null, arrivedAt: null }))).toBe('On its way');
     expect(withdrawalStatus(w({ expectedAt: '2026-12-15T14:59:05.000Z', arrivedAt: null }))).toBe('On its way');
-    expect(withdrawalStatus(w({ expectedAt: '2026-12-15T14:59:05.000Z', arrivedAt: '2026-12-15T15:10:00.000Z' }))).toBe('Paid');
+    expect(withdrawalStatus(w({ expectedAt: '2026-12-15T14:59:05.000Z', arrivedAt: '2026-12-15T15:10:00.000Z' }))).toBe('Arrived');
   });
 
   it('says in how many days, as a range counted from today, only while it is on its way', () => {
-    // Robby's payout: sent Friday Dec 11, Whop's window Dec 15 to Dec 19.
+    // Sent Friday Dec 11, Whop's window Dec 15 to Dec 19.
     const sent = w({ expectedAt: '2026-12-15T17:00:00.000Z', expectedBy: '2026-12-19T17:00:00.000Z', arrivedAt: null });
     const on = (day: string, of = sent) => withdrawalExpected(of, Date.parse(`${day}T18:00:00.000Z`));
     expect(on('2026-12-12')).toBe('in 3–7 days');
@@ -33,12 +33,71 @@ describe('how a withdrawal reads', () => {
     expect(on('2026-12-12', { ...sent, status: 'requested' })).toBeNull();
   });
 
-  it('the other states, and an API that does not say whether it arrived, read as before', () => {
-    expect(withdrawalStatus(w({ status: 'requested' }))).toBe('Payout in progress');
-    expect(withdrawalStatus(w({ status: 'rejected' }))).toBe('Returned to your balance');
-    expect(withdrawalStatus(w({ status: 'returned' }))).toBe('Came back to your balance');
-    expect(withdrawalStatus(w({}))).toBe('Paid');
+  it('the other states, and an API that does not say whether it arrived', () => {
+    expect(withdrawalStatus(w({ status: 'requested' }))).toBe('Processing');
+    expect(withdrawalStatus(w({ status: 'rejected' }))).toBe('Declined');
+    expect(withdrawalStatus(w({ status: 'returned' }))).toBe('Returned');
+    expect(withdrawalStatus(w({}))).toBe('Sent');
     expect(withdrawalExpected(w({}))).toBeNull();
+  });
+});
+
+describe('what a withdrawal says to do', () => {
+  const states = ['processing', 'waiting', 'held', 'sent', 'arrived', 'returned', 'declined', 'unknown'] as const;
+
+  it('every state has its own label and its own next step', () => {
+    const all = states.map((state) => w({ state, arrivedAt: null }));
+    expect(new Set(all.map(withdrawalStatus)).size).toBe(states.length);
+    expect(new Set(all.map((x) => withdrawalNext(x).text)).size).toBe(states.length);
+    // Money that is back can go again; one stuck or gone wrong has someone to ask.
+    expect(all.filter((x) => withdrawalNext(x).again).map((x) => x.state)).toEqual(['returned', 'declined']);
+    expect(all.filter((x) => !withdrawalNext(x).support).map((x) => x.state)).toEqual(['processing', 'waiting', 'sent']);
+  });
+
+  it('a state from a newer API is being checked, never good news', () => {
+    expect(withdrawalStatus(w({ state: 'teleported' as never, arrivedAt: '2026-12-15T15:10:00.000Z' }))).toBe('Being checked');
+    expect(withdrawalStatus(w({ state: 'toString' as never }))).toBe('Being checked');
+  });
+
+  it('late when the API says so, whatever days it shows; only while on its way', () => {
+    const sent = w({ state: 'sent', expectedAt: '2099-12-15T17:00:00.000Z', expectedBy: '2099-12-19T17:00:00.000Z', arrivedAt: null });
+    expect(withdrawalNext({ ...sent, late: false }).support).toBeUndefined();
+    expect(withdrawalNext({ ...sent, late: true })).toMatchObject({ support: true, text: expect.stringMatching(/longer/) });
+    expect(withdrawalNext({ ...sent, state: 'arrived', late: true }).text).not.toMatch(/longer/);
+  });
+
+  it('paid by hand reads as sent, not arrived: nobody told us', () => {
+    const byHand = w({ state: 'sent', arrivedAt: '2026-12-12T04:35:09.000Z' });
+    expect(withdrawalStatus(byHand)).toBe('Sent');
+    expect(withdrawalNext(byHand).text).toBe('Banks take 1 to 5 business days. Not there?');
+    expect(withdrawalDates(byHand)).toBeNull();
+  });
+
+  it('the days it should land, and a reference that is only our own id', () => {
+    const sent = w({ id: '1a2b3c4d-0000-4000-8000-000000000000', state: 'sent', expectedAt: '2026-12-15T17:00:00.000Z', expectedBy: '2026-12-19T17:00:00.000Z', arrivedAt: null });
+    expect(withdrawalDates(sent)?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
+    expect(withdrawalDates({ ...sent, expectedBy: null })).toBe('Dec 15');
+    expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null })).toBe('1–5 business days');
+    // Late: the days Whop gave stay; with none, not the wait that has already passed.
+    expect(withdrawalDates({ ...sent, late: true })?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
+    expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null, late: true })).toBeNull();
+    expect(withdrawalDates(w({ state: 'waiting', status: 'requested' }))).toBe('1–5 business days after sending');
+    expect(withdrawalDates(w({ state: 'held', status: 'requested' }))).toBeNull();
+    expect(withdrawalRef(sent)).toBe('1A2B3C4D');
+  });
+});
+
+describe('estimates and arrivals that can’t be taken at their word', () => {
+  it('an API with no state: recorded and arrived at the same moment is only sent', () => {
+    const paid = '2026-12-12T04:35:09.000Z';
+    expect(withdrawalStatus(w({ decidedAt: paid, arrivedAt: paid }))).toBe('Sent');
+    expect(withdrawalStatus(w({ decidedAt: paid, arrivedAt: '2026-12-15T15:10:00.000Z' }))).toBe('Arrived');
+  });
+
+  it('a window that runs backwards shows its later day only', () => {
+    const sent = w({ state: 'sent', expectedAt: '2027-01-09T17:00:00.000Z', expectedBy: '2027-01-04T17:00:00.000Z', arrivedAt: null });
+    expect(withdrawalDates(sent)).toBe('Jan 9');
+    expect(withdrawalExpected(sent, Date.parse('2027-01-02T18:00:00.000Z'))).toBe('within 7 days');
   });
 });
 

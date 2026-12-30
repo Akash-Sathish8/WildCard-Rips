@@ -1,7 +1,6 @@
 /**
  * What a stranger asks before paying, answered where they pay: the pack page (signed out) and Add
- * funds. Every line is something the Terms, the Help page or the code already says; the sources, and what
- * a lawyer should read, are in docs/trust-copy.md. Change one, change the other.
+ * funds. Every line is something the Terms, the Help page or the code already says. Change one, change the other.
  */
 import { useState } from 'react';
 import { createPortal } from 'react-dom';

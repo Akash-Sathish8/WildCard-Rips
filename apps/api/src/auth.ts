@@ -26,7 +26,7 @@ import { TERMS_VERSION } from './terms';
 export type UserRow = typeof schema.users.$inferSelect;
 export type AddressRow = typeof schema.addresses.$inferSelect;
 
-const CODE_TTL_MS = 10 * 60_000;
+export const CODE_TTL_MS = 10 * 60_000;
 const MAX_CODES_PER_WINDOW = 5;
 /** The most codes of one kind an email is ever sent per window, counting the ones past five (see `budgetSpent`). */
 const MAX_CODES_HARD = 2 * MAX_CODES_PER_WINDOW;

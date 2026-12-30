@@ -126,6 +126,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   client); Sign in with Apple (iOS natively, web through Services ID `com.ripwildcard.web`).
 - **Limits:** 5 tries per code, 5 codes per 15 minutes per email. No lockout (Akash, 2026-12-17);
   20 wrong codes on one email in a day raises `AUTH_CODE_GUESSING`. Password reset: an 8-digit code.
+  Per network too (`apps/api/src/signin-limits.ts`); many emails refused raises `SIGNIN_NETWORK_LIMITED`.
 - **Sessions:** web uses an httpOnly `__Host-rip_session` cookie (30 days); cookie writes must carry
   an allowed `Origin`. iOS uses Bearer tokens.
 - **Browse first:** shelves, pack pages and odds need no account (`GET /categories`, `/packs`,
@@ -260,7 +261,7 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
   (`standard-3`: 2 vCPU, 8 GiB) behind a Durable Object. One instance. A 5-minute cron calls
   `/internal/jobs/tick` (payouts, deposit and payout watches, shipments, the daily ledger check,
   maintenance, pricing). The Worker sets IP and location from Cloudflare, adds `ORIGIN_SECRET`, limits per IP
-  (sign-in email 30/min, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
+  (sign-in email, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
   signed-out catalog at the edge (`x-edge-cache`), and answers a signed-out `/me` itself. A container
   whose Node stops answering is restarted. KV `MODE` (`open`, `readonly`, `closed`, `frozen`) pauses
   writes or the whole API without a deploy.

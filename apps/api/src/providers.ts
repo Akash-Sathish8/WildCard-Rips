@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { isIPv6 } from 'node:net';
 import type { FastifyRequest } from 'fastify';
-import { DomainError, consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
+import { DomainError, consoleAlerts, formatUsd, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 import { INVITE_ONLY_MESSAGE } from './auth';
 
 // ---------------------------------------------------------------------------
@@ -112,6 +112,11 @@ export type AccountNotice =
   | { kind: 'payout_destination_changed'; destination: string; /** A replaced destination: when withdrawals can first go there. */ readyAt?: Date }
   /** A won item left, or its tracking was corrected. */
   | { kind: 'shipped'; title: string; carrier: string; trackingNumber: string }
+  /** A parcel lost, damaged or wrong was credited to the balance (ops ship:credit). */
+  | { kind: 'parcel_credited'; title: string; valueCents: bigint; feeCents: bigint }
+  /** Support moved the account to another address: told to the one it left and the one it uses now. */
+  | { kind: 'email_moved_from' }
+  | { kind: 'email_moved_to' }
   /** The password was reset with an emailed code. */
   | { kind: 'password_changed' }
   /** The ID check (KYC_PROVIDER=whop) finished after the player left the app. */
@@ -178,6 +183,21 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
         text: `${notice.title} is on its way.\n\n${notice.carrier} ${notice.trackingNumber}${url ? `\n${url}` : ''}`,
       };
     }
+    case 'parcel_credited':
+      return {
+        subject: 'We credited your balance',
+        text: `We're sorry about your order: ${notice.title}.\n\nWe added ${formatUsd(notice.valueCents + notice.feeCents)} to your Wildcard balance: ${formatUsd(notice.valueCents)} for the item, its value when you pulled it${notice.feeCents > 0n ? `, and ${formatUsd(notice.feeCents)} for shipping` : ''}.`,
+      };
+    case 'email_moved_from':
+      return {
+        subject: 'Your Wildcard account has a new email',
+        text: "Support moved your Wildcard account to another email address, so this one can't sign in to it any more. The account is locked for now.\n\nIf you didn't ask for this, write to support@ripwildcard.com right away.",
+      };
+    case 'email_moved_to':
+      return {
+        subject: 'Your Wildcard account has a new email',
+        text: "Support moved your Wildcard account to this email address. It's locked while we finish checking the change, so you can't sign in yet.\n\nWe'll write when it's open. Then sign in with this address and choose a new password.\n\nIf you didn't ask for this, write to support@ripwildcard.com.",
+      };
     case 'password_changed':
       return {
         subject: 'Your password was changed',

@@ -194,6 +194,8 @@ describe('an account held or blocked by mistake', () => {
     expect(res.json(), command).toMatchObject({ ok: true });
     return res.json().output as string;
   };
+  /** Lifts the hold as ops do: read it, then name the one that was read. */
+  const release = async (email: string) => ops('user:release', email, /code ([0-9a-f]{8}):/.exec(await ops('user:identity', email))![1]!);
   const audited = async (userId: string, action: string) => {
     const [admin] = await handle.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, ADMIN));
     const rows = await handle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, userId), eq(schema.auditLog.action, action)));
@@ -218,7 +220,7 @@ describe('an account held or blocked by mistake', () => {
     await webhook('dispute.updated', { id: 'dspt_wrong', payment: { id: p.paymentId }, amount: 100, status: 'won' });
     expect(sent.some((m) => m.text.includes(`ops deposit:restore ${p.depositId} dspt_wrong`))).toBe(true);
     await ops('deposit:restore', p.depositId, 'dspt_wrong', 'dispute', 'won');
-    expect(await ops('user:release', p.email)).toBe(`Released ${p.email}.`);
+    expect(await release(p.email)).toBe(`Released ${p.email}.`);
     await audited(p.id, 'user.payments_released');
 
     // The hold is gone: a shipment goes. The money is back, and like any deposit must be played before it's withdrawn.
@@ -233,7 +235,7 @@ describe('an account held or blocked by mistake', () => {
     await ops('user:hold', p.email, 'mistaken', 'identity');
     const withdraw = () => p.home('POST', '/wallet/withdrawals', { amountCents: '1000' });
     expect((await withdraw()).json().error.code).toBe('PAYMENTS_HOLD');
-    await ops('user:release', p.email);
+    await release(p.email);
     expect((await withdraw()).statusCode).toBe(200);
   });
 
@@ -247,7 +249,7 @@ describe('an account held or blocked by mistake', () => {
     await audited(p.id, 'ops.user_unblocked');
     p.signedInAgain((await signIn(p.email)).json().token);
     expect((await p.home('POST', '/wallet/withdrawals', { amountCents: '1000' })).json().error.code).toBe('PAYMENTS_HOLD');
-    await ops('user:release', p.email);
+    await release(p.email);
     expect((await p.home('POST', '/wallet/withdrawals', { amountCents: '1000' })).statusCode).toBe(200);
     expect(await p.balance()).toBe('9000');
   });

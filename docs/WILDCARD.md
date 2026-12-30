@@ -134,7 +134,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   account, then state and 18+, then back to the same page.
 - **Identity details:** legal name, birthday and home address are asked at the first deposit
   (`409 IDENTITY_DETAILS_REQUIRED`) and confirmed by the ID check before the first withdrawal.
-- **Terms:** `TERMS_VERSION = '2026-12-13'` (`apps/api/src/terms.ts`); a bump asks everyone again.
+- **Terms:** `TERMS_VERSION = '2026-12-31'` (`apps/api/src/terms.ts`); a bump asks everyone again.
 - **Public collections:** usernames, with reports and moderation through ops.
 - **Deleting an account:** needs a sign-in from the last 10 minutes. Refused while unspent added funds
   still buy a pack the player can open (`RIP_FIRST`) or while money is owed. $10 or more withdrawable
@@ -197,7 +197,7 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
      own Whop sub-account. Each withdrawal is a transfer to the sub-account, then a payout from it.
      Whop refuses metadata on those payouts, so the withdrawal is named in the notes.
 4. Payouts are paid only from settled money in Whop's balance. With too little, the withdrawal waits
-   ("Payout in progress") and retries every tick. Keep a float in Whop.
+   ("Waiting to send") and retries every tick. Keep a float in Whop.
 5. `payout-watch.ts` follows each payout to the bank: `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`,
    `WITHDRAWAL_RETURNED` (money back in the balance), `WITHDRAWALS_LATE` (past Whop's window).
    `WITHDRAWALS_NOT_PAID` tells ops when one is unpaid after 30 minutes, then every 6 hours.

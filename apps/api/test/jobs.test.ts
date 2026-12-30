@@ -10,6 +10,7 @@ import {
   checkEvBand,
   createPack,
   ensureSystemAccounts,
+  itemCard,
   ensureUserCashAccount,
   inTransaction,
   intakeItem,
@@ -91,7 +92,7 @@ describe('POST /internal/jobs/tick', () => {
     const payouts = vi.fn().mockReturnValueOnce(promise).mockRejectedValueOnce(new Error('failed'));
     const app = await appWith({ secret: SECRET, tick, lanes: { payouts } });
     const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
-    const completions = async () => (await collectLaunchMetrics(handle.db, clock.now)).jobLanes;
+    const completions = async () => (await collectLaunchMetrics(ctx, clock.now)).jobLanes;
 
     expect((await cron()).statusCode).toBe(202);
     const first = clock.now.toISOString();
@@ -110,7 +111,7 @@ describe('POST /internal/jobs/tick', () => {
 
     const reader = createTestDb();
     try {
-      const metrics = await collectLaunchMetrics(reader.db, new Date('2026-11-21T00:01:00Z'));
+      const metrics = await collectLaunchMetrics({ ...ctx, db: reader.db }, new Date('2026-11-21T00:01:00Z'));
       const report = formatLaunchReport(metrics).join('\n');
       expect(report).toMatch(/tick +2026-11-20 14:05Z/);
       expect(report).toMatch(/payouts +2026-11-20 14:02Z/);
@@ -292,7 +293,7 @@ describe('runTick', () => {
       { ...price, productKey: 'set', source: 'store-check:lego', inStock: false },
       { ...price, productKey: 'bottle', source: 'fragrancenet' },
     ]);
-    const metrics = await collectLaunchMetrics(handle.db, clock.now);
+    const metrics = await collectLaunchMetrics(ctx, clock.now);
     expect(metrics.storeReads).toEqual({ apple: '2026-11-18', lego: '2026-11-20' });
     expect(formatLaunchReport(metrics).join('\n')).toMatch(/apple +2026-11-18/);
   });
@@ -423,6 +424,7 @@ describe('watchSoldOutWins', () => {
     expect(flags.map((w) => [w.productKey, w.reason, w.stage])).toEqual([['prod-kept', 'sold_out', 'won']]);
     const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
     expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain(itemCard(ctx, won!).display.fullLabel);
     expect(sent[0]!.text).toContain('prod-kept');
     expect(sent[0]!.text).toContain('Source the exact item from another site. No substitutes.');
     await watchSoldOutWins(ctx);
@@ -608,7 +610,7 @@ describe('watchSoldOutWins', () => {
   });
 
   it('retries SOLD_OUT_WIN with real emailAlerts after Resend 500 until delivered, then deduplicates', async () => {
-    await winProduct('prod-resend-500', 'resend500');
+    const win = await winProduct('prod-resend-500', 'resend500');
     await handle.db.insert(schema.productPrices).values({
       productKey: 'prod-resend-500',
       retailCents: 2250n,
@@ -619,10 +621,10 @@ describe('watchSoldOutWins', () => {
     });
 
     let fail = true;
-    const deliveredSubjects: string[] = [];
+    const delivered: { to: string[]; subject: string; text: string }[] = [];
     const doFetch = (async (_url: string, init: RequestInit) => {
       if (fail) return new Response('upstream error', { status: 500 });
-      deliveredSubjects.push(JSON.parse(String(init.body)).subject);
+      delivered.push(JSON.parse(String(init.body)));
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
 
@@ -636,17 +638,20 @@ describe('watchSoldOutWins', () => {
     try {
       // Tick 1: Resend returns 500 (retried once inside emailAlerts, still fails). Reminder must NOT stick.
       await watchSoldOutWins(realCtx);
-      expect(deliveredSubjects).toEqual([]);
+      expect(delivered).toEqual([]);
 
       // Tick 2: Resend recovers -> email goes out!
       fail = false;
       await watchSoldOutWins(realCtx);
-      expect(deliveredSubjects).toHaveLength(1);
-      expect(deliveredSubjects[0]).toContain('SOLD_OUT_WIN');
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]!.to).toEqual(['to@x']);
+      expect(delivered[0]!.subject).toContain('SOLD_OUT_WIN');
+      expect(delivered[0]!.text).toContain('prod-resend-500');
+      expect(delivered[0]!.text).toContain(win.pullId);
 
       // Tick 3: Now deduplicated.
       await watchSoldOutWins(realCtx);
-      expect(deliveredSubjects).toHaveLength(1);
+      expect(delivered).toHaveLength(1);
     } finally {
       console.error = origErr;
       console.warn = origWarn;

@@ -43,11 +43,9 @@ export function buyFrom(item: ShippableItem, fragranceSkus: ReadonlyMap<string, 
   const sku = text(item.attributes.retailerSku);
   if (retailer && sku) {
     const store = STORES[retailer];
-    // The exact version to order ("Right-handed · 34 in"), which the title leaves out. LEGO's only repeats the number.
-    const spec = text(item.attributes.spec);
-    return { store: store?.name ?? retailer, itemNumber: sku, url: store?.url(sku) ?? null, spec: spec && !spec.includes(sku) ? spec : null };
+    return { store: store?.name ?? retailer, itemNumber: sku, url: store?.url(sku) ?? null };
   }
   if (item.categoryId !== 'fragrances') return null;
   const fragrance = item.productKey ? fragranceSkus.get(item.productKey) : undefined;
-  return { store: 'FragranceNet', itemNumber: fragrance ?? null, url: fragranceNetLink(fragrance ?? item.title), spec: null };
+  return { store: 'FragranceNet', itemNumber: fragrance ?? null, url: fragranceNetLink(fragrance ?? item.title) };
 }

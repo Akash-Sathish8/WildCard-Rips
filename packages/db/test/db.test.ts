@@ -206,6 +206,13 @@ describe('An error from the database says what failed, never the values', () => 
     expect(pgCode(err)).toBe('22P02');
   });
 
+  it('a migration whose rows are only refused at COMMIT, by the name of its file too', async () => {
+    const late = { name: '9998_late', statements: ['CREATE TABLE late_unique (email text CONSTRAINT late_email UNIQUE DEFERRABLE INITIALLY DEFERRED)', `INSERT INTO late_unique VALUES ('${EMAIL}'), ('${EMAIL}')`] };
+    const err = await thrown(migrate(runtimeOf(db), [late, { name: '9999_after', statements: ['SELECT 1'] }]));
+    expect(written(err)).not.toContain(EMAIL);
+    expect(err.message).toMatch(/^migration 9998_late failed: duplicate value \(23505\), constraint late_email, table late_unique/);
+  });
+
   it('a statement keeps its names and `$1`, and loses every value however it is written', () => {
     const cases: [string, string][] = [
       [`select "a""b".x1, $12 from t2`, `select "a""b".x1, $12 from t2`],

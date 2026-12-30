@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { ApiError } from '../src/api/client';
-import { neverHappened, readAttempt, saveAttempt, settleAttempt } from '../src/lib/attempts';
+import { adoptAttempt, neverHappened, readAttempt, saveAttempt, settleAttempt } from '../src/lib/attempts';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -32,6 +32,26 @@ describe('a request whose answer never came', () => {
   });
 });
 
+describe('one saved under an older name', () => {
+  const old = { key: 'k-old', userId: 'u1', request: '2000', since: Date.now() };
+  it('moves to the new one, once, for its own player', () => {
+    saveAttempt('withdraw', old);
+    expect(adoptAttempt('withdraw', 'withdraw.u2', 'u2')).toBeNull();
+    expect(readAttempt('withdraw', 'u1')).toEqual(old);
+    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toEqual(old);
+    expect([...store.keys()]).toEqual(['attempt.withdraw.u1']);
+    settleAttempt('withdraw.u1');
+    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toBeNull();
+  });
+  it('never replaces one already there', () => {
+    const now = { ...old, key: 'k-new' };
+    saveAttempt('withdraw', old);
+    saveAttempt('withdraw.u1', now);
+    expect(adoptAttempt('withdraw', 'withdraw.u1', 'u1')).toEqual(now);
+    expect([...store.keys()]).toEqual(['attempt.withdraw.u1']);
+  });
+});
+
 describe('what a refusal proves', () => {
   const never = (status: number, code: string) => neverHappened(new ApiError(status, code, ''));
   it('the server looked at this request and said no: it never happened', () => {
@@ -44,5 +64,7 @@ describe('what a refusal proves', () => {
     expect(never(401, 'UNAUTHENTICATED')).toBe(false);
     expect(never(429, 'RATE_LIMITED')).toBe(false);
     expect(never(409, 'TERMS_REQUIRED')).toBe(false);
+    // Someone else is signed in: they were refused, not the earlier try.
+    expect(neverHappened(new ApiError(409, 'INVALID_STATE', '', { accountChanged: true }))).toBe(false);
   });
 });

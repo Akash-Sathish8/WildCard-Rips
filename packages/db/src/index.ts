@@ -55,6 +55,9 @@ export async function migrate(rt: Runtime, list = migrations()): Promise<string[
       if (done.has(m.name)) continue;
       try {
         for (const s of m.statements) await run(s);
+        // What is checked at COMMIT is checked here, while it is known whose it is.
+        await run('SET CONSTRAINTS ALL IMMEDIATE');
+        await run('SET CONSTRAINTS ALL DEFERRED');
       } catch (err) {
         throw new Error(`migration ${m.name} failed: ${(err as Error).message}`, { cause: err });
       }

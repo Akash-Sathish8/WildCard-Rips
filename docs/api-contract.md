@@ -134,6 +134,7 @@ interface ItemDisplay {
   name: string;                // the big line: "Aventus" (default: title)
   label: string;               // brand and name on one line, for rows and sentences: "Creed Aventus",
                                // "Hugo Boss Bottled" (never brand + " " + name yourself: a house is said once)
+  fullLabel: string;           // name, variant and badges as shown on a shipment receipt
   detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
   highlight: string | null;    // the one badge put on the art: "Tester", "Discontinued"
   scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)
@@ -266,7 +267,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
-| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
+| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }`. Here and at `/auth/apple`: `503 SIGNIN_UNAVAILABLE` when Google's or Apple's signing keys can't be read (the same token can be sent again) |
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account). The want list goes with it. |
@@ -293,9 +294,9 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/pulls/:id/ship-quote` | none | `{ quote: { pullId, valueCents, feeCents, address: { recipientName, line1, line2, city, region, postalCode } \| null, blockedReason: 'ADDRESS_REQUIRED' \| 'SHIP_REGION_BLOCKED' \| null, blockedMessage: string \| null, hazmat: boolean } }` (`blockedMessage`: the category's reason, e.g. "Fragrance ships by ground only"; `hazmat`: ground shipping only) |
 | POST | `/pulls/:id/ship` | `{ expectedFeeCents? }` + `Idempotency-Key` | `{ shipment: Shipment, pull: PullView, balanceCents }`. See Shipping. |
 | GET | `/shipments?limit=&cursor=` | none | `{ shipments: Shipment[], nextCursor: string \| null }` newest first. `limit` 1 to 100; without it, the newest 1,000. Pass `nextCursor` back as `cursor` for the next page; null on the last one. A `cursor` that isn't one of the caller's shipments is `400 VALIDATION`. |
-| GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt, detail: { packName?, itemTitle?, pullId?, shipmentId?, depositId?, withdrawalId? } }[], nextCursor: string \| null, withdrawableCents, unplayedCents, clearingCents, clearsAt: string \| null, kycStatus, withdrawalsEnabled: boolean, depositsEnabled: boolean, depositMethods: ['card'] \| [], payoutMode, payoutAccount: { label } \| null, kycMode, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). `payoutMode`: how withdrawals are paid (`whop` = to the bank saved in the app, sent at once; `manual` = bank transfer by ops). `kycMode`: who checks IDs (`whop` = Whop's hosted page, `manual` = by email, `fake`). While `kycStatus` is `pending` with `whop`, this reads the check back from Whop (at most once a minute per player), so a player back from Whop's page sees the result. `transactions` is the newest 50; `nextCursor` continues them in `GET /wallet/transactions` (null: there are no more). `withdrawals` is the latest 20, plus any older one a listed transaction points at. See Withdrawals. |
+| GET | `/wallet` | none | `{ userId, balanceCents, transactions: { id, kind, description, amountCents, createdAt, detail: { packName?, itemTitle?, pullId?, shipmentId?, depositId?, withdrawalId? } }[], nextCursor: string \| null, withdrawableCents, unplayedCents, clearingCents, clearsAt: string \| null, kycStatus, withdrawalsEnabled: boolean, depositsEnabled: boolean, depositMethods: ['card'] \| [], payoutMode, payoutAccount: { label } \| null, kycMode, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). `payoutMode`: how withdrawals are paid (`whop` = to the bank saved in the app, sent at once; `manual` = bank transfer by ops). `kycMode`: who checks IDs (`whop` = Whop's hosted page, `manual` = by email, `fake`). While `kycStatus` is `pending` with `whop`, this reads the check back from Whop (at most once a minute per player), so a player back from Whop's page sees the result. `transactions` is the newest 50; `nextCursor` continues them in `GET /wallet/transactions` (null: there are no more). `withdrawals` is the latest 20, plus any older one a listed transaction points at. See Withdrawals. |
 | GET | `/wallet/transactions?limit=&cursor=` | none | `{ transactions, withdrawals: Withdrawal[], nextCursor: string \| null }`: activity as in `GET /wallet`, newest first, and the withdrawals those rows point at. `limit` 1 to 100, default 50. Start from `GET /wallet`'s `nextCursor`, or without `cursor` from the newest. A `cursor` that isn't one of the caller's transactions is `400 VALIDATION`. |
-| POST | `/wallet/withdrawals` | `{ amountCents }` + `Idempotency-Key` | `{ withdrawal: Withdrawal, balanceCents }`. With Whop payouts it is paid before the answer (`status: 'paid'`), or `rejected` (Whop refused it; the money is back in the balance), or still `requested` (retried by the server). `451 FEATURE_DISABLED` while switched off, `403 KYC_REQUIRED`, `409 PAYOUT_ACCOUNT_REQUIRED` with no bank saved, `400 VALIDATION` under $10, `402 INSUFFICIENT_FUNDS` over `withdrawableCents` |
+| POST | `/wallet/withdrawals` | `{ amountCents, userId? }` + `Idempotency-Key` (`userId`: whose page it was asked on; `409 INVALID_STATE` with `details.accountChanged` when someone else is signed in) | `{ withdrawal: Withdrawal, balanceCents }`. With Whop payouts it is paid before the answer (`status: 'paid'`), or `rejected` (Whop refused it; the money is back in the balance), or still `requested` (retried by the server). `451 FEATURE_DISABLED` while switched off, `403 KYC_REQUIRED`, `409 PAYOUT_ACCOUNT_REQUIRED` with no bank saved, `400 VALIDATION` under $10, `402 INSUFFICIENT_FUNDS` over `withdrawableCents` |
 | GET | `/wallet/withdrawals/quote?amountCents=` | none | `{ quote: { amountCents, feeCents, receiveCents } \| null }`: Whop's transfer fee for that amount (it comes out of the amount) and what reaches the bank. Null without Whop payouts or a saved bank. |
 | POST | `/me/identity/session` | none | `{ status: 'verified' \| 'pending' \| 'rejected', verificationUrl: string \| null }`. Starts or re-checks the ID check (`KYC_PROVIDER`, see `kycMode`) on the legal name, birthday and address: `whop` returns `pending` with `verificationUrl`, Whop's page (ID, selfie, SSN), and records the result from Whop's `identity_profile.updated` webhook; `manual` alerts ops, who check the ID by email. `409 IDENTITY_DETAILS_REQUIRED` with `details.missing` (any of `name`, `birthday`, `address`) until `PUT /me/profile` and `PUT /me/address` are saved. A `rejected` check stays rejected (ops reopen it). `451 FEATURE_DISABLED` while withdrawals are off. |
 | GET | `/me/payout-account` | | `{ account: { label } \| null }`: the bank withdrawals go to, e.g. `Chase ••1234` (null until KYC is verified and one is saved). |
@@ -406,7 +407,7 @@ interface Shipment {
   id: string;
   pullId: string;
   /** What's in the parcel: the item's title and its photo (items.photos[0]). */
-  item: { title: string; imageUrl: string | null } | null;
+  item: { title: string; imageUrl: string | null } | null; // title is display.fullLabel
   status: 'requested' | 'shipped' | 'delivered' | 'canceled';
   feeCents: string;
   address: { recipientName: string; line1: string; line2: string | null; city: string; region: string; postalCode: string };
@@ -426,8 +427,15 @@ interface Shipment {
 ### Withdrawals and ID verification
 
 ```ts
-interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected' | 'returned'; payoutMethod: 'bank'; createdAt: string; decidedAt: string | null }
+interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected' | 'returned'; payoutMethod: 'bank'; createdAt: string; decidedAt: string | null;
+  destination: string | null; waitingFor: 'funds' | null; expectedAt: string | null; expectedBy: string | null; arrivedAt: string | null;
+  state: 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
+  late: boolean; updatedAt: string; feeCents: string | null; receiveCents: string | null }
 ```
+
+- `state` (2026-12-30) is where it is, in one word. `waiting`: our payout balance is short. `held`: the account is on hold. `sent`: on its way, or paid by hand (then `arrivedAt` is when it was recorded). `unknown`: a payout status we don't know, or one that failed whose money isn't back yet. Show a value you don't know as `unknown`.
+- `late`: `sent`, and past the earliest last day Whop ever gave (a day past its first day when it gave no last one; a week after sending when it gave none), or Whop says it's delayed. A new estimate moves `expectedAt`/`expectedBy`, never this. Ops hear `WITHDRAWALS_LATE` by the same rule.
+- `feeCents` and `receiveCents` are Whop's own figures, null until it's sent and whenever the money came back (all of it does). `updatedAt` is the withdrawal's last change, or the last time Whop was asked (an account hold isn't one).
 
 - Switched off until counsel and the processor agree (`WITHDRAWALS_ENABLED`, default false). The app shows the Withdraw section as closed while `withdrawalsEnabled` is false.
 - Deposits have to be played first: every settled deposit adds to `unplayedCents`, pack purchases use it up. Card deposits also clear: until Whop settles the payment (its `settlement_time_at`, else 5 days, never more than 14) the money is in `clearingCents`, playable but not withdrawable; `clearsAt` is when the last of it clears. `withdrawableCents = max(0, balance - owed - max(unplayed, clearing))`. A withdrawal over it is refused `INSUFFICIENT_FUNDS` with `details.clearingCents` and `details.clearsAt` when clearing is why.

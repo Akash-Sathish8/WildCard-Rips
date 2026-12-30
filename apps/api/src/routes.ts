@@ -97,10 +97,12 @@ import {
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, chooseUsername, setCollectionVisibility } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
-import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
+import { payoutLate } from './payout-watch';
+import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
+import { AppleTokenError } from './identity';
 import { fakeKyc, recordKycResult } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -141,7 +143,35 @@ function shipmentDto(s: ShipmentRow & { item?: ShipmentItem }) {
   };
 }
 
-function withdrawalDto(w: WithdrawalRow) {
+/** The account's holds: what turns a withdrawal that hasn't gone out into a held one. */
+type Holds = Pick<UserRow, 'blockedAt' | 'paymentsHoldAt'>;
+
+/** One word for where a withdrawal is, so every app says the same (docs/api-contract.md). */
+type WithdrawalState = 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
+
+/** Whop keeps a record of this payout (not one paid by hand). */
+const followed = (w: WithdrawalRow) => (w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked';
+
+function withdrawalStateOf(w: WithdrawalRow, holds: Holds): WithdrawalState {
+  if (w.status === 'returned') return 'returned';
+  if (w.status === 'rejected') return 'declined';
+  if (w.status === 'requested') return holds.blockedAt || holds.paymentsHoldAt ? 'held' : w.payoutWaitingFor === 'funds' ? 'waiting' : 'processing';
+  if (!followed(w)) return 'sent';
+  // A status we don't know, or a payout that failed whose money isn't back in the balance yet.
+  const phase = w.payoutStatus ? whopPayoutPhase(w.payoutStatus) : 'on_its_way';
+  if (phase === 'unknown' || phase === 'bounced') return 'unknown';
+  return w.payoutArrivedAt ? 'arrived' : 'sent';
+}
+
+/** When the withdrawal itself last changed, or Whop was last asked. Not the account's hold: releasing it leaves no date, and this would go back. */
+function withdrawalUpdatedAt(w: WithdrawalRow): Date {
+  const at = [w.createdAt, w.decidedAt, w.payoutCheckedAt, w.payoutArrivedAt];
+  return new Date(Math.max(...at.map((d) => d?.getTime() ?? 0)));
+}
+
+const withdrawalDto = (holds: Holds, now: Date) => (w: WithdrawalRow) => {
+  const state = withdrawalStateOf(w, holds);
+  const receive = w.status === 'paid' ? w.payoutReceiveCents : null;
   return {
     id: w.id,
     amountCents: w.amountCents.toString(),
@@ -160,9 +190,16 @@ function withdrawalDto(w: WithdrawalRow) {
     // Paid by hand (no provider record): arrivedAt is when ops recorded it.
     expectedAt: w.status === 'paid' ? (w.payoutExpectedAt?.toISOString() ?? null) : null,
     expectedBy: w.status === 'paid' ? (w.payoutExpectedBy?.toISOString() ?? null) : null,
-    arrivedAt: w.status === 'paid' ? (((w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked' ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
+    arrivedAt: w.status === 'paid' ? ((followed(w) ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
+    state,
+    // Still on its way past the day it was due: exactly when ops are told (payout-watch.ts).
+    late: state === 'sent' && followed(w) && payoutLate(w, now),
+    updatedAt: withdrawalUpdatedAt(w).toISOString(),
+    // Whop's fee and what reaches the bank, once it's sent and Whop has said. Null until then.
+    feeCents: receive === null ? null : (w.amountCents - receive).toString(),
+    receiveCents: receive?.toString() ?? null,
   };
-}
+};
 
 function requireUser(req: FastifyRequest): UserRow {
   if (!req.user) throw new DomainError('UNAUTHENTICATED', 'Sign in to continue');
@@ -180,9 +217,11 @@ function idempotencyKey(req: FastifyRequest): string {
 export interface RouteHooks {
   /** An email that had to go didn't (Resend down or refusing): ops hear, at most every 15 minutes. */
   emailDown(err: unknown, path: string | null): void;
+  /** Tell ops about Apple or Google sign-in: each code, provider and reason at most every `everyMs`. */
+  signinProblem(problem: { code: string; provider: 'Apple' | 'Google'; reason?: string; message: string; everyMs: number }): void;
 }
 
-export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined }): Promise<void> {
+export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined, signinProblem: () => undefined }): Promise<void> {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { ctx } = deps;
   // Spec §8: both the IP region and the address region must be allowed.
@@ -534,13 +573,27 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // Keep a refresh token so access can be revoked at Apple if the account is deleted.
       // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
       if (req.body.authorizationCode && deps.appleTokens) {
+        // The errors themselves can name the player (Apple's words, a failed query's values): only our own words go out.
+        const failed = (code: string, reason: string, message: string) => {
+          req.log.warn({ code, reason }, 'Apple refresh token not kept');
+          // Without the token, deleting this account can't revoke it at Apple, and nothing would say so then.
+          hooks.signinProblem({ code, provider: 'Apple', reason, message, everyMs: 6 * 60 * 60_000 });
+        };
+        // The web's Services ID needs its own client id (and redirect URI) for the exchange.
+        const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
+        let refresh: string | null = null;
         try {
-          // The web's Services ID needs its own client id (and redirect URI) for the exchange.
-          const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
-          const token = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
-          await saveAppleRefreshToken(ctx, identity.subject, { token, clientId: client });
+          refresh = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
         } catch (err) {
-          req.log.warn({ err }, 'Apple authorization code exchange failed');
+          const reason = err instanceof AppleTokenError ? err.reason : 'unknown';
+          failed('APPLE_CODE_NOT_EXCHANGED', reason, `Apple didn't take a sign-in's code (${reason}). The player is signed in. If it keeps happening, check the Sign in with Apple key.`);
+        }
+        if (refresh !== null) {
+          try {
+            await saveAppleRefreshToken(ctx, identity.subject, { token: refresh, clientId: client });
+          } catch {
+            failed('APPLE_TOKEN_NOT_SAVED', 'database', "A player's Apple token couldn't be saved to our database. The player is signed in. If it keeps happening, check Neon.");
+          }
         }
       }
       return issueSession(req, reply, token, user);
@@ -884,7 +937,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, req.params.id, user.id), getUserCashBalance(ctx.db, user.id)]);
       return {
-        shipment: shipmentDto({ ...shipment, item: { title: pull.item.title, imageUrl: pull.item.imageUrl } }),
+        shipment: shipmentDto({ ...shipment, item: { title: pull.item.display.fullLabel, imageUrl: pull.item.imageUrl } }),
         pull,
         balanceCents: balance.toString(),
       };
@@ -923,7 +976,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     async (req) => {
       const user = requireUser(req);
       const page = await listWalletTransactions(ctx, user.id, req.query);
-      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto) };
+      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto(user, ctx.now())) };
     },
   );
 
@@ -963,6 +1016,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const latest = new Set(withdrawals.map((w) => w.id));
     const older = await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(wallet.transactions).filter((id) => !latest.has(id)));
     return {
+      // Whose this is: a tab opened for someone else must not show it as theirs.
+      userId: user.id,
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
       unplayedCents: limits.unplayedCents.toString(),
@@ -990,7 +1045,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in
       // Activity opens with its status and expected day.
-      withdrawals: [...withdrawals, ...older].map(withdrawalDto),
+      withdrawals: [...withdrawals, ...older].map(withdrawalDto(user, ctx.now())),
     };
   });
 
@@ -1001,8 +1056,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (speed === 'instant') throw new DomainError('VALIDATION', 'Instant payouts are off. Choose 1–5 days.');
   };
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed }) } }, async (req) => {
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed, userId: Uuid.optional() }) } }, async (req) => {
     const user = requireUser(req);
+    // Asked for on a page opened as someone else, before they switched accounts in another tab. Says
+    // nothing about an earlier try with this key: that one may have gone.
+    if (req.body.userId && req.body.userId !== user.id) throw new DomainError('INVALID_STATE', 'Another account is signed in now. Sign back in and check your withdrawals.', { accountChanged: true });
     await withdrawPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -1050,7 +1108,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
     if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
     const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawal.id));
-    return { withdrawal: withdrawalDto(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+    return { withdrawal: withdrawalDto(user, ctx.now())(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
   // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).

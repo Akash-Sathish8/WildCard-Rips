@@ -525,6 +525,45 @@ test.describe('someone else signs in meanwhile', () => {
     expect([await balance(a), await balance(b)]).toEqual([500, 1_000]);
   });
 
+  test('a payment link is read once: on a busy phone the switch does not open it again for them', async ({ page }) => {
+    const [a, b] = [await ready('swap-link-a', 15, page), await ready('swap-link-b', 10, page)];
+    // The moment the link leaves the address, the other account is heard, and React's next turn waits
+    // for that answer. The router's own update is the less urgent of the two, so it comes second.
+    await page.addInitScript(() => {
+      const w = window as unknown as { swap(): Promise<void>; turns(): void };
+      const post = MessagePort.prototype.postMessage;
+      const replace = history.replaceState;
+      let held: (() => void)[] | null = null;
+      w.turns = () => {
+        held?.forEach((go) => go());
+        held = null;
+      };
+      MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+        const go = () => Reflect.apply(post, this, args);
+        if (held) held.push(go);
+        else go();
+      };
+      history.replaceState = function (...args) {
+        const linked = location.search.includes('sheet=pay');
+        replace.apply(history, args);
+        if (!linked || location.search.includes('sheet=pay')) return;
+        history.replaceState = replace;
+        held = [];
+        void w.swap().then(() => setTimeout(w.turns, 200));
+      };
+    });
+    await page.exposeFunction('swap', async () => {
+      await signIn(page.context(), a);
+      await hear(page);
+    });
+    await page.goto(`/packs/${PACK.slug}?sheet=pay`);
+    await taken(page);
+    await expect(page.getByRole('button', { name: /^Balance \$15\.00/ })).toBeVisible();
+    await page.waitForTimeout(700);
+    await expect(page.getByRole('dialog', { name: PACK.name, exact: true })).toHaveCount(0);
+    expect([await balance(a), await balance(b)]).toEqual([1_500, 1_000]);
+  });
+
   test('an answer that comes after the switch opens nothing and leaves their balance alone', async ({ page }) => {
     const [b, a] = [await ready('swap-late-b', 40, page), await ready('swap-late-a', 100, page)];
     await openPack(page);

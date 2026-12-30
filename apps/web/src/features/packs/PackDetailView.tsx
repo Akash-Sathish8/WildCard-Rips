@@ -16,6 +16,7 @@ import { api } from '../../api/client';
 import type { FairnessState, PackDetail, PackSummary } from '../../api/types';
 import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
+import { linkedSheet } from '../../lib/linkedSheet';
 import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
@@ -83,8 +84,8 @@ export default function PackDetailView() {
   const error = packs.error ?? detailQuery.error;
 
   const linked = params.get('sheet') as SheetName | null;
-  const [showFairness, setShowFairness] = useState(linked === 'fairness');
-  const [paying, setPaying] = useState(linked === 'pay');
+  const [showFairness, setShowFairness] = useState(() => linkedSheet() === 'fairness');
+  const [paying, setPaying] = useState(() => linkedSheet() === 'pay');
   const [depositing, setDepositing] = useState(false);
   /**
    * The rip on the stage: the pack as it was shown and who tapped, both taken at the tap. The stage's

@@ -137,6 +137,7 @@ describe('what one network can still not do', () => {
     expect(await refusedCount(EMAILS_PER_NETWORK_MINUTE - 50, (i) => cheapStart(i))).toBe(0);
     for (const res of [await cheapStart(-1), await reset()]) {
       expect(res.statusCode).toBe(429);
+      expect(res.headers['retry-after']).toBe('60');
       expect(res.json().error).toEqual({
         code: 'RATE_LIMITED',
         message: 'Too many sign-ins from this network. Try again in a minute, or try Apple or Google.',
@@ -214,11 +215,17 @@ describe('what one network can still not do', () => {
     expect(late.statusCode).toBe(429);
     expect(late.json().error).toMatchObject({
       message: 'Too many sign-ins from this network. Try again in 15 minutes with a new code, or try Apple or Google.',
-      details: { instead: 'social', newCode: true },
+      details: { instead: 'social', newCode: 'needed' },
     });
-    later(6 * MINUTE);
+    // Ten minutes exactly is the end of even a code sent this second; less, and an older one may be over.
+    later(5 * MINUTE);
+    expect((await post('/auth/email/verify', { email: person(), code: '123456' })).json().error.message).toContain('Try again in 10 minutes with a new code,');
+    later(MINUTE);
     const soon = await post('/auth/email/verify', { email: person(), code: '123456' });
-    expect(soon.json().error.message).toBe('Too many sign-ins from this network. Try again in 9 minutes, or try Apple or Google.');
+    expect(soon.json().error).toMatchObject({
+      message: 'Too many sign-ins from this network. Try again in 9 minutes (you may need a new code), or try Apple or Google.',
+      details: { newCode: 'maybe' },
+    });
     const google = () => post('/auth/google', { idToken: 'x', rawNonce: 'n'.repeat(32) });
     expect(await refusedCount(SIGNINS_PER_NETWORK, google)).toBe(0);
     const res = await google();
@@ -228,11 +235,12 @@ describe('what one network can still not do', () => {
 
   it('asks for 1,200 emails a day at most, and is told the longest wait that applies', async () => {
     expect(EMAILS_PER_NETWORK_DAY).toBe(1_200);
+    const same = { email: 'same@x', password: PASSWORD };
     let done = 0;
     while (done < EMAILS_PER_NETWORK_DAY) {
       // As fast as the shorter limits allow: 600 every 15 minutes.
       for (let k = 0; k < 4 && done < EMAILS_PER_NETWORK_DAY; k++, done += 150) {
-        expect(await refusedCount(Math.min(150, EMAILS_PER_NETWORK_DAY - done), (i) => cheapStart(i))).toBe(0);
+        expect(await refusedCount(Math.min(150, EMAILS_PER_NETWORK_DAY - done), (i) => (done + i >= EMAILS_PER_NETWORK_DAY - 10 ? post('/auth/email/start', same) : cheapStart(i)))).toBe(0);
         later(MINUTE);
       }
       later(11 * MINUTE);
@@ -241,10 +249,13 @@ describe('what one network can still not do', () => {
     expect(res.statusCode).toBe(429);
     // Half an hour in: the minute's count is long over, the day's isn't.
     expect(res.json().error.message).toBe('Too many sign-ins from this network. Try again in 24 hours, or try Apple or Google.');
-    // An email that has used up its own ten tries here waits for the day too, not for its 15 minutes.
-    const same = { email: 'same@x', password: PASSWORD };
-    for (let i = 0; i < 10; i++) await post('/auth/email/start', same);
-    expect((await post('/auth/email/start', same)).json().error.message).toBe('Too many tries. Try again in 24 hours, or try Apple or Google.');
+    // An email turned away by the network has used up none of its own tries.
+    for (let i = 0; i < 12; i++) expect((await post('/auth/email/start', { email: 'other@x', password: PASSWORD })).json().error.message).toMatch(/^Too many sign-ins from this network/);
+    // One that had used all ten here waits for the day too, not for its 15 minutes: header and body alike.
+    const both = await post('/auth/email/start', same);
+    expect(both.json().error.message).toBe('Too many tries. Try again in 24 hours, or try Apple or Google.');
+    expect(both.headers['retry-after']).toBe(String(both.json().error.details.retryAfterSeconds));
+    expect(Number(both.headers['retry-after'])).toBeGreaterThan(23 * 3600);
   });
 
   it('never fills the email queue: others still get their codes', async () => {
@@ -270,6 +281,28 @@ describe('one email, from a network with room to spare', () => {
     const res = await post('/auth/email/start', { email, password: PASSWORD });
     expect(res.statusCode).toBe(429);
     expect(res.json().error).toEqual({ code: 'RATE_LIMITED', message: 'Too many tries. Try again in 15 minutes, or try Apple or Google.', details: { retryAfterSeconds: 900, instead: 'social' } });
+    expect(res.headers['retry-after']).toBe('900');
+  });
+
+  it('is not locked out by its network: refused ten times there, it gets a code a minute later', async () => {
+    await each(EMAILS_PER_NETWORK_MINUTE, (i) => post('/auth/email/start', { email: `nobody${i}@x`, password: PASSWORD }));
+    const email = person();
+    for (let i = 0; i < 10; i++) expect((await post('/auth/email/start', { email, password: PASSWORD })).statusCode).toBe(429);
+    later(MINUTE);
+    expect((await post('/auth/email/start', { email, password: PASSWORD })).statusCode).toBe(200);
+    expect(codes.get(email)).toHaveLength(1);
+  });
+
+  it('refused Apple, Google and code tries put off nothing: the next is let in when the first ones pass', async () => {
+    const google = () => post('/auth/google', { idToken: 'x', rawNonce: 'n'.repeat(32) });
+    const verify = () => post('/auth/email/verify', { email: person(), code: '123456' });
+    for (const call of [google, verify]) {
+      await each(SIGNINS_PER_NETWORK, call);
+      later(14 * MINUTE);
+      for (let i = 0; i < 20; i++) expect((await call()).statusCode).toBe(429);
+      later(MINUTE);
+      expect((await call()).statusCode).not.toBe(429);
+    }
   });
 
   it('has a code guessed five times, then even the right one is refused', async () => {

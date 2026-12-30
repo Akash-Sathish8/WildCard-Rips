@@ -16,7 +16,9 @@ describe('a refused sign-in inside a social app', () => {
     expect(say(200)).toBe('Too many sign-ins. Try again in 4 minutes, or open this page in your browser to try Apple or Google.');
     expect(say(41)).toContain('Try again in a minute,');
     expect(say(5 * 3600)).toContain('Try again in 5 hours,');
-    expect(refusedInApp(refused({ retryAfterSeconds: 900, instead: 'social', newCode: true }), true)).toContain('Try again in 15 minutes with a new code,');
+    const code = (retryAfterSeconds: number, newCode: string) => refusedInApp(refused({ retryAfterSeconds, instead: 'social', newCode }), true);
+    expect(code(900, 'needed')).toContain('Try again in 15 minutes with a new code,');
+    expect(code(200, 'maybe')).toContain('Try again in 4 minutes (you may need a new code),');
   });
 
   it("keeps the API's words in a real browser, and for anything else", () => {

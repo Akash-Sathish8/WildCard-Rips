@@ -219,6 +219,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     void (async () => deps.ctx.alerts.send({ severity: 'warning', code, message, data: { provider, reason } }))().catch(() => undefined);
   };
   app.setErrorHandler((err, req, reply) => {
+    // A refusal that says how long says the same in the header.
+    if (isDomainError(err, 'RATE_LIMITED') && err.details?.retryAfterSeconds) reply.header('retry-after', String(err.details.retryAfterSeconds));
     if (isDomainError(err)) return reply.status(err.httpStatus).send(errorBody(err.code, err.message, err.details));
     if (hasZodFastifySchemaValidationErrors(err)) {
       return reply.status(400).send(

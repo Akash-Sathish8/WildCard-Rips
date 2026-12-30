@@ -982,7 +982,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       ]);
       io.out(`Vault tab (code default): ${FEATURE_DEFAULTS.vault ? 'on' : 'off'}`);
       io.out('Categories (code default):');
-      for (const p of ctx.registry.list()) io.out(`  ${categoryFlag(p.id).padEnd(24)} on${p.rippable === false ? ' (not rippable yet)' : ''}`);
+      for (const p of ctx.registry.list()) io.out(`  ${categoryFlag(p.id).padEnd(24)} ${p.defaultEnabled === false ? 'off' : 'on'}${p.rippable === false ? ' (not rippable yet)' : ''}`);
       io.out(rows.length ? 'Region rows:' : 'No region rows.');
       for (const r of rows) io.out(`  ${r.flag.padEnd(24)} ${r.region.padEnd(8)} ${r.enabled ? 'on' : 'off'}  ${day(r.updatedAt)}`);
       io.out(perUser.length ? 'Per-user rows:' : 'No per-user rows.');

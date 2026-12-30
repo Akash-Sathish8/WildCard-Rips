@@ -40,6 +40,13 @@ export interface CategoryPlugin<TAttrs = unknown> {
   rippable?: boolean;
 
   /**
+   * Whether the category is on when no `category:<id>` flag row says otherwise. Default true.
+   * False: hidden from players (no shelves, packs or purchases) until a flag row turns it on;
+   * admins, per-user flag rows and demo accounts still see it.
+   */
+  defaultEnabled?: boolean;
+
+  /**
    * Prices that move every day on their own (bullion follows spot). The daily reprice asks
    * `priceOracle` again for every unit in stock or in someone's collection before it re-solves the
    * odds, instead of waiting for a price feed.

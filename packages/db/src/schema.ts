@@ -682,6 +682,10 @@ export const packs = pgTable(
     /** Expected value as a ratio of price, in basis points (9000 = 90%). */
     targetEvBps: integer('target_ev_bps').notNull(),
     classicShape: text('classic_shape', { enum: ['standard', 'centered'] }).notNull().default('standard'),
+    /** Fixed published "1 in N" chance of any chase entry, per level (packages/core/src/packs/chase.ts). Null: no fixed chase on that level. */
+    chaseOneInSteady: integer('chase_one_in_steady'),
+    chaseOneInClassic: integer('chase_one_in_classic'),
+    chaseOneInWild: integer('chase_one_in_wild'),
     evBandLowBps: integer('ev_band_low_bps').notNull(),
     evBandHighBps: integer('ev_band_high_bps').notNull(),
     status: packStatus('status').notNull().default('draft'),
@@ -695,6 +699,10 @@ export const packs = pgTable(
   },
   (t) => [
     check('packs_classic_shape', sql`${t.classicShape} IN ('standard', 'centered')`),
+    check(
+      'packs_chase_one_in_valid',
+      sql`(${t.chaseOneInSteady} IS NULL OR ${t.chaseOneInSteady} >= 2) AND (${t.chaseOneInClassic} IS NULL OR ${t.chaseOneInClassic} >= 2) AND (${t.chaseOneInWild} IS NULL OR ${t.chaseOneInWild} >= 2)`,
+    ),
     check('packs_price_positive', sql`${t.priceCents} > 0`),
     check(
       'packs_ev_band_valid',
@@ -720,6 +728,8 @@ export const poolEntries = pgTable(
     /** Steady and Wild odds (packages/core/src/packs/volatility.ts). Null until solved: that level isn't offered. */
     weightSteady: integer('weight_steady'),
     weightWild: integer('weight_wild'),
+    /** A chase entry: it shares the pack's fixed chase odds (packs.chase_one_in_*) with the other chase entries. */
+    chase: boolean('chase').notNull().default(false),
     status: poolEntryStatus('status').notNull().default('active'),
     addedAt: ts('added_at').notNull().default(NOW_MS),
     removedAt: ts('removed_at'),
@@ -752,6 +762,8 @@ export interface OddsRevisionEntry {
   weight: number;
   weightSteady: number | null;
   weightWild: number | null;
+  /** Present (true) only on chase entries, so revisions of packs without a chase hash as before. */
+  chase?: true;
   /** What the odds table showed for the item: its value and where it came from, and what its card is drawn from. */
   fmvCents: string | null;
   fmvSource: string | null;

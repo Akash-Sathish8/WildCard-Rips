@@ -1,3 +1,4 @@
+import type { ChaseOdds } from '../packs/chase';
 import type { ClassicShape } from '../packs/volatility';
 import type { Cents } from '../money';
 import { SHELF_ID_RE } from './manifest';
@@ -29,6 +30,8 @@ export interface CatalogPackSpec {
   description: string;
   /** Payout target in basis points (band ±500 around it). 9000 when absent. */
   targetEvBps?: number;
+  /** Fixed published chance of any chase product ("1 in N") per level; absent: no fixed chase. */
+  chaseOneIn?: ChaseOdds;
 }
 
 export interface CatalogProduct<TAttrs = unknown> {
@@ -44,6 +47,8 @@ export interface CatalogProduct<TAttrs = unknown> {
   supplierSku?: string;
   /** Physical units to stock. */
   units: number;
+  /** A chase product: in a pack with chaseOneIn, all chase products share that chance equally. */
+  chase?: boolean;
   /** Attributes for one physical unit (called once per unit, so each can get its own serial or batch code). */
   unitAttributes(unit: number): TAttrs;
 }

@@ -611,6 +611,35 @@ describe('compliance', () => {
     expect(categoryManifest(widgetsPlugin).rippable).toBe(true);
   });
 
+  it('a category off by default is hidden and cannot be opened until a flag row turns it on', async () => {
+    const { user, packId } = await setup();
+    const other = await createUser(env, 5000n);
+    widgetsPlugin.defaultEnabled = false;
+    widgetsPlugin.rippable = false;
+    try {
+      expect(await enabledCategoriesFor(env.ctx, 'US-NC', other)).toEqual([]);
+      expect(await enabledCategoriesFor(env.ctx, null)).toEqual([]);
+      expect(await listPacks(env.ctx, { region: 'US-NC', userId: other })).toEqual([]);
+      expect(await listPacks(env.ctx, { region: 'US-NC' })).toEqual([]);
+      await expectCode(getPackDetail(env.ctx, packId, other, { region: 'US-NC' }), 'NOT_FOUND');
+      await expectCode(purchasePack(env.ctx, { userId: other, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
+      // Turned on for one tester it shows, but still can't be opened while not rippable.
+      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: user, enabled: true });
+      expect((await listPacks(env.ctx, { region: 'US-NC', userId: user })).map((p) => p.id)).toEqual([packId]);
+      expect(await listPacks(env.ctx, { region: 'US-NC', userId: other })).toEqual([]);
+      await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
+      expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
+      expect(await getUserCashBalance(env.ctx.db, other)).toBe(5000n);
+      // Rippable but still off by default: hidden players are refused by the category flag.
+      delete widgetsPlugin.rippable;
+      await expectCode(purchasePack(env.ctx, { userId: other, packId, idempotencyKey: idem(), geo: GEO_NC }), 'FEATURE_DISABLED');
+    } finally {
+      delete widgetsPlugin.defaultEnabled;
+      delete widgetsPlugin.rippable;
+    }
+    expect((await enabledCategoriesFor(env.ctx, 'US-NC', other)).map((c) => c.id)).toEqual(['widgets']);
+  });
+
   it('the Vault tab is on by default and can be switched off by region or person', async () => {
     const { user } = await setup();
     expect(await viewerFeatures(env.ctx, 'US-NC', user)).toEqual({ vault: true });

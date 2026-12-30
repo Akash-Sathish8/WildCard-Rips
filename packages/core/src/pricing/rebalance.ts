@@ -6,11 +6,11 @@ import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreCont
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { DomainError } from '../errors';
-import { activateLocked, activatePack, loadActivePool, lockPack, recordOddsRevision, type PackRow } from '../packs/pool';
+import { activateLocked, activatePack, loadActivePool, lockPack, packChaseOdds, recordOddsRevision, type PackRow } from '../packs/pool';
 import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
-import { solveWeights } from '../packs/solve';
-import { solveVolatility, type Volatility } from '../packs/volatility';
+import { solveLevel } from '../packs/chase';
+import type { Volatility } from '../packs/volatility';
 import type { FeedRow } from './feed';
 
 /** A price may move at most this much (in bps of the current value) in one run without review. */
@@ -478,7 +478,9 @@ async function rebalancePack(
   // Re-solve the odds on what's in the pack now.
   const pool = await loadActivePool(tx, packId);
   const priced = pool.every((p) => p.fmvCents !== null && p.fmvCents > 0n);
-  const solved = priced ? solveWeights(pool.map((p) => p.fmvCents!), pack, pack.classicShape) : null;
+  const chaseOdds = packChaseOdds(pack);
+  const chaseFlags = pool.map((p) => p.chase);
+  const solved = priced ? solveLevel(pool.map((p) => p.fmvCents!), chaseFlags, pack, 'classic', pack.classicShape, chaseOdds?.classic ?? null) : null;
   let weightsChanged = 0;
   let statusAfter = pack.status;
   let afterRatio: number | null = beforeCheck.ratioBps;
@@ -488,8 +490,8 @@ async function rebalancePack(
     // Steady and Wild ride along with Classic. A level that can't reach its own target is
     // withdrawn (null weights: not offered) rather than pausing the whole pack.
     const values = pool.map((p) => p.fmvCents!);
-    const steady = solveVolatility(values, pack, 'steady', pack.classicShape);
-    const wild = solveVolatility(values, pack, 'wild');
+    const steady = solveLevel(values, chaseFlags, pack, 'steady', pack.classicShape, chaseOdds?.steady ?? null);
+    const wild = solveLevel(values, chaseFlags, pack, 'wild', 'standard', chaseOdds?.wild ?? null);
     const next = pool.map((p, i) => ({
       entryId: p.entryId,
       weight: solved.weights[i]!,

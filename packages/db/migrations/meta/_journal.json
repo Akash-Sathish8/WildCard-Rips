@@ -120,6 +120,13 @@
       "when": 1798428820873,
       "tag": "0016_signup_creator",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798591510228,
+      "tag": "0017_fixed_chase",
+      "breakpoints": true
     }
   ]
 }

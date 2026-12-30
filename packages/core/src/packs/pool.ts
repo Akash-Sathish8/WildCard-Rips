@@ -7,6 +7,7 @@ import { alertInBackground, inTransaction, type Actor, type Alert, type CoreCont
 import { DomainError } from '../errors';
 import { oddsVersionOf } from '../fairness/fairness';
 import { formatUsd, type Cents } from '../money';
+import type { ChaseOdds } from './chase';
 import { MAX_EV_BPS, checkEvBand, type EvCheck } from './ev';
 import { VOLATILITIES, bandFor, levelsOffered, poolAt, type ClassicShape, type Volatility } from './volatility';
 
@@ -20,6 +21,8 @@ export interface PoolRow {
   /** Steady and Wild odds; null until solved (that level isn't offered). */
   weightSteady: number | null;
   weightWild: number | null;
+  /** Shares the pack's fixed chase odds (chase.ts). */
+  chase: boolean;
   title: string;
   categoryId: string;
   itemStatus: (typeof schema.itemStatus.enumValues)[number];
@@ -42,6 +45,7 @@ export async function loadActivePool(db: DbOrTx, packId: string): Promise<PoolRo
       weight: pe.weight,
       weightSteady: pe.weightSteady,
       weightWild: pe.weightWild,
+      chase: pe.chase,
       title: i.title,
       categoryId: i.categoryId,
       itemStatus: i.status,
@@ -151,7 +155,13 @@ export async function enforceEvBand(ctx: CoreContext, packId: string, trigger: s
 
 export type OddsRevisionRow = typeof schema.packOddsRevisions.$inferSelect;
 export type OddsRevisionEntry = OddsRevisionRow['entries'][number];
-type OfferTerms = Pick<PackRow, 'id' | 'status' | 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps' | 'classicShape'>;
+/** The pack's fixed chase odds, or null when it has none on any level. */
+export function packChaseOdds(pack: Pick<PackRow, 'chaseOneInSteady' | 'chaseOneInClassic' | 'chaseOneInWild'>): ChaseOdds | null {
+  const odds = { steady: pack.chaseOneInSteady ?? null, classic: pack.chaseOneInClassic ?? null, wild: pack.chaseOneInWild ?? null };
+  return odds.steady === null && odds.classic === null && odds.wild === null ? null : odds;
+}
+
+type OfferTerms = Pick<PackRow, 'id' | 'status' | 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps' | 'classicShape' | 'chaseOneInSteady' | 'chaseOneInClassic' | 'chaseOneInWild'>;
 
 /** JSON with object keys in sorted order, so equal content always hashes the same. */
 function stableJson(value: unknown): string {
@@ -178,6 +188,7 @@ export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonl
       weight: p.weight,
       weightSteady: p.weightSteady,
       weightWild: p.weightWild,
+      ...(p.chase ? { chase: true as const } : {}),
       fmvCents: p.fmvCents === null ? null : p.fmvCents.toString(),
       fmvSource: p.fmvSource,
       categoryId: p.categoryId,
@@ -194,6 +205,8 @@ export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonl
     evBandLowBps: pack.evBandLowBps,
     evBandHighBps: pack.evBandHighBps,
     classicShape: pack.classicShape,
+    // Only packs with fixed chase odds carry them, so every other pack's revisions hash as before.
+    ...(packChaseOdds(pack) ? { chaseOneIn: packChaseOdds(pack) } : {}),
   };
   const contentHash = createHash('sha256').update(stableJson({ ...terms, entries }), 'utf8').digest('hex');
   const oddsVersions = Object.fromEntries(
@@ -301,6 +314,10 @@ export interface CreatePackInput {
   shelf?: string;
   priceCents: Cents;
   classicShape?: ClassicShape;
+  /** Fixed published chase odds per level ("1 in N"); absent: none. */
+  chaseOneInSteady?: number | null;
+  chaseOneInClassic?: number | null;
+  chaseOneInWild?: number | null;
   targetEvBps: number;
   evBandLowBps: number;
   evBandHighBps: number;
@@ -366,6 +383,8 @@ export interface PoolEntryWeights {
   weight: number;
   weightSteady?: number | null;
   weightWild?: number | null;
+  /** A chase entry (shares the pack's fixed chase odds). */
+  chase?: boolean;
 }
 
 function assertWeights(e: PoolEntryWeights): void {
@@ -387,7 +406,7 @@ export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entrie
         .from(schema.poolEntries)
         .where(and(eq(schema.poolEntries.itemId, e.itemId), eq(schema.poolEntries.status, 'active')));
       if (inPool) throw new DomainError('INVALID_STATE', 'Item is already in an active pool', { itemId: e.itemId, packId: inPool.packId });
-      await tx.insert(schema.poolEntries).values({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null });
+      await tx.insert(schema.poolEntries).values({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null, chase: e.chase ?? false });
     }
   });
 }

@@ -175,6 +175,13 @@ describe('fragrance shipping', () => {
 
 describe('fragrance item cards', () => {
   const present = (a: FragranceAttributes) => createFixtureFragrancePlugin().presentItem!(fragranceAttributesSchema.parse(a));
+  it('keeps a vial’s actual unit and never invents a bottle volume', () => {
+    expect(present({ ...aventus, sizeMl: null, vialSize: '0.02 oz vial' }).subtitle).toContain('0.02 oz vial');
+    expect(present({ ...aventus, sizeMl: null, vialSize: 'vial on card' }).subtitle).toContain('vial on card');
+    expect(fragranceAttributesSchema.safeParse({ ...aventus, sizeMl: null }).success).toBe(false);
+    expect(fragranceAttributesSchema.safeParse({ ...aventus, vialSize: 'vial on card' }).success).toBe(false);
+  });
+
 
   it('describes a discontinued bottle with no batch or year', () => {
     expect(present(vintageAventus)).toEqual({

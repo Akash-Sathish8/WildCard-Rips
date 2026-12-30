@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "joker:preview": "pnpm three:stills --joker && tsx e2e/joker-preview.ts",
+    "joker:test": "pnpm three:stills --joker && JOKER_PREVIEW=1 E2E_DATABASE_URL=postgres://localhost:5432/rip_test_joker E2E_API_PORT=4266 E2E_WEB_PORT=5266 E2E_OUT=joker pnpm e2e e2e/joker.spec.ts",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",

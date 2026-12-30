@@ -269,3 +269,34 @@ describe('ops catalog:stock', () => {
     expect((await keysOf(shared!.b)).has(shared!.key)).toBe(true);
   });
 });
+
+describe('ops joker:draft', () => {
+  it('only stages the three $5 fragrance and golf packs and never enables sales', async () => {
+    const registry = buildRegistry({ SPOT_PRICES: 'off' });
+    const jokerOps = makeOps({ NODE_ENV: 'production' } as Env, { ...ctx, registry }, {
+      out: (...p) => void out.push(p.join(' ')), err: () => {},
+    }, 'admin@rip.local');
+    const draft = jokerOps['joker:draft']!;
+    const before = await handle.db.select().from(schema.packs);
+    await draft(['--dry-run']);
+    expect(out.at(-1)).toContain('Would draft 3 Joker pack(s)');
+    expect(await handle.db.select().from(schema.packs)).toHaveLength(before.length);
+    await draft([]);
+    await draft([]);
+    expect(out.at(-1)).toContain('Drafted 0 Joker pack(s). Skipped 3');
+    const after = await handle.db.select().from(schema.packs);
+    expect(after).toHaveLength(before.length + 3);
+    expect(after).toEqual(expect.arrayContaining(before));
+    const drafts = after.filter(p => p.tier === 'joker');
+    expect(drafts.map(p => p.slug).sort()).toEqual(['golf-joker', 'her-joker', 'joker']);
+    for (const pack of drafts) {
+      expect(pack).toMatchObject({ priceCents: 500n, status: 'draft' });
+      const entries = await handle.db.select({ photos: schema.items.photos, override: schema.items.fmvOverrideCents, value: schema.items.fmvCents }).from(schema.poolEntries)
+        .innerJoin(schema.items, eq(schema.poolEntries.itemId, schema.items.id))
+        .where(eq(schema.poolEntries.packId, pack.id));
+      expect(entries).toHaveLength(({ joker: 11, 'her-joker': 13, 'golf-joker': 12 })[pack.slug]!);
+      expect(entries.every(row => row.override !== null && row.override === row.value)).toBe(true);
+      expect(entries.every(row => row.photos[0]?.startsWith('https://ripwildcard.com/assets/stills/'))).toBe(true);
+    }
+  });
+});

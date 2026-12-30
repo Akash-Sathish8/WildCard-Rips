@@ -19,6 +19,7 @@ export interface PackColors {
 const PANEL = { panelTop: '#1C1C1E', panelBottom: '#000000' };
 
 const TIERS: Record<string, PackColors> = {
+  joker: { light: '#B59AFF', base: '#2C2C2E', foil: '#9780ED', ...PANEL },
   // Deuce: steel
   minis: { light: '#AEAEB2', base: '#2C2C2E', foil: '#8E8E93', ...PANEL },
   // Jack (the default): silver
@@ -32,6 +33,7 @@ const TIERS: Record<string, PackColors> = {
 /** For Her: the same graphite panel; the tier's rose is only the foil. */
 const VANITY_PANEL = PANEL;
 const VANITY: Record<string, PackColors> = {
+  joker: { light: '#D9B5FA', base: '#2C2C2E', foil: '#A37DC6', ...VANITY_PANEL },
   minis: { light: '#D9C3C9', base: '#2C2C2E', foil: '#B9A3AB', ...VANITY_PANEL },
   starter: { light: '#F0A9B3', base: '#2C2C2E', foil: '#D98C98', ...VANITY_PANEL },
   core: { light: '#E8C48C', base: '#2C2C2E', foil: '#C9A063', ...VANITY_PANEL },
@@ -47,6 +49,8 @@ export function packColors(tier: string, palette: PackPalette): PackColors {
 /** The class that sets a pack's name in its tier's colour (design/base.css .tier-*): Ace is holo. */
 export function tierClass(tier: string): string {
   switch (tier.toLowerCase()) {
+    case 'joker':
+      return 'tier-joker';
     case 'minis':
       return 'tier-deuce';
     case 'core':

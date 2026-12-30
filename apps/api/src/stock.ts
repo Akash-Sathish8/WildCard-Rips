@@ -16,6 +16,7 @@ import {
   formatUsd,
   intakeItem,
   removeProductsFromPools,
+  setPriceOverrides,
   solveLevel,
   writeAudit,
   type Actor,
@@ -32,6 +33,8 @@ export interface StockOptions {
   hidePlaceholderCredit: boolean;
   /** Only report what would be stocked. */
   dryRun?: boolean;
+  /** The guarded local seed includes Joker alongside regular packs. Ops only prepares drafts. */
+  joker?: 'local-preview' | 'draft-only';
   log: (line: string) => void;
 }
 
@@ -96,7 +99,26 @@ export function loadPhotos(base: string | undefined, hidePlaceholderCredit: bool
 export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions): Promise<StockReport> {
   const costs = loadCosts();
   const photos = loadPhotos(opts.imageBaseUrl, opts.hidePlaceholderCredit);
-  const catalogs = await loadCatalogs(ctx.registry);
+  let catalogs = await loadCatalogs(ctx.registry);
+  const draftOnly = opts.joker === 'draft-only';
+  if (opts.joker) {
+    const { jokerCatalogs } = await import('./joker');
+    const joker = jokerCatalogs(catalogs);
+    catalogs = draftOnly ? joker : [...catalogs, ...joker];
+    if (draftOnly && !opts.imageBaseUrl) throw Error('Joker drafts require an image origin');
+    if (opts.imageBaseUrl) {
+      // The API deployment does not contain the web build directory.
+      const hashes: Record<string, string> = (await import('./joker-stills.json', { with: { type: 'json' } })).default;
+      for (const catalog of joker) {
+        for (const { key } of Object.values(catalog.pools).flat()) {
+          const hash = hashes[key];
+          if (!hash) throw Error('Missing Joker still for ' + key);
+          const url = new URL(`/assets/stills/${key}.${hash}.webp`, opts.imageBaseUrl);
+          photos.set(key, { url: url.href, credit: null });
+        }
+      }
+    }
+  }
   const existing = new Set((await ctx.db.select({ slug: schema.packs.slug }).from(schema.packs)).map((p) => p.slug));
   const report: StockReport = { created: [], skipped: 0 };
 
@@ -128,8 +150,16 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`,
           });
           if (!authenticated) throw new Error(`stock item failed auth: ${c.title}: ${reasons.join('; ')}`);
+          // The normal feed rounds prices up to dollars and omits standalone vials.
+          // Pin only these new pool units to the exact values used for the $5 odds.
+          if (spec.tier === 'joker') {
+            await setPriceOverrides(ctx, actor, [item.id], c.valueCents, 'Joker published unit value in exact cents');
+          }
           units.push({ id: item.id, fmv: item.fmvCents!, chase: c.chase === true });
         }
+      }
+      if (spec.tier === 'joker' && units.some((unit, index) => unit.fmv !== pool[index]?.valueCents)) {
+        throw Error('Joker intake values differ from the scored pool for ' + spec.slug);
       }
       const target = spec.targetEvBps ?? 9000;
       const band = { priceCents: spec.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
@@ -142,6 +172,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       // Steady and Wild odds; a level that can't reach its target is left unsolved (not offered).
       const steady = solveLevel(values, chase, band, 'steady', spec.classicShape, odds?.steady ?? null);
       const wild = solveLevel(values, chase, band, 'wild', 'standard', odds?.wild ?? null);
+      if (spec.tier === 'joker' && (!steady.ok || !wild.ok)) throw Error('Missing Joker odds for ' + spec.slug);
       const pack = await createPack(ctx, actor, {
         slug: spec.slug,
         name: spec.name,
@@ -164,7 +195,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         pack.id,
         units.map((u, i) => ({ itemId: u.id, weight: weights[i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild.ok ? wild.weights[i]! : null, chase: u.chase })),
       );
-      await activatePack(ctx, actor, pack.id);
+      if (!draftOnly) await activatePack(ctx, actor, pack.id);
       const evBps = check.ok ? check.ratioBps : null;
       report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: units.length, evBps });
       opts.log(`${catalog.categoryId.padEnd(12)} ${spec.name.padEnd(15)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  EV ${evBps !== null ? (evBps / 100).toFixed(2) : '?'}%`);

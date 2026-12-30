@@ -94,7 +94,7 @@ export function InsideLoading() {
 export function PackSteps({ detail }: { detail: PackSummary }) {
   const noun = useCategoryNoun(detail.categoryId);
   const steps = [
-    ['Rip it', `Get one ${noun.one} at random`],
+    ['Rip it', detail.tier === 'joker' && detail.categoryId === 'fragrances' ? 'Get one random vial or mini' : `Get one ${noun.one} at random`],
     ['See its value', `More or less than ${formatMoneyCompact(cents(detail.priceCents))}`],
     ['Your call', 'Keep it, sell it back or ship it'],
   ];

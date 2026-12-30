@@ -28,10 +28,9 @@ When this disagrees with the code, the code wins: fix this file in the same chan
    2026-12-20 (no daily cap; 50,000 a month; 10 a second for the whole team, the API paces at 8). If Resend
    is down they all stop together. Only the DOWN alarm has a second way out: when Resend refuses it,
    Cloudflare's own email sends it to the alert inbox (not as a text).
-7. **`npx wrangler` broke on this Mac on 2026-12-19.** A half-installed npx cache entry left
-   `sh: wrangler: command not found`. It was cleared and works again. If it comes back:
-   `rm -rf ~/.npm/_npx/*` and run the command again. Check it the day before (section 7).
-8. **Never `wrangler rollback` the API.** Roll forward (section 3.2). Rolling back the **web** is fine;
+7. **Use the workspace Wrangler.** Run `pnpm install --frozen-lockfile` from the repo root first.
+   Check `pnpm exec wrangler --version` before the release (section 7).
+8. **Never `pnpm exec wrangler rollback` the API.** Roll forward (section 3.2). Rolling back the **web** is fine;
    `web.sh` does it itself.
 
 ---
@@ -87,11 +86,11 @@ Run from `apps/api/deploy`. Each Worker re-reads the mode within 10 seconds, but
 a minute to reach every Cloudflare location: check with `kv key get` and a request from your phone.
 
 ```sh
-npx -y wrangler@4.156.0 kv key put mode readonly --binding MODE --remote   # reads work, writes get 503
-npx -y wrangler@4.156.0 kv key put mode closed   --binding MODE --remote   # everything 503 except health, webhooks, sign-out
-npx -y wrangler@4.156.0 kv key put mode frozen   --binding MODE --remote   # also stops webhooks, the jobs and ops (1.4 only)
-npx -y wrangler@4.156.0 kv key put mode open     --binding MODE --remote   # undo
-npx -y wrangler@4.156.0 kv key get mode --binding MODE --remote            # check (open on 2026-12-19)
+pnpm exec wrangler kv key put mode readonly --binding MODE --remote   # reads work, writes get 503
+pnpm exec wrangler kv key put mode closed   --binding MODE --remote   # everything 503 except health, webhooks, sign-out
+pnpm exec wrangler kv key put mode frozen   --binding MODE --remote   # also stops webhooks, the jobs and ops (1.4 only)
+pnpm exec wrangler kv key put mode open     --binding MODE --remote   # undo
+pnpm exec wrangler kv key get mode --binding MODE --remote            # check (open on 2026-12-19)
 ```
 
 - Players see: "Wildcard is down for a few minutes of maintenance. Your balance and collection are safe."
@@ -140,7 +139,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Health:** `curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' https://api.ripwildcard.com/health/ready`
   (200 in about 0.2 s on 2026-12-19), and `curl -sI https://ripwildcard.com/ | head -1`.
 - **Live API logs:** Cloudflare → Workers → wildcard-api → Logs first (it has the container's output);
-  `cd apps/api/deploy && npx -y wrangler@4.156.0 tail wildcard-api` shows the Worker and may miss the container's lines.
+  `cd apps/api/deploy && pnpm exec wrangler tail wildcard-api` shows the Worker and may miss the container's lines.
   Each minute logs a `[metrics]` line. `LOG_LEVEL` is `warn`, so failures show and routine lines don't.
   The Worker's own refusals never reach the API: an `[edge]` line per isolate per minute counts its 429s
   (by limit: email, catalog, general) and its `BUSY` 503s (reason `edge`). Add them up across isolates.
@@ -195,7 +194,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 
 ### 3.3 A bad web deploy, or a blank site
 - `web.sh` rolls itself back if any live check fails. By hand:
-  `cd apps/web/deploy && npx -y wrangler@4.156.0 rollback -y --message "<why>"`. The web can be rolled back; the API can't.
+  `cd apps/web/deploy && pnpm exec wrangler rollback -y --message "<why>"`. The web can be rolled back; the API can't.
 - **Check:** `node apps/web/paycheck/live-signin.mjs` (iPhone Safari, Mac Safari and Chrome against the live
   site), then the pay sheet by hand.
 - A web deploy while the API is `readonly` or `closed` fails its live sign-in check and rolls itself back:
@@ -236,8 +235,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 
 ### 3.7 The container won't start after a deploy
 - **See:** `/health/ready` keeps failing after `api.sh`; the Workers Logs show the container exiting.
-- **Fix:** "Invalid environment" names a missing or bad secret: `npx -y wrangler@4.156.0 secret put <NAME>`
-  in `apps/api/deploy` (that restarts it). A code error: roll forward (3.2). **Never `wrangler rollback`.**
+- **Fix:** "Invalid environment" names a missing or bad secret: `pnpm exec wrangler secret put <NAME>`
+  in `apps/api/deploy` (that restarts it). A code error: roll forward (3.2). **Never `pnpm exec wrangler rollback`.**
 - Meanwhile the catalog is served from the edge for 10 minutes; payments wait at Whop and are credited
   once it starts (the webhook retries, then `ops deposit:check`).
 
@@ -269,7 +268,7 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 ### 4.3 The Whop webhook is refused, or comes from another account
 - `WHOP_WEBHOOK_REFUSED`: the signature check failed. Deposits still get credited by the 10-minute watch,
   but refunds and disputes are no longer applied until it's fixed. Set the secret from Whop's webhook page
-  with `npx -y wrangler@4.156.0 secret put WHOP_WEBHOOK_SECRET` in `apps/api/deploy`. Commas separate several
+  with `pnpm exec wrangler secret put WHOP_WEBHOOK_SECRET` in `apps/api/deploy`. Commas separate several
   secrets, so old and new can overlap. This restarts the container. Then, in Whop → Developer → Webhooks,
   resend every delivery that failed meanwhile (the refunds and disputes among them).
 - `WHOP_EVENT_OTHER_ACCOUNT` (critical, naming a deposit): someone may be paying their own sub-account to get
@@ -454,7 +453,7 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
   per kind every 6 hours, naming the call. A 401 or 403 is critical: the key or the account (5.6). Otherwise
   read the call it names; a deposit or a payout it stopped has its own alert in section 4.
 - `JOBS_FAILING` (critical): one step of the 5-minute jobs has failed 3 times in a row. The message names the step.
-  Deposit or payout steps: section 4. Ledger: 4.8. Pricing: 5.1. Look in `wrangler tail` for "job tick step failed".
+  Deposit or payout steps: section 4. Ledger: 4.8. Pricing: 5.1. Look in `pnpm exec wrangler tail` for "job tick step failed".
 - `ALERTS_SUPPRESSED` (critical): over 40 routine alert emails in an hour, so the routine ones are paused for
   the hour. Money and critical alerts still go out. Look at what flooded, in the logs.
 - `WEBHOOK_KEY_MISSING` (critical, at startup): deposits are pending but the Whop webhook secret isn't set.
@@ -490,9 +489,9 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 - [x] Resend on Pro (2026-12-20: no daily-quota header on a send any more). Send yourself a sign-in code.
 - [ ] Whop balance covers day-one withdrawals (suggested $1,000; $2,098.53 on 2026-12-23). Required actions are empty.
 - [x] Neon `wildcard-prod`: scale to zero off, 1 to 8 CU, 7 days of history (2026-12-20). After launch week, lower the minimum again.
-- [ ] `npx -y wrangler@4.156.0 whoami` and `kv key get mode` work on this Mac (they didn't on 2026-12-19 until the npx cache was cleared).
+- [ ] `pnpm exec wrangler whoami` and `pnpm exec wrangler kv key get mode --binding MODE --remote` work in `apps/api/deploy`.
 - [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).
-- [ ] An alert text reaches the phone: `npx -y wrangler@4.156.0 secret list` in `apps/api/deploy` shows
+- [ ] An alert text reaches the phone: `pnpm exec wrangler secret list` in `apps/api/deploy` shows
   `ALERT_SMS_EMAIL` is set; send a short email to that address from the alert inbox and see it arrive.
 - [ ] The evening store check (`ops reprice` at 18:05) skips itself while deploys are frozen (below); its log
   says `skipped:`.

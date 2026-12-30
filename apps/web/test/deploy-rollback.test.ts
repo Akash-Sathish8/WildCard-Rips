@@ -38,8 +38,7 @@ function deploy(fail: Fail): { code: number; log: string } {
   mkdirSync(join(root, 'apps/web/deploy/redirect'), { recursive: true });
   file('home/.config/wildcard/prod.env', 'VITE_MAPKIT_TOKEN=test\n');
   const stub = (name: string, body: string) => file(`bin/${name}`, `#!/bin/bash\n${body}\n`, true);
-  stub('pnpm', 'echo "pnpm $*" >> "$CALLS"');
-  stub('npx', 'echo "npx $(basename "$PWD") $*" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
+  stub('pnpm', 'echo "pnpm $(basename "$PWD") $*" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
   stub('curl', '[ "$FAIL" = up ] && echo 503 || echo 200');
   stub('node', 'echo "node $*" >> "$CALLS"; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
   stub('git', 'echo abc1234');
@@ -60,7 +59,8 @@ describe('the web deploy', () => {
   it('leaves a deploy that passes every check live', () => {
     const { code, log } = deploy('none');
     expect(code).toBe(0);
-    expect(log).toContain('npx deploy -y wrangler@4.156.0 deploy');
+    expect(log).toContain('pnpm deploy exec wrangler deploy');
+    expect(log).toContain('pnpm redirect exec wrangler deploy');
     expect(log).not.toContain('rollback');
     // The whole build is checked as served before anyone signs in on it.
     expect(log.indexOf('live-assets.mjs')).toBeGreaterThan(-1);
@@ -70,7 +70,7 @@ describe('the web deploy', () => {
   it.each(['redirect', 'up', 'assets', 'headers', 'signin'] as const)('rolls back when the %s check fails after the deploy', (fail) => {
     const { code, log } = deploy(fail);
     expect(code).toBe(1);
-    expect(log).toMatch(/npx deploy -y wrangler@4\.156\.0 rollback -y/);
+    expect(log).toContain('pnpm deploy exec wrangler rollback -y');
     // And checks that people can sign in on the version put back.
     expect(log.split('\n').filter((l) => l === 'signin-live').length).toBeGreaterThanOrEqual(1);
   });

@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "dev": "turbo run dev",
@@ -25,7 +25,8 @@
     "turbo": "2.11.10",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.72.1",
-    "vitest": "5.1.0"
+    "vitest": "5.1.0",
+    "wrangler": "4.177.0"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

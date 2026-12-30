@@ -1,16 +1,14 @@
 // The API on Cloudflare: a Worker (src/index.ts) in front of one Container built from the repo's
-// Dockerfile. Deploy from this folder (ripswildcard Cloudflare account; Docker running locally):
+// Dockerfile. Deploy production with tools/deploy/api.sh (Docker running locally).
 //
-//   npx -y wrangler@4.156.0 deploy                  # api.ripwildcard.com (the only environment)
+// From apps/api/deploy, check the bundle with pnpm exec wrangler deploy --dry-run --env="".
 //
-// Secrets (wrangler secret put <NAME>): DATABASE_URL (Neon's pooled string), OPS_SECRET, SESSION_SECRET,
+// Secrets (pnpm exec wrangler secret put <NAME>): DATABASE_URL (Neon's pooled string), OPS_SECRET, SESSION_SECRET,
 // SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, WHOP_API_KEY,
 // WHOP_WEBHOOK_SECRET, REVIEW_ACCOUNT_CODE, JOB_SECRET. Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
 // the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
 // required too (the API refuses to start with only some of the three).
-// Docker Desktop's credential helper must be on PATH for the image build:
-//   PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH" npx -y wrangler@4 deploy ...
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
   "name": "wildcard-api",
@@ -44,7 +42,7 @@
   // The database is Postgres (DATABASE_URL secret). The old D1 database "wildcard"
   // (c6108138-35a3-4b61-a531-b66534ec4024) stays, untouched, as the pre-move copy.
   // The maintenance switch (src/index.ts currentMode): key "mode" = open | readonly | closed.
-  //   npx -y wrangler@4.156.0 kv key put mode readonly --binding MODE --remote   (undo: ... put mode open)
+  //   pnpm exec wrangler kv key put mode readonly --binding MODE --remote   (undo: ... put mode open)
   "kv_namespaces": [{ "binding": "MODE", "id": "ebe9f896bda34e04a832b5830aef9084" }],
   // The DOWN alarm when Resend refuses it (src/mail.ts): Cloudflare Email Routing on ripwildcard.com,
   // to its verified destination (the alert inbox). Sends only to that address.
@@ -94,7 +92,7 @@
   ,
   // A second, throwaway deployment for load tests (synthetic traffic, fake payments):
   // wildcard-api-soak.<account>.workers.dev, its own database (DATABASE_URL secret) and Durable Object.
-  //   npx -y wrangler@4.156.0 deploy --env soak
+  //   pnpm exec wrangler deploy --env soak
   "env": {
     "soak": {
       "name": "wildcard-api-soak",

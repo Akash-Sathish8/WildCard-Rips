@@ -3,9 +3,6 @@
 // /wallet/return). Build and deploy with tools/deploy/web.sh (it passes the MapKit token from
 // ~/.config/wildcard/prod.env; the rest is in apps/web/.env.production). ripwildcard.com is the
 // only environment (ripswildcard Cloudflare account); app. and www. redirect here (deploy/redirect).
-//
-// Run wrangler from a folder outside the pnpm workspace or with this config path; it trips on
-// `workspace:` dependencies when it looks for a package.json.
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
   "name": "wildcard-app",

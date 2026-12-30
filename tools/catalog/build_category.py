@@ -20,7 +20,7 @@ Photos: each product's retailer image is downloaded once (cache in tools/catalog
 lifted with tools/cutout (Apple Vision), trimmed and saved as
 apps/ios/Rip/Resources/BottlesDev/<key>.webp (UNLICENSED dev placeholders, like the bottles).
 Its aspect (width/height) and main colour go into the catalog, so frames fit the item and
-the stage light matches it. Then: python3 tools/images/manifest.py && tools/images/upload-r2.sh.
+the stage light matches it. Then: python3 tools/images/manifest.py && tools/images/upload.sh.
 
 Packs: the four rank tiers, each pool = the products whose value sits in the pack's band,
 capped and spread across the band, and checked to reach its configured payout target

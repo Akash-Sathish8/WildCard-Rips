@@ -6,25 +6,25 @@
 #   tools/images/upload.sh [bucket=wildcard-images]
 #
 # Needs wrangler logged in as the ripswildcard account. Run tools/images/manifest.py first.
+# JOBS=<n> sets the parallel uploads (default 8).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BUCKET="${1:-wildcard-images}"
 export CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-ac70971995455ea013592df704d40a3a}"  # ripswildcard
-WRANGLER="npx -y wrangler@4.40.0"
+export BUCKET
 
-python3 - <<'PY' > /tmp/rip-bottle-uploads.tsv
-import json
-for v in json.load(open("docs/bottle-images.json"))["images"].values():
-    print(f"{v['source']}\t{v['path']}")
-PY
-
-upload() {
-  local src="$1" path="$2" type
-  case "$src" in *.webp) type=image/webp ;; *.png) type=image/png ;; *) type=application/octet-stream ;; esac
-  $WRANGLER r2 object put "$BUCKET/bottles/$path" --file "$src" --remote \
-    --content-type "$type" --cache-control "public, max-age=31536000, immutable" >/dev/null
-  echo "$path"
-}
-export -f upload; export BUCKET WRANGLER
-awk -F'\t' '{print $1" "$2}' /tmp/rip-bottle-uploads.tsv | xargs -P 8 -n 2 bash -c 'upload "$0" "$1"'
-echo "Uploaded $(wc -l < /tmp/rip-bottle-uploads.tsv) photos to r2://$BUCKET/bottles/"
+node -e '
+const m = require("./docs/bottle-images.json");
+for (const i of Object.values(m.images)) console.log(i.source + "\t" + i.path);
+' | xargs -P "${JOBS:-8}" -L 1 bash -c '
+  src="$0"; path="$1"
+  case "$src" in *.png) type=image/png ;; *.jpg|*.jpeg) type=image/jpeg ;; *.webp) type=image/webp ;; *) type=application/octet-stream ;; esac
+  for attempt in 1 2 3; do
+    if pnpm exec wrangler r2 object put "$BUCKET/bottles/$path" --remote --file "$src" \
+        --content-type "$type" --cache-control "public, max-age=31536000, immutable" >/dev/null 2>&1; then
+      echo "ok $path"; exit 0
+    fi
+    sleep $attempt
+  done
+  echo "FAILED $path" >&2; exit 1
+'

@@ -2,7 +2,7 @@
 # The sign-in check (apps/web/paycheck/live-signin.mjs): sign in and stay signed in, in iPhone Safari,
 # Mac Safari and Chrome, against the live API. Sourced by tools/deploy/web.sh.
 #
-#   signin_check_build <root>   this checkout's apps/web/dist, through the real worker (wrangler dev),
+#   signin_check_build <root>   this checkout's apps/web/dist, through the real worker (pnpm exec wrangler dev),
 #                               at ripwildcard.com's own address: before the deploy
 #   signin_check_live <root>    the live site: after the deploy
 #
@@ -21,9 +21,8 @@ signin_check_build() {
       -e 's|"name": "wildcard-app"|"name": "wildcard-app-signin-check"|' \
       -e '/"routes"/d' -e '/"account_id"/d' -e '/"\$schema"/d' \
       "$root/apps/web/deploy/wrangler.jsonc" > "$dir/wrangler.jsonc"
-  # The pinned wrangler's runtime only knows dates up to 2026-10-30; the worker uses nothing newer.
-  (cd "$dir" && exec npx -y wrangler@4.156.0 dev --port "$SIGNIN_CHECK_PORT" --local-protocol https \
-    --compatibility-date 2026-10-30 > "$log" 2>&1) &
+  (cd "$root" && exec pnpm exec wrangler dev --port "$SIGNIN_CHECK_PORT" --local-protocol https \
+    --config "$dir/wrangler.jsonc" > "$log" 2>&1) &
   pid=$!
   for _ in $(seq 1 90); do
     [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost:$SIGNIN_CHECK_PORT/" 2>/dev/null)" = 200 ] && { ok=1; break; }
@@ -34,7 +33,9 @@ signin_check_build() {
   else
     echo "The local worker didn't start (log: $log)." >&2
   fi
-  pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; pkill -f "wrangler.*dev --port $SIGNIN_CHECK_PORT" 2>/dev/null
+  # Wrangler forwards SIGTERM to its dev server. Let pnpm reap it.
+  pkill -P "$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
   [ "$ok" = 1 ]
 }
 

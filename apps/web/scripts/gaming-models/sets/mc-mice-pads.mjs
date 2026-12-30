@@ -177,18 +177,18 @@ function gm98() {
 }
 
 /** The small classic: a low egg with the light running round its tail. */
-function g203() {
+function g203({ c = '2b2d31', line = '08080a', slot = '0b0b0d', tyre = '34363b', key = '3f4147', side = '42454c', cable = '1b1c1f', tip = '24262a' } = {}) {
   const B = form({ L: 1.166, w: [[-1, 0.3], [-0.4, 0.31], [0.3, 0.292], [1, 0.262]], t: [[-1, 0.21], [-0.35, 0.38], [0, 0.374], [0.55, 0.28], [1, 0.19]], n: [[-1, 2.3], [0, 3], [1, 3.6]], tail: 2.25, nose: 5, end: [0.15, 0.13] });
-  const c = '2b2d31', line = '08080a', way = [[0.268, 0.03], [0.262, -0.12], [0.25, -0.26], [0.235, -0.35], [0.216, -0.43], [0.196, -0.49], [0.182, -0.53], [0.172, -0.557], [0.166, -0.573]].map(onSide(B, 1));
+  const way = [[0.268, 0.03], [0.262, -0.12], [0.25, -0.26], [0.235, -0.35], [0.216, -0.43], [0.196, -0.49], [0.182, -0.53], [0.172, -0.557], [0.166, -0.573]].map(onSide(B, 1));
   return {
     parts: [
       hull(B, c, { f: 'satin' }),
-      strip(B, { z: [-0.03, 0.565], w: 0.05, up: 0.006 }, '0b0b0d', { f: 'gloss' }), strip(B, { z: [0.16, 0.42], w: 0.034, up: 0.0085 }, '020203', { f: 'matte' }),
-      wheel(0.222, 0.29, 0.112, 0.05, '34363b', { j: 0 }), strip(B, { z: [0.015, 0.12], w: 0.03, up: 0.024 }, '3f4147', { f: 'gloss' }),
+      strip(B, { z: [-0.03, 0.565], w: 0.05, up: 0.006 }, slot, { f: 'gloss' }), strip(B, { z: [0.16, 0.42], w: 0.034, up: 0.0085 }, '020203', { f: 'matte' }),
+      wheel(0.222, 0.29, 0.112, 0.05, tyre, { j: 0 }), strip(B, { z: [0.015, 0.12], w: 0.03, up: 0.024 }, key, { f: 'gloss' }),
       over(B, 1, [[0.05, 0.15], [0.16, 0.12], [0.27, 0.055]], [[0.262, 0.2], [0.21, 0.36], [0.17, 0.47]], line, 0.006, { m: 1 }),
-      flank(B, 1, { z: [0.045, 0.235], y: [0.236, 0.205], h: 0.022, out: 0.014 }, '42454c', { f: 'satin', j: 1 }), flank(B, 1, { z: [-0.17, 0.03], y: [0.232, 0.238], h: 0.022, out: 0.014 }, '42454c', { f: 'satin', j: 2 }),
+      flank(B, 1, { z: [0.045, 0.235], y: [0.236, 0.205], h: 0.022, out: 0.014 }, side, { f: 'satin', j: 1 }), flank(B, 1, { z: [-0.17, 0.03], y: [0.232, 0.238], h: 0.022, out: 0.014 }, side, { f: 'satin', j: 2 }),
       ...lights([...way, [0, 0.16, B[0][0] + 0.002], ...way.map(([x, y, z]) => [-x, y, z]).reverse()], ['4f7cf0', '35bfe6', '4fd08a', 'b9e04a', 'f7c12c', 'f58a2e', 'f0503c', 'd050d0', '8a5ae6', '4f7cf0'], 0.012),
-      ...cord('1b1c1f', '24262a', { y: 0.12, z: 0.575, s: -1 }),
+      ...cord(cable, tip, { y: 0.12, z: 0.575, s: -1 }),
       ...feet('d9dbe0', [[0.09, 0.3, 0.1, 0.05], [-0.09, 0.3, 0.1, 0.05], [0.06, -0.24, 0.05, 0.12], [-0.06, -0.24, 0.05, 0.12]]),
     ],
     joints: [roll(0.222, 0.29), press(1), press(1)], view: VIEW,
@@ -395,7 +395,7 @@ function a950() {
 }
 
 /** Full and wide in the shoulders, glossy flanks, rubber holds, a lit wheel; and a cable. */
-function g403() {
+function g403({ wireless } = {}) {
   const B = form({ L: 1.24, w: [[-1, 0.31], [-0.45, 0.338], [0.12, 0.306], [0.62, 0.33], [1, 0.31]], t: [[-1, 0.23], [-0.32, 0.43], [0.1, 0.4], [0.6, 0.275], [1, 0.185]], m: [[-1, 0], [-0.2, 0.008], [1, 0]], n: [[-1, 2.3], [0, 2.7], [1, 3.3]], tail: 2.3, nose: 3.8, end: [0.1, 0.12] }), c = '2c2e33', line = '070708';
   const edge = [[0.062, 0.59], [0.062, 0.35], [0.058, 0.09], [0.12, 0.05], [0.22, 0.065], [0.285, 0.1]], side = [[0.265, 0.28], [0.205, 0.44], [0.165, 0.55]];
   return {
@@ -409,7 +409,7 @@ function g403() {
       flank(B, 1, { z: [-0.44, 0.42], y: [0.115, 0.1], h: 0.062, out: 0.007, e: 4 }, '141518', { f: 'rubber', m: 1 }),
       // Fine ribs in the rubber.
       ...range(6, (i) => flank(B, 1, { z: [-0.32 + i * 0.1, -0.305 + i * 0.1], y: [0.112, 0.112], h: 0.045, out: 0.011, e: 6 }, '3a3d43', { f: 'rubber', m: 1 })),
-      ...cord('1c1d21', '27292e', { y: 0.115, z: 0.6, r: 0.021 }), ...skates('e3e5e9', 0.4, -0.42),
+      ...(wireless ? [...port(0.6, 0.1), cyl([0.13, 0.13, 0.014, 0.004], '3a3d43', [0, 0.002, -0.1])] : cord('1c1d21', '27292e', { y: 0.115, z: 0.6, r: 0.021 })), ...skates('e3e5e9', 0.4, -0.42),
     ],
     joints: [roll(0.246, 0.35), press(1), press(1)], view: VIEW,
   };
@@ -804,3 +804,5 @@ const pads = {
   'g-microcenter-704917': { parts: spellbound(), view: FLAT },
 };
 export default { ...mice, ...pads, 'g-microcenter-501774': tartarus(), 'g-microcenter-631397': bungee() };
+
+export { cord, feet, flank, FLAT, flatMat, form, g203, g403, lay, lights, onSide, over, port, press, print, roll, rolled, seam, skates, stroke, strip, topAt, VIEW, wheel };

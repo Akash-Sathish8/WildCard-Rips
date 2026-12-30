@@ -79,15 +79,15 @@ function dualSense({ shell, heart, pad, keys, trim, f = 'satin' }) {
 }
 
 /** Xbox: the left stick high, the right low, a dish with a cross, colours on the buttons. */
-function xboxPad({ c, dpad, dish, bumper, back }) {
-  const F = 0.17, z = F, key = '2a2b30';
+function xboxPad({ c, dpad, dish, bumper, back, thumb, letters = ['f0b429', 'e24a3c', '58b548', '3c86e0'], key = '2a2b30' }) {
+  const F = 0.17, z = F, st = thumb ? { c: thumb } : {};
   const half = [[0, 0.98], [0.24, 0.99], [0.44, 1.0], [0.58, 0.94], [0.67, 0.78], [0.735, 0.5], [0.765, 0.2], [0.73, 0.03], [0.63, 0.0], [0.53, 0.11], [0.43, 0.27], [0.3, 0.345], [0, 0.35]];
   return {
     parts: [
       cut(even(half), F * 1.7, c, [0, 0, 0.026], { o: 1, e: 0.068, f: 'satin' }), cut(even(half.map(([x, y]) => [x * 0.984, 0.5 + (y - 0.5) * 0.978])), F * 1.5, back, [0, 0, -0.045], { o: 1, e: 0.068, f: 'satin' }), blob([0.12, 0.34, 0.16, 2.3, 1.35, 1.25], back, [0.635, 0.4, -0.1], { r: [0, 0, 10], m: 1 }),
-      ...stick(-0.4, 0.72, z, { tall: 0.1, j: 0 }), ...stick(0.2, 0.47, z, { tall: 0.1, j: 1 }),
+      ...stick(-0.4, 0.72, z, { tall: 0.1, j: 0, ...st }), ...stick(0.2, 0.47, z, { tall: 0.1, j: 1, ...st }),
       turn([[0, 0], [0.13, 0, 0.01], [0.138, 0.03, 0.012], [0.07, 0.016], [0, 0.01]], dish, [-0.2, 0.47, z], { r: FACE, f: 'gloss' }), ...cross(-0.2, 0.47, z + 0.032, 0.225, 0.075, 0.04, dpad, { f: 'gloss' }),
-      ...four(0.4, 0.72, z + 0.018, 0.052, 0.112, '191a1e', 0.055), ...four(0.4, 0.72, z + 0.047, 0.026, 0.112, ['f0b429', 'e24a3c', '58b548', '3c86e0'], 0.008, { f: 'satin' }),
+      ...four(0.4, 0.72, z + 0.018, 0.052, 0.112, '191a1e', 0.055), ...four(0.4, 0.72, z + 0.047, 0.026, 0.112, letters, 0.008, { f: 'satin' }),
       // The round button at the top, the small ones under it.
       disc(0, 0.86, z - 0.004, 0.072, 0.03, 'f4f6f8', { f: 'glow' }), ring([0.077, 0.009], '8a8e97', [0, 0.86, z + 0.004], { f: 'metal' }), ...[-0.11, 0.11].map((x) => disc(x, 0.71, z + 0.004, 0.032, 0.026, key)), cut(oblong(0.075, 0.04, 0.019), 0.026, key, [0, 0.64, z + 0.004], { e: 0.006, f: 'gloss' }),
       tube([[0.17, 1.0, -0.02], [0.4, 1.01, -0.03], [0.54, 0.965, -0.045], [0.64, 0.84, -0.06]], [0.048, 0.036], bumper, { m: 1, f: 'gloss' }), box([0.24, 0.24, 0.18, 0.07], bumper, [0.44, 0.9, -0.21], { r: [18, 0, -12], m: 1, f: 'satin' }), box([0.12, 0.02, 0.05, 0.01], '0c0d0f', [0, 0.985, -0.02]),
@@ -879,3 +879,5 @@ export default {
   'g-estarland-66814': dualSense({ shell: 'b3182f', heart: '1f2025', pad: 'c21d36', keys: '33353c', f: 'gloss' }),
   'g-estarland-80488': pro2(),
 };
+
+export { cross, disc, even, four, lean, oblong, stick, xboxPad };

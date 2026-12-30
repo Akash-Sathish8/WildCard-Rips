@@ -716,5 +716,9 @@ struct DeletionPreview: Codable, Hashable, Sendable {
     /// Withdrawals not paid yet: deleting waits for them.
     let pendingWithdrawals: [PendingWithdrawal]
     let withdrawalsEnabled: Bool
+    var paymentsHold: Bool?
+    var ripFirstCents: Cents?
+    var withdrawableLaterCents: Cents?
+    var clearsAt: Date?
 }
 struct DeleteAccountRequest: Codable, Sendable { let expectedBalanceCents: Cents; let expectedItems: Int }

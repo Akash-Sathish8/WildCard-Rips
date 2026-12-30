@@ -165,6 +165,7 @@ The separate `wildcard-api-soak` deployment uses its own database for synthetic 
 Deploy from clean, pushed `main` with `tools/deploy/api.sh` or `tools/deploy/web.sh` as
 described in [CLAUDE.md](CLAUDE.md). For provider changes and secrets see the
 [runbook](docs/runbook.md#4-money).
+[Actions release setup and rehearsal](docs/release.md) cover the planned cutover.
 
 The API deploy needs Docker running and the Workers Paid plan. With Docker Desktop, put
 `/Applications/Docker.app/Contents/Resources/bin` first on `PATH`. The API validates production

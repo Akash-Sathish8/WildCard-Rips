@@ -8,6 +8,7 @@ import {
   encryptSecret,
   ensureUserCashAccount,
   forfeitHoldings,
+  clearClosedAccountDetails,
   type DeletionExpectation,
   inTransaction,
   isRegionListed,
@@ -125,6 +126,13 @@ export const INVITE_ONLY_MESSAGE = "Wildcard is invite-only for now. You're on t
 
 const inviteRequired = () => new DomainError('INVITE_REQUIRED', INVITE_ONLY_MESSAGE);
 
+/** A closed account must not go back on the waiting list when its invite is removed. */
+export function openInviteRequest() {
+  const a = schema.auditLog;
+  return and(eq(a.action, 'invite.requested'), eq(a.entityType, 'invite'),
+    sql`NOT EXISTS (SELECT 1 FROM audit_log closed WHERE closed.entity_type = 'invite_request' AND closed.entity_id = ${a.id}::text AND closed.action = 'invite.closed')`);
+}
+
 /**
  * An uninvited email tried to sign up while invite-only: note it once (audit `invite.requested`),
  * so `ops invite:requests` lists who is waiting and `ops invite:add` lets them in.
@@ -133,7 +141,7 @@ export async function recordInviteRequest(db: DbOrTx, email: string, source: 'em
   const [seen] = await db
     .select({ id: schema.auditLog.id })
     .from(schema.auditLog)
-    .where(and(eq(schema.auditLog.action, 'invite.requested'), eq(schema.auditLog.entityType, 'invite'), eq(schema.auditLog.entityId, email)))
+    .where(and(openInviteRequest(), eq(schema.auditLog.entityId, email)))
     .limit(1);
   if (seen) return;
   await writeAudit(db, { actor: { type: 'system', name: 'signup' }, action: 'invite.requested', entityType: 'invite', entityId: email, after: { source } });
@@ -804,12 +812,8 @@ export interface DeletedAccount {
 }
 
 /**
- * Delete an account for good. Everything personal goes: sign-in links, address,
- * sessions (IP and device), login codes, and the name, birthday, email and password
- * on the user row. The row itself stays, blank, because the ledger, pulls and audit
- * log point at it and are append-only financial records. The username is freed. Whatever the user still
- * held (cash, bottles in the vault or waiting to ship) is given up; the app shows them exactly
- * what before they confirm, and `expect` makes sure nothing changed since (BALANCE_CHANGED). The email is free to sign up again afterwards.
+ * Close the account and remove sign-in and profile data. Keep the user ID for
+ * financial and audit records. The balance and items must match the confirmation.
  */
 export async function deleteAccount(ctx: CoreContext, userId: string, expect: DeletionExpectation = {}): Promise<DeletedAccount> {
   const now = ctx.now();
@@ -830,6 +834,11 @@ export async function deleteAccount(ctx: CoreContext, userId: string, expect: De
     await tx.delete(schema.walletLinkRequests).where(eq(schema.walletLinkRequests.userId, userId));
     await tx.delete(schema.wantedProducts).where(eq(schema.wantedProducts.userId, userId));
     await tx.delete(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, user.email));
+    await tx.delete(schema.invites).where(eq(schema.invites.email, user.email));
+    const requests = await tx.select({ id: schema.auditLog.id }).from(schema.auditLog).where(and(openInviteRequest(), eq(schema.auditLog.entityId, user.email)));
+    for (const request of requests) {
+      await writeAudit(tx, { actor: { type: 'system', name: 'signup' }, action: 'invite.closed', entityType: 'invite_request', entityId: request.id.toString() });
+    }
     await tx
       .update(schema.users)
       .set({
@@ -846,6 +855,7 @@ export async function deleteAccount(ctx: CoreContext, userId: string, expect: De
         deletedAt: now,
       })
       .where(eq(schema.users.id, userId));
+    await clearClosedAccountDetails(tx, userId);
     await writeAudit(tx, {
       actor: { type: 'user', userId },
       action: 'account.deleted',

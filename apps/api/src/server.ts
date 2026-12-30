@@ -80,6 +80,7 @@ startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(
 const opsActor = defaultOpsActorEmail();
 const app = await buildApp({
   ctx,
+  releaseSha: process.env.RELEASE_SHA,
   previewBuild: env.WORKER_PREVIEW ? env.PREVIEW_BUILD : undefined,
   logLevel: env.LOG_LEVEL,
   emailAuthPerIp: env.EMAIL_AUTH_PER_IP,

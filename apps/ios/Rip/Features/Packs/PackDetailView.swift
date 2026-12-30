@@ -169,6 +169,9 @@ struct PackDetailView: View {
                         let visible = headingVisible ? maxY > -8 : maxY > 24
                         if visible != headingVisible { withAnimation(Motion.fade) { headingVisible = visible } }
                     }
+                if d.categoryId == "fragrances" {
+                    Text(Rules.fragranceShipping).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                }
             }
 
             VolatilityPanel(detail: d, level: level(d)) { showVolatility = true }
@@ -297,12 +300,13 @@ struct PackDetailView: View {
         return lines
     }
 
-    /// Only when the card minimum pays more than the pack needs: why, and where the rest goes.
     private func payNote(_ d: PackDetail) -> String? {
         let pay = payAmount(d)
         let left = app.balance + pay - d.priceCents
-        guard left > .zero else { return nil }
-        return "Card minimum is \(Cents.minDeposit.formatted). \(left.formatted) stays in your balance."
+        var notes: [String] = []
+        if left > .zero { notes.append("Card minimum is \(Cents.minDeposit.formatted). \(left.formatted) stays in your balance.") }
+        if d.categoryId == "fragrances" { notes.append(Rules.fragranceShipping) }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     private func load() async {

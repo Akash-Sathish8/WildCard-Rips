@@ -360,6 +360,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   app.get('/health/ready', async (_req, reply) => {
     try {
       await rawAll(ctx.db, sql`select 1`);
+      if (deps.releaseSha) return { ok: true, releaseSha: deps.releaseSha };
       return deps.previewBuild ? { ok: true, previewBuild: deps.previewBuild } : { ok: true };
     } catch {
       return reply.status(503).send({ ok: false });
@@ -588,6 +589,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const user = requireUser(req);
     const p = await deletionPreview(ctx.db, user.id, ctx.now(), await cheapestRip(ctx, await geoOf(req), user.id));
     return {
+      paymentsHold: p.paymentsHold,
       balanceCents: p.balanceCents.toString(),
       withdrawableCents: p.withdrawableCents.toString(),
       withdrawableLaterCents: p.withdrawableLaterCents.toString(),

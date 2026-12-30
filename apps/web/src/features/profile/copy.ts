@@ -10,19 +10,20 @@ import { clearsOn } from '../../lib/withdrawals';
 export function deleteAccountMessage(balance: Cents, items: number, noun: Noun, shipping = 0): string {
   const losses: string[] = [];
   if (balance > 0n) losses.push(`your ${formatMoney(balance)} balance`);
-  if (items > 0) losses.push(`${countOf(items, noun)} in your collection${shipping > 0 ? ` (${shipping} waiting to ship)` : ''}`);
+  if (items > 0) losses.push(`${countOf(items, noun)} in your collection${shipping > 0 ? ` (${shipping} waiting to ship, canceled without a fee refund)` : ''}`);
   const tail = "This can't be undone.";
-  if (losses.length === 0) return `Your account and everything in it will be gone for good. ${tail}`;
+  if (losses.length === 0) return `Your account will be gone for good. ${tail}`;
   return `You'll give up ${losses.join(' and ')}. Your account will be gone for good. ${tail}`;
 }
 
 /** Why the account can't be deleted yet, or null. The server refuses the same cases (WITHDRAW_FIRST, RIP_FIRST). */
 export function deletionBlocker(p: DeletionPreview): string | null {
+  if (p.paymentsHold) return 'A payment is under review. Email support@ripwildcard.com for help closing your account.';
   const pending = p.pendingWithdrawals.reduce((sum, w) => sum + BigInt(w.amountCents), 0n);
   if (pending > 0n) return `Your ${formatMoney(pending)} withdrawal is on its way. Delete your account once it arrives.`;
   // Added funds are for rips: the server refuses (RIP_FIRST) while they still buy a pack.
   const ripFirst = BigInt(p.ripFirstCents ?? '0');
-  if (ripFirst > 0n) return `Your ${formatMoney(ripFirst)} in added funds is for rips. Use it, then delete your account.`;
+  if (ripFirst > 0n) return `Your ${formatMoney(ripFirst)} in added funds is unused. Email support@ripwildcard.com to close without buying a pack.`;
   const withdrawable = BigInt(p.withdrawableCents);
   if (p.withdrawalsEnabled && withdrawable >= MIN_WITHDRAWAL) return `Withdraw your ${formatMoney(withdrawable)} first, then delete your account.`;
   // Withdrawable once card money clears: a withdrawal would refuse it today, so don't send them there.

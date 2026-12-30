@@ -35,7 +35,7 @@ export function watchLeaving(page) {
     },
     /** True when this error is only a request dropped by leaving. */
     isDropped(message) {
-      const m = /([^/\s]+\/\S*?)(?:\?\S*)? due to access control checks\.?$/.exec(message);
+      const m = /(?:https?:\/\/)?([^/\s]+\/\S*?)(?:\?\S*)? due to access control checks\.?$/.exec(message);
       if (!m) return false;
       const i = dropped.indexOf(m[1]);
       if (i >= 0) dropped.splice(i, 1);

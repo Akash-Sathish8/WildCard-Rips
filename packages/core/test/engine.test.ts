@@ -4,6 +4,7 @@ import { rawAll, schema } from '@rip/db';
 import {
   activatePack,
   addToPool,
+  CategoryRegistry,
   categoryManifest,
   checkEvBand,
   createPack,
@@ -658,11 +659,11 @@ describe('compliance', () => {
 });
 
 describe('sell-back and vault', () => {
-  async function pulled() {
+  async function pulled(ctx = env.ctx) {
     const user = await createUser(env, 5000n);
     const items = await createItems(env, [600n, 800n, 1500n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })));
-    const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    const { pullId } = await purchasePack(ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
     const view = await getPullView(env.ctx, pullId, user);
     return { user, packId, pullId, fmv: BigInt(view.fmvAtRevealCents) };
   }
@@ -680,7 +681,22 @@ describe('sell-back and vault', () => {
     await expectCode(sellBack(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC }), 'INVALID_STATE');
   });
 
-  it('pays 90% from the two-minute mark and 80% after a day', async () => {
+  it('shows and pays 90% for the full day on an original default snapshot', async () => {
+    const buybackPolicy = { steps: [{ untilSeconds: 120, bps: 10_000 }, { untilSeconds: 86_400, bps: 9_000 }, { untilSeconds: null, bps: 8_000 }] };
+    const registry = new CategoryRegistry([{ ...env.ctx.registry.get('widgets'), buybackPolicy }]);
+    const { user, pullId, fmv } = await pulled({ ...env.ctx, registry });
+    const end = new Date(env.clock.now.getTime() + 86_520_000);
+    env.clock.advance(86_519_999);
+    const view = await getPullView(env.ctx, pullId, user);
+    expect(view.buyback).toMatchObject({ bps: 9000, nextChangeAt: end.toISOString(), nextBps: 8000 });
+    const result = await sellBack(env.ctx, { userId: user, pullId, geo: GEO_NC, idempotencyKey: idem() });
+    expect(BigInt(result.soldForCents)).toBe((fmv * 9000n) / 10000n);
+    const [row] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    expect(row!.buybackPolicy).toEqual(buybackPolicy);
+    await expectLedgerClean();
+  });
+
+  it('pays 90% from the two-minute mark and 80% exactly 24 hours later', async () => {
     const a = await pulled();
     env.clock.advance(120_000);
     expect(BigInt((await sellBack(env.ctx, { userId: a.user, pullId: a.pullId, idempotencyKey: idem(), geo: GEO_NC })).soldForCents)).toBe((a.fmv * 9000n) / 10000n);
@@ -688,7 +704,7 @@ describe('sell-back and vault', () => {
     await resetData(env);
     const b = await pulled();
     await vaultPull(env.ctx, b.user, b.pullId);
-    env.clock.advance(86_400_000);
+    env.clock.advance(86_520_000);
     expect((await getPullView(env.ctx, b.pullId, b.user)).buyback.bps).toBe(8000);
     expect(BigInt((await sellBack(env.ctx, { userId: b.user, pullId: b.pullId, idempotencyKey: idem(), geo: GEO_NC })).soldForCents)).toBe((b.fmv * 8000n) / 10000n);
   });

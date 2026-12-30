@@ -23,6 +23,8 @@ RUN pnpm install --frozen-lockfile --prod --filter rip-platform --filter "@rip/a
 
 COPY . .
 
+ARG RELEASE_SHA
+ENV RELEASE_SHA=$RELEASE_SHA
 ENV NODE_ENV=production
 # libuv's pool runs argon2 (every email sign-in) and DNS lookups (every Whop/Resend/Apple call).
 # The default 4 queues sign-ins behind each other in a burst; the container has 2 vCPUs.

@@ -410,6 +410,7 @@ export interface Me {
 
 /** GET /me/deletion: what deleting the account gives up. DELETE /me sends balanceCents and items back. */
 export interface DeletionPreview {
+  paymentsHold?: boolean;
   balanceCents: CentsString;
   withdrawableCents: CentsString;
   /** Bottles in the collection plus bottles waiting to ship. */

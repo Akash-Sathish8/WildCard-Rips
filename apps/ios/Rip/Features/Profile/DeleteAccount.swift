@@ -6,22 +6,34 @@ enum DeleteAccountCopy {
     static func message(balance: Cents, bottles: Int, noun: Noun = Noun(one: "bottle", many: "bottles"), shipping: Int = 0) -> String {
         var losses: [String] = []
         if balance > .zero { losses.append("your \(balance.formatted) balance") }
-        if bottles > 0 { losses.append("\(noun.count(bottles)) in your collection\(shipping > 0 ? " (\(shipping) waiting to ship)" : "")") }
+        if bottles > 0 { losses.append("\(noun.count(bottles)) in your collection\(shipping > 0 ? " (\(shipping) waiting to ship, canceled without a fee refund)" : "")") }
         let tail = "This can't be undone."
-        guard !losses.isEmpty else { return "Your account and everything in it will be gone for good. \(tail)" }
+        guard !losses.isEmpty else { return "Your account will be gone for good. \(tail)" }
         return "You'll give up \(losses.joined(separator: " and ")). Your account will be gone for good. \(tail)"
     }
 
+    static let minimum = Cents(1_000)
+
     static func message(_ preview: DeletionPreview, noun: Noun) -> String {
-        message(balance: preview.balanceCents, bottles: preview.items, noun: noun, shipping: preview.shippingItems)
+        let loss = message(balance: preview.balanceCents, bottles: preview.items, noun: noun, shipping: preview.shippingItems)
+        let amount = preview.withdrawableCents
+        guard preview.withdrawalsEnabled, amount > .zero, amount < minimum else { return loss }
+        return "Withdrawals start at \(minimum.formatted), so your \(amount.formatted) can't be withdrawn. \(loss)"
     }
 
     /// Why the account can't be deleted yet, or nil. The server refuses the same cases (WITHDRAW_FIRST).
     static func blocker(_ preview: DeletionPreview) -> String? {
+        if preview.paymentsHold == true { return "A payment is under review. Email support@ripwildcard.com for help closing your account." }
         let pending = preview.pendingWithdrawals.reduce(Cents.zero) { $0 + $1.amountCents }
         if pending > .zero { return "Your \(pending.formatted) withdrawal is on its way. Delete your account once it arrives." }
-        if preview.withdrawalsEnabled && preview.withdrawableCents > .zero {
+        if let unused = preview.ripFirstCents, unused > .zero {
+            return "Your \(unused.formatted) in added funds is unused. Email support@ripwildcard.com to close without buying a pack."
+        }
+        if preview.withdrawalsEnabled && preview.withdrawableCents >= minimum {
             return "Withdraw your \(preview.withdrawableCents.formatted) first, then delete your account."
+        }
+        if preview.withdrawalsEnabled, let later = preview.withdrawableLaterCents, later >= minimum, let day = preview.clearsAt {
+            return "Your \(later.formatted) is clearing. Withdraw it from \(day.formatted(date: .abbreviated, time: .omitted)), then delete your account."
         }
         return nil
     }

@@ -5,7 +5,7 @@ import { box, cut, cyl, FACE, hull, place, ring, rounded, star, tube, turn } fro
 const { cos, sin, PI, min, hypot, sign } = Math;
 const deg = 180 / PI;
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-const r4 = (v) => +v.toFixed(4);
+export const r4 = (v) => +v.toFixed(4);
 
 /* ---------- Small helpers, as in the other sets. ---------- */
 /** A part's twin on the other side, as a part of its own. */
@@ -18,7 +18,7 @@ const twin = ({ m: _m, ...q }) => {
 };
 const quat = (d = [0, 0, 0]) => new Quaternion().setFromEuler(new Euler(...d.map((v) => v / deg)));
 /** Turns a whole group by `r` (degrees), then moves it. */
-const pose = (parts, r, [x, y, z] = [0, 0, 0]) => {
+export const pose = (parts, r, [x, y, z] = [0, 0, 0]) => {
   const all = quat(r);
   return parts.flatMap((q) => (q.m ? [{ ...q, m: undefined }, twin(q)] : [q])).map(({ m: _m, ...q }) => {
     const p = new Vector3(...(q.at ?? [0, 0, 0])).applyQuaternion(all), e = new Euler().setFromQuaternion(all.clone().multiply(quat(q.r)));
@@ -29,8 +29,8 @@ const joined = (parts, j) => parts.map((q) => ({ ...q, j }));
 /** An outline seen from above ([x, z]), as high as `h`. */
 const plan = (pts, h, c, at, { h: holes, ...o } = {}) => cut(pts.map(([x, z]) => [x, -z]), h, c, at, { r: [-90, 0, 0], ...(holes ? { h: holes.map((l) => l.map(([x, z]) => [x, -z])) } : {}), ...o });
 /** A body that stands: [height, half width, front, back, squareness, middle]. */
-const rise = (rows, c, o) => hull(rows.map(([y, a, front, back, n = 3, x = 0]) => [y, a, -front, -back, n, x]), c, { r: [-90, 0, 0], ...o });
-const oblong = (w, h, r, [x, y] = [0, 0]) => rounded([[x - w / 2, y - h / 2, r], [x + w / 2, y - h / 2, r], [x + w / 2, y + h / 2, r], [x - w / 2, y + h / 2, r]]);
+export const rise = (rows, c, o) => hull(rows.map(([y, a, front, back, n = 3, x = 0]) => [y, a, -front, -back, n, x]), c, { r: [-90, 0, 0], ...o });
+export const oblong = (w, h, r, [x, y] = [0, 0]) => rounded([[x - w / 2, y - h / 2, r], [x + w / 2, y - h / 2, r], [x + w / 2, y + h / 2, r], [x - w / 2, y + h / 2, r]]);
 const circle = (r, n = 28, [x, y] = [0, 0], from = 0) => range(n, (i) => [r4(x + r * cos((i / n) * 2 * PI + from)), r4(y + r * sin((i / n) * 2 * PI + from))]);
 const even = (half) => [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
 const plus = (size, w, k = 0.016) => { const [a, b] = [size / 2, w / 2]; return rounded([[-b, -a, k], [b, -a, k], [b, -b], [a, -b, k], [a, b, k], [b, b], [b, a, k], [-b, a, k], [-b, b], [-a, b, k], [-a, -b, k], [-b, -b]]); };
@@ -40,14 +40,14 @@ const area = (l) => l.reduce((a, [x, y], i) => a + x * l[(i + 1) % l.length][1] 
 /** A line pulled inwards by `d`. */
 const inset = (l, d) => l.map(([x, y], i) => { const [a, b] = [l.at(i - 1), l[(i + 1) % l.length]], [u, v] = [b[0] - a[0], b[1] - a[1]], k = (sign(area(l)) * d) / hypot(u, v); return [r4(x - v * k), r4(y + u * k)]; });
 /** What of an outline lies inside a many-sided shape without hollows. */
-const clipped = (l, way) => (area(way) < 0 ? [...way].reverse() : way).reduce((left, a, i, poly) => {
+export const clipped = (l, way) => (area(way) < 0 ? [...way].reverse() : way).reduce((left, a, i, poly) => {
   const b = poly[(i + 1) % poly.length], far = ([x, y]) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
   return left.flatMap((q, k) => { const p = left.at(k - 1), [f, g] = [far(p), far(q)], t = f / (f - g); return [...(f < 0 !== g < 0 ? [[r4(p[0] + (q[0] - p[0]) * t), r4(p[1] + (q[1] - p[1]) * t)]] : []), ...(g >= 0 ? [q] : [])]; });
 }, l);
 /** Outline points turned by `a` degrees, then moved. */
 const swung = (pts, a, [x, y]) => pts.map(([u, v]) => [r4(x + u * cos(a / deg) - v * sin(a / deg)), r4(y + u * sin(a / deg) + v * cos(a / deg))]);
 /** The flat of a wide face, as a sheet of its own: the light on it stays even. */
-const flat = (line, c, z, f = 'satin') => cut(line, 0.004, c, [0, 0, z], { e: 0, f });
+export const flat = (line, c, z, f = 'satin') => cut(line, 0.004, c, [0, 0, z], { e: 0, f });
 const facing = { r: FACE };
 const press = (label, by) => ({ label, to: [0, 0, -by], press: 1 });
 
@@ -247,13 +247,13 @@ function famicom() {
 }
 
 /* ---------- Boxed games. The front of the box is z = 0; its cover is built up on it. 1 = about 100 mm. ---------- */
-const BW = 1.3, BH = 1.76, BD = 0.26;
-const carton = (c, edge) => [box([BW, BH, BD, 0.012], c, [0, BH / 2, -BD / 2], { f: 'satin' }), ...[1, -1].map((s) => box([0.008, BH - 0.03, 0.008, 0.002], edge, [s * (BW / 2 - 0.004), BH / 2, 0])), box([BW - 0.05, 0.006, 0.01, 0.002], edge, [0, BH + 0.001, -0.03]), box([BW - 0.05, 0.008, 0.008, 0.002], edge, [0, BH - 0.004, -BD]), box([BW - 0.05, 0.01, 0.006, 0.002], edge, [0, 0.05, -BD - 0.001])];
+export const BW = 1.3, BH = 1.76, BD = 0.26;
+export const carton = (c, edge) => [box([BW, BH, BD, 0.012], c, [0, BH / 2, -BD / 2], { f: 'satin' }), ...[1, -1].map((s) => box([0.008, BH - 0.03, 0.008, 0.002], edge, [s * (BW / 2 - 0.004), BH / 2, 0])), box([BW - 0.05, 0.006, 0.01, 0.002], edge, [0, BH + 0.001, -0.03]), box([BW - 0.05, 0.008, 0.008, 0.002], edge, [0, BH - 0.004, -BD]), box([BW - 0.05, 0.01, 0.006, 0.002], edge, [0, 0.05, -BD - 0.001])];
 /** The window of the second maker's boxes: three frames, one in another. */
 const WIN = { w: 1.04, h: 1.32, y: 0.94 };
 const frames = (list) => list.map(([c, out, z], i) => { const inner = i < list.length - 1 ? list[i + 1][1] - 0.004 : 0, k = (d) => oblong(WIN.w + d * 2, WIN.h + d * 2, 0.05 + d, [0, WIN.y]); return cut(k(out), 0.03, c, [0, 0, z], { h: [k(inner)], e: 0.006, f: 'satin' }); });
 const inWindow = (d = 0) => [[-WIN.w / 2 - d, WIN.y - WIN.h / 2 - d], [WIN.w / 2 + d, WIN.y - WIN.h / 2 - d], [WIN.w / 2 + d, WIN.y + WIN.h / 2 + d], [-WIN.w / 2 - d, WIN.y + WIN.h / 2 + d]];
-const sheet = (pts, d, c, z, o) => cut(pts, d, c, [0, 0, z], { e: min(0.006, d / 3), f: 'matte', ...o });
+export const sheet = (pts, d, c, z, o) => cut(pts, d, c, [0, 0, z], { e: min(0.006, d / 3), f: 'matte', ...o });
 /** Its cartridge: grips at both sides below the middle, a wider foot. */
 const cartIntv = (at, turnBy) => pose([
   cut(rounded([[-0.3, 0.1], [0.3, 0.1], [0.3, 0.8, 0.02], [-0.3, 0.8, 0.02]]), 0.15, '3a3c43', [0, 0, 0], { e: 0.014, f: 'satin' }), rise([[0, 0.33, 0.1, -0.1, 12], [0.1, 0.33, 0.1, -0.1, 12], [0.15, 0.3, 0.076, -0.076, 12]], '3a3c43', { f: 'satin' }),
@@ -275,7 +275,7 @@ const rocket = (k, turns, at) => {
     ...[-0.5, 0.1, 0.7].map(shine), ...range(4, (i) => cut(fin, 0.03 * k, i % 2 ? deep : red, [0, 0, 0], { e: 0.008 * k, f: 'gloss', r: [0, i * 90 + 30, 0] })), ...range(2, (i) => cyl([0.03 * k, 0.045 * k, 0.24 * k, 0.01 * k], deep, [(i ? 1 : -1) * 0.15 * k, 0.24 * k, 0.05 * k], { f: 'gloss' })),
   ], turns, at);
 };
-const burst = ([x, y], z, r, tint = 'ffe23a', n = 13) => [sheet(range(n * 2, (i) => { const a = (i * PI) / n + 0.2, q = r * (i % 2 ? 0.42 : 0.82 + 0.18 * sin(i * 2.4)); return [r4(x + q * cos(a)), r4(y + q * sin(a))]; }), 0.024, tint, z, { f: 'glow' }), sheet(star(r * 0.46, r * 0.26, 9).map(([a, b]) => [a + x, b + y]), 0.024, 'fffbe6', z + 0.018, { f: 'glow' })];
+export const burst = ([x, y], z, r, tint = 'ffe23a', n = 13) => [sheet(range(n * 2, (i) => { const a = (i * PI) / n + 0.2, q = r * (i % 2 ? 0.42 : 0.82 + 0.18 * sin(i * 2.4)); return [r4(x + q * cos(a)), r4(y + q * sin(a))]; }), 0.024, tint, z, { f: 'glow' }), sheet(star(r * 0.46, r * 0.26, 9).map(([a, b]) => [a + x, b + y]), 0.024, 'fffbe6', z + 0.018, { f: 'glow' })];
 
 function astro() {
   const sky = ['3a4fa8', '3f5fb6', '4274c2', '418ccd', '3fa4d6', '42bcdf', '55cfe4'], lo = WIN.y - WIN.h / 2, S = [0.2, 1.43, 0.26];

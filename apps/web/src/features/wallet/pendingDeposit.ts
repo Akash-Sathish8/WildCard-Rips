@@ -167,9 +167,17 @@ function flightAt(key: string, now: number): DepositInFlight | null {
   }
 }
 
+/** Also forgets everyone's that are too old: whoever doesn't come back leaves nothing here. */
 export function saveDepositInFlight(d: DepositInFlight): void {
+  const now = Date.now();
+  try {
+    const kept = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of kept) if (key?.startsWith(`${FLIGHT_KEY}.`)) flightAt(key, now);
+  } catch {
+    // No storage: nothing kept.
+  }
   for (const key of flightKeys(d.userId)) {
-    if ((flightAt(key, d.since)?.userId ?? d.userId) !== d.userId) continue;
+    if ((flightAt(key, now)?.userId ?? d.userId) !== d.userId) continue;
     try {
       localStorage.setItem(key, JSON.stringify(d));
     } catch {

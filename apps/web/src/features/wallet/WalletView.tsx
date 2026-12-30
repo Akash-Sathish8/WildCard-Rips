@@ -61,7 +61,7 @@ export default function WalletView() {
   const requireAccount = useRequireAccount();
   const accountReady = useAccountReady();
   const { balance, holdingsVersion, setBalance, refresh } = app;
-  const userId = app.user?.id;
+  const userId = app.pageUser;
   const [params, setParams] = useSearchParams();
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -215,7 +215,7 @@ export default function WalletView() {
   /** Runs the ID check; when it still needs the legal name, birthday or address, asks for them first. */
   const checkIdentity = async () => {
     try {
-      await afterIdentity(await api.startIdentityCheck());
+      await afterIdentity(await api.startIdentityCheck(userId));
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'IDENTITY_DETAILS_REQUIRED')) throw e;
       setDetails({ missing: missingDetails(e.details.missing, app.user) });

@@ -161,22 +161,23 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   };
 
   const submit = async (confirmsName?: string) => {
+    const userId = app.pageUser;
     const asked = amount.toString();
-    const what = withdrawalAttempt(app.user?.id ?? '', asked);
+    const what = withdrawalAttempt(userId ?? '', asked);
     const answered = () => {
       keys.current.delete(asked);
-      settleAttempt(what, app.user?.id, asked);
+      settleAttempt(what, userId, asked);
     };
     setWorking(true);
     setError(null);
     try {
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
-      const before = readAttempt<string>(what, app.user?.id, Date.now(), asked);
+      const before = readAttempt<string>(what, userId, Date.now(), asked);
       const use = before && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : (keys.current.get(asked) ?? newIdempotencyKey('withdraw'));
       keys.current.set(asked, use);
-      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: asked, since: Date.now() });
-      const res = await api.withdraw(asked, use, app.user?.id, confirmsName);
+      if (userId) saveAttempt(what, { key: use, userId, request: asked, since: Date.now() });
+      const res = await api.withdraw(asked, use, userId, confirmsName);
       answered();
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
@@ -200,7 +201,6 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       // Signed in as someone else in another tab: the app starts over as them. The key stays for
       // when this player is back: an earlier try with it may have gone.
       if (e instanceof ApiError && e.details.accountChanged === true) {
-        await app.refresh(message(e));
         setError(message(e));
         return;
       }
@@ -506,6 +506,7 @@ function ChooseDestination({
   onSignIn: () => void;
   onSaved: (a: PayoutAccount) => void;
 }) {
+  const userId = useApp().pageUser;
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -520,7 +521,7 @@ function ChooseDestination({
         if (result.error) setError('Your bank didn’t link. Try again, or enter your account and routing number.');
         return;
       }
-      onSaved(await api.savePlaid(result.publicToken));
+      onSaved(await api.savePlaid(result.publicToken, userId));
     } catch (e) {
       if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') onSignIn();
       else setError(e instanceof ApiError ? e.message : 'Couldn’t open your bank’s sign-in. Try again.');

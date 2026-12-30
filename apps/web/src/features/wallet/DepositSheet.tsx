@@ -153,7 +153,7 @@ function DepositBody({
 }: BodyProps) {
   const app = useApp();
   // Whose balance: signed in as someone else since (another tab), it's refused, never added to theirs.
-  const [userId] = useState(() => app.user?.id);
+  const [userId] = useState(() => app.pageUser);
   // Fixed when the sheet opens, so the amounts don't change under a finger as the balance refreshes.
   const [suggested] = useState(() => (forPack ? amountsFor(cents(forPack.priceCents), app.balance) : []));
   const presets: { amount: Cents; packs?: number }[] = suggested.length > 0 ? suggested : PRESETS.map((amount) => ({ amount }));
@@ -271,18 +271,11 @@ function DepositBody({
     setAwaiting(how);
   };
 
-  /** The deposit this pays, whichever way. Someone else is signed in now: refused, and the page becomes theirs. */
-  const makeDeposit = () =>
-    api.deposit(amount.toString(), key.current, userId).catch((e: unknown) => {
-      if (e instanceof ApiError && e.details.accountChanged === true) void app.refresh(e.message);
-      throw e;
-    });
-
   const submit = async () => {
     setWorking(true);
     setError(null);
     try {
-      const res = await makeDeposit();
+      const res = await api.deposit(amount.toString(), key.current, userId);
       switch (res.deposit.status) {
         case 'succeeded':
           return finish(cents(res.balanceCents));
@@ -326,7 +319,7 @@ function DepositBody({
 
   /** Apple Pay / Google Pay authorized: the pending deposit it pays (same key: one deposit per amount). */
   const createWalletDeposit = async (): Promise<string> => {
-    const res = await makeDeposit();
+    const res = await api.deposit(amount.toString(), key.current, userId);
     if (res.deposit.status !== 'pending') {
       key.current = newIdempotencyKey('deposit');
       throw new Error(FAILED);

@@ -5,7 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
+import { ApiError, api, setAccountChangedHandler, setCatalogShared, setPageUser, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
 import { forgetCreator } from '../lib/creator';
 import { confirmSignOut } from '../lib/signOut';
@@ -24,6 +24,8 @@ export type Phase = 'launching' | 'signedOut' | 'onboarding' | 'signedIn' | 'unr
 export interface AppModel {
   phase: Phase;
   user: User | null;
+  /** Whose screens these are: still theirs once their session has ended, until they sign out or someone else signs in. Whatever a screen sends or keeps is theirs. */
+  pageUser: string | undefined;
   balance: Cents;
   fairness: FairnessState | null;
   /** Bumped after anything that changes holdings, so lists refetch. */
@@ -49,7 +51,8 @@ export interface AppModel {
   setBalance(balance: Cents): void;
   applyBalance(balance: Cents): void;
   holdingsChanged(): void;
-  applyFairness(f: FairnessState): void;
+  /** `whose`: who asked for it. Someone else here by the time it comes keeps their own. */
+  applyFairness(f: FairnessState, whose: string | undefined): void;
   /**
    * A deposit paid (or maybe paid) and not credited yet: kept on this device and watched until it's
    * credited or failed, across reloads. Add funds says it's processing meanwhile. `payer`: who paid, as
@@ -99,6 +102,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lastViewer = useRef<string | null | undefined>(undefined);
   // Whose screens these are: kept through a session that ends, until they sign out themselves.
   const owner = useRef<string | null>(null);
+  const pageUser = user?.id ?? owner.current ?? undefined;
+  // Before any screen's effects can send something.
+  setPageUser(pageUser ?? null);
   const refused = useRef<string | null>(null);
   const [takeovers, setTakeovers] = useState(0);
   const [takeoverNotice, setTakeoverNotice] = useState<string | null>(null);
@@ -150,7 +156,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);
       // A new pair is on the server's stand-in seed: send this device's own for the hash just shown.
-      void ensureDeviceClientSeed(me.fairness, api.setDeviceClientSeed).then((own) => {
+      void ensureDeviceClientSeed(me.fairness, (seed, hash) => api.setDeviceClientSeed(seed, hash, me.user.id)).then((own) => {
         if (own) setFairness((cur) => (cur?.serverSeedHash === own.serverSeedHash ? own : cur));
       });
       setPhase(phaseFor(me.user));
@@ -206,6 +212,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     // The Terms changed under an open app: refresh the user, and App shows the update screen.
     setTermsRequiredHandler(() => void refresh());
+    // Something this page sent was refused: someone else is signed in now, and the page becomes theirs.
+    setAccountChangedHandler((message) => void refresh(message));
     void refresh();
     // Back in the foreground: the balance may have moved (a deposit credited late).
     const onVisible = () => {
@@ -215,6 +223,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       setUnauthenticatedHandler(null);
       setTermsRequiredHandler(null);
+      setAccountChangedHandler(null);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refresh]);
@@ -275,10 +284,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if ((userRef.current?.id ?? null) === userId) setBalanceState(b);
   }, [userId]);
 
+  // Likewise a saved name or address, answered late.
+  const updateUser = useCallback((u: User) => setUser((now) => (now?.id === u.id ? u : now)), []);
+
   const model = useMemo<AppModel>(
     () => ({
       phase,
       user,
+      pageUser,
       balance,
       fairness,
       holdingsVersion,
@@ -311,8 +324,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           throw new ApiError(401, 'SESSION_NOT_KEPT', SESSION_NOT_KEPT_MESSAGE);
         }
       },
-      updateUser: setUser,
+      updateUser,
       finishOnboarding(u) {
+        if (userRef.current?.id !== u.id) return;
         setUser(u);
         setPhase('signedIn');
       },
@@ -339,7 +353,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setHoldingsVersion((v) => v + 1);
       },
       holdingsChanged: () => setHoldingsVersion((v) => v + 1),
-      applyFairness: setFairness,
+      applyFairness(f, whose) {
+        if (userRef.current?.id === whose) setFairness(f);
+      },
       /** A payment went through (or may have) but wasn't credited yet: keep checking, past the server's own 10-minute check. */
       watchDeposit(id, payer) {
         if (!payer) return;
@@ -357,7 +373,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       depositInFlight: inFlight?.id ?? null,
     }),
-    [phase, user, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, watch],
+    [phase, user, pageUser, updateUser, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../src/api/types';
 import { birthdayDigits, birthdayIso, formatBirthday, isAdultBirthday, latestAdultBirthday, missingDetails } from '../src/features/wallet/identityDetails';
 import {
@@ -121,6 +121,7 @@ describe('Try again after a declined checkout', () => {
 });
 
 describe('a deposit in flight across a reload', () => {
+  const now = 1_800_000_000_000;
   const store = new Map<string, string>();
   beforeEach(() => {
     store.clear();
@@ -128,12 +129,17 @@ describe('a deposit in flight across a reload', () => {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
       removeItem: (k: string) => void store.delete(k),
+      key: (i: number) => [...store.keys()][i] ?? null,
+      get length() {
+        return store.size;
+      },
     };
+    vi.useFakeTimers({ toFake: ['Date'], now });
   });
   afterEach(() => {
+    vi.useRealTimers();
     delete (globalThis as { localStorage?: unknown }).localStorage;
   });
-  const now = 1_800_000_000_000;
 
   it('is kept for the player who paid, and only them', () => {
     saveDepositInFlight({ depositId: 'dep-1', userId: 'u1', since: now });
@@ -170,6 +176,27 @@ describe('a deposit in flight across a reload', () => {
     expect(readDepositInFlight('u1', now + 2_000)?.depositId).toBe('dep-a');
     clearDepositInFlight('dep-a', 'u1', now + 2_000);
     expect(store.size).toBe(0);
+  });
+
+  it('saving one forgets those too old, whoever they were, and no live one', () => {
+    const kept = (depositId: string, userId: string, age: number) => store.set(`wallet.depositInFlight.${userId}`, JSON.stringify({ depositId, userId, since: now - age }));
+    kept('dep-old', 'u1', IN_FLIGHT_MS);
+    kept('dep-older', 'u2', 30 * IN_FLIGHT_MS);
+    kept('dep-live', 'u3', IN_FLIGHT_MS - 1);
+    store.set('wallet.somethingElse', 'stays');
+    saveDepositInFlight({ depositId: 'dep-new', userId: 'u4', since: now });
+    expect([...store.keys()].sort()).toEqual(['wallet.depositInFlight', 'wallet.depositInFlight.u3', 'wallet.depositInFlight.u4', 'wallet.somethingElse']);
+    expect(readDepositInFlight('u3')?.depositId).toBe('dep-live');
+  });
+
+  it('saving an older payment again leaves the live one a page from before keeps for someone else', () => {
+    const theirs = JSON.stringify({ depositId: 'dep-b', userId: 'u2', since: now - 1_000 });
+    store.set('wallet.depositInFlight', theirs);
+    // Paid ten minutes ago, seen again now.
+    saveDepositInFlight({ depositId: 'dep-a', userId: 'u1', since: now - 10 * 60_000 });
+    expect(store.get('wallet.depositInFlight')).toBe(theirs);
+    expect(readDepositInFlight('u2')?.depositId).toBe('dep-b');
+    expect(readDepositInFlight('u1')?.depositId).toBe('dep-a');
   });
 
   it('one kept by a page from before is found', () => {

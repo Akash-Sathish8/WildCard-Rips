@@ -105,8 +105,9 @@ export default function FairnessView() {
       return;
     }
     setWorking(true);
+    const whose = app.pageUser;
     try {
-      app.applyFairness(await api.setClientSeed(clientSeed, fairness?.serverSeedHash));
+      app.applyFairness(await api.setClientSeed(clientSeed, fairness?.serverSeedHash), whose);
       setError(null);
     } catch (err) {
       setError(message(err));
@@ -117,18 +118,19 @@ export default function FairnessView() {
 
   async function rotate() {
     setWorking(true);
+    const whose = app.pageUser;
     try {
       const res = await api.rotateSeed();
       setRevealed(res.revealed);
       setRevealedOk((await sha256Hex(res.revealed.serverSeed)) === res.revealed.serverSeedHash);
-      app.applyFairness(res.next);
+      app.applyFairness(res.next, whose);
       // The Collection's pulls now have a revealed seed: let it reload them.
       app.holdingsChanged();
       setClientSeed(res.next.clientSeed);
       // The new pair is committed: now this device sends its own seed for it.
-      const own = await ensureDeviceClientSeed(res.next, api.setDeviceClientSeed);
+      const own = await ensureDeviceClientSeed(res.next, (seed, hash) => api.setDeviceClientSeed(seed, hash, whose));
       if (own) {
-        app.applyFairness(own);
+        app.applyFairness(own, whose);
         setClientSeed(own.clientSeed);
       }
       await loadPulls();

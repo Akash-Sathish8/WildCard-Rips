@@ -1,0 +1,6 @@
+{
+  "supplier": "sampledist",
+  "supplierName": "Sample Distributor (made up)",
+  "columns": { "sku": "Item #", "upc": "UPC", "name": "Description", "brand": "Mfr", "cost": "Dealer Cost", "msrp": "MSRP", "stock": "Qty Avail", "date": "Price Date", "condition": "Cond", "type": "Category", "platform": "Platform" },
+  "maxAgeDays": 14
+}

@@ -123,6 +123,34 @@ E2E_API_PORT=4201 E2E_WEB_PORT=5191 E2E_DATABASE_URL=postgres://localhost:5432/r
   pnpm --filter @rip/web e2e --project=chromium-desktop e2e/rip.spec.ts
 ```
 
+## Pull request previews
+
+[PR preview](.github/workflows/preview.yml) skips forks and stays off until configured.
+Set up after the workflow and both preview configs reach the default branch.
+
+1. In Neon, confirm the organization, project and exact branch ID of a **protected** `dev`
+   with synthetic data only. Use current migrations and seed data for a fresh baseline.
+   Keep existing data. Give it a demo login named `preview` (`ops demo:add`) for the sign-in check.
+   Use an app role that can run the boot migrations. Each child gets a separate password.
+2. In Cloudflare, enable Containers and workers.dev Preview URLs for `wildcard-api` and
+   `wildcard-app` under the same account subdomain. Prefer a preview-only account.
+3. Protect the GitHub environment `preview` with required reviewers, prevent self-review
+   and disable admin bypass. Review the exact PR, including workflow, build and Dockerfile
+   changes, before approving either publish job. Approve close runs too.
+4. Set these secrets **only** in that environment. Use a project-scoped Neon key
+   (`PREVIEW_NEON_API_KEY`) and a single-account token with Workers Scripts Edit and Workers
+   Containers Edit (`PREVIEW_CLOUDFLARE_API_TOKEN`). Set `PREVIEW_PASSWORD` for the demo login,
+   `PREVIEW_SESSION_SECRET` and `PREVIEW_ORIGIN_SECRET` (each 32+ random characters), and
+   `PREVIEW_SEED_ENCRYPTION_KEY` (the synthetic baseline's 32-byte key in base64).
+5. Set repository variables `NEON_PROJECT_ID`, `DEV_BRANCH_ID`, `PREVIEW_DATABASE`, `PREVIEW_ROLE`,
+   `PREVIEW_CLOUDFLARE_ACCOUNT_ID` and `WORKERS_SUBDOMAIN` (the label before `.workers.dev`).
+
+The run summary links the pair after the API signs in and finds the new session in its child.
+Updates renew the seven-day database expiry. Close removes the pair and the verified child.
+On the first close check `pnpm exec wrangler containers list --json` in the preview account for
+`wildcard-api_<preview-slug>_ApiContainer`. Confirm ownership and use only the exact app ID
+for any manual cleanup. Leave ambiguous matches alone.
+
 ## Production (Cloudflare Containers + Postgres)
 
 The API runs as a Cloudflare Container behind a Worker on `api.ripwildcard.com`

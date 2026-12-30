@@ -870,6 +870,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       logger: false,
       withdrawalsEnabled: true,
       whopWebhookSecrets: [SECRET],
+      whopAccountId: 'biz_ours',
       payouts: whopPayouts(whop, dbPayoutMethodStore(ctx)),
       kyc: whopKyc(whop, dbWhopKycStore(ctx), { alerts: ctx.alerts }),
     });
@@ -1558,16 +1559,18 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     available = '1000.00';
 
     // Whop's payouts break. Each try is ten minutes apart (the claim): ops hear of the first, the
-    // third (critical, with Whop's words) and nothing in between; the money never leaves the hold.
+    // third in the half-hour emails, with Whop's words, and nothing in between; the money never leaves the hold.
     payoutsDown = true;
     for (const minutes of [2, 13, 24, 35]) expect(await retryWithdrawalPayouts(later(minutes), payouts, quiet)).toBe(0);
     expect(whopPayoutsById.size === 0 || ![...whopPayoutsById.values()].some((p) => p.metadata.withdrawal_id === id)).toBe(true);
     expect(await statusOf(id)).toBe('requested');
     // Half an hour unpaid, whatever the cause: the late-withdrawals email says so too, with why.
-    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WITHDRAWAL_PAYOUT_ERROR', 'critical WITHDRAWAL_PAYOUT_ERROR', 'warning WITHDRAWALS_NOT_PAID']);
-    expect(alerts[1]!.message).toContain('Whop error 500: Something went wrong');
-    expect(alerts[2]!.message).toContain(id);
-    expect(alerts[2]!.message).toMatch(/whop is failing \(Whop error 500/);
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WITHDRAWAL_PAYOUT_ERROR', 'warning WITHDRAWALS_NOT_PAID', 'critical WITHDRAWAL_UNRESOLVED']);
+    expect(alerts[0]!.message).toContain('Whop error 500: Something went wrong');
+    expect(alerts[1]!.message).toContain(id);
+    expect(alerts[1]!.message).toMatch(/whop is failing \(.*Whop error 500/);
+    // It isn't known whether a payout was made: what to look for at Whop.
+    expect(alerts[2]!.message).toContain(`"Wildcard withdrawal ${id}"`);
 
     // Whop is back: the next tick pays it, once.
     payoutsDown = false;
@@ -1905,7 +1908,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     // Whop took a payout and we never recorded it (a crash between the two); then the account is
     // held. The sender finds Whop's payout and records it, sending nothing new.
     const b = await waitingWithdrawal();
-    const lost: FakePayout = { id: 'wdrl_lostrecord1', status: 'processing', created_at: new Date().toISOString(), metadata: { withdrawal_id: b.id, user_id: b.userId }, net_amount: 7.5 };
+    const lost: FakePayout = { id: 'wdrl_lostrecord1', status: 'processing', created_at: new Date().toISOString(), metadata: { withdrawal_id: b.id, user_id: b.userId }, amount: 10, net_amount: 7.5 };
     whopPayoutsById.set(lost.id, lost);
     await holdUser(ctx, admin, b.userId, 'ops hold');
     whopCalls.length = 0;

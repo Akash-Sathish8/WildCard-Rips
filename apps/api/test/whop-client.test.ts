@@ -245,7 +245,7 @@ describe("Whop payouts to a player's bank", () => {
       const p = path(r);
       if (p.startsWith('/payouts/quotes')) return { quote_token: quoteToken, fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '22.50', currency: 'usd' } };
       if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage(earlier);
-      return { id: 'wdrl_1', status: 'requested' };
+      return { id: 'wdrl_1', status: 'requested', amount: '25.0', metadata: { withdrawal_id: 'wd-1' } };
     });
     const payouts = whopPayouts(cfg(doFetch), memoryStore());
     const account = { token: 'potk_abc', label: 'Chase ••6789' };
@@ -275,7 +275,7 @@ describe("Whop payouts to a player's bank", () => {
     expect(Buffer.byteLength(requests[3]!.headers['idempotency-key']!)).toBeLessThanOrEqual(255);
 
     // Retried after an unclear answer: the payout Whop already has is used, not a second one.
-    earlier = [{ id: 'wdrl_1', status: 'processing', metadata: { withdrawal_id: 'wd-1' } }];
+    earlier = [{ id: 'wdrl_1', status: 'processing', amount: '25.0', metadata: { withdrawal_id: 'wd-1' } }];
     requests.length = 0;
     expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toMatchObject({ reference: 'wdrl_1', state: { phase: 'on_its_way', status: 'processing' } });
     expect(requests.map((r) => r.method)).toEqual(['GET']);
@@ -326,7 +326,7 @@ describe("Whop payouts to a player's bank", () => {
         if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage();
         if (r.method === 'GET' && p.startsWith('/accounts/')) return { balances: [{ symbol: 'USD', breakdown: { available: balances[Math.min(reads++, balances.length - 1)] } }] };
         if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1' };
-        return payoutAnswer ?? { id: 'po_1', status: 'requested' };
+        return payoutAnswer ?? { id: 'po_1', status: 'requested', amount: '10.0', metadata: { withdrawal_id: 'w' } };
       });
       return { payouts: whopPayouts(cfg(f.doFetch), memoryStore()), requests: f.requests };
     };
@@ -357,17 +357,17 @@ describe("Whop payouts to a player's bank", () => {
     const paged = fakeFetch((r) => {
       const p = path(r);
       if (r.method === 'GET' && p.startsWith('/payouts?') && !p.includes('after=cur_1')) return { data: [{ id: 'wdrl_other', status: 'completed', metadata: { withdrawal_id: 'someone-else' } }], page_info: { has_next_page: true, end_cursor: 'cur_1' } };
-      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [{ id: 'wdrl_mine', status: 'processing', metadata: { withdrawal_id: 'w' } }], page_info: { has_next_page: false } };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [{ id: 'wdrl_mine', status: 'processing', amount: '10.0', metadata: { withdrawal_id: 'w' } }], page_info: { has_next_page: false } };
       return new Response('{}', { status: 500 });
     });
     expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'wdrl_mine' });
     expect(paged.requests.some((r) => r.method === 'POST')).toBe(false);
-    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w' })).toMatchObject({ reference: 'wdrl_mine', phase: 'on_its_way' });
-    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'nobody' })).toBeNull();
+    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w', amount: 1000n })).toMatchObject({ reference: 'wdrl_mine', phase: 'on_its_way' });
+    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'nobody', amount: 1000n })).toBeNull();
 
     // "More" with no cursor: can't rule it out, so nothing is sent and the lookup throws.
     const noCursor = fakeFetch((r) => (r.method === 'GET' ? { data: [], page_info: { has_next_page: true } } : { id: 'wdrl_x', status: 'requested' }));
-    await expect(whopPayouts(cfg(noCursor.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w' })).rejects.toThrow(/cannot rule out/);
+    await expect(whopPayouts(cfg(noCursor.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w', amount: 1000n })).rejects.toThrow(/cannot rule out/);
   });
 
   it("reads a payout as Whop reports it: where it is, when it lands, and what came back", async () => {
@@ -399,6 +399,8 @@ describe("Whop payouts to a player's bank", () => {
       receiveCents: 1730n,
       failure: null,
       withdrawalId: '00000000-0000-4000-8000-000000000001',
+      amountCents: 2000n,
+      createdAt: null,
     });
     // A reference that isn't a Whop payout (recorded by hand) is never asked about.
     f.requests.length = 0;

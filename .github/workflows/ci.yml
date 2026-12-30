@@ -36,9 +36,9 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -78,9 +78,9 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -96,7 +96,7 @@ jobs:
           mcr.microsoft.com/playwright:v1.65.0-noble
           pnpm --filter @rip/web e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-report-${{ matrix.part }}
           path: |
@@ -104,17 +104,79 @@ jobs:
             apps/web/test-results/e2e-api.log
           retention-days: 7
 
-  # One stable result for the whole run: passes only if check and every e2e shard passed.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rip_test_release_image
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      IMAGE: wc-api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - run: docker build --platform linux/amd64 --build-arg RELEASE_SHA="$GITHUB_SHA" -t "$IMAGE" .
+      - name: Migrate, seed, buy a pack and restart the image
+        shell: bash
+        run: |
+          docker run -d --name api --network host \
+            -e NODE_ENV=test -e SPOT_PRICES=off -e PAYMENTS_PROVIDER=fake \
+            -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/rip_test_release_image \
+            -e SESSION_SECRET="$(openssl rand -hex 32)" -e SEED_ENCRYPTION_KEY="$(openssl rand -base64 32)" "$IMAGE"
+          api=http://127.0.0.1:4000
+          ready() {
+            curl -fsS --retry 30 --retry-all-errors --retry-delay 1 --max-time 5 "$api/health/ready" |
+              jq -e '.ok and .releaseSha == env.GITHUB_SHA'
+          }
+          ready
+          docker exec api node --import tsx apps/api/src/scripts/seed.ts
+          code=$(curl -fsS "$api/auth/email/start" --json '{"email":"demo@rip.local","password":"wildcard-demo"}' | jq -er .devCode)
+          token=$(curl -fsS "$api/auth/email/verify" --json "{\"email\":\"demo@rip.local\",\"code\":\"$code\"}" | jq -er .token)
+          auth="Authorization: Bearer $token"
+          pack=$(curl -fsS "$api/packs" -H "$auth" | jq -ec '.packs[] | select(.slug == "minis")')
+          pull=$(curl -fsS "$api/packs/$(jq -r .id <<< "$pack")/purchase" -H "$auth" \
+            -H 'X-Dev-Region: US-NC' -H 'Idempotency-Key: image-test' \
+            --json "$(jq -c '{expectedPriceCents: .priceCents}' <<< "$pack")" | jq -er .pull.id)
+          docker stop api
+          test "$(docker inspect -f '{{.State.ExitCode}}' api)" = 0
+          docker start api
+          ready
+          curl -fsS "$api/pulls" -H "$auth" | jq -e --arg id "$pull" 'any(.pulls[]; .id == $id)'
+      - if: failure()
+        run: docker logs api
+      - if: github.event_name == 'push'
+        run: docker save "$IMAGE" -o "$RUNNER_TEMP/api.tar"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api-${{ github.sha }}
+          path: ${{ runner.temp }}/api.tar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # One stable result for the whole run.
   ci:
-    needs: [check, e2e]
+    needs: [check, e2e, image]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
       - env:
+          IMAGE: ${{ needs.image.result }}
           CHECK: ${{ needs.check.result }}
           E2E: ${{ needs.e2e.result }}
         run: |
-          echo "check: $CHECK, e2e: $E2E"
-          [ "$CHECK" = success ] && [ "$E2E" = success ]
+          echo "image: $IMAGE, check: $CHECK, e2e: $E2E"
+          [ "$IMAGE" = success ] && [ "$CHECK" = success ] && [ "$E2E" = success ]

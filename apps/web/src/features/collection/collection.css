@@ -288,8 +288,8 @@
   .collection-toolbar {
     position: absolute;
     top: var(--desk-toolbar-top);
-    left: max(24px, calc((100vw - 1120px) / 2 + 24px));
-    right: max(24px, calc((100vw - 1120px) / 2 + 24px));
+    left: 24px;
+    right: 24px;
   }
 }
 

@@ -27,6 +27,16 @@ describe('release', () => {
     }
   });
 
+  it('adds the live assets to the fresh build before sign-in and stops if they cannot be kept', () => {
+    const result = run('Build the site', `
+      pnpm() { echo "$*"; }
+      node() { echo "$*"; return 1; }
+    `);
+    expect(result.stdout.trim().split('\n')).toEqual(['--filter @rip/web three:assets check', '--filter @rip/web build', 'apps/web/scripts/deploy-assets.mjs']);
+    expect(result.status).toBe(1);
+    expect(workflow.indexOf('Sign in through this build')).toBeGreaterThan(workflow.indexOf('Build the site'));
+  });
+
   it('recovers even when an earlier failure skips live sign-in', () => {
     expect(step('Restore the previous web and redirect versions')).toContain(`        if: >-
           always() && steps.before.outcome == 'success' &&

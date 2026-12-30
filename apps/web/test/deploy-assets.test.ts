@@ -100,3 +100,30 @@ it('refuses a manifest from a different page or HTML in place of the list', asyn
   await expect(carryOver(build({}), site, live({ [manifest]: response('{}') }))).rejects.toThrow('disagree');
   await expect(carryOver(build({}), site, live({ [manifest]: response('<html>', 'text/html') }))).rejects.toThrow('text/html');
 });
+
+it('discovers nested chunks even after all the other downloads have finished', async () => {
+  const dist = build({});
+  const get = live({
+    [manifest]: response('missing', 'text/html', 404),
+    [entry]: script('import("./Screen-old_1234.js")'),
+    [lazy]: script('import("./maps.worker-12345678.js")'),
+    [worker]: script('worker'),
+  });
+  expect(await carryOver(dist, site, get)).toBe(3);
+  expect(readFileSync(join(dist, worker), 'utf8')).toBe('worker');
+});
+
+it('rejects HTML labeled as a still and paths outside the stills directory', async () => {
+  const dist = build({ [entry]: 'shared' });
+  const path = '/assets/stills/cup.abc.s.webp';
+  const routes = {
+    [manifest]: response(JSON.stringify({ [entry]: hash('shared') })),
+    [stills]: response('{"cup":{"hash":"abc"}}'),
+    [path]: response('<html>', 'image/webp'),
+    '/assets/stills/cup.abc.webp': response('RIFF0000WEBPdata', 'image/webp'),
+  };
+  await expect(carryOver(dist, site, live(routes))).rejects.toThrow('invalid body');
+  expect(existsSync(join(dist, path))).toBe(false);
+  const bad = live({ [manifest]: response('missing', 'text/html', 404), [stills]: response('{"../cup":{"hash":"abc"}}') });
+  await expect(carryOver(build({}), site, bad)).rejects.toThrow('Invalid still');
+});

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BANDS, buildPack, sellingPrice, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, PACKS, published, readConsoles, readRows, staleKeys, TABLETOP_MAX, asItem, type Console, type ShipModel } from '../../../../tools/catalog/gaming-packs';
+import { BANDS, buildPack, sellingPrice, dropMostDrawn, solve, consoleItem, heldReason, LEVELS, leftOut, PACKS, published, readConsoles, readRows, staleKeys, TABLETOP_MAX, TOP_MAX, asItem, type Console, type ShipModel } from '../../../../tools/catalog/gaming-packs';
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
@@ -134,7 +134,7 @@ describe('gaming pack builder', () => {
     }
   });
 
-  it('keeps the tabletop method whose Classic top item is least common, never above the old method and always under the cap', () => {
+  it('keeps the better tabletop method: the top item no more common than under the old method or the 3% target, and past the target no fewer products', () => {
     for (const pack of packs) {
       const built = buildPack(pack, eligible, consoles, ship);
       const c = built.levels.classic;
@@ -144,7 +144,10 @@ describe('gaming pack builder', () => {
       const [lo, hi] = BANDS[pack.pool]!;
       const band = eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100);
       const old = solve(pack, dropMostDrawn(pack, band, consoles, ship), 'classic', ship);
-      if (old.ok && old.tabletop <= TABLETOP_MAX) expect(c.top.s).toBeLessThanOrEqual(old.top.s);
+      if (old.ok && old.tabletop <= TABLETOP_MAX) {
+        expect(c.top.s).toBeLessThanOrEqual(Math.max(old.top.s, TOP_MAX));
+        if (old.top.s <= TOP_MAX) expect(built.items.length).toBeGreaterThanOrEqual(dropMostDrawn(pack, band, consoles, ship).length);
+      }
     }
   });
 

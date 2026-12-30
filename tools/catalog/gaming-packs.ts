@@ -259,10 +259,13 @@ export function spread(sorted: Item[], n: number): Item[] {
 }
 
 type Solved = ReturnType<typeof solve>;
-const classicTop = (pack: Pack, items: Item[], ship: ShipModel) => {
+/** How good a set of items is in Classic: a rarer top item, down to the target; below that, more products, then more pulls worth the price. */
+const score = (pack: Pack, items: Item[], ship: ShipModel): [top: number, count: number, atPrice: number] => {
   const c = solve(pack, items, 'classic', ship);
-  return c.ok && c.tabletop <= TABLETOP_MAX ? c.top.s : Infinity;
+  return c.ok && c.tabletop <= TABLETOP_MAX ? [-Math.max(c.top.s, TOP_MAX), items.length, c.atLeastPrice] : [-Infinity, 0, 0];
 };
+type Score = ReturnType<typeof score>;
+const better = (a: Score, b: Score) => { const i = a.findIndex((v, k) => v !== b[k]); return i >= 0 && a[i]! > b[i]!; };
 
 /** Old method: take out the most-drawn non-video item until Classic is under the tabletop cap. */
 export function dropMostDrawn(pack: Pack, band: Item[], consoles: Item[], ship: ShipModel): Item[] {
@@ -276,28 +279,28 @@ export function dropMostDrawn(pack: Pack, band: Item[], consoles: Item[], ship: 
   return items;
 }
 
-/** Evenly priced method: keep every video item and an evenly spaced set of n tabletop items, with the n that gives the least common top item. */
+/** Evenly priced method: keep every video item and an evenly spaced set of n tabletop items, with the best n (see `score`). */
 export function evenSpread(pack: Pack, band: Item[], consoles: Item[], ship: ShipModel): Item[] {
   const all = [...band, ...consoles];
   const classic = solve(pack, all, 'classic', ship);
   if (!classic.ok || classic.tabletop <= TABLETOP_MAX) return all;
   const video = band.filter((x) => x.video);
   const table = band.filter((x) => !x.video).sort((a, b) => a.value - b.value || a.key.localeCompare(b.key));
-  let best: Item[] | null = null, bestTop = Infinity;
+  let best: Item[] | null = null, bestScore: Score = [-Infinity, 0, 0];
   for (let n = 0; n < table.length; n++) {
     const items = [...video, ...spread(table, n), ...consoles];
-    const top = classicTop(pack, items, ship);
-    if (top < bestTop) { best = items; bestTop = top; }
+    const s = score(pack, items, ship);
+    if (better(s, bestScore)) { best = items; bestScore = s; }
   }
   return best ?? all;
 }
 
-/** Both methods, keeping whichever gives the less common top item in Classic while under the tabletop cap. */
+/** Both methods, keeping whichever is better in Classic (see `score`) while under the tabletop cap. */
 export function buildPack(pack: Pack, eligible: Item[], consoles: Item[], ship: ShipModel) {
   const [lo, hi] = BANDS[pack.pool]!;
   const band = eligible.filter((x) => x.value >= lo * 100 && x.value <= hi * 100);
   const old = dropMostDrawn(pack, band, consoles, ship), even = evenSpread(pack, band, consoles, ship);
-  const useEven = classicTop(pack, even, ship) < classicTop(pack, old, ship);
+  const useEven = better(score(pack, even, ship), score(pack, old, ship));
   const items = useEven ? even : old;
   const kept = new Set(items.map((x) => x.key));
   return {

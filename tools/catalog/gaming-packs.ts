@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { solveLevel } from '../../packages/core/src/packs/chase';
 import type { Volatility } from '../../packages/core/src/packs/volatility';
-import { parseGamingCatalog } from '../../packages/categories/gaming/src/index';
+import { GAMING_SOURCES, parseGamingCatalog } from '../../packages/categories/gaming/src/index';
 
 /** Never in any pool: the Nintendo Store, Antonline (retail orders "not for resale") and Razer (held for the owner's lawyer and Razer's business team). */
 export const NEVER = ['nintendo', 'antonline', 'razer'];
@@ -57,6 +57,17 @@ export function parseCsv(text: string): Record<string, string>[] {
   return body.filter((r) => r.length > 1).map((r) => Object.fromEntries(head!.map((k, i) => [k, r[i] ?? ''])));
 }
 
+/** Store names as product lists write them, folded to letters and digits, where they differ from our source ids. */
+const STORE_ALIASES: Record<string, string> = { horiusa: 'hori', nintendostore: 'nintendo', mynintendostore: 'nintendo', logitechg: 'logitech' };
+
+/** Our source id for a store name as written ("HORI USA", "Miniature Market", "Ultra PRO"); an unknown store is an error, never a guess. */
+export function storeId(name: string, key = ''): string {
+  const folded = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const id = STORE_ALIASES[folded] ?? folded;
+  if (!(GAMING_SOURCES as readonly string[]).includes(id)) throw new Error(`Unknown store "${name}"${key ? ` on ${key}` : ''}: add it to GAMING_SOURCES (or STORE_ALIASES) first`);
+  return id;
+}
+
 const cents = (usd: string | undefined) => (usd ? Math.round(Number(usd.replace(/[$,]/g, '')) * 100) : null);
 const dollarsUp = (c: number) => Math.ceil(c / 100) * 100;
 
@@ -65,7 +76,7 @@ export function readRows(text: string): Row[] {
   return parseCsv(text).map((r) => {
     const ours = 'retailer_id' in r;
     return {
-      key: r.key!, store: (ours ? r.retailer_id : r.store)!.toLowerCase(), name: r.name!, brand: r.brand ?? '', type: r.type ?? '', platform: r.platform ?? '',
+      key: r.key!, store: storeId((ours ? r.retailer_id : r.store)!, r.key), name: r.name!, brand: r.brand ?? '', type: r.type ?? '', platform: r.platform ?? '',
       id: (ours ? r.identifier : r.upc_or_model) ?? '', url: r.url ?? '', condition: r.condition ?? '',
       regular: cents(r.regular_price_usd), current: cents(r.current_price_usd), stock: (ours ? r.stock : r.stock_text_seen) ?? '',
       shipping: cents(ours ? r.shipping_to_winner_usd : r.shipping_usd), soldBy: r.sold_by ?? '',
@@ -77,7 +88,7 @@ export function readRows(text: string): Row[] {
   });
 }
 
-const IN_STOCK = /^(InStock|In stock|LimitedAvailability)|in stock|add to cart/i;
+const IN_STOCK = /^(InStock|In stock|LimitedAvailability)|in stock|add to cart|usually ships/i;
 const NOT_IN_STOCK = /out of stock|sold out|unavailable|pre-?order|backorder/i;
 
 /** Why a row is not in the default packs, or null when it is. */

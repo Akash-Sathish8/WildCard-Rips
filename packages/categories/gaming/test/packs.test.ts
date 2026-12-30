@@ -66,6 +66,17 @@ describe('gaming pack builder', () => {
     expect(leftOut({ ...held, store: 'razer' }, { ownStock: true })).toBe('store barred in every mode');
   });
 
+  it('takes store names as product lists write them, counts "Usually ships" as in stock, and refuses an unknown store', () => {
+    const named = (store: string, stock = 'In stock') => readRows([HEAD, line('g-x', 9.99, { store, stock })].join('\n'))[0]!;
+    expect(named('HORI USA').store).toBe('hori');
+    expect(named('Miniature Market').store).toBe('miniaturemarket');
+    expect(named('Ultra PRO').store).toBe('ultrapro');
+    expect(named('eStarland').store).toBe('estarland');
+    expect(named('Stone Age Gamer', 'Usually ships in 1-2 business days')).toMatchObject({ store: 'stoneagegamer' });
+    expect(leftOut(named('Stone Age Gamer', 'Usually ships in 1-2 business days'))).toBeNull();
+    expect(() => named('Some Other Shop')).toThrow('Unknown store "Some Other Shop" on g-x');
+  });
+
   it('solves every pack at the fixed console odds, with Classic held to the tabletop cap', () => {
     for (const pack of packs) {
       const built = buildPack(pack, eligible, console_, ship);

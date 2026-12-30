@@ -17,6 +17,7 @@ import { WhopError } from './whop';
 export interface AppDeps {
   /** Image tag baked into a PR preview. Lets the readiness check distinguish an earlier container. */
   previewBuild?: string;
+  releaseSha?: string;
   ctx: CoreContext;
   geo: GeoProvider;
   payments: PaymentsProvider;

@@ -194,10 +194,10 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
   if (!shipment) throw new Error(`shipment ${result.id} vanished`);
   if (!replayed) {
     const [item] = await ctx.db
-      .select({ title: schema.items.title, fmvCents: schema.items.fmvCents, productKey: schema.items.productKey, categoryId: schema.items.categoryId, attributes: schema.items.attributes })
+      .select()
       .from(schema.items)
       .where(eq(schema.items.id, shipment.itemId));
-    const title = item?.title ?? 'an item';
+    const title = item ? itemCard(ctx, item).display.fullLabel : 'an item';
     const from = item && ctx.buyFrom ? await ctx.buyFrom(item).catch(() => null) : null;
     void Promise.resolve(
       ctx.alerts.send({
@@ -217,7 +217,6 @@ export function shipmentEmail(s: ShipmentRow, title: string, valueCents: Cents |
   return [
     'Buy this item:',
     title,
-    ...(from?.spec ? [from.spec] : []),
     ...(from ? [`${from.store}${from.itemNumber ? `, item ${from.itemNumber}` : ''}`] : ['No store on file: look it up by name.']),
     ...(from?.url ? [from.url] : []),
     ...(valueCents !== null ? [`Worth ${formatUsd(valueCents)}. The player paid ${formatUsd(s.feeCents)} shipping.`] : []),

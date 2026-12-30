@@ -251,7 +251,7 @@ describe('where ops buy a won item', () => {
     const skus = supplierSkus(catalogs);
     const from = (productKey: string | null, title = 'T') => buyFrom({ categoryId: 'fragrances', title, productKey, attributes: {} }, skus);
     // Item #480480 is Alien Hypersense EDP 3 oz on fragrancenet.com (checked 2026-12-13): the search opens that page.
-    expect(from('mugler-alien-hypersense-edp-90')).toEqual({ store: 'FragranceNet', itemNumber: '480480', url: 'https://www.fragrancenet.com/search?search=480480', spec: null });
+    expect(from('mugler-alien-hypersense-edp-90')).toEqual({ store: 'FragranceNet', itemNumber: '480480', url: 'https://www.fragrancenet.com/search?search=480480' });
     // No item number: a search by name.
     expect(from(null, 'Dior Sauvage EDT 100 ml')).toMatchObject({ itemNumber: null, url: 'https://www.fragrancenet.com/search?search=Dior%20Sauvage%20EDT%20100%20ml' });
     const keys = new Set(Object.values(catalogs[0]!.pools).flat().map((c) => c.key));
@@ -279,13 +279,13 @@ describe('where ops buy a won item', () => {
     expect(STORES.ekster!.url('ekster-wallet:41568912441407')).toBe('https://www.ekster.com/products/ekster-wallet?variant=41568912441407');
   });
 
-  it('a club says which one to order; a LEGO set does not repeat its number; an unknown store still gives the number', () => {
+  it('links clubs and LEGO sets and keeps the number for unknown stores', () => {
     const from = (attributes: Record<string, unknown>) => buyFrom({ categoryId: 'golf', title: 'T', productKey: null, attributes }, new Map());
     expect(from({ retailer: 'pgatss', retailerSku: '2000000062265', spec: 'Right-handed · 34 in' })).toEqual({
-      store: 'PGA TOUR Superstore', itemNumber: '2000000062265', url: 'https://www.pgatoursuperstore.com/search?q=2000000062265', spec: 'Right-handed · 34 in',
+      store: 'PGA TOUR Superstore', itemNumber: '2000000062265', url: 'https://www.pgatoursuperstore.com/search?q=2000000062265',
     });
-    expect(from({ retailer: 'lego', retailerSku: '42210', spec: 'Set 42210' })).toEqual({ store: 'LEGO', itemNumber: '42210', url: 'https://www.lego.com/en-us/search?q=42210', spec: null });
-    expect(from({ retailer: 'brand', retailerSku: 'X1' })).toEqual({ store: 'brand', itemNumber: 'X1', url: null, spec: null });
+    expect(from({ retailer: 'lego', retailerSku: '42210', spec: 'Set 42210' })).toEqual({ store: 'LEGO', itemNumber: '42210', url: 'https://www.lego.com/en-us/search?q=42210' });
+    expect(from({ retailer: 'brand', retailerSku: 'X1' })).toEqual({ store: 'brand', itemNumber: 'X1', url: null });
     expect(from({})).toBeNull();
   });
 });

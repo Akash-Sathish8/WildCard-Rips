@@ -70,6 +70,7 @@
  *   catalog:prune --category <id>[,<id>] [--dry-run] <reason...>
  *                                             take out of those categories' packs every product their catalog pool no
  *                                             longer lists (for good), re-solve: with catalog:restock, packs match the catalog
+ *   catalog:facts [--dry-run]                  fill missing confirmed product details on existing units
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
  *   catalog:photos [--images <https base>] [--dry-run]
  *                                             point every catalog item at its current photo in docs/bottle-images.json
@@ -114,7 +115,7 @@
  */
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { rawRun, runtimeOf, schema } from '@rip/db';
+import { rawAll, rawRun, runtimeOf, schema } from '@rip/db';
 import {
   assertNoHold,
   blockUser,
@@ -546,14 +547,15 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'ship:list'([status = 'requested']) {
       const rows = await db
-        .select({ s: schema.shipments, email: schema.users.email, title: schema.items.title, blockedAt: schema.users.blockedAt, paymentsHoldAt: schema.users.paymentsHoldAt })
+        .select({ s: schema.shipments, email: schema.users.email, item: schema.items, blockedAt: schema.users.blockedAt, paymentsHoldAt: schema.users.paymentsHoldAt })
         .from(schema.shipments)
         .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
         .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
         .where(status === 'all' ? undefined : eq(schema.shipments.status, status as 'requested'))
         .orderBy(schema.shipments.createdAt);
       if (!rows.length) return io.out(`No ${status} shipments.`);
-      for (const { s, email, title, ...u } of rows) {
+      for (const { s, email, item, ...u } of rows) {
+        const title = itemCard(ctx, item).display.fullLabel;
         io.out(`${s.id}  ${s.status}  ${day(s.createdAt)}  fee ${usd(s.feeCents)}  ${title}${marker(u)}`);
         io.out(`    ${s.recipientName}, ${s.line1}${s.line2 ? `, ${s.line2}` : ''}, ${s.city}, ${s.region} ${s.postalCode}  <${email}>`);
         if (s.trackingNumber) io.out(`    ${s.carrier} ${s.trackingNumber}`);
@@ -672,6 +674,38 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
       const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
+    },
+
+    async 'catalog:facts'(args) {
+      const products = new Map<string, unknown>();
+      for (const { categoryId, pools } of await lookupCatalogs(ctx.registry)) {
+        for (const product of Object.values(pools).flat()) {
+          const { retailer, retailerSku, confirmed } = product.unitAttributes(0) as Record<string, unknown>;
+          if (confirmed) products.set(product.key, { key: product.key, category: categoryId, retailer, sku: retailerSku, confirmed });
+        }
+      }
+      // Include both stock and awarded units. Never replace an original or previously confirmed fact.
+      const changes = sql`
+        WITH facts AS (
+          SELECT i.id, i.attributes, jsonb_object_agg(f.key, f.value) AS added
+          FROM jsonb_to_recordset(${JSON.stringify([...products.values()])}::jsonb)
+            AS p(key text, category text, retailer text, sku text, confirmed jsonb)
+          JOIN items i ON i.product_key = p.key AND i.category_id = p.category
+            AND i.attributes->>'retailer' = p.retailer AND i.attributes->>'retailerSku' = p.sku
+          CROSS JOIN LATERAL jsonb_each(p.confirmed) f
+          WHERE f.key IN ('spec', 'shade', 'size') AND i.attributes->>f.key IS NULL
+            AND i.attributes->'confirmed'->>f.key IS NULL
+          GROUP BY i.id
+        )`;
+      if (args.includes('--dry-run')) {
+        const [row] = await rawAll<{ count: number }>(db, sql`${changes} SELECT count(*)::int AS count FROM facts`);
+        io.out(`${row!.count} items need confirmed details.`);
+        return;
+      }
+      const result = await rawRun(db, sql`${changes}
+        UPDATE items i SET attributes = jsonb_set(i.attributes, '{confirmed}', coalesce(i.attributes->'confirmed', '{}'::jsonb) || f.added)
+        FROM facts f WHERE i.id = f.id AND i.attributes = f.attributes`);
+      io.out(`Updated ${result.changes} items.`);
     },
 
     async 'catalog:link'(args) {

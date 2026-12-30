@@ -20,6 +20,8 @@ import {
   setKycStatus,
   type CoreContext,
 } from '@rip/core';
+import { buyFrom } from '../src/buy-from';
+import { lookupCatalogs } from '../src/catalog';
 import { buildApp } from '../src/app';
 import { PayoutRefused, retryWithdrawalPayouts, validRoutingNumber, type BankDetails, type PayoutsProvider } from '../src/payouts';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
@@ -39,9 +41,11 @@ const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
   seedKey: randomBytes(32),
-  alerts: { send() {} },
+  alerts: { send(a) { if (a.code === 'SHIPMENT_REQUESTED') orders.push(a.text ?? ''); } },
+  buyFrom: async (item) => buyFrom(item, new Map()),
   now: () => new Date(),
 };
+const orders: string[] = [];
 const REGION = { 'x-dev-region': 'US-NC' };
 const PASSWORD = 'correct horse battery';
 const admin = { type: 'system', name: 'test' } as const;
@@ -184,6 +188,59 @@ async function setAddress(app: FastifyInstance, token: string, region: string, r
 const ship = (app: FastifyInstance, token: string, pullId: string, idem = key(), body: Record<string, string> = {}) =>
   app.inject({ method: 'POST', url: `/pulls/${pullId}/ship`, headers: auth(token, { 'idempotency-key': idem }), payload: body });
 
+it.each([
+  ['tech', 'mac-studio', '36 GB memory · 512 GB storage'],
+  ['makeup', '2637215', 'Denim Dimension · Palette · 9 shades'],
+] as const)('adds missing %s facts once to stock and old wins, including the buying email', async (categoryId, sku, detail) => {
+  const catalog = (await lookupCatalogs(ctx.registry)).find((c) => c.categoryId === categoryId)!;
+  const product = Object.values(catalog.pools).flat().find((p) => (p.unitAttributes(0) as Record<string, unknown>).retailerSku === sku)!;
+  const attributes = { ...(product.unitAttributes(0) as Record<string, unknown>), confirmed: undefined, valueCents: '2250' };
+  const input = { categoryId, title: product.title, productKey: product.key, attributes, costBasisCents: 1800n };
+  const { item } = await intakeItem(ctx, admin, input);
+  const pack = await createPack(ctx, admin, {
+    slug: `shipping-${categoryId}`, name: categoryId, categoryId, tier: 'starter', priceCents: 2500n,
+    targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500,
+  });
+  await addToPool(ctx, admin, pack.id, [{ itemId: item.id, weight: 1 }]);
+  await activatePack(ctx, admin, pack.id);
+  const token = await signIn(closed);
+  await completeProfile(closed, token);
+  await setAddress(closed, token, 'NC', 'Pat Doe');
+  await deposit(closed, token, 5000);
+  const pullId = await buy(closed, token, pack.id);
+  const view = async () => (await closed.inject({ method: 'GET', url: `/pulls/${pullId}`, headers: auth(token) })).json();
+  const snapshot = async () => ({
+    pull: await handle.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId)),
+    revisions: await handle.db.select().from(schema.packOddsRevisions).where(eq(schema.packOddsRevisions.packId, pack.id)),
+  });
+  const before = await snapshot();
+  // An original fact and a previously confirmed fact both take precedence over a later catalog.
+  const existing = categoryId === 'tech' ? { spec: 'Earlier configuration' } : { size: '8 shades', confirmed: { shade: 'Earlier shade' } };
+  const { item: saved } = await intakeItem(ctx, admin, { ...input, attributes: { ...attributes, ...existing, serial: key() } });
+  const out: string[] = [];
+  const ops = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (s) => void out.push(String(s)), err() {} });
+  const fill = ops['catalog:facts']!;
+  await fill(['--dry-run']);
+  expect(out.at(-1)).toBe('2 items need confirmed details.');
+  expect((await view()).item.display.fullLabel).not.toContain(detail);
+  await fill([]);
+  expect(out.at(-1)).toBe('Updated 2 items.');
+  const label = (await view()).item.display.fullLabel;
+  expect(label).toContain(detail);
+  expect(await snapshot()).toEqual(before);
+  const [unchanged] = await handle.db.select().from(schema.items).where(eq(schema.items.id, saved.id));
+  expect(unchanged).toEqual(saved);
+  await fill([]);
+  expect(out.at(-1)).toBe('Updated 0 items.');
+  const res = await ship(closed, token, pullId);
+  expect(res.json().shipment.item.title).toBe(label);
+  expect(orders.at(-1)?.split('\n')[1]).toBe(label);
+  expect(orders.at(-1)).toContain(`item ${sku}`);
+  await ops['ship:list']!([]);
+  expect(out.join('\n')).toContain(label);
+  await cancelShipment(ctx, admin, res.json().shipment.id, 'test');
+});
+
 async function balance(app: FastifyInstance, token: string): Promise<string> {
   return (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents;
 }
@@ -300,7 +357,6 @@ describe('Shipping', () => {
     await deposit(closed, token, 5000);
     const pullId = await buy(closed, token, cheapPack);
     const { id, item } = (await ship(closed, token, pullId)).json().shipment;
-    const storedTitle = (await closed.inject({ method: 'GET', url: `/pulls/${pullId}`, headers: auth(token) })).json().item.title;
 
     const told: { code: string; severity: string; text?: string; data?: unknown }[] = [];
     let emailDown = false;
@@ -317,7 +373,8 @@ describe('Shipping', () => {
     emailDown = false;
     expect(await watch(25.1)).toBe(1);
     expect(told).toEqual([expect.objectContaining({ code: 'SHIPMENTS_WAITING', severity: 'warning', data: { shipmentIds: [id] } })]);
-    expect(told[0]!.text).toContain(`${storedTitle} (1 day)\n  ${id}`);
+    expect(told[0]!.text).toContain(`A shipment has waited over a day: ${item.title}`);
+    expect(told[0]!.text).toContain(`${item.title} (1 day)\n  ${id}`);
     await watch(26);
     expect(told).toHaveLength(1);
     await watch(50);

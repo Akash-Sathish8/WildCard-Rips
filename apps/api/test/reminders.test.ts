@@ -544,7 +544,7 @@ describe('alerts still to tell once the money has moved', () => {
       const box = mailbox();
       box.up = true;
       if (deleted === 'before') await deleteAccount();
-      await (from === 'paid' ? reversePaidWithdrawal : rejectWithdrawal)(contextAt(box.sink, 1), { type: 'system', name: 'test' }, w.id, 'by hand');
+      await (from === 'paid' ? reversePaidWithdrawal : rejectWithdrawal)(contextAt(box.sink, 1), { type: 'system', name: 'test' }, w.id, 'by hand', { bounced: 'po_1' });
       if (deleted === 'after') await deleteAccount();
       await applyPayoutState(contextAt(box.sink, 1), 'whop', w, state, quiet); // `w` was read before ops closed it
       expect(box.delivered.map((a) => a.code)).toEqual([code]);

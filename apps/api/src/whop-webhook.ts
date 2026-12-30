@@ -166,7 +166,10 @@ export async function handleWhopEvent(
       log.warn({ type, payoutId: d.id ?? null, withdrawalId }, 'whop payout webhook without an id or status; the jobs tick reads the payout from Whop');
       return;
     }
-    await applyPayoutState(ctx, 'whop', w, state, log);
+    await applyPayoutState(ctx, 'whop', w, state, log, {
+      // The payout itself doesn't say whose account it is from: the event does.
+      seen: { amountCents: centsOf(d.amount), accountId: event.account_id ?? event.company_id ?? null, ourAccountId: extra.accountId ?? null },
+    });
     return;
   }
 

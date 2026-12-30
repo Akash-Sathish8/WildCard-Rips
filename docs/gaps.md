@@ -5,6 +5,11 @@ Top: why Wildcard will struggle to grow as built today. Then every gap by area. 
 here (or delete them) as they're fixed; keep it current. Source of each item: checked in the code
 on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
+## $5 Joker packs, 2026-12-29
+
+- [ ] Paid fulfillment is not proven live. Check the first real purchases against the payment provider and confirm shipment tracking for each category.
+- [ ] Verify ongoing supplier availability and delivered costs for all 36 listings. Joker uses exact unit prices on the new pool items so the regular whole-dollar feed cannot change the published odds. Review those values when costs change.
+
 ## Centered pack odds, 2026-12-23
 
 - [x] [All 28 packs](designs/pack-quality.md): live 2026-12-24, approved by Akash.

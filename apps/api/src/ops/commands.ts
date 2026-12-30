@@ -74,6 +74,7 @@
  *   catalog:photos [--images <https base>] [--dry-run]
  *                                             point every catalog item at its current photo in docs/bottle-images.json
  *                                             (a re-cut photo gets a new URL); items whose product has no photo keep theirs
+ *   joker:draft [--dry-run]                  prepare only the three $5 packs, leaving them off sale
  *   catalog:stock [--images <https base>] [--dry-run]
  *                                             stock every catalog pack the database doesn't have yet (new category or
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
@@ -148,7 +149,7 @@ import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
 import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, giveBackRounding, restoreDeposit, resumePack, setPriceOverrides } from '@rip/core';
-import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
+import { loadCatalogs, lookupCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
@@ -672,7 +673,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'catalog:link'(args) {
       const dryRun = args.includes('--dry-run');
-      const byTitle = productKeysByTitle(await loadCatalogs(ctx.registry));
+      const byTitle = productKeysByTitle(await lookupCatalogs(ctx.registry));
       const items = await db.select({ id: schema.items.id, title: schema.items.title, productKey: schema.items.productKey }).from(schema.items);
       const unmatched = items.filter((i) => !byTitle.has(i.title));
       if (unmatched.length) {
@@ -719,7 +720,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
      */
     async 'catalog:titles'(args) {
       const titles = new Map<string, string>();
-      for (const catalog of await loadCatalogs(ctx.registry)) {
+      for (const catalog of await lookupCatalogs(ctx.registry)) {
         for (const pool of Object.values(catalog.pools)) for (const c of pool) titles.set(c.key, c.title);
       }
       const items = await db.select({ id: schema.items.id, productKey: schema.items.productKey, title: schema.items.title }).from(schema.items);
@@ -746,7 +747,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
      */
     async 'catalog:check'() {
       const titles = new Map<string, string>();
-      for (const catalog of await loadCatalogs(ctx.registry)) {
+      for (const catalog of await lookupCatalogs(ctx.registry)) {
         for (const pool of Object.values(catalog.pools)) for (const c of pool) titles.set(c.key, c.title);
       }
       const rows = await db
@@ -791,6 +792,19 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       });
       io.out(summarize(report).text);
       if (report.aborted) process.exitCode = 1;
+    },
+
+    async 'joker:draft'(args) {
+      if (args.some(arg => arg !== '--dry-run')) throw Error('Usage: joker:draft [--dry-run]');
+      const dryRun = args.includes('--dry-run');
+      const report = await stockCatalogPacks(ctx, await adminActor(), {
+        joker: 'draft-only',
+        imageBaseUrl: 'https://ripwildcard.com',
+        hidePlaceholderCredit: true,
+        dryRun,
+        log: (line) => io.out(line),
+      });
+      io.out(`${dryRun ? 'Would draft' : 'Drafted'} ${report.created.length} Joker pack(s). Skipped ${report.skipped}. No sales enabled.`);
     },
 
     async 'catalog:stock'(args) {

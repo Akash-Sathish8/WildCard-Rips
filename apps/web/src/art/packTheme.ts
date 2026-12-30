@@ -92,6 +92,7 @@ interface Tier {
 /** The kit's tier table, value for value. */
 const METALS: Record<string, Tier> = {
   // Minimal (12/11): graphite boxes in plain metals; colour is an accent, the Ace's holo seal only.
+  joker: { foil: 0x9780ed, foilLight: 0xe3dbff, band: 0x4f3986, bandLight: 0xb59aff, glowLight: 0xb59aff, numeral: '★', glowStrength: 0.22 },
   // Deuce: steel
   minis: { foil: 0x8e8e93, foilLight: 0xe5e5ea, band: 0x48484a, bandLight: 0xaeaeb2, glowLight: 0xaeaeb2, numeral: '2', glowStrength: 0.18 },
   // Jack (the default): silver
@@ -104,7 +105,7 @@ const METALS: Record<string, Tier> = {
 
 const cache = new Map<string, PackTheme>();
 
-/** `PackTheme.forTier(tier, palette:)`. Tiers: minis (2), starter (J, the default), core (K), elite (A). */
+/** `PackTheme.forTier(tier, palette:)`. Tiers: joker (★), minis (2), starter (J, the default), core (K), elite (A). */
 export function packTheme(tier: string, palette: PackPalette = 'standard'): PackTheme {
   if (isVanity(palette)) return vanityTheme(tier);
   const key = tier.toLowerCase();
@@ -149,6 +150,7 @@ interface VanityTier {
 
 /** The vanity tier table (iOS PackTheme.vanity, value for value). */
 export const VANITY_TIERS: Record<string, VanityTier> = {
+  joker: { ink: 0x66408c, foil: 0xa37dc6, foilLight: 0xefdfff, band: 0x865bad, bandLight: 0xd9b5fa, glow: 0xd9b5fa, numeral: '★', glowStrength: 0.55, roseGold: false },
   // Deuce: mauve
   minis: { ink: 0x7d6870, foil: 0xa8929b, foilLight: 0xebdde1, band: 0x9c8590, bandLight: 0xd9c3c9, glow: 0xd9c3c9, numeral: '2', glowStrength: 0.5, roseGold: false },
   // Jack: rose (the default)

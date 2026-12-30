@@ -120,6 +120,7 @@ img {
  * Pack names in their tier's colour (the kit's type sheet): Deuce, Jack (the default), King, and
  * Ace in holo foil, its only text use outside the logo. tierClass() in features/packs/theme.ts.
  */
+.tier-joker { color: var(--tier-joker); }
 .tier-deuce { color: var(--tier-deuce); }
 .tier-jack { color: var(--tier-jack); }
 .tier-king { color: var(--tier-king); }

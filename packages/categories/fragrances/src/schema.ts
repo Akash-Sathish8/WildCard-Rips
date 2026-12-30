@@ -11,7 +11,9 @@ export const fragranceAttributesSchema = z
     /** The fragrance line, e.g. "Aventus". */
     name: z.string().min(1).max(120),
     concentration: z.enum(CONCENTRATIONS),
-    sizeMl: z.number().int().min(1).max(1000),
+    sizeMl: z.number().int().min(1).max(1000).nullable(),
+    // A sample can be sold by the vial, with no metric quantity printed by the supplier.
+    vialSize: z.enum(['vial', 'vial on card', '0.02 oz vial', '0.04 oz vial', '0.05 oz vial', '0.06 oz vial', '0.17 oz vial']).optional(),
     condition: z.enum(CONDITIONS),
     /** Whole percent of the bottle that is left. 100 unless the item is a partial. */
     fillPercent: z.number().int().min(1).max(100),
@@ -25,6 +27,9 @@ export const fragranceAttributesSchema = z
     guideValueCents: z.string().regex(/^\d+$/).nullable().default(null),
   })
   .superRefine((a, ctx) => {
+    if ((a.sizeMl === null) !== (a.vialSize !== undefined)) {
+      ctx.addIssue({ code: 'custom', path: ['sizeMl'], message: 'Specify either the bottle volume or the sample size' });
+    }
     if (a.condition === 'partial' && a.fillPercent === 100) {
       ctx.addIssue({ code: 'custom', path: ['fillPercent'], message: 'A partial must be under 100% full' });
     }

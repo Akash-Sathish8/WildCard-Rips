@@ -149,17 +149,18 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
         ...(condition ? [condition] : []),
         ...(a.discontinued ? ['Discontinued'] : []),
       ];
+      const size = a.vialSize ?? `${a.sizeMl} ml`;
       const facts = [
         { label: 'Brand', value: a.brand },
         { label: 'Fragrance', value: fragranceName(a.brand, a.name) },
         { label: 'Concentration', value: CONCENTRATION_LABEL[a.concentration] },
-        { label: 'Size', value: `${a.sizeMl} ml` },
+        { label: 'Size', value: size },
         ...(condition ? [{ label: 'Condition', value: condition }] : []),
         { label: 'Family', value: FAMILY_LABEL[a.family] },
       ];
       if (a.launchYear !== null) facts.push({ label: 'Launched', value: String(a.launchYear) });
       if (a.gender !== null) facts.push({ label: 'For', value: a.gender === 'unisex' ? 'Everyone' : a.gender === 'men' ? 'Men' : 'Women' });
-      const subtitle = `${CONCENTRATION_LABEL[a.concentration]} · ${a.sizeMl} ml`;
+      const subtitle = `${CONCENTRATION_LABEL[a.concentration]} · ${size}`;
       const shown = fragranceNames(a.brand, a.name);
       return {
         subtitle,
@@ -171,13 +172,13 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
           label: shown.label,
           detail: subtitle,
           highlight: highlightFor(a),
-          scale: bottleScale(a.sizeMl),
-          heightCm: bottleHeightCm(a.sizeMl),
+          scale: bottleScale(a.sizeMl ?? 1),
+          heightCm: bottleHeightCm(a.sizeMl ?? 1),
           // Hints for the drawn bottle (apps/web/src/art/bottle.ts, BottleArt.swift): the same
           // seed always draws the same bottle; family tints the juice; fill is what's left.
           art: {
             kind: 'bottle',
-            hints: { seed: `${a.brand}|${a.name}`, family: a.family, fill: a.fillPercent / 100, travel: a.sizeMl <= 15 },
+            hints: { seed: `${a.brand}|${a.name}`, family: a.family, fill: a.fillPercent / 100, travel: a.sizeMl === null || a.sizeMl <= 15 },
           },
         },
       };

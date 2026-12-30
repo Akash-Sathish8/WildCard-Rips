@@ -6,14 +6,15 @@ import { z } from 'zod';
 import type { CategoryCatalog, CatalogProduct } from '@rip/core';
 import { fragranceNames, nameSaysConcentration } from './names';
 import { CONCENTRATION_ABBR } from './plugin';
-import { CONCENTRATIONS, CONDITIONS, FAMILIES, GENDERS, type FragranceAttributes } from './schema';
+import { fragranceAttributesSchema, CONCENTRATIONS, CONDITIONS, FAMILIES, GENDERS, type FragranceAttributes } from './schema';
 
 export const FragranceCatalogItem = z
   .object({
     brand: z.string().min(1),
     name: z.string().min(1),
     conc: z.enum(CONCENTRATIONS),
-    ml: z.number().int().positive(),
+    ml: z.number().int().positive().nullable(),
+    vialSize: fragranceAttributesSchema.shape.vialSize,
     condition: z.enum(CONDITIONS),
     family: z.enum(FAMILIES),
     key: z.string().min(1),
@@ -27,6 +28,7 @@ export const FragranceCatalogItem = z
     vial: z.boolean().optional(), // the brand's own sample vial, not a bottle
     sku: z.string().min(1).optional(), // FragranceNet's SKU: the daily price feed is keyed by it
   })
+  .refine((c) => c.ml === null ? c.vial && !!c.vialSize : !c.vialSize, { message: 'invalid vial size' })
   .refine((c) => c.guide !== undefined || c.guideCents !== undefined, { message: 'item needs guide or guideCents' });
 export type FragranceCatalogItem = z.infer<typeof FragranceCatalogItem>;
 
@@ -54,7 +56,7 @@ const FragranceCatalogFile = z.object({
 export function fragranceTitle(c: FragranceCatalogItem): string {
   const { name, label } = fragranceNames(c.brand, c.name);
   const abbr = CONCENTRATION_ABBR[c.conc];
-  return `${label}${nameSaysConcentration(name, abbr) ? '' : ` ${abbr}`} ${c.ml} ml${c.vial ? ' vial' : ''}`;
+  return `${label}${nameSaysConcentration(name, abbr) ? '' : ` ${abbr}`} ${c.vialSize ?? `${c.ml} ml${c.vial ? ' vial' : ''}`}`;
 }
 
 /** The value the app shows: retail when known, else the guide price. */
@@ -79,6 +81,7 @@ export function parseFragranceCatalog(json: unknown): CategoryCatalog<FragranceA
         name: c.name,
         concentration: c.conc,
         sizeMl: c.ml,
+        ...(c.vialSize ? { vialSize: c.vialSize } : {}),
         condition: c.condition,
         fillPercent: 100,
         family: c.family,

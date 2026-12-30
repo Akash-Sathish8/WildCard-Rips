@@ -31,10 +31,10 @@ const MAX_BYTES = 300_000;
 
 // The tier's light (features/packs/theme.ts): For Him in the brand's colours, For Her in the vanity ones.
 const LIGHT = {
-  standard: { minis: '#AEAEB2', starter: '#D1D1D6', core: '#E0C48E', elite: '#FFFFFF' },
-  rose: { minis: '#D9C3C9', starter: '#F0A9B3', core: '#E8C48C', elite: '#F0B8B0' },
+  standard: { joker: '#B59AFF', minis: '#AEAEB2', starter: '#D1D1D6', core: '#E0C48E', elite: '#FFFFFF' },
+  rose: { joker: '#D9B5FA', minis: '#D9C3C9', starter: '#F0A9B3', core: '#E8C48C', elite: '#F0B8B0' },
 };
-const TIER_NAME = { minis: 'Deuce', starter: 'Jack', core: 'King', elite: 'Ace' };
+const TIER_NAME = { joker: 'Joker', minis: 'Deuce', starter: 'Jack', core: 'King', elite: 'Ace' };
 
 const dataUrl = (file, type) => `data:${type};base64,${readFileSync(join(WEB, file)).toString('base64')}`;
 const FONT = dataUrl('public/fonts/inter-tight-latin-500-800.woff2', 'font/woff2');

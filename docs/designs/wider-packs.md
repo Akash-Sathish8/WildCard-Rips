@@ -74,7 +74,7 @@ The draws went through the real provably-fair code. Whop's fees and shipping are
 
 1. Copy the assets git doesn't keep to the machine that deploys: 18 photos (`BottlesDev`), 17 skins
    (`apps/web/three-items-tech`), then `pnpm --filter @rip/web three:stills` (the model code changed, so every still is
-   redrawn), `three:assets`, `tools/images/upload.sh`.
+   redrawn), `tools/images/upload.sh`.
 2. Merge, then `tools/deploy/api.sh` (runs migration `0017_want_list`) and `tools/deploy/web.sh`.
 3. Golf King first: `ops catalog:restock --packs golf-king --keys docs/designs/pool-additions/golf-king.txt
    --images https://img.ripwildcard.com/bottles` (add `--dry-run` first: it must say 1 product). Compare its live odds

@@ -124,19 +124,22 @@ test('the Collection sheet asks for the new sell offer when the window ends', as
   await ripPack(user, PACK.slug);
   await signIn(context, user);
   // The offer's window ends two seconds after the sheet opens.
+  let ends = Infinity;
   await page.route(
     (url) => url.port === String(API_PORT) && url.pathname === '/vault',
     async (route) => {
       const res = await route.fetch();
       const body = (await res.json()) as { items: { buyback: { nextChangeAt: string | null } }[] };
-      for (const i of body.items) i.buyback.nextChangeAt = new Date(Date.now() + 2000).toISOString();
+      ends = Date.now() + 2000;
+      for (const i of body.items) i.buyback.nextChangeAt = new Date(ends).toISOString();
       await route.fulfill({ response: res, json: body });
     },
   );
+  // Listening from the start: on a slow machine the window can end before the sheet is seen.
+  const asked = page.waitForRequest((r) => Date.now() >= ends && /\/pulls\/[^/]+$/.test(new URL(r.url()).pathname) && r.method() === 'GET', { timeout: 20_000 });
   await page.goto('/collection?sheet=item');
   await expect(page.getByRole('dialog').filter({ hasText: /Sell back/ })).toBeVisible();
-  const asked = await page.waitForRequest((r) => /\/pulls\/[^/]+$/.test(new URL(r.url()).pathname) && r.method() === 'GET', { timeout: 8000 });
-  expect(asked).toBeTruthy();
+  await asked;
 });
 
 test('a short password is caught beside the field, before Continue', async ({ page }) => {

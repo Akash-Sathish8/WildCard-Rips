@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 
 /** Where a unit is bought new. Only these count as authorized. */
-export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'mattel'] as const;
+export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer'] as const;
 
 export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Accessory', 'Collectible', 'Merch'] as const;
 

@@ -40,6 +40,7 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   xbox: { name: 'Xbox', url: (sku) => `https://www.xbox.com/en-US/search/results?q=${q(sku)}` },
   logitech: { name: 'Logitech G', url: (sku) => `https://www.logitechg.com/en-us/search.html?q=${q(sku)}` },
   funko: { name: 'Funko', url: (sku) => `https://funko.com/search?q=${q(sku)}` },
+  razer: { name: 'Razer', url: (sku) => `https://www.razer.com/search/${q(sku)}` },
 };
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);

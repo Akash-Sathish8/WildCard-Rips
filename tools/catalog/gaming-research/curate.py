@@ -4,7 +4,7 @@ R2=os.environ.get('RESEARCH_DIR','research-out').rstrip('/')+'/'; REPO=os.path.j
 old=list(csv.DictReader(open(R2+'prices-v1.csv')))
 def jl(f): return [json.loads(l) for l in open(R2+f)] if os.path.exists(R2+f) else []
 gsid=lambda u: (re.search(r'/(\d+)\.html',u) or [None,None])[1]
-GS={gsid(j['url']):j for j in jl('gs3.jsonl') if 'error' not in j}
+GS={gsid(j['url']):j for j in jl('gs3.jsonl')+jl('gs3new.jsonl') if 'error' not in j}
 GEN={j['url']:j for j in jl('gen2.jsonl')+jl('gen2m.jsonl')+jl('gen2f.jsonl')+jl('gen2r.jsonl')+jl('gen2x.jsonl')}
 NIN={}
 for x in csv.DictReader(open(os.environ.get('SEED_DIR',R2+'seed').rstrip('/')+'/nintendo.csv')): NIN[x['url']]=x
@@ -60,7 +60,7 @@ def evid(url):
     if 'gamestop.com' in url:
         j=GS.get(gsid(url)); return (gs_eval(j) if j else None), (j['url'] if j else url)
     j=GEN.get(url); return (gen_eval(j,url) if j else None), url
-BANQ=re.compile(r'replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|hair tie|t-?shirt|\btee\b|hoodie|sweat|beanie|\bhat\b|\bcap\b|pajama|pants|shirt|jacket|dress|leggings|slippers|apparel|wrist strap|joy-con\W*2? straps|pompompurin|sanrio|hello kitty|game card case|cardboard model|playstand|- (xs|s|m|l|xl|xxl|2xl|3xl)$',re.I)
+BANQ=re.compile(r'replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|hair tie|t-?shirt|\btee\b|hoodie|sweat|beanie|\bhat\b|\bcap\b|pajama|pants|shirt|jacket|dress|leggings|slippers|apparel|wrist strap|joy-con\W*2? straps|pompompurin|sanrio|hello kitty|game[- ]key card|game card case|cardboard model|playstand|- (xs|s|m|l|xl|xxl|2xl|3xl)$',re.I)
 HOME=re.compile(r'my mario|fisher-price|little people|infant|grabber|bath toy|hello, mario|wood block|kitchen|apron|oven mitt|hot pad|measuring cup|casserole|gratin|platter|ceramic containers|cookie jar|salt and pepper|soap dispenser|freeze pack|drip hanger|bento|hair pin|compact mirror|headband|eye mask|necktie|wallet|id holder|wristlet|protection case|lunch tote|picnic blanket|insulated bag',re.I)
 BAN=re.compile(r'refurb|recertif|pre-owned|digital code|download|gift card|code in box|e-?shop card|madden|\bfc ?2\d|nba 2k|\bmlb\b|\bnhl\b|\bpga\b|wwe 2k|membership|subscription',re.I)
 TRIV=re.compile(r'\s*\((metallic|flocked|glow[^)]*|chrome|diamond[^)]*|blacklight|gitd|translucent)\)',re.I)
@@ -92,6 +92,18 @@ for o in old:
     r=dict(key=o['key'],brand=o['brand'],name=o['name'],type=o['type'],platform=o['platform'],retailer=o['retailer'],retailer_id=o['retailer_id'],id_type=o['id_type'],identifier=o['identifier'],url=url,ev=e,old_excl=o['exclusion'])
     rows.append(r)
 oldurls={o['url'] for o in old}
+GSPLAT={'nintendo-switch-2':'Nintendo Switch 2','nintendo-switch':'Nintendo Switch','playstation-5':'PlayStation 5','playstation-4':'PlayStation 4','xbox-series-x':'Xbox Series X|S','xbox-one':'Xbox One'}
+for j in jl('gs3new.jsonl'):
+    url=j['url']
+    if 'error' in j or url in oldurls: continue
+    e,_=evid(url)
+    if not e: continue
+    upc=(j.get('upc') or '').strip(); key='g-gamestop-'+(upc or gsid(url))
+    m=re.search(r'---(nintendo-switch-2|nintendo-switch|playstation-5|playstation-4|xbox-series-x|xbox-one)',url) or re.search(r'/video-games/(nintendo-switch-2|nintendo-switch|playstation-5|playstation-4|xbox-one)/',url)
+    pl=GSPLAT.get(m.group(1),'') if m else ''
+    rec(key,url,e,'primary')
+    rows.append(dict(key=key,brand=re.sub(r'\s+-\s+[^-]+$','',re.sub(r'\s+',' ',j.get('name') or '').strip()),name=re.sub(r'\s+',' ',j.get('name') or '').strip(),type='Game',platform=pl,retailer='GameStop',retailer_id='gamestop',id_type='UPC' if upc else 'SKU',identifier=upc or gsid(url),url=url,ev=e,old_excl=''))
+    oldurls.add(url)
 for url,j in GEN.items():
     if url in oldurls: continue
     if 'funko.com' in url:
@@ -103,7 +115,7 @@ for url,j in GEN.items():
         else:
             code=slug.split('-')[-1].upper(); key='g-mattel-'+code.lower(); meta=dict(brand='Hot Wheels',type='Collectible',platform='',retailer='Mattel Shop',retailer_id='mattel',id_type='Model',identifier=code)
         nm=re.sub(r'\s+',' ',e['name']).strip()
-        if 'razer.com' in url: nm=re.sub(r'\bV(\d)',r'V\1',' '.join(w.upper() if re.fullmatch(r'v\d|niko',w) else w.capitalize() for w in slug.split('-'))).replace('Niko','NiKo')+' Gaming Mouse Mat'
+        if 'razer.com' in url: nm={'razer-goliathus-mobile':'Razer Goliathus Mobile Gaming Mouse Mat','espeon-umbreon-razer-gigantus-v2':'Razer Gigantus V2 Medium Gaming Mouse Mat - Espeon & Umbreon Edition','wuthering-waves-razer-gigantus-v2':'Razer Gigantus V2 XXL Gaming Mouse Mat - Wuthering Waves Edition'}.get(slug) or ' '.join(w.capitalize() for w in slug.split('-'))+' Gaming Mouse Mat'
         rec(key,url,e,'primary'); rows.append(dict(key=key,name=nm,url=url,ev=e,old_excl='',**meta)); continue
     if 'nintendo.com' not in url: continue
     n=NIN.get(url); e=gen_eval(j,url); key='g-nintendo-'+re.sub(r'[^a-z0-9]+','-',((n or {}).get('upc') or (n or {}).get('sku') or url.rstrip('/').split('-')[-1]).lower()).strip('-')

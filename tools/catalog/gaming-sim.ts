@@ -31,6 +31,10 @@ const SHIP_TOPUP_FEE = depositFee(1000);
 let EXACT = new Map<string, number>();
 /** Christmas and winter items, which sell out or are cleared after the season. NO_SEASONAL=1 simulates the packs without them. */
 let SEASONAL = new Set<string>();
+/** Character figures (Funko, amiibo, character ornaments, plush, pins and badges). NO_FIGURES=1 simulates the packs without them. */
+let FIGURES = new Set<string>();
+const isFigure = (type: string, name: string, retailer: string) =>
+  retailer === 'funko' || /amiibo|ornament|plush|\bpins?\b|badge|figure|figurine|statue/i.test(name) || (type === 'Collectible' && retailer !== 'razer');
 const DELIVERY = (() => {
   const parse = (line: string) => {
     const out: string[] = [];
@@ -48,6 +52,8 @@ const DELIVERY = (() => {
   const k = head!.indexOf('key'), d = head!.indexOf('shipping_to_winner_usd'), v = head!.indexOf('regular_price_usd');
   const z = head!.indexOf('seasonal');
   SEASONAL = new Set(lines.filter((c) => c[z] === 'yes').map((c) => c[k]!));
+  const t = head!.indexOf('type'), n = head!.indexOf('name'), r = head!.indexOf('retailer_id');
+  FIGURES = new Set(lines.filter((c) => isFigure(c[t]!, c[n]!, c[r]!)).map((c) => c[k]!));
   EXACT = new Map(lines.map((c) => [c[k]!, Math.round(Number(c[v]) * 100)] as const));
   return new Map(lines.map((c) => [c[k]!, Math.round(Number(c[d]) * 100)] as const));
 })();
@@ -79,7 +85,7 @@ const catalog = parseGamingCatalog(catalogJson);
 const fail = (key: string): never => { throw new Error(`${key} has no row in gaming-prices.csv`); };
 
 function rowsFor(pool: string): Row[] {
-  return catalog.pools[pool]!.filter((c) => !(process.env.NO_SEASONAL && SEASONAL.has(c.key))).flatMap((c) => {
+  return catalog.pools[pool]!.filter((c) => !(process.env.NO_SEASONAL && SEASONAL.has(c.key)) && !(process.env.NO_FIGURES && FIGURES.has(c.key))).flatMap((c) => {
     const type = (c.unitAttributes(0) as { type: string }).type;
     const value = process.env.VALUE === 'exact' ? EXACT.get(c.key) ?? fail(c.key) : Number(c.valueCents);
     return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase === true }));

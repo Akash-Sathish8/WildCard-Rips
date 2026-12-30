@@ -18,6 +18,7 @@ function testDatabaseName(url: string): string {
   const u = new URL(url);
   const name = u.pathname.slice(1);
   if (!/^rip_test[a-z0-9_]*$/.test(name)) throw new Error(`refusing to use ${name}: test databases are named rip_test*`);
+  if (name.length > 63) throw new Error(`refusing to use ${name}: Postgres cuts names at 63 characters, so it would open another one`);
   if (u.search) throw new Error(`refusing to use ${name}: a test database URL takes no parameters`);
   return name;
 }
@@ -26,7 +27,9 @@ function testDatabaseName(url: string): string {
 export async function resetTestDatabase(url = testDatabaseUrl()): Promise<void> {
   const u = new URL(url);
   const name = testDatabaseName(url);
-  const admin = postgres({ host: u.hostname, port: Number(u.port || 5432), username: u.username || undefined, password: u.password || undefined, database: 'postgres', onnotice: () => {} });
+  // The same address with another database, so the driver fills in anything left out the same way for both.
+  u.pathname = '/postgres';
+  const admin = postgres(u.href, { onnotice: () => {} });
   try {
     await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
     await admin.unsafe(`CREATE DATABASE "${name}"`);

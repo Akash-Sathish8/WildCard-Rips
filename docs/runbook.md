@@ -572,14 +572,16 @@ step until this one's end is met:
    So first have Whop confirm the cause is fixed and payouts work, and save the `ops wd:list` output: step 4 checks
    those ids. Then `ops flag:set payouts '*' on`. If refusals come in, switch it off at once: that saves only the ones
    not tried yet. Oldest first, about 4 minutes of each 5-minute tick; one whose last try failed waits up to 10
-   minutes more. Done when `ops wd:list` says "No requested withdrawals", or every one left has a known reason in
-   `WITHDRAWALS_NOT_PAID`: on hold (4.5), short of funds (add money at Whop), or money still in a sub-account (4.6).
+   minutes more. Done when `ops wd:list` says "No requested withdrawals", or every one left has a known reason: on hold
+   (4.5; `ops user:identity`), short of funds (add money at Whop), or money still in a sub-account (4.6). Check each one
+   now, there and in Whop: `WITHDRAWALS_NOT_PAID` repeats every 6 hours, so its email can still name the old reason.
    If the list stops shrinking for 15 minutes with no reason, switch payouts off and look.
 4. **Compare with Whop.** Find each saved id in `ops wd:list all`: a `paid` one has exactly one payout in Whop, the `ref`
    shown; a `rejected` one has none that went out.
 5. **Ledger again.** `ops db:verify` is clean. If not, payouts off and 4.8.
 6. **Reopen.** `ops flag:set withdrawals '*' clear`, `ops flag:set deposits US on`, then `ops flag:list`. Only now tell the
-   players of the `rejected` ones that the money is in their balance and they can ask again.
+   players whose withdrawal Whop's trouble got `rejected` that the money is in their balance and they can ask again.
+   Not one who is on hold (`ops user:identity`): their next request is refused until the hold is settled.
 
 (Whop suspended this account once, 2026-11-15.)
 

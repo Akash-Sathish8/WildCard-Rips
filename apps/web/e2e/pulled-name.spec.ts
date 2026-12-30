@@ -45,8 +45,9 @@ for (const phone of PHONES)
       await named(page, 'choices');
       // An ordinary iPhone has room for the rarity above it too.
       if (phone.viewport.height > 600) {
-        const [row, frame] = [(await page.locator('.decision-row').boundingBox())!, (await page.locator('.decision-scroll').boundingBox())!];
-        expect(row.y).toBeGreaterThanOrEqual(frame.y - 1);
+        // Both in one frame: the panel may still be settling, and they move together.
+        const above = await page.locator('.decision-scroll').evaluate((frame) => frame.getBoundingClientRect().top - frame.querySelector('.decision-row')!.getBoundingClientRect().top);
+        expect(above).toBeLessThanOrEqual(1);
       }
       await stage.getByRole('button', { name: /^Keep/ }).click();
       await expect(stage.getByText('In your collection')).toBeVisible();

@@ -179,6 +179,13 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const brand = brandOf(pull.item);
   const hitStamp = won ? HIT_STAMP[rarity] : undefined;
   const ships = `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
+  const choicesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (decision.kind !== 'none') return;
+    choicesRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    // Focus once when this pull's choices appear.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pull.id]);
 
   return (
     <div className="decision" style={surface}>
@@ -230,7 +237,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         ) : decision.kind === 'shipped' ? (
           <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : (
-          <div className="decision-choices">
+          <div ref={choicesRef} className="decision-choices">
             {decision.kind === 'failed' && (
               <div className="decision-error" role="alert">
                 <ExclamationCircle size={17} className="decision-error-icon" />

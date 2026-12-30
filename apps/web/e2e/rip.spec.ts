@@ -238,3 +238,55 @@ test('sound off creates no AudioContext and fetches no sound files', async ({ pa
   expect(created).toBe(0);
   expect(soundFetches).toEqual([]);
 });
+
+test('reveal announces retail value and sell-back offer once after reveal and focuses the next choice', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'reveal-a11y' });
+  await deposit(user, 500);
+  await signIn(context, user);
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+
+  const purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const res = await purchase;
+  expect(res.status()).toBe(200);
+  const body = (await res.json()) as { pull: Pull };
+
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  const skip = stage.getByRole('button', { name: 'Skip', exact: true });
+  await expect(skip).toBeVisible();
+
+  // Before the reveal, the live region is empty.
+  const live = stage.locator('p[aria-live="polite"]');
+  await expect(live).toHaveText('');
+
+  await page.evaluate(() => {
+    const el = document.querySelector('[role="dialog"] p[aria-live="polite"]');
+    const win = window as unknown as { __announcements?: string[] };
+    win.__announcements = [];
+    if (!el) return;
+    const mo = new MutationObserver(() => {
+      const text = (el.textContent ?? '').trim();
+      if (text) win.__announcements!.push(text);
+    });
+    mo.observe(el, { childList: true, characterData: true, subtree: true });
+  });
+
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+
+  const retail = formatUsd(BigInt(body.pull.fmvAtRevealCents));
+  const offer = formatUsd(BigInt(body.pull.buyback.offerCents));
+  await expect(live).toContainText(`Retail value ${retail}.`);
+  if (body.pull.buyback.available) await expect(live).toContainText(`Sell back ${offer}.`);
+
+  const sell = stage.getByRole('button', { name: new RegExp(`^Sell back ${offer.replace(/[$.,]/g, '\\$&')} `) });
+  await expect(sell).toBeVisible();
+  await expect(body.pull.buyback.available ? sell : stage.getByRole('button', { name: /^Keep/ })).toBeFocused();
+
+  // Announced once, never duplicated.
+  await page.waitForTimeout(300);
+  const announcements = await page.evaluate(() => (window as unknown as { __announcements?: string[] }).__announcements ?? []);
+  expect(announcements).toHaveLength(1);
+});

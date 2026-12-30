@@ -88,6 +88,10 @@ export interface VaultHandle {
 export interface VaultOpeningProps {
   /** The pull. null while the purchase is in flight: the mines arm and hold their countdown. */
   item: ItemCard | null;
+  /** Retail value formatted for the screen-reader announcement after the reveal. */
+  retailValue?: string;
+  /** Sell-back offer formatted for the screen-reader announcement after the reveal. */
+  sellOffer?: string | null;
   /** The vault's metal: the pack's (see vaultFinishFor). Steel when absent. */
   finish?: VaultFinish;
   /**
@@ -1662,6 +1666,20 @@ export function VaultOpening(props: VaultOpeningProps) {
     return `Vault open. ${itemLabel(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}`;
   }, [item, rarity, announced]);
 
+  const [announcement, setAnnouncement] = useState('');
+  const latestValues = useRef({ retailValue: props.retailValue, sellOffer: props.sellOffer });
+  latestValues.current = { retailValue: props.retailValue, sellOffer: props.sellOffer };
+  useEffect(() => {
+    if (!announced || !item || !rarity) {
+      setAnnouncement('');
+      return;
+    }
+    const parts = [`Vault open. ${itemLabel(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}.`];
+    if (latestValues.current.retailValue) parts.push(`Retail value ${latestValues.current.retailValue}.`);
+    if (latestValues.current.sellOffer) parts.push(`Sell back ${latestValues.current.sellOffer}.`);
+    setAnnouncement(parts.join(' '));
+  }, [announced, item, rarity]);
+
   const R = Math.max(size.w, size.h) * 0.85;
   const brand = item ? brandOf(item) : null;
   // The name's brand line in the kit's glow, not the rarity hue (that stays on the chip).
@@ -1672,7 +1690,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     {/* Said once the reveal has played (a label change alone isn't announced). Outside the
         role="img" picture: screen readers skip everything inside an image, live regions too. */}
     <p className="visually-hidden" aria-live="polite">
-      {announced && item && rarity ? label : ''}
+      {announcement}
     </p>
     <div
       ref={stageRef}

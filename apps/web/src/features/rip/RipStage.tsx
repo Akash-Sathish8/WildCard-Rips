@@ -372,6 +372,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
           handle={vault}
           item={pull?.item ?? null}
           rarity={pull?.rarity ?? null}
+          retailValue={pull ? formatMoney(cents(pull.fmvAtRevealCents)) : undefined}
+          sellOffer={pull?.buyback.available ? formatMoney(cents(pull.buyback.offerCents)) : null}
           finish={finish}
           light={vanity ? 'vanity' : 'kit'}
           failed={error !== null}

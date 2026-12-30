@@ -5,11 +5,7 @@
  *   node scripts/three-assets.mjs pull <store>    gets what is missing or different here, and checks every byte
  *   node scripts/three-assets.mjs check           no store: says whether what is here is what the list says
  * The store is a folder. Nothing in it is ever changed or deleted, so an older commit can still be built.
- *
- * NOT DECIDED, NOT BUILT: a private R2 bucket as the store. Only `get`, `has` and `put` below would change.
- * tools/deploy/web.sh would then get these two lines before `pnpm --filter @rip/web build`:
- *   node "$ROOT/apps/web/scripts/three-assets.mjs" pull <store> || { echo "Refusing to deploy: 3D files missing (above)." >&2; exit 1; }
- *   pnpm --filter @rip/web three:coverage <live catalog.json> || { echo "Refusing to deploy: items without a 3D model (above)." >&2; exit 1; }
+ * Keep it outside any checkout and backed up: it is the only full copy. After adding a model, push and commit the list.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';

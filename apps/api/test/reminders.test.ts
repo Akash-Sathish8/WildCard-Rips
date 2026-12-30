@@ -404,7 +404,7 @@ describe('alerts still to tell once the money has moved', () => {
     const id = randomUUID();
     await handle.db.insert(schema.users).values({ id: userId, email: `${userId}@example.com` });
     const [w] = await handle.db.insert(schema.withdrawals).values({ id, userId, amountCents: 5000n, status, payoutMethod: 'whop_bank', idempotencyKey: randomUUID(), reference: 'po_1', createdAt: at(0), decidedAt: at(0) }).returning();
-    const state: PayoutState = { reference: 'po_1', withdrawalId: id, phase: 'bounced', status: 'reversed', failure: null, expectedAt: null, expectedBy: null, receiveCents: null, delayed: false, traceCode: null };
+    const state: PayoutState = { reference: 'po_1', withdrawalId: id, phase: 'bounced', status: 'reversed', failure: null, expectedAt: null, expectedBy: null, receiveCents: null, delayed: false, traceCode: null, amountCents: 5000n };
     const back = async () => {
       expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [] });
       const [row] = await handle.db.select({ cents: sql<string>`(-balance)::text` }).from(schema.ledgerAccounts).where(eq(schema.ledgerAccounts.userId, userId));

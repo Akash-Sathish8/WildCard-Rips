@@ -630,9 +630,16 @@ describe('a withdrawal whose payout may be out', () => {
       expect(await getUserCashBalance(env.ctx.db, user)).toBe(2_000n);
     };
 
-    await set({ payoutSend: { key: 'k', body: {}, sentAt: new Date().toISOString(), expiresAt: null } });
+    const at = new Date().toISOString();
+    const open = { key: 'k', body: {}, first: true, quotedAt: null, firstSentAt: at, sentAt: at, resolvedAt: null };
+    await set({ payoutSend: open });
     await refused();
-    await set({ payoutSend: null, payoutMethod: 'whop_own', payoutTransferId: 'ctt_out' });
+    // Tried by a version that saved nothing: not known either.
+    await set({ payoutSend: null, payoutClaimedUntil: new Date(0) });
+    await refused();
+    await set({ payoutSend: { ...open, body: null, resolvedAt: at }, payoutTransferSend: open });
+    await refused();
+    await set({ payoutTransferSend: null, payoutMethod: 'whop_own', payoutTransferId: 'ctt_out' });
     await refused();
     await set({ payoutReturnTransferId: 'ctt_back', reference: 'wdrl_1' });
     await refused();

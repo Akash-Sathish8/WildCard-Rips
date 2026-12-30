@@ -1024,16 +1024,23 @@ export const shipments = pgTable(
 export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected', 'returned']);
 
 /**
- * One request to move a withdrawal's money, kept exactly as sent (its Idempotency-Key and body), so
- * a try whose answer was unclear is repeated and never replaced.
+ * One request to move a withdrawal's money, saved before it goes. Until `resolvedAt` it isn't known
+ * whether it moved anything: only the same request may be sent again, and nothing is refunded.
  */
 export interface PayoutSend {
+  /** Its Idempotency-Key. Empty: nothing has been sent yet. */
   key: string;
-  body: Record<string, unknown>;
-  /** When it was sent (ISO). Null: made ready, not sent. */
+  /** What was sent, to the byte. Null once resolved (it holds the quote and the payout method), or when it was never kept. */
+  body: Record<string, unknown> | null;
+  /** The first ever sent for this withdrawal: what the provider has for it can't be an older one's. */
+  first: boolean;
+  /** When its quote was made, by the provider's clock (ISO). */
+  quotedAt: string | null;
+  /** When it was first and last sent (ISO). */
+  firstSentAt: string | null;
   sentAt: string | null;
-  /** When its quote runs out (ISO), as the provider said. Null: it has none, or didn't say. */
-  expiresAt: string | null;
+  /** When it became certain what it did (ISO). */
+  resolvedAt: string | null;
 }
 
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
@@ -1115,9 +1122,9 @@ export const withdrawals = pgTable(
      */
     payoutNameCheck: text('payout_name_check').$type<'ask' | 'confirmed' | 'unconfirmed' | 'answered'>(),
     /**
-     * The payout, and whop_own's transfer to the sub-account, as last sent: written before each is
-     * sent, emptied once the provider's answer is certain. While payout_send is set it isn't known
-     * whether a payout was made: the next try sends the same one, and nothing is refunded.
+     * The payout, and whop_own's transfer (into the sub-account, or back), as last sent: saved before
+     * each goes, resolved once the provider's answer is certain (PayoutSend). payout_send is null until
+     * a version that saves sends first tries the withdrawal.
      * json, not jsonb, which reorders the keys: a repeat must be the same bytes.
      */
     payoutSend: pgJson('payout_send').$type<PayoutSend>(),

@@ -1,6 +1,6 @@
 {
-  "id": "80d6a1cb-2c03-40ba-b83e-a64f4f72994d",
-  "prevId": "4b0703a2-15bc-43a5-9b7e-2a363275e058",
+  "id": "3a38ac3d-fb5a-43e6-843a-5eba1fe9ceb2",
+  "prevId": "d999711e-1c91-4871-be9d-a41b97ef302f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -649,6 +649,112 @@
           "value": "\"chain_transfers\".\"amount_micro\" >= 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.deposit_charges": {
+      "name": "deposit_charges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "deposit_id": {
+          "name": "deposit_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "charge_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'in_flight'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "deposit_charges_deposit_idx": {
+          "name": "deposit_charges_deposit_idx",
+          "columns": [
+            {
+              "expression": "deposit_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "deposit_charges_open_uq": {
+          "name": "deposit_charges_open_uq",
+          "columns": [
+            {
+              "expression": "deposit_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"deposit_charges\".\"status\" IN ('in_flight', 'unknown')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "deposit_charges_deposit_id_deposits_id_fk": {
+          "name": "deposit_charges_deposit_id_deposits_id_fk",
+          "tableFrom": "deposit_charges",
+          "tableTo": "deposits",
+          "columnsFrom": [
+            "deposit_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.deposit_refunds": {
@@ -4553,6 +4659,16 @@
       "values": [
         "apple",
         "google"
+      ]
+    },
+    "public.charge_status": {
+      "name": "charge_status",
+      "schema": "public",
+      "values": [
+        "in_flight",
+        "declined",
+        "unknown",
+        "paid"
       ]
     },
     "public.deposit_status": {

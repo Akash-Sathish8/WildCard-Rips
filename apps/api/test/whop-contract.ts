@@ -34,8 +34,10 @@ export interface WhopContractOptions {
  *  - page: done, and the answer is a web page with a 200. no_id: done, and the answer has no id.
  *  - no_data, no_page_info, no_fields: a list without its rows, its paging, or what its rows are known by.
  *  - page_4xx, empty_error: nothing done; a 4xx that isn't one of Whop's refusals.
+ *  - unauthorized, forbidden: our key refused before anything else is looked at, a remembered key included.
+ *  - bank_warning: the bank can't confirm the name, said before a remembered key is looked at.
  */
-export type WhopFault = 'lost_before' | 'lost_after' | 'late' | 'down' | 'crash_after' | 'page' | 'no_id' | 'no_data' | 'no_page_info' | 'no_fields' | 'page_4xx' | 'empty_error';
+export type WhopFault = 'lost_before' | 'lost_after' | 'late' | 'down' | 'crash_after' | 'page' | 'no_id' | 'no_data' | 'no_page_info' | 'no_fields' | 'page_4xx' | 'empty_error' | 'unauthorized' | 'forbidden' | 'bank_warning';
 const HTML = '<!doctype html><html><body>Just a moment...</body></html>';
 const KEY_REMEMBERED_MS = 24 * 60 * 60_000;
 
@@ -332,6 +334,9 @@ export function withWhopContract(
     if (!fault) return answer(input, init);
     if (fault === 'lost_before') throw noAnswer();
     if (fault === 'down') return whopErrorResponse(500, 'api_error', 'Something went wrong');
+    if (fault === 'unauthorized') return whopErrorResponse(401, 'unauthorized', 'Invalid API key');
+    if (fault === 'forbidden') return whopErrorResponse(403, 'forbidden', 'Missing permission');
+    if (fault === 'bank_warning') return whopErrorResponse(400, 'bad_request', 'Refused by the fake', 'bank_warning_not_acknowledged');
     if (fault === 'page_4xx') return new Response(HTML, { status: 403 });
     if (fault === 'empty_error') return new Response('{"error":{}}', { status: 400 });
     if (fault === 'late') {

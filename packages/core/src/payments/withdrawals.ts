@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { schema, type PayoutSend } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
 import { assertNotDemoAccount } from '../accounts/demo';
 import { writeAudit } from '../audit';
@@ -332,13 +332,26 @@ async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {
   return row!;
 }
 
+/** A send whose outcome isn't known, or null. */
+export const openSend = (send: PayoutSend | null | undefined): PayoutSend | null => (send && !send.resolvedAt ? send : null);
+
+/** The send, its outcome known: its key and times stay, its body (a quote, a payout method) goes. */
+export const resolveSend = (send: PayoutSend | null, now: Date): PayoutSend | null => (openSend(send) ? { ...send!, body: null, resolvedAt: now.toISOString() } : send);
+
+/**
+ * Tried by a version that didn't save its sends: whether it paid isn't on record. Told by what such a
+ * try leaves: a claim it never let go of, or a transfer into the sub-account.
+ */
+export const triedUnsaved = (row: Pick<WithdrawalRow, 'status' | 'payoutSend' | 'payoutClaimedUntil' | 'payoutTransferId'>): boolean =>
+  row.status === 'requested' && !row.payoutSend && !!(row.payoutClaimedUntil || row.payoutTransferId);
+
 /**
  * The last lock on a refund or a payment by hand: refused while the provider may have, or has, a
  * payout for this withdrawal. `bounced`: the payout the provider says came back, so it counts for none.
  */
 function assertNoPayoutOpen(row: WithdrawalRow, bounced: string | undefined): void {
-  if (row.payoutSend) {
-    throw new DomainError('INVALID_STATE', "A payout for this withdrawal was sent and it isn't known yet whether it was made; the next try finds out");
+  if (openSend(row.payoutSend) || openSend(row.payoutTransferSend) || triedUnsaved(row)) {
+    throw new DomainError('INVALID_STATE', "Money for this withdrawal was sent and it isn't known whether it went out: it waits until that is known (ops wd:unresolved)");
   }
   if (row.reference && row.reference !== bounced) {
     throw new DomainError('INVALID_STATE', `Payout ${row.reference} is on record for this withdrawal; the next try settles it`);
@@ -372,11 +385,13 @@ export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: str
         throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
       }
       assertNoPayoutOpen(row, opts.bounced);
+    } else if (row.reference && row.reference !== reference) {
+      throw new DomainError('INVALID_STATE', `Payout ${row.reference} is on record for this withdrawal, not ${reference}`);
     }
     const posted = await postWithdrawalPaid(tx, { withdrawalId: id, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)
-      .set({ status: 'paid', reference, payoutSend: null, payoutTransferSend: null, settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
+      .set({ status: 'paid', reference, payoutSend: resolveSend(row.payoutSend, ctx.now()), payoutTransferSend: resolveSend(row.payoutTransferSend, ctx.now()), settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
       .where(and(eq(schema.withdrawals.id, id), eq(schema.withdrawals.status, 'requested')))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.paid', entityType: 'withdrawal', entityId: id, after: { reference } });
@@ -420,7 +435,7 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
       : await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)
-      .set({ status: 'rejected', ...(opts.bounced ? { reference: opts.bounced } : {}), payoutTransferSend: null, settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
+      .set({ status: 'rejected', ...(opts.bounced ? { reference: opts.bounced } : {}), settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.rejected', entityType: 'withdrawal', entityId: id, reason });

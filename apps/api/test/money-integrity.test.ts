@@ -741,10 +741,10 @@ describe('Whop payouts that bounce', () => {
     expect(await balance(u)).toBe(2000n);
 
     alerts.length = 0;
-    await whopWebhook('payout.updated', { id: 'wdrl_1', status: 'completed', metadata: { withdrawal_id: wd.id } });
+    await whopWebhook('payout.updated', { id: 'wdrl_1', status: 'completed', amount: '30.0', metadata: { withdrawal_id: wd.id } });
     expect(await balance(u)).toBe(2000n);
-    await whopWebhook('payout.reversed', { id: 'wdrl_1', status: 'reversed', metadata: { withdrawal_id: wd.id } });
-    await whopWebhook('payout.reversed', { id: 'wdrl_1', status: 'reversed', metadata: { withdrawal_id: wd.id } });
+    await whopWebhook('payout.reversed', { id: 'wdrl_1', status: 'reversed', amount: '30.0', metadata: { withdrawal_id: wd.id } });
+    await whopWebhook('payout.reversed', { id: 'wdrl_1', status: 'reversed', amount: '30.0', metadata: { withdrawal_id: wd.id } });
     expect(codes().filter((c) => c === 'WITHDRAWAL_RETURNED')).toHaveLength(1);
     const [w] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, wd.id));
     expect(w!.status).toBe('returned');
@@ -853,7 +853,7 @@ describe('Deleting an account while a Whop payout is on its way, or a prize is t
 
     // Days later the bank sends it back: nobody's balance to put it in, so it is revenue, and ops hear at once.
     alerts.length = 0;
-    expect((await whopWebhook('payout.reversed', { id: 'wdrl_del', status: 'reversed', metadata: { withdrawal_id: wd.id } })).statusCode).toBe(200);
+    expect((await whopWebhook('payout.reversed', { id: 'wdrl_del', status: 'reversed', amount: '25.0', metadata: { withdrawal_id: wd.id } })).statusCode).toBe(200);
     expect(alerts).toEqual([expect.objectContaining({ severity: 'critical', code: 'WITHDRAWAL_RETURNED_TO_REVENUE', data: expect.objectContaining({ withdrawalId: wd.id, payoutId: 'wdrl_del' }) })]);
     expect(alerts[0]!.message).toMatch(/deleted their account/);
     const [w] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, wd.id));
@@ -882,7 +882,7 @@ describe('Deleting an account while a Whop payout is on its way, or a prize is t
     const working = ctx.alerts;
     ctx.alerts = { send: async () => { throw new Error('email is down'); } };
     try {
-      expect((await whopWebhook('payout.reversed', { id: 'wdrl_retspent', status: 'reversed', metadata: { withdrawal_id: wd.id } })).statusCode).toBe(200);
+      expect((await whopWebhook('payout.reversed', { id: 'wdrl_retspent', status: 'reversed', amount: '25.0', metadata: { withdrawal_id: wd.id } })).statusCode).toBe(200);
     } finally {
       ctx.alerts = working;
     }

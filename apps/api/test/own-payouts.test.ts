@@ -1036,7 +1036,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
-  it('an answer to the payout that isn\'t shaped as Whop documents, or says the sub-account is short, is never a refusal: nothing comes back, ops hear, and it pays once', async () => {
+  it('an answer to the payout that isn\'t shaped as Whop documents, or says the sub-account is short, is never a refusal: nothing comes back, ops hear, and nothing is ever made twice', async () => {
     const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
     for (const [n, body] of [{ error: { code: ['idempotency_key_mismatch'] } }, { error: { code: ['insufficient_balance'] } }, { error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: 'x' } }, { error: { code: { a: 1 } } }, { error: [{ code: 'x' }] }, { error: {} }, { error: { type: 42 } }, { error: { code: null } }, { error: { code: '' } }].entries()) {
       const { token, sub } = await verifiedPlayer();
@@ -1056,12 +1056,17 @@ describe('Withdrawals to a bank linked with Plaid', () => {
         expect(await payWithdrawal(ctx, payouts, id, quiet), JSON.stringify(body)).toBe('retry');
         expect(payoutsOf(id)).toEqual([]);
         expect(await balanceOf(token)).toBe(before - 1000n);
-        // A day later Whop has forgotten the key and the quote is over: a new one, made once.
+        // A day later still nobody has said it wasn't made: it waits for a person (wd:unresolved).
         await unclaim(id);
         vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 25 * 60 * 60_000 });
+        expect(await payWithdrawal(ctx, payouts, id, quiet), JSON.stringify(body)).toBe('retry');
+        vi.useRealTimers();
+        expect(payoutsOf(id)).toEqual([]);
+        expect(await balanceOf(token)).toBe(before - 1000n);
+        expect(await rowOf(id)).toMatchObject({ status: 'requested' });
+        continue;
       }
       expect(await payWithdrawal(ctx, payouts, id, quiet), JSON.stringify(body)).toBe('paid');
-      vi.useRealTimers();
       expect(payoutsOf(id)).toHaveLength(1);
       expect(bal(sub)).toBe(0);
     }

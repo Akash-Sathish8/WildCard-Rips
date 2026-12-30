@@ -74,7 +74,7 @@ A `409 another ops command is running`: someone else's command hasn't finished. 
 - Rips for everyone: `ops flag:set packs US off`. Undo: `US on`.
 - New withdrawals: `ops flag:set withdrawals '*' off`. Undo: `ops flag:set withdrawals '*' clear`.
 - Every payout (queued ones too): `ops flag:set payouts '*' off`. Undo: `ops flag:set payouts '*' on`; the
-  waiting ones go at the next 5-minute tick. Players see "Payout in progress" meanwhile, and
+  waiting ones go at the next 5-minute tick. Players see "Processing" meanwhile, and
   `WITHDRAWALS_NOT_PAID` (after 30 minutes) names the switch as the reason.
 - Sell-back: `ops flag:set buyback '*' off`. Undo: `clear`. Players lose the 2-minute window while it's off, so use it only if sell-back itself is broken.
 - Shipping requests: `ops flag:set shipping '*' off`. Undo: `clear`.
@@ -350,7 +350,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   `WITHDRAWAL_PAYOUT_ERROR` (critical after 20 minutes of failures), `ops wd:list`.
 - **Whop balance too low** (the most likely one; `PAYOUTS_SHORT_OF_FUNDS`, once per shortfall, then daily):
   add money to Whop's balance. Payouts retry every tick by themselves, oldest first; players see
-  "Payout in progress" meanwhile. Card money takes about 2 days to settle at Whop.
+  "Waiting to send" meanwhile. Card money takes about 2 days to settle at Whop.
 - **Account on hold:** `ops user:release <email>`, or `ops wd:reject <id> <reason>` (the money goes back to
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.

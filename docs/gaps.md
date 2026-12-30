@@ -52,8 +52,10 @@ and the Whop payment, refund, dispute or payout id and its status were checked):
 - [ ] M5: a refund or dispute the webhook missed is found by the 5-minute tick and taken back once
   (`DEPOSIT_REVERSED_WITHOUT_WEBHOOK`).
 - [ ] M3: a withdrawal our Whop balance can't cover waits (`waitingFor: 'funds'`), ops hear once per shortfall
-  (`PAYOUTS_SHORT_OF_FUNDS`), and any withdrawal the balance covers still goes. The apps don't show
-  `waitingFor` yet ("Payout in progress" either way).
+  (`PAYOUTS_SHORT_OF_FUNDS`), and any withdrawal the balance covers still goes. The web says
+  "Waiting to send".
+- [ ] A withdrawal's state, fee and net amount in Activity (2026-12-30): the fee comes from Whop's `net_amount` on a real
+  payout. Check one against Whop's record.
 - [ ] F2: a rejected ID check alerts (`KYC_REJECTED`); a player can't redo one (Whop's rejection is final).
 - [ ] Deletion is refused while a payout is on its way; one that bounces after a deletion alerts
   (`WITHDRAWAL_RETURNED_TO_REVENUE`). F4: `SHIPMENT_CANCELLED_BY_DELETION`.

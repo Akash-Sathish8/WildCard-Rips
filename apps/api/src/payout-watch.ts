@@ -158,6 +158,7 @@ export async function applyPayoutState(
     // The provider drops its estimate from some answers: keep the last one it gave.
     ...(state.expectedAt ? { payoutExpectedAt: state.expectedAt } : {}),
     ...(state.expectedBy ? { payoutExpectedBy: state.expectedBy } : {}),
+    ...(state.receiveCents !== null ? { payoutReceiveCents: state.receiveCents } : {}),
   };
   const record = () => ctx.db.update(schema.withdrawals).set(seen).where(eq(schema.withdrawals.id, w.id));
 

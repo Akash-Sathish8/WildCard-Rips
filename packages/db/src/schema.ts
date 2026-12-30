@@ -1046,6 +1046,8 @@ export const withdrawals = pgTable(
     payoutExpectedBy: ts('payout_expected_by'),
     payoutArrivedAt: ts('payout_arrived_at'),
     payoutCheckedAt: ts('payout_checked_at'),
+    /** What reaches the bank after the provider's fee, as the provider says. Null: it hasn't said. */
+    payoutReceiveCents: money('payout_receive_cents'),
     /**
      * Why a requested withdrawal hasn't gone out, when the player should know: `funds` while our
      * Whop balance is short of it (or of an older withdrawal ahead of it). Null: nothing to wait for.

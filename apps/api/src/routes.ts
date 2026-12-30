@@ -97,7 +97,7 @@ import {
 import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
-import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent } from './whop';
+import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, whopPayoutPhase, type WhopEvent } from './whop';
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
@@ -141,7 +141,34 @@ function shipmentDto(s: ShipmentRow & { item?: ShipmentItem }) {
   };
 }
 
-function withdrawalDto(w: WithdrawalRow) {
+/** The account's holds: what turns a withdrawal that hasn't gone out into a held one. */
+type Holds = Pick<UserRow, 'blockedAt' | 'paymentsHoldAt'>;
+
+/** One word for where a withdrawal is, so every app says the same (docs/api-contract.md). */
+type WithdrawalState = 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
+
+/** Whop keeps a record of this payout (not one paid by hand). */
+const followed = (w: WithdrawalRow) => (w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked';
+
+function withdrawalStateOf(w: WithdrawalRow, holds: Holds): WithdrawalState {
+  if (w.status === 'returned') return 'returned';
+  if (w.status === 'rejected') return 'declined';
+  if (w.status === 'requested') return holds.blockedAt || holds.paymentsHoldAt ? 'held' : w.payoutWaitingFor === 'funds' ? 'waiting' : 'processing';
+  if (!followed(w)) return 'sent';
+  // A status we don't know, or a payout that failed whose money isn't back in the balance yet.
+  const phase = w.payoutStatus ? whopPayoutPhase(w.payoutStatus) : 'on_its_way';
+  if (phase === 'unknown' || phase === 'bounced') return 'unknown';
+  return w.payoutArrivedAt ? 'arrived' : 'sent';
+}
+
+/** When something about it last changed, or Whop was last asked. */
+function withdrawalUpdatedAt(w: WithdrawalRow, holds: Holds): Date {
+  const at = [w.createdAt, w.decidedAt, w.payoutCheckedAt, w.payoutArrivedAt, ...(w.status === 'requested' ? [holds.blockedAt, holds.paymentsHoldAt] : [])];
+  return new Date(Math.max(...at.map((d) => d?.getTime() ?? 0)));
+}
+
+const withdrawalDto = (holds: Holds) => (w: WithdrawalRow) => {
+  const receive = w.status === 'paid' ? w.payoutReceiveCents : null;
   return {
     id: w.id,
     amountCents: w.amountCents.toString(),
@@ -160,9 +187,14 @@ function withdrawalDto(w: WithdrawalRow) {
     // Paid by hand (no provider record): arrivedAt is when ops recorded it.
     expectedAt: w.status === 'paid' ? (w.payoutExpectedAt?.toISOString() ?? null) : null,
     expectedBy: w.status === 'paid' ? (w.payoutExpectedBy?.toISOString() ?? null) : null,
-    arrivedAt: w.status === 'paid' ? (((w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked' ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
+    arrivedAt: w.status === 'paid' ? ((followed(w) ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
+    state: withdrawalStateOf(w, holds),
+    updatedAt: withdrawalUpdatedAt(w, holds).toISOString(),
+    // Whop's fee and what reaches the bank, once it's sent and Whop has said. Null until then.
+    feeCents: receive === null ? null : (w.amountCents - receive).toString(),
+    receiveCents: receive?.toString() ?? null,
   };
-}
+};
 
 function requireUser(req: FastifyRequest): UserRow {
   if (!req.user) throw new DomainError('UNAUTHENTICATED', 'Sign in to continue');
@@ -921,7 +953,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     async (req) => {
       const user = requireUser(req);
       const page = await listWalletTransactions(ctx, user.id, req.query);
-      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto) };
+      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto(user)) };
     },
   );
 
@@ -988,7 +1020,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in
       // Activity opens with its status and expected day.
-      withdrawals: [...withdrawals, ...older].map(withdrawalDto),
+      withdrawals: [...withdrawals, ...older].map(withdrawalDto(user)),
     };
   });
 
@@ -1048,7 +1080,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
     if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
     const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawal.id));
-    return { withdrawal: withdrawalDto(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+    return { withdrawal: withdrawalDto(user)(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
   // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).

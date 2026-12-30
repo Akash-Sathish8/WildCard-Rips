@@ -280,7 +280,17 @@ export interface Withdrawal {
   expectedAt?: IsoDate | null;
   expectedBy?: IsoDate | null;
   arrivedAt?: IsoDate | null;
+  /** 'funds': not sent yet because our payout balance is short. */
+  waitingFor?: 'funds' | null;
+  /** Where it is, in one word. This and the rest are absent from an API older than 2026-12-30. */
+  state?: WithdrawalState;
+  updatedAt?: IsoDate;
+  /** The transfer fee and what reaches the bank. Null until it's sent. */
+  feeCents?: CentsString | null;
+  receiveCents?: CentsString | null;
 }
+
+export type WithdrawalState = 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
 
 /** GET /wallet/withdrawals/quote: Whop's payout fee comes out of the amount. */
 export interface WithdrawalQuote {

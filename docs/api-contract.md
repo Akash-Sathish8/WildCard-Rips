@@ -424,8 +424,14 @@ interface Shipment {
 ### Withdrawals and ID verification
 
 ```ts
-interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected' | 'returned'; payoutMethod: 'bank'; createdAt: string; decidedAt: string | null }
+interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected' | 'returned'; payoutMethod: 'bank'; createdAt: string; decidedAt: string | null;
+  destination: string | null; waitingFor: 'funds' | null; expectedAt: string | null; expectedBy: string | null; arrivedAt: string | null;
+  state: 'processing' | 'waiting' | 'held' | 'sent' | 'arrived' | 'returned' | 'declined' | 'unknown';
+  updatedAt: string; feeCents: string | null; receiveCents: string | null }
 ```
+
+- `state` (2026-12-30) is where it is, in one word. `waiting`: our payout balance is short. `held`: the account is on hold. `sent`: on its way, or paid by hand (then `arrivedAt` is when it was recorded). `unknown`: a payout status we don't know, or one that failed whose money isn't back yet. Show a value you don't know as `unknown`.
+- `feeCents` and `receiveCents` are Whop's own figures, null until it's sent and whenever the money came back (all of it does). `updatedAt` is the last change, or the last time Whop was asked.
 
 - Switched off until counsel and the processor agree (`WITHDRAWALS_ENABLED`, default false). The app shows the Withdraw section as closed while `withdrawalsEnabled` is false.
 - Deposits have to be played first: every settled deposit adds to `unplayedCents`, pack purchases use it up. Card deposits also clear: until Whop settles the payment (its `settlement_time_at`, else 5 days, never more than 14) the money is in `clearingCents`, playable but not withdrawable; `clearsAt` is when the last of it clears. `withdrawableCents = max(0, balance - owed - max(unplayed, clearing))`. A withdrawal over it is refused `INSUFFICIENT_FUNDS` with `details.clearingCents` and `details.clearsAt` when clearing is why.

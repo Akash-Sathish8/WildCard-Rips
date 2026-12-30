@@ -198,7 +198,7 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
      own Whop sub-account. Each withdrawal is a transfer to the sub-account, then a payout from it.
      Whop refuses metadata on those payouts, so the withdrawal is named in the notes.
 4. Payouts are paid only from settled money in Whop's balance. With too little, the withdrawal waits
-   ("Payout in progress") and retries every tick. Keep a float in Whop.
+   ("Waiting to send") and retries every tick. Keep a float in Whop.
 5. `payout-watch.ts` follows each payout to the bank: `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`,
    `WITHDRAWAL_RETURNED` (money back in the balance), `WITHDRAWALS_LATE` (past Whop's window).
    `WITHDRAWALS_NOT_PAID` tells ops when one is unpaid after 30 minutes, then every 6 hours.

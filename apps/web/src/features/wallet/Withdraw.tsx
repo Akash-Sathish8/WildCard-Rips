@@ -18,8 +18,8 @@ import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../.
 import { BankIcon } from './icons';
 import { linkWithPlaid } from './plaid';
 import { openHosted } from './ui';
-import type { BankDetails, PayoutAccount, PayoutOption, WithdrawalQuote } from '../../api/types';
-import { destinationWait, validRoutingNumber, withdrawalExpected } from '../../lib/withdrawals';
+import type { BankDetails, PayoutAccount, PayoutOption, Withdrawal, WithdrawalQuote } from '../../api/types';
+import { destinationWait, validRoutingNumber, withdrawalExpected, withdrawalNext, withdrawalState, withdrawalStatus } from '../../lib/withdrawals';
 import './wallet.css';
 
 
@@ -54,14 +54,25 @@ export function WithdrawSheet(props: WithdrawSheetProps) {
   );
 }
 
-/** sent: on its way to the bank (`expected`: "in 2–4 days", when the processor already says). */
 type Outcome = {
-  kind: 'sent' | 'requested';
-  expected: string | null;
+  /** Where it is, in words. */
+  text: string;
   amount: Cents;
   destination: string | null;
   quote: WithdrawalQuote | null;
 };
+
+/** What the sheet says once it's asked for: on its way and when, or why not yet. */
+function outcomeText(w: Withdrawal): string {
+  const state = withdrawalState(w);
+  if (state === 'processing') return 'Withdrawal in progress.';
+  if (state !== 'sent') {
+    const next = withdrawalNext(w);
+    return `${withdrawalStatus(w)}. ${next.text}${next.support ? ' Contact support.' : ''}`;
+  }
+  const expected = withdrawalExpected(w);
+  return expected ? `On its way. Expected ${expected}.` : 'On its way. Banks take 1 to 5 business days.';
+}
 
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
 type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
@@ -150,11 +161,10 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
-        setError('Your bank turned the transfer down, so the money is back in your balance. Check your bank details.');
+        setError(withdrawalNext(res.withdrawal).text);
       } else {
         setOutcome({
-          kind: res.withdrawal.status === 'paid' ? 'sent' : 'requested',
-          expected: res.withdrawal.status === 'paid' ? withdrawalExpected(res.withdrawal) : null,
+          text: outcomeText(res.withdrawal),
           amount: cents(res.withdrawal.amountCents),
           destination: account?.label ?? null,
           quote,
@@ -216,12 +226,6 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
   }
 
   if (outcome) {
-    const statusText =
-      outcome.kind === 'requested'
-        ? 'Withdrawal in progress.'
-        : outcome.expected
-          ? `On its way. Expected ${outcome.expected}.`
-          : 'On its way. Banks take 1 to 5 business days.';
     return (
       <div className="sheet-step" key="confirmed">
         <SheetBar className="wallet-bar" title="Withdraw" />
@@ -231,7 +235,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
               {formatMoney(outcome.amount)}
             </p>
             <p className="t-body withdraw-outcome" role="status">
-              {statusText}
+              {outcome.text}
             </p>
           </div>
           <div className="wd-destination wd-destination--static">

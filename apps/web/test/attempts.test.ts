@@ -105,6 +105,9 @@ describe('what a refusal proves', () => {
     expect(never(0, 'NETWORK')).toBe(false);
     expect(never(500, 'INTERNAL')).toBe(false);
     expect(never(503, 'DECODING')).toBe(false);
+    // Not our API's words: a proxy in between answered.
+    expect(never(409, 'DECODING')).toBe(false);
+    expect(never(413, 'INTERNAL')).toBe(false);
     expect(never(401, 'UNAUTHENTICATED')).toBe(false);
     expect(never(429, 'RATE_LIMITED')).toBe(false);
     expect(never(409, 'TERMS_REQUIRED')).toBe(false);

@@ -83,9 +83,10 @@ export function settleAttempt(what: What, userId?: string, request?: unknown): v
 
 /**
  * Refusals the server gives before it looks at the key, so they say nothing about an earlier try
- * with it: signed out, the Terms, the state, too many requests.
+ * with it: signed out, the Terms, the state, too many requests. Nor does an answer that isn't the
+ * API's own (a proxy's page: DECODING, or INTERNAL without our error in it).
  */
-const BEFORE_THE_KEY = new Set(['UNAUTHENTICATED', 'TERMS_REQUIRED', 'REGION_BLOCKED', 'RATE_LIMITED', 'NOT_FOUND', 'INVITE_REQUIRED', 'ONBOARDING_REQUIRED', 'ACCOUNT_BLOCKED', 'FEATURE_DISABLED', 'REGION_UNKNOWN']);
+const BEFORE_THE_KEY = new Set(['UNAUTHENTICATED', 'TERMS_REQUIRED', 'REGION_BLOCKED', 'RATE_LIMITED', 'NOT_FOUND', 'INVITE_REQUIRED', 'ONBOARDING_REQUIRED', 'ACCOUNT_BLOCKED', 'FEATURE_DISABLED', 'REGION_UNKNOWN', 'DECODING', 'INTERNAL']);
 
 /** The server looked at this very request and refused it: it never happened (a repeat of one that did is answered with it, never refused), and asking again is new. (Not when someone else is signed in now: it refused them, not the earlier try.) */
 export const neverHappened = (error: ApiError): boolean =>

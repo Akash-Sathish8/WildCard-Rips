@@ -210,3 +210,41 @@ Read 2026-12-30 04:58Z. No store below states a rule either way, so this is unco
 | Keychron | https://www.keychron.com/policies/shipping-policy | Lists countries and islands it can't ship to; no clause on a different shipping address. |
 | Micro Center | (not read by us, owner's helper) | Residential orders need matching billing and shipping addresses: cannot ship to winners. |
 | HORI USA | https://stores.horiusa.com/policies/ (read 2026-12-30 05:14Z) | "if your billing address and shipping address do not match, your order will be automatically cancelled": cannot ship to winners. |
+
+## Margins with tax and delivery, two ways
+
+`tools/catalog/gaming-packs.ts` prices each pack's margin per level with tax (`--tax`, default 7.5%) and the deposit fee, for:
+
+- **Bought and shipped singly:** the store's own price plus each row's store shipping to the winner (`shipping_usd`).
+- **From the owner's own stock:** bought ahead (`--bulk-discount`, default 0) and posted by the owner (`--postage`, default $5.00 a parcel: an assumption, not a quote).
+
+The winner's shipping fee is also an input (`--ship-fee`, default $9.99, as in `gaming-sim.ts`, topped up with a $10 deposit). Each table gives the margin with every prize sold back, every prize shipped (both ways) and the worse of the two per prize (both ways).
+
+Cost of one shipped prize, before the deposit fee on the pack (Miniature Market's $5.99 under $59 as the single-order shipping):
+
+| Prize | Singly, winner pays $9.99 | Own stock, winner pays $9.99 | Singly, free to the winner | Own stock, free to the winner |
+|---|---|---|---|---|
+| $4.99 | $2.24 | $1.25 | $11.35 | $10.36 |
+| $6.99 | $4.39 | $3.40 | $13.50 | $12.51 |
+| $9.99 | $7.61 | $6.62 | $16.73 | $15.74 |
+| $14.99 | $12.99 | $12.00 | $22.10 | $21.11 |
+| $24.99 | $23.74 | $22.75 | $32.85 | $31.86 |
+| $49.99 | $50.61 | $49.62 | $59.73 | $58.74 |
+
+What this means:
+
+- While winners pay $9.99 to ship, a shipped $4–7 prize costs less than its sell-back value both ways.
+- If shipping is free to winners, a $5 prize costs about twice its value to deliver either way.
+- Buying singly also fails on things the margin can't show:
+  - HORI cancels orders whose billing and shipping addresses differ.
+  - eStarland holds such orders for a check.
+  - Per-order minimums make one-item orders dearer.
+- So own stock is the workable way for cheap prizes.
+
+Per-pack margins need the real list: `pnpm exec tsx tools/catalog/gaming-packs.ts --csv <list> --console-name ... --console-price ... --console-store ...`, adding `--own-stock` for the owned model. Today's permitted pool is infeasible.
+
+**Own-stock mode (`--own-stock`):**
+- Lets stores we check by hand into the pools: GameStop, Logitech G, Micro Center, HORI and eStarland. A person checks the price when buying in bulk.
+- Never lets in character items, the Nintendo Store, Antonline (retail orders "not for resale") or Razer (held for the owner's lawyer and Razer's business team).
+- The catalog records `"stockModel": "owned"`.
+- `gamingPackSellable` sells a pack only when every unit of every pooled product, the console included, is in hand. Nothing is bought after a win.

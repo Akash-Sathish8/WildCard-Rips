@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { categoryEnabled, categoryManifest } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
-import { createGamingPlugin, gamingSellable, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
+import { createGamingPlugin, gamingPackSellable, gamingSellable, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
 
 const item = { brand: 'Nintendo', product: 'Nintendo Switch 2 System', type: 'Console' as const, platform: 'Nintendo Switch 2', condition: 'new' as const, retailer: 'nintendo' as const, retailerSku: '123669', serial: 'g-1', valueCents: '49999' };
 const catalog = parseGamingCatalog(catalogJson);
@@ -49,6 +49,19 @@ describe('gaming', () => {
     expect(gamingSellable(undefined)).toBe(false);
     expect(gamingSellable({ ...supplier, confirmed: false })).toBe(false);
     expect(gamingSellable({ ...supplier, confirmed: true })).toBe(true);
+  });
+
+  it('sells a pack only with a confirmed console supplier, or from owned stock only with every unit in hand', () => {
+    const supplier = { product: 'Nintendo Switch', store: 'gamestop', priceCents: 33999 };
+    const pool = [{ key: 'g-a', units: 1 }, { key: 'g-console', units: 2 }];
+    const all = new Map([['g-a', 1], ['g-console', 2]]);
+    expect(gamingPackSellable({ pool, inHand: all })).toBe(false);
+    expect(gamingPackSellable({ pool, inHand: all, supplier: { ...supplier, confirmed: false } })).toBe(false);
+    expect(gamingPackSellable({ pool, inHand: new Map(), supplier: { ...supplier, confirmed: true } })).toBe(true);
+    expect(gamingPackSellable({ stockModel: 'owned', pool, inHand: all })).toBe(true);
+    expect(gamingPackSellable({ stockModel: 'owned', pool, inHand: new Map([['g-a', 1], ['g-console', 1]]) })).toBe(false);
+    expect(gamingPackSellable({ stockModel: 'owned', pool, inHand: new Map([['g-console', 2]]), supplier: { ...supplier, confirmed: true } })).toBe(false);
+    expect(gamingPackSellable({ stockModel: 'owned', pool: [], inHand: all })).toBe(false);
   });
 
   it('names consoles next to their odds', () => {

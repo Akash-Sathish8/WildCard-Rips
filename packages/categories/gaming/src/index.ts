@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 
 /** Where a unit is bought new. Only these count as authorized. */
-export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'powera', 'stoneagegamer', 'glorious', '8bitdo', 'keychron', 'steelseries', 'hori', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee'] as const;
+export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'powera', 'stoneagegamer', 'glorious', '8bitdo', 'keychron', 'steelseries', 'hori', 'estarland', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee'] as const;
 
 export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Accessory', 'Collectible', 'Merch', 'Tabletop'] as const;
 
@@ -44,6 +44,18 @@ export interface ConsoleSupplier {
 
 /** No Gaming pack can be sold without a confirmed console supplier, whatever the category flag says. */
 export const gamingSellable = (supplier: ConsoleSupplier | null | undefined) => supplier?.confirmed === true;
+
+/** How prizes are bought: after a win from a live-checked store, or ahead of time into the owner's own stock. */
+export type StockModel = 'buy_on_win' | 'owned';
+
+/**
+ * Whether a pack may be sold. Bought on a win: only with a confirmed console supplier. Owned stock: only when every
+ * unit of every product in the pool, the console included, is in hand; nothing is bought after a win.
+ */
+export function gamingPackSellable(p: { stockModel?: StockModel; supplier?: ConsoleSupplier | null; pool: readonly { key: string; units: number }[]; inHand: ReadonlyMap<string, number> }): boolean {
+  if ((p.stockModel ?? 'buy_on_win') === 'buy_on_win') return gamingSellable(p.supplier);
+  return p.pool.length > 0 && p.pool.every((x) => (p.inHand.get(x.key) ?? 0) >= x.units);
+}
 
 /** Even with a confirmed supplier, opening stays off until this changes in code. */
 const OPEN_WITH_SUPPLIER: boolean = false;
@@ -148,6 +160,7 @@ const catalogFileSchema = z.object({
   pools: z.record(z.string(), z.array(z.string())),
   /** The chase console as a named input (tools/catalog/gaming-packs.ts); unconfirmed until a supplier is. */
   console: z.object({ product: z.string(), store: z.string(), priceCents: z.number().int().positive(), confirmed: z.boolean() }).optional(),
+  stockModel: z.enum(['buy_on_win', 'owned']).optional(),
 });
 
 const MARKS = /[™®©]/;

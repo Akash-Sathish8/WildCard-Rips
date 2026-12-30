@@ -125,3 +125,5 @@ export default {
   // Captain+ in see-through green: yellow cross, green keys, dark collar and shoulders.
   [g('sag0cptnpls-zz-1c')]: captain({ clear: 1, shell: 'a3cf2a', deep: '5f7f16', core: '3f5a10', edge: '7fa31f', pale: '3f424b', dpad: 'f0ea6a', keys: ['6be03a', '2b2d33', '2b2d33', '6be03a'] }),
 };
+
+export { plug9, six, sleeve };

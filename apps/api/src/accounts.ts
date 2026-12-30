@@ -170,7 +170,7 @@ export async function moveAccountEmail(
   });
   if (deps.dryRun) return moved;
   await revokeAppleTokens(ctx, input.userId, appleRefreshTokens, deps);
-  // The whole team hears: a move nobody expected is how an account would be stolen through support.
+  // The whole team hears of every move, so an unexpected one is noticed.
   await ctx.alerts.send({
     severity: 'warning',
     code: 'ACCOUNT_EMAIL_MOVED',

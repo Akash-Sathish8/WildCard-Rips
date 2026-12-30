@@ -1,6 +1,6 @@
 /** More PowerA: pads, headsets and two cases. Outlines and places measured on the maker's photos; no picture is used, no lettering, no logos. */
 import { blob, box, cut, cyl, FACE, ring, rounded, tube } from '../kit.mjs';
-import { cross, dice, disc, even, front, hoop, joined, leans, ls10, oblong, plus, pose, shells, shoulders, side, stick, usbA, zipped } from './powera-b.mjs';
+import { cross, dice, even, front, hoop, joined, leans, ls10, oblong, plus, pose, shells, shoulders, side, stick, usbA, zipped } from './powera-b.mjs';
 import { advantage, BLACK, dense, gem, inset, LETTERS, lighter, standard, within } from './xbox-retro-pads.mjs';
 
 const { cos, sin, PI } = Math;

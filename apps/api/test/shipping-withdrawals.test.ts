@@ -1978,6 +1978,14 @@ describe('History paging', () => {
     return { ids, sizes };
   }
 
+  // What the parcels below are said to hold, whichever tests ran before.
+  beforeAll(async () => {
+    const token = await signIn(closed);
+    await completeProfile(closed, token);
+    await deposit(closed, token, 2500);
+    await buy(closed, token, cheapPack);
+  });
+
   async function addShipments(userId: string, count: number, at: (i: number) => string) {
     const item = (await handle.db.select().from(schema.items).limit(1))[0]!;
     const pull = (await handle.db.select().from(schema.pulls).limit(1))[0]!;

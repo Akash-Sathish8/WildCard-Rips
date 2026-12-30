@@ -385,6 +385,8 @@ beforeEach(async () => {
   Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, refusalBody: null, payoutHangsUp: false, transferHangsUp: false, beforeMethodSaved: null });
   alerts.length = 0;
   await resetPayoutWatch(handle.db);
+  // What an earlier test left unpaid is not this one's to send.
+  await handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: new Date(Date.now() + 365 * 86_400_000) }).where(eq(schema.withdrawals.status, 'requested'));
 });
 
 async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {

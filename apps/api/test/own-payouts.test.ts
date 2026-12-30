@@ -55,7 +55,8 @@ const key = () => `k-${randomUUID()}`;
 
 const OURS = 'biz_ours';
 /** A real payout quote token is this long (634 characters, 2026-12-11). */
-const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
+const quoteToken = () => `qt_${randomBytes(8).toString('hex')}${'k'.repeat(615)}`;
+const quotes = new Set<string>();
 /** As Whop lists them on a sub-account, 2026-12-15 (trimmed to the ones that matter, same fields). */
 const SUB_METHODS = [
   { id: 'podst_std', name: 'Bank Transfer - Standard', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (_a: number) => 2.5 },
@@ -225,8 +226,8 @@ const answerWhop = (async (url: string, init: RequestInit) => {
     if (body.type !== 'balance' || body.currency !== 'usd' || typeof body.idempotence_key !== 'string') return err(400, 'bad_request', 'Invalid transfer');
     const existing = [...whop.transfers.values()].find((t) => t.idem === body.idempotence_key);
     if (existing) return json(existing);
-    // Whop documents no error code for a balance short of a transfer or payout (a 400, "for example
-    // insufficient balance"), so this fake sends none: only the words say why.
+    // Whop documents no error code for a balance short of a transfer (a 400), so this fake sends
+    // none: only the words say why. A payout has one (below).
     if (whop.refuseTransfersOut && body.destination_id !== OURS) return err(400, 'invalid_request', 'Insufficient balance');
     if (whop.spendBeforeTransfer && body.origin_id === OURS) {
       whop.spendBeforeTransfer = false;
@@ -274,11 +275,13 @@ const answerWhop = (async (url: string, init: RequestInit) => {
     if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
     if (body.speed !== 'standard') return err(400, 'bad_request', 'This payout method does not support the requested speed.', 'payout_method_speed_unsupported');
     if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must be sent for this account');
-    return json({ quote_token: QUOTE_TOKEN, fee: { amount: '2.50', currency: 'usd' } });
+    const quote_token = quoteToken();
+    quotes.add(quote_token);
+    return json({ quote_token, fee: { amount: '2.50', currency: 'usd' } });
   }
   if (method === 'POST' && path === '/payouts') {
     const m = whop.methods.get(body.payout_method_id);
-    if (body.quote_token !== QUOTE_TOKEN) return err(400, 'invalid_request', 'Invalid payout quote', 'invalid_payout_quote');
+    if (!quotes.has(body.quote_token)) return err(400, 'invalid_request', 'Invalid payout quote', 'invalid_payout_quote');
     if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
     if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must match the quote');
     // Real Whop: metadata on a payout from a sub-account is a
@@ -292,7 +295,7 @@ const answerWhop = (async (url: string, init: RequestInit) => {
       if (whop.refusalBody !== null) return new Response(JSON.stringify(whop.refusalBody), { status: 400 });
       return err(400, 'invalid_request', 'This payout method is no longer valid', 'payout_method_invalid');
     }
-    if (bal(body.account_id) < c) return err(400, 'invalid_request', 'Insufficient balance');
+    if (bal(body.account_id) < c) return err(400, 'bad_request', `The amount is over your available balance of $${(bal(body.account_id) / 100).toFixed(2)}`, 'withdrawal_amount_over_available');
     whop.balances.set(body.account_id, bal(body.account_id) - c);
     const fee = SUB_METHODS.find((s) => s.id === m.supported)?.fee?.(c / 100) ?? 2.5;
     const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', status_detail: 'awaiting_provider_acceptance', amount: c / 100, net_amount: Math.round((c / 100 - fee) * 100) / 100, metadata: body.metadata ?? {}, notes: body.notes ?? null, source: 'api', created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
@@ -983,9 +986,9 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
-  it('an answer to the payout that isn\'t shaped as Whop documents is never a refusal: nothing comes back, ops hear, and the next try pays', async () => {
+  it('an answer to the payout that isn\'t shaped as Whop documents, or says the sub-account is short, is never a refusal: nothing comes back, ops hear, and the next try pays', async () => {
     const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
-    for (const [n, body] of [{ error: { code: ['idempotency_key_mismatch'] } }, { error: { code: ['insufficient_balance'] } }, { error: { code: { a: 1 } } }, { error: [{ code: 'x' }] }].entries()) {
+    for (const [n, body] of [{ error: { code: ['idempotency_key_mismatch'] } }, { error: { code: ['insufficient_balance'] } }, { error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: 'x' } }, { error: { code: { a: 1 } } }, { error: [{ code: 'x' }] }].entries()) {
       const { token, sub } = await verifiedPlayer();
       await linkPlaid(token, sub);
       const before = await balanceOf(token);
@@ -996,9 +999,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
       expect(await balanceOf(token)).toBe(before - 1000n);
       expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out']);
       // Short of funds is a wait; the rest are told.
-      if (n !== 1) expect(alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_ERROR' && JSON.stringify(a).includes(id))).toBeDefined();
-      // A new quote is a new key at Whop; the fake's quotes are all one.
-      whopContract.reset();
+      if (n !== 1 && n !== 2) expect(alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_ERROR' && JSON.stringify(a).includes(id))).toBeDefined();
       await unclaim(id);
       expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
       expect(payoutsOf(id)).toHaveLength(1);

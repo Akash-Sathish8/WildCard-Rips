@@ -776,8 +776,12 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
 /** An answer to a payout that can't be read as a refusal: the withdrawal stays open and is tried again, and ops hear (alertPayoutError). */
 const unclearAnswer = (err: WhopError) => new Error(`Whop's answer isn't one we can read as a refusal, retrying later: ${err.message}`);
 
-/** Whop's error codes for a balance short of a payout or transfer, should it send one (it documents none). */
-const INSUFFICIENT_CODES = new Set(['insufficient_balance', 'insufficient_funds']);
+/**
+ * Whop's error codes for a payout the balance it is paid from doesn't cover. It documents the first,
+ * with a 400 (https://docs.whop.com/developer/payouts/common-payout-and-verification-errors, read
+ * 2026-12-30); a limit of the method or the bank has other codes. The other two are in case.
+ */
+const INSUFFICIENT_CODES = new Set(['withdrawal_amount_over_available', 'insufficient_balance', 'insufficient_funds']);
 
 /** Pages of a hundred payouts looked through for a withdrawal's earlier payout before giving up (fail closed). */
 const PAYOUT_LOOKUP_PAGES = 30;
@@ -796,8 +800,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
   };
   /**
    * Our balance short of `amount`, as a PayoutWaiting('funds'); null when it isn't short or Whop
-   * won't say. Asked after Whop refuses a payout or a transfer out of our balance: Whop documents no
-   * error code for "insufficient balance" (only a 400, "for example insufficient balance"), and its
+   * won't say. Asked after Whop refuses a payout or a transfer out of our balance with no code
+   * for it (it documents one for a payout, INSUFFICIENT_CODES, and none for a transfer): its
    * words are never read (CLAUDE.md rule 1), so the balance itself tells a shortfall from a refusal.
    */
   const shortOf = async (amount: Cents): Promise<PayoutWaiting | null> => {
@@ -1165,7 +1169,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
         if (err.permanent) {
           // Short of settled money in the sub-account (by Whop's code, or by the sub-account's own
-          // balance read again: Whop documents no code for it): wait, never bounce it back.
+          // balance read again, should it send none): wait, never bounce it back.
           if (codes.some((c) => INSUFFICIENT_CODES.has(c))) throw new PayoutWaiting(err.message);
           const there = await availableIn(source).catch(() => null);
           if (there !== null && there < amount) throw new PayoutWaiting(`the player's Whop sub-account has ${there}c available, needs ${amount}c (${err.message})`);
@@ -1270,9 +1274,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
           // than every withdrawal bouncing back to its player.
           if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
-          // Whop answers 400 "insufficient balance" when settled money ran short in between (another
-          // payout spent it): wait for funds, don't refuse. Told by Whop's code should it send one, else
-          // by our balance read again (Whop documents no code for it), never by its words.
+          // Settled money ran short in between (another payout spent it): wait for funds, don't
+          // refuse. Told by Whop's code, else by our balance read again, never by its words.
           if (err.permanent && codes.some((c) => INSUFFICIENT_CODES.has(c))) throw new PayoutWaiting(err.message, 'funds');
           if (err.permanent) {
             const short = await shortOf(amount);

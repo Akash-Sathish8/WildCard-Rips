@@ -705,7 +705,13 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   let payoutsDown = false;
   let whop: WhopConfig;
   /** A real payout quote token is this long (634 characters, 2026-12-11): longer than Whop lets an Idempotency-Key be. */
-  const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
+  const quoteToken = () => `qt_${randomBytes(8).toString('hex')}${'k'.repeat(615)}`;
+  const quotes = new Set<string>();
+  /** What Whop refused, by key: the same key gets the same 4xx again for 24 hours, whatever has changed. */
+  const refusedKeys = new Map<string, string>();
+  const payoutKeys: string[] = [];
+  /** Whop won't show our balance (a 500). */
+  let balanceUnreadable = false;
   /**
    * Whop's record of every payout it took, as Whop shapes one (wdrl_ ids; status
    * processing, status_detail in_transit, estimated_arrival a few business days on, net after the
@@ -773,7 +779,9 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       if (spentBeforePayout) available = '0.00';
       // Instant: 4% + $2.50 (Whop's listed fee); standard: $2.50 here.
       const fee = body.speed === 'instant' ? Math.round((body.amount * 0.04 + 2.5) * 100) / 100 : 2.5;
-      return json({ quote_token: QUOTE_TOKEN, fee: { amount: fee.toFixed(2), currency: 'usd' }, net_amount: { amount: (body.amount - fee).toFixed(2), currency: 'usd' } });
+      const quote_token = quoteToken();
+      quotes.add(quote_token);
+      return json({ quote_token, fee: { amount: fee.toFixed(2), currency: 'usd' }, net_amount: { amount: (body.amount - fee).toFixed(2), currency: 'usd' } });
     }
     if (method === 'GET' && p.startsWith('/payouts?')) {
       const after = new URL(`https://x${p}`).searchParams.get('created_after');
@@ -782,20 +790,27 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const po = /^\/payouts\/(wdrl_[A-Za-z0-9]+)$/.exec(p);
     if (method === 'GET' && po) return whopPayoutsById.has(po[1]!) ? json(whopPayoutsById.get(po[1]!)) : new Response(JSON.stringify({ error: { type: 'not_found', message: 'Payout not found' } }), { status: 404 });
     if (method === 'GET' && p === '/accounts/biz_ours') {
+      if (balanceUnreadable) return new Response(JSON.stringify({ error: { type: 'internal_server_error', message: 'Something went wrong' } }), { status: 500 });
       return json({
         id: 'biz_ours',
         balances: [{ symbol: 'USD', balance: '31.85', breakdown: { available, pending: '31.85' } }],
         capabilities: { standard_payout: 'active', instant_payout: instantCapability },
       });
     }
-    // Whop pays from settled money only. Its answer when that is short is a 400 with no code (its
-    // docs: "for example insufficient balance"; none seen live): only the words say why.
+    if (method === 'POST' && p === '/payouts') {
+      payoutKeys.push(idem!);
+      if (refusedKeys.has(idem!)) return new Response(refusedKeys.get(idem!), { status: 400, headers: { 'idempotent-replayed': 'true' } });
+    }
+    // Whop pays from settled money only. Short of it: a 400 with this code, and a message that says
+    // how much is available (docs.whop.com, common payout errors, 2026-12-30; its type and exact words aren't given).
     if (method === 'POST' && p === '/payouts' && Math.round(body.amount * 100) > Math.round(Number(available) * 100)) {
-      return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
+      const refusal = JSON.stringify({ error: { type: 'bad_request', code: 'withdrawal_amount_over_available', message: `The amount is over your available balance of $${available}` } });
+      refusedKeys.set(idem!, refusal);
+      return new Response(refusal, { status: 400 });
     }
     if (method === 'POST' && p === '/payouts' && payoutsDown) return new Response(JSON.stringify({ error: { type: 'api_error', message: 'Something went wrong' } }), { status: 500 });
     if (method === 'POST' && p === '/payouts' && speedRefused(body)) return speedRefused(body)!;
-    if (method === 'POST' && p === '/payouts' && body.quote_token !== QUOTE_TOKEN) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
+    if (method === 'POST' && p === '/payouts' && !quotes.has(body.quote_token)) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
     if (method === 'POST' && p === '/payouts') {
       const created: FakePayout = {
         id: `wdrl_${randomBytes(7).toString('hex')}`,
@@ -1017,8 +1032,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(first).toMatchObject({ status: 'requested', waitingFor: 'funds', state: 'waiting', feeCents: null, receiveCents: null });
     expect(whopCalls).not.toContain('POST /payouts');
 
-    // Settled enough by our reading, but another payout spends it before ours: Whop's 400 (no code)
-    // is a wait, told by our balance read again, never by Whop's words. Still in progress, not refused.
+    // Settled enough by our reading, but another payout spends it before ours: Whop's 400
+    // is a wait, told by its code, never by its words. Still in progress, not refused.
     available = '1000.00';
     spentBeforePayout = true;
     expect(await retryWithdrawalPayouts(later(2), payouts, quiet)).toBe(0);
@@ -1046,6 +1061,57 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await retryWithdrawalPayouts(later(25 * 60 + 10), payouts, quiet)).toBe(1);
     expect(await statusOf(first.id)).toBe('paid');
     expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === first.id)).toMatchObject({ status: 'paid', waitingFor: null });
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it("Whop's own code for a balance that doesn't cover the payout is a wait, even when Whop won't show the balance: not refunded, ops told, paid once funds arrive", async () => {
+    const { token } = await playerWithWinnings();
+    await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
+    const ref = (await userRow(token)).kycReference!;
+    checks.set(ref, 'approved');
+    await identityWebhook(ref);
+    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    await destinationSettled(app, token);
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const alerts: { code: string; severity: string; message: string }[] = [];
+    const later = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string; message: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const cash = async () => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents;
+    // Earlier tests' withdrawals out of the way first.
+    available = '100000.00';
+    await retryWithdrawalPayouts(later(1), payouts, quiet);
+    await forgetReminders(handle.db, ['payouts_short_of_funds']);
+    alerts.length = 0;
+    payoutKeys.length = 0;
+    try {
+      balanceUnreadable = true;
+      available = '9.99';
+      const before = BigInt(await cash());
+      const id = (await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '1000' } })).json().withdrawal.id;
+      // The app told ops already (its alerts go nowhere in this test): told again to this test's.
+      await forgetReminders(handle.db, ['payouts_short_of_funds']);
+      for (const m of [2, 7]) {
+        expect(await retryWithdrawalPayouts(later(m), payouts, quiet)).toBe(0);
+        expect((await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]).toMatchObject({ status: 'requested', payoutWaitingFor: 'funds', reference: null });
+      }
+      expect(BigInt(await cash())).toBe(before - 1000n);
+      expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical PAYOUTS_SHORT_OF_FUNDS']);
+      expect(alerts[0]!.message).toContain(id);
+
+      // Topped up, and Whop still won't show the balance.
+      available = '1000.00';
+      expect(await retryWithdrawalPayouts(later(12), payouts, quiet)).toBe(1);
+      expect((await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]).toMatchObject({ status: 'paid', payoutWaitingFor: null });
+      expect([...whopPayoutsById.values()].filter((p) => p.metadata.withdrawal_id === id)).toHaveLength(1);
+      expect(BigInt(await cash())).toBe(before - 1000n);
+      // A new quote and so a new key each try: with the refused key Whop would only repeat its refusal.
+      expect(payoutKeys).toHaveLength(4);
+      expect(new Set(payoutKeys).size).toBe(4);
+      expect(payoutKeys.every((k) => k.startsWith(`withdrawal:${id}:`))).toBe(true);
+    } finally {
+      balanceUnreadable = false;
+      available = '1000.00';
+    }
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 

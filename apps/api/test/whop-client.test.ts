@@ -337,11 +337,15 @@ describe("Whop payouts to a player's bank", () => {
     const short = whopWith(['9.99'], null);
     forFunds(await send(short), 999n);
     expect(short.requests.some((r) => r.method === 'POST')).toBe(false);
-    // Whop documents no code for "insufficient balance": a 400 while our balance has dropped short
-    // (another payout spent it) waits for funds.
+    // A 400 with no code for it, while our balance has dropped short (another payout spent it), waits for funds.
     const noCode = () => new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
     forFunds(await send(whopWith(['50.00', '5.00'], noCode())), 500n);
-    // Should Whop send a code for it, that is read too.
+    // Whop's code for it, exactly, decides on its own: here the balance read again still covers it. Near misses, and a limit, don't.
+    const over = (code: string, message = 'x') => new Response(JSON.stringify({ error: { type: 'bad_request', code, message } }), { status: 400 });
+    forFunds(await send(whopWith(['50.00'], over('withdrawal_amount_over_available'))));
+    for (const code of ['withdrawal_amount_over_available_limit', 'WITHDRAWAL_AMOUNT_OVER_AVAILABLE', 'payout_amount_above_method_maximum']) {
+      expect(await send(whopWith(['50.00'], over(code, 'withdrawal_amount_over_available'))), code).toBeInstanceOf(PayoutRefused);
+    }
     const coded = new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'insufficient_balance', message: 'x' } }), { status: 400 });
     forFunds(await send(whopWith(['50.00'], coded)));
     // Whop's code decides as it came, whatever may be shown of it: one with a value of ours in it,

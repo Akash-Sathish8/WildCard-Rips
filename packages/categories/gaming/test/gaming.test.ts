@@ -25,6 +25,8 @@ describe('gaming', () => {
     expect(shown({ brand: 'PowerA', product: 'Enhanced Wired Controller', type: 'Controller' }).name).toBe('Enhanced Wired Controller');
     expect(withoutBrand('Nintendo', 'Nintendo')).toBe('Nintendo');
     expect(createGamingPlugin().presentItem!({ ...item, product: 'Nintendo Switch 2 System' }).facts).toContainEqual({ label: 'Product', value: 'Nintendo Switch 2 System' });
+    // A game's row leads with its platform; its maker is still there to read and to search by.
+    expect(createGamingPlugin().presentItem!({ ...item, type: 'Game', platform: 'Tabletop', brand: 'A Maker' }).facts).toContainEqual({ label: 'Brand', value: 'A Maker' });
     expect(gamingTitle({ brand: 'Nintendo', product: 'Nintendo™ Switch 2 System', platform: null, type: 'Console' })).toBe('Nintendo™ Switch 2 System');
     expect(gamingTitle({ brand: 'PowerA', product: 'Enhanced Wired Controller', platform: null, type: 'Controller' })).toBe('PowerA Enhanced Wired Controller');
   });

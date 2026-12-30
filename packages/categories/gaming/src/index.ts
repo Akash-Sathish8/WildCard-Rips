@@ -103,8 +103,7 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
         subtitle: detail,
         badges: [],
         facts: [
-          // GameStop game pages do not name the publisher, so games show platform instead of brand.
-          ...(a.type === 'Game' ? [] : [{ label: 'Brand', value: a.brand }]),
+          { label: 'Brand', value: a.brand },
           { label: 'Product', value: a.product },
           ...(a.platform ? [{ label: 'Platform', value: a.platform }] : []),
           { label: 'Type', value: a.type },

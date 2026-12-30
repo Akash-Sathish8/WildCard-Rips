@@ -5,6 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import type { PackDetail, PackSummary } from '../src/api/types';
+import { itemLabel } from '../src/lib/itemLabel';
 import { apiCall, createUser, signIn, type TestUser } from './support/backend';
 import { gamingModels, gamingWaiting, jointsOf, showGaming } from './support/gaming';
 
@@ -52,7 +53,7 @@ test.beforeAll(async () => {
   for (const { id, slug } of packs) {
     slugs.push(slug);
     const pack = await apiCall<PackDetail>(user, 'GET', `/packs/${id}`);
-    for (const { item } of pack.odds) if (!where.has(idOf(item.imageUrl))) where.set(idOf(item.imageUrl), { slug, title: item.title });
+    for (const { item } of pack.odds) if (!where.has(idOf(item.imageUrl))) where.set(idOf(item.imageUrl), { slug, title: itemLabel(item) });
   }
 });
 

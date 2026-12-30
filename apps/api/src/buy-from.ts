@@ -60,6 +60,8 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   estarland: { name: 'eStarland', url: (path) => `https://www.estarland.com/${pathOf(path)}` },
   // HORI cancels orders whose billing and shipping addresses differ, so it can't ship to winners: checked by hand only.
   colamco: { name: 'Colamco', url: (path) => `https://www.colamco.com/${pathOf(path)}` },
+  // Its search is closed to scripts (robots.txt), so the item number is the product page's path.
+  videogamesnewyork: { name: 'Videogames New York', url: (path) => `https://videogamesnewyork.com/${pathOf(path)}` },
   hori: { name: 'HORI', url: (path) => `https://stores.horiusa.com/${pathOf(path)}` },
   steelseries: { name: 'SteelSeries', url: (path) => `https://steelseries.com/${pathOf(path)}` },
   // Retro Fighters: the path keeps the colour (?attribute_pa_color=...).

@@ -32,7 +32,7 @@ def same_product(name: str) -> str:
     return " ".join(t for t in re.findall(r"[a-z0-9]+", re.sub("[\u2122\u00ae\u00a9]", "", name).lower().replace("&", " and ")) if t not in STOP)
 
 
-OWN_FLAG_STORES = {"stoneagegamer"}
+OWN_FLAG_STORES = {"stoneagegamer", "videogamesnewyork"}
 
 
 def broken(r: dict) -> list[str]:

@@ -238,7 +238,7 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 ### 3.7 The container won't start after a deploy
 - **See:** `/health/ready` keeps failing after `api.sh`; the Workers Logs show the container exiting.
 - **Fix:** "Invalid environment" names a missing or bad secret: `npx -y wrangler@4.156.0 secret put <NAME>`
-  in `apps/api/deploy` , then deploy again (section 4). A code error: roll forward (3.2). **Never `wrangler rollback`.**
+  in `apps/api/deploy`, then deploy again (section 4). A code error: roll forward (3.2). **Never `wrangler rollback`.**
 - Meanwhile the catalog is served from the edge for 10 minutes; payments wait at Whop and are credited
   once it starts (the webhook retries, then `ops deposit:check`).
 

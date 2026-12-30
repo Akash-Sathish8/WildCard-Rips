@@ -24,6 +24,8 @@ export type Phase = 'launching' | 'signedOut' | 'onboarding' | 'signedIn' | 'unr
 export interface AppModel {
   phase: Phase;
   user: User | null;
+  /** Whose screens these are: still theirs once their session has ended, until they sign out or someone else signs in. Whatever a screen sends or keeps is theirs. */
+  pageUser: string | undefined;
   balance: Cents;
   fairness: FairnessState | null;
   /** Bumped after anything that changes holdings, so lists refetch. */
@@ -49,7 +51,8 @@ export interface AppModel {
   setBalance(balance: Cents): void;
   applyBalance(balance: Cents): void;
   holdingsChanged(): void;
-  applyFairness(f: FairnessState): void;
+  /** `whose`: who asked for it. Someone else here by the time it comes keeps their own. */
+  applyFairness(f: FairnessState, whose: string | undefined): void;
   /**
    * A deposit paid (or maybe paid) and not credited yet: kept on this device and watched until it's
    * credited or failed, across reloads. Add funds says it's processing meanwhile. `payer`: who paid, as
@@ -90,8 +93,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   inFlightRef.current = inFlight;
   const userRef = useRef(user);
   userRef.current = user;
-  // Before any screen's effects can send something.
-  setPageUser(user?.id ?? null);
   const qc = useQueryClient();
 
   // Signing in or out changes what the catalog shows: an admin or a flagged tester sees more
@@ -101,6 +102,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lastViewer = useRef<string | null | undefined>(undefined);
   // Whose screens these are: kept through a session that ends, until they sign out themselves.
   const owner = useRef<string | null>(null);
+  const pageUser = user?.id ?? owner.current ?? undefined;
+  // Before any screen's effects can send something.
+  setPageUser(pageUser ?? null);
   const refused = useRef<string | null>(null);
   const [takeovers, setTakeovers] = useState(0);
   const [takeoverNotice, setTakeoverNotice] = useState<string | null>(null);
@@ -287,6 +291,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       phase,
       user,
+      pageUser,
       balance,
       fairness,
       holdingsVersion,
@@ -348,7 +353,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setHoldingsVersion((v) => v + 1);
       },
       holdingsChanged: () => setHoldingsVersion((v) => v + 1),
-      applyFairness: setFairness,
+      applyFairness(f, whose) {
+        if (userRef.current?.id === whose) setFairness(f);
+      },
       /** A payment went through (or may have) but wasn't credited yet: keep checking, past the server's own 10-minute check. */
       watchDeposit(id, payer) {
         if (!payer) return;
@@ -366,7 +373,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       depositInFlight: inFlight?.id ?? null,
     }),
-    [phase, user, updateUser, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, watch],
+    [phase, user, pageUser, updateUser, setBalance, balance, takeovers, takeoverNotice, fairness, holdingsVersion, refresh, askMe, clearSession, applyMe, inFlight?.id, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

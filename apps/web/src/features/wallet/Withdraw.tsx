@@ -157,17 +157,18 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   };
 
   const submit = async () => {
-    const what = withdrawalAttempt(app.user?.id ?? '');
+    const userId = app.pageUser;
+    const what = withdrawalAttempt(userId ?? '');
     setWorking(true);
     setError(null);
     try {
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
-      const before = readAttempt<string>(what, app.user?.id);
+      const before = readAttempt<string>(what, userId);
       const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
-      if (app.user) saveAttempt(what, { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
-      const res = await api.withdraw(amount.toString(), use, app.user?.id);
-      settleAttempt(what, app.user?.id);
+      if (userId) saveAttempt(what, { key: use, userId, request: amount.toString(), since: Date.now() });
+      const res = await api.withdraw(amount.toString(), use, userId);
+      settleAttempt(what, userId);
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
@@ -195,7 +196,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       }
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
       if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
-      if (e instanceof ApiError && neverHappened(e)) settleAttempt(what, app.user?.id);
+      if (e instanceof ApiError && neverHappened(e)) settleAttempt(what, userId);
       setError(message(e));
     } finally {
       // Every way out, including back from the bank form: never a spinner that stays.
@@ -444,7 +445,7 @@ function ChooseDestination({
   onSignIn: () => void;
   onSaved: (a: PayoutAccount) => void;
 }) {
-  const userId = useApp().user?.id;
+  const userId = useApp().pageUser;
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

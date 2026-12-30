@@ -153,7 +153,7 @@ function DepositBody({
 }: BodyProps) {
   const app = useApp();
   // Whose balance: signed in as someone else since (another tab), it's refused, never added to theirs.
-  const [userId] = useState(() => app.user?.id);
+  const [userId] = useState(() => app.pageUser);
   // Fixed when the sheet opens, so the amounts don't change under a finger as the balance refreshes.
   const [suggested] = useState(() => (forPack ? amountsFor(cents(forPack.priceCents), app.balance) : []));
   const presets: { amount: Cents; packs?: number }[] = suggested.length > 0 ? suggested : PRESETS.map((amount) => ({ amount }));

@@ -61,7 +61,7 @@ export default function WalletView() {
   const requireAccount = useRequireAccount();
   const accountReady = useAccountReady();
   const { balance, holdingsVersion, setBalance, refresh } = app;
-  const userId = app.user?.id;
+  const userId = app.pageUser;
   const [params, setParams] = useSearchParams();
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<string | null>(null);

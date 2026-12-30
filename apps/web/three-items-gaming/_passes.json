@@ -192,6 +192,14 @@
   "title": "TUF Gaming H1 Wireless Gaming Headset"
  },
  {
+  "id": "g-colamco-61606",
+  "title": "SteelSeries Arctis Nova 1 Gaming Headset Black"
+ },
+ {
+  "id": "g-colamco-61612",
+  "title": "SteelSeries Arctis Nova 1P Gaming Headset White"
+ },
+ {
   "id": "g-colamco-62603",
   "title": "SteelSeries Aerox 3 Wireless Gaming Mouse Snow"
  },
@@ -210,6 +218,10 @@
  {
   "id": "g-colamco-64819",
   "title": "SteelSeries Apex 3 TKL Gaming Keyboard White"
+ },
+ {
+  "id": "g-colamco-64831",
+  "title": "SteelSeries Apex 3 TKL Gaming Keyboard Black"
  },
  {
   "id": "g-colamco-64933",
@@ -236,6 +248,14 @@
   "title": "Logitech G305 X SUPERLIGHT Wireless Gaming Mouse White"
  },
  {
+  "id": "g-colamco-920-010433",
+  "title": "Logitech G413 SE Mechanical Gaming Keyboard Black"
+ },
+ {
+  "id": "g-colamco-920-010442",
+  "title": "Logitech G413 TKL SE Mechanical Gaming Keyboard Black"
+ },
+ {
   "id": "g-colamco-940-000110",
   "title": "Logitech F310 Wired Gamepad for PC"
  },
@@ -246,6 +266,10 @@
  {
   "id": "g-colamco-943-000776",
   "title": "Logitech G840 XL Gaming Mouse Pad Black"
+ },
+ {
+  "id": "g-colamco-945-000032",
+  "title": "Logitech Flight Throttle Quadrant"
  },
  {
   "id": "g-colamco-981-001522",
@@ -260,8 +284,24 @@
   "title": "Logitech Yeti Orb Gaming Microphone Off-White"
  },
  {
+  "id": "g-colamco-clutchgm08",
+  "title": "MSI Clutch GM08 Wired Gaming Mouse Black"
+ },
+ {
+  "id": "g-colamco-ep2-29919",
+  "title": "Xbox Wireless Controller Robot White"
+ },
+ {
+  "id": "g-colamco-forcegc300w",
+  "title": "MSI FORCE GC300 Wireless Controller Black"
+ },
+ {
   "id": "g-colamco-forgegk100",
   "title": "MSI FORGE GK100 Gaming Keyboard Black"
+ },
+ {
+  "id": "g-colamco-forgegk100c",
+  "title": "MSI FORGE GK100 Gaming Keyboard and Mouse Set Black"
  },
  {
   "id": "g-colamco-maestro300",
@@ -278,6 +318,10 @@
  {
   "id": "g-colamco-p520rogstriximpactiiiwrls",
   "title": "ASUS ROG Strix Impact III Wireless Gaming Mouse Black"
+ },
+ {
+  "id": "g-colamco-versa300w",
+  "title": "MSI Versa 300 Wireless Gaming Mouse Black"
  },
  {
   "id": "g-estarland-63047",
@@ -438,6 +482,10 @@
  {
   "id": "g-miniaturemarket-devdeepdreams",
   "title": "Deep Dreams"
+ },
+ {
+  "id": "g-miniaturemarket-devflash10",
+  "title": "Flash 10"
  },
  {
   "id": "g-miniaturemarket-devkoinobori",

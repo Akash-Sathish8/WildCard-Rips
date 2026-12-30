@@ -162,7 +162,7 @@
   "g-centralcomputer-51mf1700aa001": {
    "brand": "Creative",
    "product": "Creative Pebble V3 USB-C Bluetooth Desktop Speakers Black",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf1700aa001-pebble-v3-minimalistic-0-desktop-speakers-with-usb-c-audio-bluetooth-5-0-black.html",
@@ -173,7 +173,7 @@
   "g-centralcomputer-51mf1700aa003": {
    "brand": "Creative",
    "product": "Creative Pebble V3 USB-C Bluetooth Desktop Speakers White",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf1700aa003-pebble-v3-minimalistic-0-desktop-speakers-with-usb-c-audio-bluetooth-5-0-white.html",
@@ -184,7 +184,7 @@
   "g-centralcomputer-51mf1710aa003": {
    "brand": "Creative",
    "product": "Creative Pebble Pro RGB Bluetooth Desktop Speakers White",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf1710aa003-pebble-pro-2-0-portable-bluetooth-speaker-system-10-w-rms-white-desktop-80-hz-to-20-khz.html",
@@ -195,7 +195,7 @@
   "g-centralcomputer-51mf1715aa000": {
    "brand": "Creative",
    "product": "Creative Pebble X RGB Desktop Speakers Black",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf1715aa000-pebble-x-2-0-usb-powered-rgb-desktop-speakers-with-far-field-drivers-and-passive-radiator-modern-design-enhanced-audio-clarity-compact-size-for-pcs-and-laptops.html",
@@ -206,7 +206,7 @@
   "g-centralcomputer-51mf1725aa000": {
    "brand": "Creative",
    "product": "Creative Pebble SE RGB Desktop Speakers Black",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf1725aa000-pebble-se-desktop-speakers-black.html",
@@ -217,7 +217,7 @@
   "g-centralcomputer-51mf8465aa000": {
    "brand": "Creative",
    "product": "Sound Blaster GS3 Compact RGB Gaming Soundbar Black",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf8465aa000-sound-blaster-gs3-compact-gaming-soundbar.html",
@@ -228,7 +228,7 @@
   "g-centralcomputer-51mf8465aa002": {
    "brand": "Creative",
    "product": "Sound Blaster GS3 Compact RGB Gaming Soundbar White",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf8465aa002-soundblaster-gs3-compact-rgb-gaming-soundbar-with-superwide-technology-white.html",
@@ -239,7 +239,7 @@
   "g-centralcomputer-51mf8470aa000": {
    "brand": "Creative",
    "product": "Sound Blaster GS5 Gaming Soundbar",
-   "type": "Accessory",
+   "type": "Speakers",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "creative-labs-51mf8470aa000-sound-blaster-gs5-gaming-soundbar.html",
@@ -283,7 +283,7 @@
   "g-centralcomputer-910-005280": {
    "brand": "Logitech G",
    "product": "G305 LIGHTSPEED Wireless Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910005280-g305-lightspeed-gaming-mouse-6-button-12000-dpi-wireless-optical-black.html",
@@ -294,7 +294,7 @@
   "g-centralcomputer-910-005630": {
    "brand": "Logitech G",
    "product": "G403 HERO Wired Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-005630-hero-gaming-mouse-wired-usb6-programmable-buttons-100-to-16000-dpi-1000-hz-report-rate-black.html",
@@ -305,7 +305,7 @@
   "g-centralcomputer-910-005638": {
    "brand": "Logitech G",
    "product": "G703 LIGHTSPEED Wireless HERO Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-005638-lightspeed-wireless-gamingmouse-25k-sensor-powerplay-compatible-lightsync-rgb-lightweight-95g-10g.html",
@@ -316,7 +316,7 @@
   "g-centralcomputer-910-005790": {
    "brand": "Logitech G",
    "product": "G203 LIGHTSYNC Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-005790-g203-gaming-mouse-usb8000dpi-6-buttons-black.html",
@@ -327,7 +327,7 @@
   "g-centralcomputer-910-005851": {
    "brand": "Logitech G",
    "product": "G203 LIGHTSYNC Gaming Mouse Lilac",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-005851-g203-lightsync-gaming-mouse8000dpi-rgb-lilac.html",
@@ -338,7 +338,7 @@
   "g-centralcomputer-910-006012": {
    "brand": "Logitech G",
    "product": "G305 LIGHTSPEED Wireless Gaming Mouse Blue",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-006012-g305-lightspeed-wireless-gaming-mouse-12000dpi-blue.html",
@@ -349,7 +349,7 @@
   "g-centralcomputer-910-006136": {
    "brand": "Logitech G",
    "product": "G502 X Wired Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-006136-g-g502-x-gaming-mouse-13-programmable-controls-adjustable-dpi-shift-button-25600-dpi-black.html",
@@ -360,7 +360,7 @@
   "g-centralcomputer-910-007197": {
    "brand": "Logitech G",
    "product": "G309 LIGHTSPEED Wireless Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-007197-g-g309-lightspeed-wirelessgaming-mouse-hero-25k-25600dpi-wireless-bluetooth-usb-a-black.html",
@@ -371,7 +371,7 @@
   "g-centralcomputer-910-007205": {
    "brand": "Logitech G",
    "product": "G309 LIGHTSPEED Wireless Gaming Mouse White",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-910-007205-g-g309-lightspeed-wirelessgaming-mouse-hero-25k-25600dpi-wireless-bluetooth-usb-a-white.html",
@@ -382,7 +382,7 @@
   "g-centralcomputer-943-000783": {
    "brand": "Logitech G",
    "product": "G240 Cloth Gaming Mouse Pad Black",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-943-000783-g-cloth-gaming-mouse-pad-11-02in-height-x-13-39in-width-x-0-04in-depth-rubber-mouse.html",
@@ -393,7 +393,7 @@
   "g-centralcomputer-943-000797": {
    "brand": "Logitech G",
    "product": "G640 Large Cloth Gaming Mouse Pad Black",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-943-000797-g-large-cloth-gaming-mouse-pad-15-75in-height-x-18-11in-width-x-0-12in-depth-black-rubber-large-mouse.html",
@@ -404,7 +404,7 @@
   "g-centralcomputer-981-000769": {
    "brand": "Logitech G",
    "product": "G432 7.1 Surround Sound Gaming Headset",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-g432-7-1-surround-sound-gaming-headset-wired-black-blue-981-000769.html",
@@ -415,7 +415,7 @@
   "g-centralcomputer-981-000977": {
    "brand": "Logitech G",
    "product": "G335 Wired Gaming Headset Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-981-000977-g335-wired-gaming-headset-3-5mm-audio-on-ear-binaural-uni-directional-microphone-black.html",
@@ -426,7 +426,7 @@
   "g-centralcomputer-981-001562": {
    "brand": "Logitech G",
    "product": "G321 LIGHTSPEED Wireless Gaming Headset Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "logitech-981-001562-g321-lightspeed-wirelessbluetooth-gaming-headset-black.html",
@@ -448,7 +448,7 @@
   "g-centralcomputer-ch351": {
    "brand": "Cooler Master",
    "product": "Cooler Master CH351 Wireless Gaming Headset Space Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "coolermaster-ch351-gaming-headset-space-black-stereo-mini-phone-3-5mm-wired-wireless-bluetooth-rf-65-6ft-32ohm-on-ear.html",
@@ -492,7 +492,7 @@
   "g-centralcomputer-fx-hi-md-xl-b": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Hien Mid Gaming Mouse Pad XL Black",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "artisan-fx-hi-md-xl-b-fx-hien-mid-xl-black-mouse-pad.html",
@@ -503,7 +503,7 @@
   "g-centralcomputer-fx-hi-sf-xl-n": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Hien Soft Gaming Mouse Pad XL Navy Blue",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "artisan-fx-hi-sf-xl-n-fx-hien-soft-xl-navy-blue-mouse-pad.html",
@@ -514,7 +514,7 @@
   "g-centralcomputer-fx-hi-sf-xl-r": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Hien Soft Gaming Mouse Pad XL Wine Red",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "artisan-fx-hi-sf-xl-r-fx-hien-soft-xl-wine-redmouse-pad.html",
@@ -525,7 +525,7 @@
   "g-centralcomputer-fx-k83-sf-xl-b": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Key-83 Soft Gaming Mouse Pad XL Black",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "artisan-fx-k83-sf-xl-b-fx-key-83-soft-xl-black-mouse-pad.html",
@@ -536,7 +536,7 @@
   "g-centralcomputer-fx-t99-md-xl-b": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Type-99 Mid Gaming Mouse Pad XL Black",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "artisan-fx-t99-md-xl-b-fx-type-99-mid-xl-black-mouse-pad.html",
@@ -547,7 +547,7 @@
   "g-centralcomputer-fx-zr-sf-xl-d": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Zero Soft Gaming Mouse Pad XL Daidai Orange",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "artisan-fx-zr-sf-xl-d-fx-zero-soft-xl-daidai-orange-mouse-pad.html",
@@ -558,7 +558,7 @@
   "g-centralcomputer-fx-zr-xs-xl-b": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Zero XSoft Gaming Mouse Pad XL Black",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "artisan-fx-zr-xs-xl-b-fx-zero-xsoft-xl-black-mouse-pad.html",
@@ -569,7 +569,7 @@
   "g-centralcomputer-kj1-h4": {
    "brand": "Keychron",
    "product": "J1 QMK Wireless Mechanical Keyboard Black Banana Switches",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "keychron-kj1-h4-j1-qmk-wireless-mechanicalkeyboard-black-rgb-backlight-hot-swappable-banana-switches.html",
@@ -580,7 +580,7 @@
   "g-centralcomputer-magger68-perf-white": {
    "brand": "Luminkey",
    "product": "Luminkey Magger68 HE Performance 65% Magnetic Gaming Keyboard Milky White",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "esptiger-luminkey-magger-68-he-gaming-keyboard-65-magnetic-hall-effect-switches-e-milky-white.html",
@@ -591,7 +591,7 @@
   "g-centralcomputer-ms-001nw-02": {
    "brand": "NZXT",
    "product": "NZXT Lift 2 Ergo Lightweight Gaming Mouse White",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "nzxt-ms-001nw-02-lift-2-ergo-lightweight-ergonomic-wired-gaming-mouse-white.html",
@@ -602,7 +602,7 @@
   "g-centralcomputer-ms-001nw-04": {
    "brand": "NZXT",
    "product": "NZXT Lift 2 Symm Lightweight Gaming Mouse White",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "nzxt-ms-001nw-04-lift-2-symm-gaming-mouse-lightweight-symmetrical-wired-high-performance-optical-gaming-mouse-white.html",
@@ -613,7 +613,7 @@
   "g-centralcomputer-nc16-rog-hone-ace": {
    "brand": "ASUS",
    "product": "ROG Hone Ace Aim Lab Edition Gaming Mouse Pad",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "asus-nc16-rog-hone-ace-aim-lab-edition-rog-honeace-aim-lab-edition-mouse-pad-16-5in-x-20in-black.html",
@@ -624,7 +624,7 @@
   "g-centralcomputer-p309-tuf-m3-gen-ii": {
    "brand": "ASUS",
    "product": "TUF Gaming M3 Gen II Gaming Mouse",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "asus-p309-tuf-gaming-m3-gen-ii-tuf-gaming-m3-gen-2gaming-mouse-usb-a-2-0-8000dpi-optical-black.html",
@@ -657,7 +657,7 @@
   "g-centralcomputer-rog-sheath": {
    "brand": "ASUS",
    "product": "ROG Sheath Extra-Large Gaming Mouse Pad",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "asus-rog-sheath-gaming-mouse-pad-rog-sheath-is-anextra-large-gaming-optimized-mouse-pad-that-s-compatible-with-all-sensor-types.html",
@@ -668,7 +668,7 @@
   "g-centralcomputer-sgpxlw3s": {
    "brand": "Pulsar",
    "product": "Superglide 3 Glass Gaming Mouse Pad XL White",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "pulsar-sgpxlw3s-superglide3-glass-xl-mousepad-type-s-white.html",
@@ -679,7 +679,7 @@
   "g-centralcomputer-tufgamingh1wl": {
    "brand": "ASUS",
    "product": "TUF Gaming H1 Wireless Gaming Headset",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "centralcomputer",
    "retailerSku": "asus-tufgamingh1wl-tuf-gaming-h1-wireless-headset-stereo-wireless-rf-82ft-60ohm-20hz-20khz-on-ear-over-the-head.html",
@@ -687,10 +687,32 @@
    "costCents": 8999,
    "units": 1
   },
+  "g-colamco-61606": {
+   "brand": "SteelSeries",
+   "product": "SteelSeries Arctis Nova 1 Gaming Headset Black",
+   "type": "Headset",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/steelseries-arctis-nova-1-gaming-headset-61606-2266844",
+   "valueCents": 6400,
+   "costCents": 6391,
+   "units": 1
+  },
+  "g-colamco-61612": {
+   "brand": "SteelSeries",
+   "product": "SteelSeries Arctis Nova 1P Gaming Headset White",
+   "type": "Headset",
+   "platform": "PlayStation",
+   "retailer": "colamco",
+   "retailerSku": "product/steelseries-arctis-nova-1p-gaming-headset-61612-2266866",
+   "valueCents": 6400,
+   "costCents": 6390,
+   "units": 1
+  },
   "g-colamco-62603": {
    "brand": "SteelSeries",
    "product": "SteelSeries Aerox 3 Wireless Gaming Mouse Snow",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/steelseries-aerox-3-wireless-gaming-mouse-62603-2208584",
@@ -701,7 +723,7 @@
   "g-colamco-63825": {
    "brand": "SteelSeries",
    "product": "SteelSeries QcK Prism Dual-Surface Gaming Mouse Pad",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/steelseries-qck-prism-mouse-pad-63825-1650859",
@@ -712,7 +734,7 @@
   "g-colamco-63826": {
    "brand": "SteelSeries",
    "product": "SteelSeries QcK Prism Cloth XL Gaming Mouse Pad",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/steelseries-qck-prism-cloth-mouse-pad-63826-1837513",
@@ -723,7 +745,7 @@
   "g-colamco-64795": {
    "brand": "SteelSeries",
    "product": "SteelSeries Apex 3 Gaming Keyboard Black",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/steelseries-apex-3-gaming-keyboard-64795-1906179",
@@ -734,7 +756,7 @@
   "g-colamco-64819": {
    "brand": "SteelSeries",
    "product": "SteelSeries Apex 3 TKL Gaming Keyboard White",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/steelseries-apex-3-tkl-gaming-keyboard-64819-2677698",
@@ -742,10 +764,21 @@
    "costCents": 5663,
    "units": 1
   },
+  "g-colamco-64831": {
+   "brand": "SteelSeries",
+   "product": "SteelSeries Apex 3 TKL Gaming Keyboard Black",
+   "type": "Keyboard",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/steelseries-apex-3-tkl-gaming-keyboard-64831-2241285",
+   "valueCents": 5700,
+   "costCents": 5663,
+   "units": 1
+  },
   "g-colamco-64933": {
    "brand": "SteelSeries",
    "product": "SteelSeries Apex 3 TKL Gaming Keyboard Aqua",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/steelseries-apex-3-tkl-gaming-keyboard-64933-2714661",
@@ -756,7 +789,7 @@
   "g-colamco-64940": {
    "brand": "SteelSeries",
    "product": "SteelSeries Apex 3 TKL Gaming Keyboard Lavender",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/steelseries-apex-3-tkl-gaming-keyboard-64940-2714242",
@@ -767,7 +800,7 @@
   "g-colamco-910-005289": {
    "brand": "Logitech G",
    "product": "Logitech G305 LIGHTSPEED Wireless Gaming Mouse White",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/logitech-lightspeed-g305-gaming-mouse-910-005289-1919958",
@@ -778,7 +811,7 @@
   "g-colamco-910-005792": {
    "brand": "Logitech G",
    "product": "Logitech G203 LIGHTSYNC Gaming Mouse Blue",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/logitech-g203-gaming-mouse-910-005792-1985201",
@@ -789,7 +822,7 @@
   "g-colamco-910-007737": {
    "brand": "Logitech G",
    "product": "Logitech G305 X SUPERLIGHT Wireless Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/logitech-g-g305-x-superlight-gaming-mouse-910-007737-2786438",
@@ -800,12 +833,34 @@
   "g-colamco-910-007745": {
    "brand": "Logitech G",
    "product": "Logitech G305 X SUPERLIGHT Wireless Gaming Mouse White",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/logitech-g-g305-x-superlight-gaming-mouse-910-007745-2786434",
    "valueCents": 8200,
    "costCents": 8195,
+   "units": 1
+  },
+  "g-colamco-920-010433": {
+   "brand": "Logitech G",
+   "product": "Logitech G413 SE Mechanical Gaming Keyboard Black",
+   "type": "Keyboard",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/logitech-g-g413-gaming-keyboard-920-010433-2208561",
+   "valueCents": 8500,
+   "costCents": 8411,
+   "units": 1
+  },
+  "g-colamco-920-010442": {
+   "brand": "Logitech G",
+   "product": "Logitech G413 TKL SE Mechanical Gaming Keyboard Black",
+   "type": "Keyboard",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/logitech-g-g413-gaming-keyboard-920-010442-2209731",
+   "valueCents": 7500,
+   "costCents": 7402,
    "units": 1
   },
   "g-colamco-940-000110": {
@@ -833,7 +888,7 @@
   "g-colamco-943-000776": {
    "brand": "Logitech G",
    "product": "Logitech G840 XL Gaming Mouse Pad Black",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/logitech-g-g-g840-gaming-mouse-pad-943-000776-2272681",
@@ -841,10 +896,21 @@
    "costCents": 3999,
    "units": 1
   },
+  "g-colamco-945-000032": {
+   "brand": "Logitech G",
+   "product": "Logitech Flight Throttle Quadrant",
+   "type": "Controller",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/logitech-g-pro-flight-gaming-throttle-945-000032-2715797",
+   "valueCents": 7000,
+   "costCents": 6999,
+   "units": 1
+  },
   "g-colamco-981-001522": {
    "brand": "Logitech G",
    "product": "Logitech G325 LIGHTSPEED Wireless Gaming Headset Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/logitech-lightspeed-g325-gaming-headset-981-001522-2752909",
@@ -855,7 +921,7 @@
   "g-colamco-981-001529": {
    "brand": "Logitech G",
    "product": "Logitech G325 LIGHTSPEED Wireless Gaming Headset White",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/logitech-lightspeed-g325-gaming-headset-981-001529-2751697",
@@ -874,10 +940,43 @@
    "costCents": 6999,
    "units": 1
   },
+  "g-colamco-clutchgm08": {
+   "brand": "MSI",
+   "product": "MSI Clutch GM08 Wired Gaming Mouse Black",
+   "type": "Mouse",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/msi-clutch-gm08-gaming-mouse-clutchgm08-1960381",
+   "valueCents": 2300,
+   "costCents": 2212,
+   "units": 1
+  },
+  "g-colamco-ep2-29919": {
+   "brand": "Microsoft",
+   "product": "Xbox Wireless Controller Robot White",
+   "type": "Controller",
+   "platform": "Xbox Series X|S",
+   "retailer": "colamco",
+   "retailerSku": "product/microsoft-gaming-pad-ep2-29919-2678314",
+   "valueCents": 5300,
+   "costCents": 5291,
+   "units": 1
+  },
+  "g-colamco-forcegc300w": {
+   "brand": "MSI",
+   "product": "MSI FORCE GC300 Wireless Controller Black",
+   "type": "Controller",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/msi-force-gc300-gaming-pad-forcegc300w-2625888",
+   "valueCents": 6000,
+   "costCents": 5999,
+   "units": 1
+  },
   "g-colamco-forgegk100": {
    "brand": "MSI",
    "product": "MSI FORGE GK100 Gaming Keyboard Black",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/msi-forge-gk100-gaming-keyboard-forgegk100-2850520",
@@ -885,10 +984,21 @@
    "costCents": 2499,
    "units": 1
   },
+  "g-colamco-forgegk100c": {
+   "brand": "MSI",
+   "product": "MSI FORGE GK100 Gaming Keyboard and Mouse Set Black",
+   "type": "Keyboard",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/msi-forge-gk100-gaming-keyboard-mouse-forgegk100c-2684001",
+   "valueCents": 3000,
+   "costCents": 2999,
+   "units": 1
+  },
   "g-colamco-maestro300": {
    "brand": "MSI",
    "product": "MSI MAESTRO 300 Gaming Headset Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/msi-maestro-300-gaming-headset-maestro300-2614789",
@@ -899,7 +1009,7 @@
   "g-colamco-p518": {
    "brand": "ASUS",
    "product": "ASUS ROG Strix Impact III Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/asus-rog-strix-impact-iii-p518-gaming-mouse-p518-rog-strix-impact-iii-2322651",
@@ -910,7 +1020,7 @@
   "g-colamco-p520rogstriximpactiiiwlwh": {
    "brand": "ASUS",
    "product": "ASUS ROG Strix Impact III Wireless Gaming Mouse White",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/asus-rog-strix-impact-iii-wireless-p520-gaming-mouse-p520rogstriximpactiiiwlwh-2814879",
@@ -921,12 +1031,23 @@
   "g-colamco-p520rogstriximpactiiiwrls": {
    "brand": "ASUS",
    "product": "ASUS ROG Strix Impact III Wireless Gaming Mouse Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": "PC",
    "retailer": "colamco",
    "retailerSku": "product/asus-rog-strix-impact-iii-ps20-gaming-mouse-p520rogstriximpactiiiwrls-2524692",
    "valueCents": 7100,
    "costCents": 7018,
+   "units": 1
+  },
+  "g-colamco-versa300w": {
+   "brand": "MSI",
+   "product": "MSI Versa 300 Wireless Gaming Mouse Black",
+   "type": "Mouse",
+   "platform": "PC",
+   "retailer": "colamco",
+   "retailerSku": "product/msi-versa-300-gaming-mouse-versa300w-2626794",
+   "valueCents": 4000,
+   "costCents": 3999,
    "units": 1
   },
   "g-estarland-63047": {
@@ -1135,7 +1256,7 @@
   "g-miniaturemarket-bgr007005": {
    "brand": "Beadle and Grimm's",
    "product": "RPG Class Dice: Epic Resin - Wizard (16)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "BGR007005",
@@ -1146,7 +1267,7 @@
   "g-miniaturemarket-bot001004": {
    "brand": "Botch Dice",
    "product": "Botch Dice Set: Kawaii Cuisine (7)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "BOT001004",
@@ -1212,7 +1333,7 @@
   "g-miniaturemarket-chx25333": {
    "brand": "Chessex",
    "product": "Chessex Dice Set: Speckled - Rust (7)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CHX25333",
@@ -1223,7 +1344,7 @@
   "g-miniaturemarket-chx25706": {
    "brand": "Chessex",
    "product": "Chessex 16mm d6 Set: Speckled - Water (12)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CHX25706",
@@ -1234,7 +1355,7 @@
   "g-miniaturemarket-chx25721": {
    "brand": "Chessex",
    "product": "Chessex 16mm d6 Set: Speckled - Birthday (12)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CHX25721",
@@ -1245,7 +1366,7 @@
   "g-miniaturemarket-chx25816": {
    "brand": "Chessex",
    "product": "Chessex 12mm d6 Set: Opaque - Light Blue w/White (36)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CHX25816",
@@ -1256,7 +1377,7 @@
   "g-miniaturemarket-chx25818": {
    "brand": "Chessex",
    "product": "Chessex 12mm d6 Set: Opaque - Black w/Red (36)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "CHX25818",
@@ -1370,6 +1491,17 @@
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "DEVDEEPDREAMS",
+   "valueCents": 1200,
+   "costCents": 1199,
+   "units": 1
+  },
+  "g-miniaturemarket-devflash10": {
+   "brand": "Devir Games",
+   "product": "Flash 10",
+   "type": "Game",
+   "platform": "Tabletop",
+   "retailer": "miniaturemarket",
+   "retailerSku": "DEVFLASH10",
    "valueCents": 1200,
    "costCents": 1199,
    "units": 1
@@ -1597,7 +1729,7 @@
   "g-miniaturemarket-ggs20036ml": {
    "brand": "Gamegenic",
    "product": "Dungeon 1100+ Convertible: Midnight Gray",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GGS20036ML",
@@ -1608,7 +1740,7 @@
   "g-miniaturemarket-ggs20087ml": {
    "brand": "Gamegenic",
    "product": "Games' Lair 600+ Convertible: Blue",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GGS20087ML",
@@ -1619,7 +1751,7 @@
   "g-miniaturemarket-ggs20170ml": {
    "brand": "Gamegenic",
    "product": "Cards' Lair PRO 1000+ Grey/Red",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GGS20170ML",
@@ -1663,7 +1795,7 @@
   "g-miniaturemarket-ggs60179ml": {
    "brand": "Gamegenic",
    "product": "Card Case Gallery",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GGS60179ML",
@@ -1718,7 +1850,7 @@
   "g-miniaturemarket-gps-sg7-5": {
    "brand": "Game Plus Products",
    "product": "Game Plus Products 16mm Resin Dice: Antique - Green (7)",
-   "type": "Accessory",
+   "type": "Dice",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "GPS-SG7-5",
@@ -2257,7 +2389,7 @@
   "g-miniaturemarket-ugd011305": {
    "brand": "Ultimate Guard",
    "product": "OmniHive 1000+ Monocolor: Petrol",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "UGD011305",
@@ -2279,7 +2411,7 @@
   "g-miniaturemarket-uprledropr": {
    "brand": "Ultra Pro",
    "product": "Legion Sentinel Dropship Storage Box 1000+ Red",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
    "retailerSku": "UPRLEDROPR",
@@ -2433,7 +2565,7 @@
   "g-powera-1501406-02": {
    "brand": "PowerA",
    "product": "Joy-Con Charging Dock for Nintendo Switch",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Nintendo Switch",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch/charging/joy-con-charging-dock-for-nintendo-switch-1501406-02/",
@@ -2444,7 +2576,7 @@
   "g-powera-1502653-01": {
    "brand": "PowerA",
    "product": "Car Charger for Nintendo Switch",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Nintendo Switch",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch/charging/car-charger-for-nintendo-switch-1502653-01/",
@@ -2455,7 +2587,7 @@
   "g-powera-1502970-02": {
    "brand": "PowerA",
    "product": "Premium Game Card Case for Nintendo Switch",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-accessories/premium-game-card-case-for-nintendo-switch/",
@@ -2543,7 +2675,7 @@
   "g-powera-1519628-03": {
    "brand": "LucidSound",
    "product": "LucidSound LS10X Wired Gaming Headset for Xbox Series X|S - Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-one/headsets/ls10x-advanced-wired-gaming-headset-1519628-03-1/",
@@ -2554,7 +2686,7 @@
   "g-powera-1522651-01": {
    "brand": "PowerA",
    "product": "Slim Case for Nintendo Switch - OLED Model, Nintendo Switch or Nintendo Switch Lite – Charcoal",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch/protection/slim-case-for-nintendo-switch-charcoal-1522651-01/",
@@ -2565,7 +2697,7 @@
   "g-powera-1522652-01": {
    "brand": "PowerA",
    "product": "Slim Case for Nintendo Switch - OLED Model, Nintendo Switch or Nintendo Switch Lite – Grey",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch/protection/slim-case-for-nintendo-switch-grey-1522652-01/",
@@ -2576,7 +2708,7 @@
   "g-powera-1522767-02": {
    "brand": "PowerA",
    "product": "Duo Charging Station for XBOX Series X|S - Black",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/charging/duo-charging-station-for-xbox/",
@@ -2598,7 +2730,7 @@
   "g-powera-1524375-01": {
    "brand": "PowerA",
    "product": "Duo Charging Station for XBOX Series X|S - White",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/charging/duo-charging-station-for-xbox-white-1524375-01/",
@@ -2609,7 +2741,7 @@
   "g-powera-1525658-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10X Wired Gaming Headset for Xbox Series X|S - Electric Volt",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-one/headsets/ls10x-wired-gaming-headset-for-xbox-electric-volt-1525658-01-1/",
@@ -2631,7 +2763,7 @@
   "g-powera-1526790-01": {
    "brand": "MOGA",
    "product": "MOGA Play & Charge Gaming Clip for XBOX Wireless Controllers",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": null,
    "retailer": "powera",
    "retailerSku": "p/moga/clips/moga-play-and-charge-gaming-clip-for-xbox-wireless-controllers-1526790-01/",
@@ -2653,7 +2785,7 @@
   "g-powera-cphs0625-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10 Wired Gaming Headset - Ocean Waves",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": null,
    "retailer": "powera",
    "retailerSku": "p/lucidsound/gaming-headsets/multiplatform/wired/lucidsound-ls10-wired-gaming-headset-ocean-waves-cphs0625-01/",
@@ -2664,7 +2796,7 @@
   "g-powera-cphs0626-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10 Wired Gaming Headset - Midnight Surf",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": null,
    "retailer": "powera",
    "retailerSku": "p/lucidsound/gaming-headsets/multiplatform/wired/lucidsound-ls10-wired-gaming-headset-midnight-surf-cphs0626-01/",
@@ -2686,7 +2818,7 @@
   "g-powera-mqcs0319-01": {
    "brand": "PowerA",
    "product": "Travel Bag for Meta Quest 3 / 3S",
-   "type": "Accessory",
+   "type": "Case",
    "platform": null,
    "retailer": "powera",
    "retailerSku": "p/meta-quest/protection/travel-bag-for-meta-quest-3-3s-mqcs0319-01/",
@@ -2708,7 +2840,7 @@
   "g-powera-mqpw0320-01": {
    "brand": "PowerA",
    "product": "Charging Station for Meta Quest 3 / 3S",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": null,
    "retailer": "powera",
    "retailerSku": "p/meta-quest/charging/charging-station-for-meta-quest-3-3s-mqpw0320-01/",
@@ -2741,7 +2873,7 @@
   "g-powera-nscs0051-01": {
    "brand": "PowerA",
    "product": "Travel Pro Slim Case for Nintendo Switch - OLED Model, Nintendo Switch and Nintendo Switch Lite - Red/Blue",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch/protection/travel-pro-slim-case-for-nintendo-switch-or-nintendo-switch-lite-red-blue-nscs0051-01/",
@@ -2752,7 +2884,7 @@
   "g-powera-nscs0152-01": {
    "brand": "PowerA",
    "product": "PowerA Crossbody Bag for Nintendo Switch",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch/protection/crossbody-bag-for-nintendo-switch/",
@@ -2763,7 +2895,7 @@
   "g-powera-nscs0528-01": {
    "brand": "PowerA",
    "product": "PowerA Slim Case for Nintendo Switch 2",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch 2",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch-2/protection/slim-case-for-nintendo-switch-2/",
@@ -2774,7 +2906,7 @@
   "g-powera-nscs0552-01": {
    "brand": "PowerA",
    "product": "Protection Case for Nintendo Switch 2 - Black",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch 2",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch-2/protection/protection-case-for-nintendo-switch-2-black-nscs0552-01/",
@@ -2785,7 +2917,7 @@
   "g-powera-nscs0561-01": {
    "brand": "PowerA",
    "product": "Protection Case Kit for Nintendo Switch 2",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo Switch 2",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch-2/protection/protection-case-kit-for-nintendo-switch-2-nscs0561-01/",
@@ -2873,7 +3005,7 @@
   "g-powera-nshs0581-01": {
    "brand": "PowerA",
    "product": "PowerA Wired Stereo Headset for Nintendo Switch 2",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Nintendo Switch 2",
    "retailer": "powera",
    "retailerSku": "p/nintendo/nintendo-switch-2/audio/wired-stereo-headset-nintendo-switch-2/",
@@ -2917,7 +3049,7 @@
   "g-powera-pscs0240-01": {
    "brand": "PowerA",
    "product": "Storage Case for PlayStation®VR2",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "PlayStation 5",
    "retailer": "powera",
    "retailerSku": "p/playstation/playstation-5/playstation-vr2/protection/storage-case-for-playstation-vr2-pscs0240-01/",
@@ -2928,7 +3060,7 @@
   "g-powera-pscs0355-01": {
    "brand": "PowerA",
    "product": "Protection Case for PlayStation Portal Remote Player - White",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "PlayStation 5",
    "retailer": "powera",
    "retailerSku": "p/playstation/playstation-5/playstation-portal/protection-case-for-playstation-portal-remote-player-pscs0355-01/",
@@ -2939,7 +3071,7 @@
   "g-powera-pscs0500-01": {
    "brand": "PowerA",
    "product": "Protection Case for DualSense Wireless Controller - White",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "PlayStation 5",
    "retailer": "powera",
    "retailerSku": "p/playstation/playstation-5/protection/protection-case-for-dualsense-wireless-controller-white-pscs0500-01/",
@@ -2950,7 +3082,7 @@
   "g-powera-pscs0534-01": {
    "brand": "PowerA",
    "product": "Protection Case for PlayStation Portal Remote Player - Black",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "PlayStation 5",
    "retailer": "powera",
    "retailerSku": "p/playstation/playstation-5/playstation-portal/protection-case-for-playstation-portal-remote-player-black-pscs0534-01/",
@@ -2961,7 +3093,7 @@
   "g-powera-pshs0468-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10P Gen 2 Wired Gaming Headset for PlayStation - White",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": null,
    "retailer": "powera",
    "retailerSku": "p/lucidsound/gaming-headsets/playstation/wired/lucidsound-ls10p-gen-2-wired-gaming-headset-for-playstation-white-pshs0468-01/",
@@ -2972,7 +3104,7 @@
   "g-powera-pshs0482-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10P Gen 2 Wired Gaming Headset for PlayStation - Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": null,
    "retailer": "powera",
    "retailerSku": "p/lucidsound/gaming-headsets/playstation/wired/lucidsound-ls10p-gen-2-wired-gaming-headset-for-playstation-black-pshs0482-01/",
@@ -2983,7 +3115,7 @@
   "g-powera-pshs0510-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS500P Wireless Gaming Headset for PlayStation - Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PlayStation 5",
    "retailer": "powera",
    "retailerSku": "p/lucidsound/gaming-headsets/playstation/wireless/lucidsound-ls500p-wireless-gaming-headset-for-playstation-black-pshs0510-01/",
@@ -2994,7 +3126,7 @@
   "g-powera-pshs0511-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS500P Wireless Gaming Headset for PlayStation - White",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PlayStation 5",
    "retailer": "powera",
    "retailerSku": "p/lucidsound/gaming-headsets/playstation/wireless/lucidsound-ls500p-wireless-gaming-headset-for-playstation-white-pshs0511-01/",
@@ -3005,7 +3137,7 @@
   "g-powera-pspw0358-01": {
    "brand": "PowerA",
    "product": "Charging Station for PlayStation Portal™ Remote Player with Lumectra™",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "PlayStation 5",
    "retailer": "powera",
    "retailerSku": "p/playstation/playstation-5/playstation-portal/charging-station-for-playstation-portal-remote-player-with-lumectra-pspw0358-01/",
@@ -3104,7 +3236,7 @@
   "g-powera-xbhs0465-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - Blue",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/xbox-series-xs-headsets/wired/lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-blue-xbhs0465-01/",
@@ -3115,7 +3247,7 @@
   "g-powera-xbhs0466-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - White",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/xbox-series-xs-headsets/wired/lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-white-xbhs0466-01/",
@@ -3126,7 +3258,7 @@
   "g-powera-xbhs0505-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS500X Wireless Gaming Headset for Xbox Series X|S - White",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/xbox-series-xs-headsets/xbox-series-xs-wireless-headsets/lucidsound-ls500x-wireless-gaming-headset-for-xbox-white-xbhs0505-01/",
@@ -3137,7 +3269,7 @@
   "g-powera-xbhs0506-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS500X Wireless Gaming Headset for Xbox Series X|S - Indigo Fade",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/xbox-series-xs-headsets/xbox-series-xs-wireless-headsets/lucidsound-ls500x-wireless-gaming-headset-for-xbox-indigo-fade-xbhs0506-01/",
@@ -3148,7 +3280,7 @@
   "g-powera-xbhs0540-01": {
    "brand": "LucidSound",
    "product": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - Red Blaze",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/xbox-series-xs-headsets/wired/lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-red-blaze-xbhs0540-01/",
@@ -3159,7 +3291,7 @@
   "g-powera-xbpw0077-01": {
    "brand": "PowerA",
    "product": "Solo Charging Stand for XBOX Series X|S - White",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Xbox Series X|S",
    "retailer": "powera",
    "retailerSku": "p/xbox/xbox-series-xs/charging/solo-charging-stand-for-xbox-white-xbpw0077-01/",
@@ -3280,7 +3412,7 @@
   "g-steelseries-5707119001779": {
    "brand": "SteelSeries",
    "product": "QcK - Medium",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck?color=black&mousepadSize=medium",
@@ -3291,7 +3423,7 @@
   "g-steelseries-5707119001793": {
    "brand": "SteelSeries",
    "product": "QcK - Small",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck?color=black&mousepadSize=small",
@@ -3302,7 +3434,7 @@
   "g-steelseries-5707119026154": {
    "brand": "SteelSeries",
    "product": "QcK Heavy XXL",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-heavy?color=black&mousepadSize=xxl",
@@ -3313,7 +3445,7 @@
   "g-steelseries-5707119036719": {
    "brand": "SteelSeries",
    "product": "QcK Hard",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-hard",
@@ -3324,7 +3456,7 @@
   "g-steelseries-5707119040495": {
    "brand": "SteelSeries",
    "product": "Rival 5",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/rival-5",
@@ -3335,7 +3467,7 @@
   "g-steelseries-5707119043212": {
    "brand": "SteelSeries",
    "product": "Aerox 3 Gaming Mouse - Snow",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/aerox-3-2022?color=snow&connectivityType=wired",
@@ -3357,7 +3489,7 @@
   "g-steelseries-5707119048002": {
    "brand": "SteelSeries",
    "product": "Arctis Nova 1 - White",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-headsets/arctis-nova-1?color=white&primaryPlatform=pc",
@@ -3368,7 +3500,7 @@
   "g-steelseries-5707119057035": {
    "brand": "SteelSeries",
    "product": "QcK Performance XL - Speed",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-performance?mousepadSize=xl&model=Speed",
@@ -3379,7 +3511,7 @@
   "g-steelseries-5707119065559": {
    "brand": "SteelSeries",
    "product": "Rival 3 Gen 2 - Black US",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/rival-3-gen-2?color=black&connectivityType=wired",
@@ -3390,7 +3522,7 @@
   "g-steelseries-5707119065573": {
    "brand": "SteelSeries",
    "product": "Rival 3 Gen 2 - White US",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/rival-3-gen-2?color=white&connectivityType=wired",
@@ -3401,7 +3533,7 @@
   "g-steelseries-5707119066341": {
    "brand": "SteelSeries",
    "product": "QcK M: Lavender",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck?color=lavender&mousepadSize=medium",
@@ -3412,7 +3544,7 @@
   "g-steelseries-61611": {
    "brand": "SteelSeries",
    "product": "Arctis Nova 1P Gaming Headset for PlayStation - Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PlayStation 5",
    "retailer": "steelseries",
    "retailerSku": "gaming-headsets/arctis-nova-1?color=black&primaryPlatform=ps5",
@@ -3423,7 +3555,7 @@
   "g-steelseries-61616": {
    "brand": "SteelSeries",
    "product": "Arctis Nova 1X Gaming Headset for Xbox - Black",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "Xbox Series X|S",
    "retailer": "steelseries",
    "retailerSku": "gaming-headsets/arctis-nova-1?color=black&primaryPlatform=xbox",
@@ -3434,7 +3566,7 @@
   "g-steelseries-62401": {
    "brand": "SteelSeries",
    "product": "Aerox 5",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/aerox-5?color=black&connectivityType=wired",
@@ -3445,7 +3577,7 @@
   "g-steelseries-62513": {
    "brand": "SteelSeries",
    "product": "Rival 3",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/rival-3?connectivityType=wired",
@@ -3456,7 +3588,7 @@
   "g-steelseries-62611": {
    "brand": "SteelSeries",
    "product": "Aerox 3 Gaming Mouse - Onyx",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/aerox-3-2022?color=onyx&connectivityType=wired",
@@ -3467,7 +3599,7 @@
   "g-steelseries-62687": {
    "brand": "SteelSeries",
    "product": "Rival 3 Wireless Gen 2 - Black",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/rival-3-gen-2?color=black&connectivityType=wireless",
@@ -3478,7 +3610,7 @@
   "g-steelseries-62689": {
    "brand": "SteelSeries",
    "product": "Rival 3 Wireless Gen 2 - Lavender",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/rival-3-gen-2?color=lavender&connectivityType=wireless",
@@ -3489,7 +3621,7 @@
   "g-steelseries-62690": {
    "brand": "SteelSeries",
    "product": "Rival 3 Wireless Gen 2 - Aqua",
-   "type": "Accessory",
+   "type": "Mouse",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mice/rival-3-gen-2?color=aqua&connectivityType=wireless",
@@ -3500,7 +3632,7 @@
   "g-steelseries-63008": {
    "brand": "SteelSeries",
    "product": "QcK Heavy Large",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-heavy?color=black&mousepadSize=large",
@@ -3511,7 +3643,7 @@
   "g-steelseries-63429": {
    "brand": "SteelSeries",
    "product": "QcK XXL",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck?color=black&mousepadSize=xxl",
@@ -3522,7 +3654,7 @@
   "g-steelseries-63430": {
    "brand": "SteelSeries",
    "product": "QcK Performance L - Speed",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-performance?mousepadSize=large&model=Speed",
@@ -3533,7 +3665,7 @@
   "g-steelseries-63432": {
    "brand": "SteelSeries",
    "product": "QcK Performance L - Balance",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-performance?mousepadSize=large&model=Balance",
@@ -3544,7 +3676,7 @@
   "g-steelseries-63433": {
    "brand": "SteelSeries",
    "product": "QcK Performance XL - Balance",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-performance?mousepadSize=xl&model=Balance",
@@ -3555,7 +3687,7 @@
   "g-steelseries-63434": {
    "brand": "SteelSeries",
    "product": "QcK Performance L - Control",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-performance?mousepadSize=large&model=Control",
@@ -3566,7 +3698,7 @@
   "g-steelseries-63435": {
    "brand": "SteelSeries",
    "product": "QcK Performance XL - Control",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-performance?mousepadSize=xl&model=Control",
@@ -3577,7 +3709,7 @@
   "g-steelseries-63462": {
    "brand": "SteelSeries",
    "product": "QcK Large - Aqua",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck?color=aqua&mousepadSize=large",
@@ -3588,7 +3720,7 @@
   "g-steelseries-63836": {
    "brand": "SteelSeries",
    "product": "QcK Heavy Medium",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-heavy?color=black&mousepadSize=medium",
@@ -3599,7 +3731,7 @@
   "g-steelseries-63843": {
    "brand": "SteelSeries",
    "product": "QcK 3XL",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck?color=black&mousepadSize=3xl",
@@ -3610,7 +3742,7 @@
   "g-steelseries-67502": {
    "brand": "SteelSeries",
    "product": "QcK Heavy Large - Magenta",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-heavy?color=magenta&mousepadSize=large",
@@ -3621,7 +3753,7 @@
   "g-steelseries-67503": {
    "brand": "SteelSeries",
    "product": "QcK Heavy Large - White",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-heavy?color=white&mousepadSize=large",
@@ -3632,7 +3764,7 @@
   "g-steelseries-67504": {
    "brand": "SteelSeries",
    "product": "QcK Heavy XXL - White",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-heavy?color=white&mousepadSize=xxl",
@@ -3643,7 +3775,7 @@
   "g-steelseries-67505": {
    "brand": "SteelSeries",
    "product": "QcK Heavy XXL - Magenta",
-   "type": "Accessory",
+   "type": "Mouse pad",
    "platform": null,
    "retailer": "steelseries",
    "retailerSku": "gaming-mousepads/qck-heavy?color=magenta&mousepadSize=xxl",
@@ -3765,7 +3897,7 @@
   "g-stoneagegamer-sag0031470": {
    "brand": "Retro-Bit",
    "product": "Sega Genesis Style 8-Button Arcade USB Pad Black",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "PC, Mac",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0031470",
@@ -3776,7 +3908,7 @@
   "g-stoneagegamer-sag0031471": {
    "brand": "Retro-Bit",
    "product": "Control Pad for Sega Saturn Black",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Sega Saturn",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0031471",
@@ -3798,7 +3930,7 @@
   "g-stoneagegamer-sag0031552-gg-2a": {
    "brand": "JGO",
    "product": "JGO Memory Card for Neo Geo AES and MVS",
-   "type": "Accessory",
+   "type": "Memory card",
    "platform": "Neo Geo",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0031552[GG-2A]",
@@ -4030,7 +4162,7 @@
   "g-stoneagegamer-sag0128mbgc-hb-a5": {
    "brand": "XYAB",
    "product": "128MB Memory Card for Nintendo GameCube and Wii",
-   "type": "Accessory",
+   "type": "Memory card",
    "platform": "GameCube",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0128MBGC[HB-A5]",
@@ -4041,7 +4173,7 @@
   "g-stoneagegamer-sag013496": {
    "brand": "TTX Tech",
    "product": "16MB Memory Card for GameCube",
-   "type": "Accessory",
+   "type": "Memory card",
    "platform": "GameCube",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG013496",
@@ -4107,7 +4239,7 @@
   "g-stoneagegamer-sag0335961": {
    "brand": "Retro Frog",
    "product": "Xbox Series X Controller and Headset Hanger Neon Green",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Xbox Series X",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0335961",
@@ -4118,7 +4250,7 @@
   "g-stoneagegamer-sag0335961-black": {
    "brand": "Retro Frog",
    "product": "Xbox Series X Controller and Headset Hanger Black",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Xbox Series X",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0335961 Black",
@@ -4140,7 +4272,7 @@
   "g-stoneagegamer-sag034466": {
    "brand": "Retro Frog",
    "product": "Vertical Stand for PlayStation 2 Digital Blue",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "PlayStation 2",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034466",
@@ -4151,7 +4283,7 @@
   "g-stoneagegamer-sag034468": {
    "brand": "Retro Frog",
    "product": "RetroTINK 5X Pro Vertical Stand",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Retro",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034468",
@@ -4162,7 +4294,7 @@
   "g-stoneagegamer-sag034497-black": {
    "brand": "Retro Frog",
    "product": "Analogue Pocket Stand Black",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Analogue Pocket",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034497 Black",
@@ -4173,7 +4305,7 @@
   "g-stoneagegamer-sag034497-uc-3r": {
    "brand": "Retro Frog",
    "product": "Analogue Pocket Stand White",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": null,
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034497[UC-3R]",
@@ -4184,7 +4316,7 @@
   "g-stoneagegamer-sag034642-black": {
    "brand": "Humble Bazooka",
    "product": "Virtual Boy Cartridge and Box Stand Black",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Virtual Boy",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034642 Black",
@@ -4195,7 +4327,7 @@
   "g-stoneagegamer-sag034642-red": {
    "brand": "Humble Bazooka",
    "product": "Virtual Boy Cartridge and Box Stand Red",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Virtual Boy",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034642 Red",
@@ -4206,7 +4338,7 @@
   "g-stoneagegamer-sag034642-ub-2": {
    "brand": "Humble Bazooka",
    "product": "Virtual Boy Cartridge and Box Stand Yellow",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": null,
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034642[UB-2]",
@@ -4217,7 +4349,7 @@
   "g-stoneagegamer-sag034643": {
    "brand": "Humble Bazooka",
    "product": "Virtual Boy Cartridge Stand Yellow",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Virtual Boy",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034643",
@@ -4228,7 +4360,7 @@
   "g-stoneagegamer-sag034643-blue": {
    "brand": "Humble Bazooka",
    "product": "Virtual Boy Cartridge Stand Light Blue",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Virtual Boy",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034643 Light Blue",
@@ -4239,7 +4371,7 @@
   "g-stoneagegamer-sag034643-red": {
    "brand": "Humble Bazooka",
    "product": "Virtual Boy Cartridge Stand Red",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Virtual Boy",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034643 Red",
@@ -4250,7 +4382,7 @@
   "g-stoneagegamer-sag034967-black": {
    "brand": "Retro Frog",
    "product": "Vertical Stand for Xbox Black",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Xbox",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034967 Black",
@@ -4261,7 +4393,7 @@
   "g-stoneagegamer-sag034967-green": {
    "brand": "Retro Frog",
    "product": "Vertical Stand for Xbox Green",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Xbox",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG034967 Green",
@@ -4272,7 +4404,7 @@
   "g-stoneagegamer-sag035778-black": {
    "brand": "Humble Bazooka",
    "product": "Vertical Stand with Controller Mount for the Analogue Duo Black",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Analogue Duo",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG035778 Black",
@@ -4283,7 +4415,7 @@
   "g-stoneagegamer-sag035778-gray": {
    "brand": "Humble Bazooka",
    "product": "Vertical Stand with Controller Mount for the Analogue Duo Gray",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Analogue Duo",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG035778 Gray",
@@ -4294,7 +4426,7 @@
   "g-stoneagegamer-sag035959": {
    "brand": "Retro Frog",
    "product": "Neo Geo CD Control Pad Stand Black",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Neo Geo CD",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG035959",
@@ -4305,7 +4437,7 @@
   "g-stoneagegamer-sag035959-red": {
    "brand": "Retro Frog",
    "product": "Neo Geo CD Control Pad Stand Red",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Neo Geo CD",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG035959 Red",
@@ -4559,7 +4691,7 @@
   "g-stoneagegamer-sag8bdkybfc-ii-2b": {
    "brand": "8BitDo",
    "product": "Retro Mechanical Keyboard for Windows & Android Famicom Edition",
-   "type": "Accessory",
+   "type": "Keyboard",
    "platform": "PC",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG8BDKYBFC[II-2B]",
@@ -4581,7 +4713,7 @@
   "g-stoneagegamer-sagankradptr-aa-5d": {
    "brand": "Anker",
    "product": "511 Nano 3 USB-C Wall Charger 30W Black",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Nintendo Switch",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGANKRADPTR[AA-5D]",
@@ -4592,7 +4724,7 @@
   "g-stoneagegamer-sagbig6usb-tt-3c": {
    "brand": "Retro-Bit",
    "product": "BIG6 Arcade Pad for USB Devices",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "PC, Mac, Switch",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGBIG6USB[TT-3C]",
@@ -4603,7 +4735,7 @@
   "g-stoneagegamer-sagcmtzgen-zz-1a": {
    "brand": "Numskull",
    "product": "Charging Matz Mega Drive / Genesis Wireless Charging Device",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Sega Genesis",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGCMTZGEN[ZZ-1A]",
@@ -4614,7 +4746,7 @@
   "g-stoneagegamer-sagcmtzsat-zz-1a": {
    "brand": "Numskull",
    "product": "Charging Matz Sega Saturn Wireless Charging Device",
-   "type": "Accessory",
+   "type": "Charger",
    "platform": "Sega Saturn",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGCMTZSAT[ZZ-1A]",
@@ -4669,7 +4801,7 @@
   "g-stoneagegamer-sagfrvrpk64-blue": {
    "brand": "4Layer Technologies",
    "product": "Forever Pak 64 256KB Memory Pak for Nintendo 64 Ice Blue",
-   "type": "Accessory",
+   "type": "Memory card",
    "platform": "Nintendo 64",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGFRVRPK64 Ice Blue",
@@ -4680,7 +4812,7 @@
   "g-stoneagegamer-sagfrvrpk64-green": {
    "brand": "4Layer Technologies",
    "product": "Forever Pak 64 256KB Memory Pak for Nintendo 64 Jungle Green",
-   "type": "Accessory",
+   "type": "Memory card",
    "platform": "Nintendo 64",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGFRVRPK64 Jungle Green",
@@ -4691,7 +4823,7 @@
   "g-stoneagegamer-sagfrvrpk64-purple": {
    "brand": "4Layer Technologies",
    "product": "Forever Pak 64 256KB Memory Pak for Nintendo 64 Atomic Purple",
-   "type": "Accessory",
+   "type": "Memory card",
    "platform": "Nintendo 64",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGFRVRPK64 Atomic Purple",
@@ -4702,7 +4834,7 @@
   "g-stoneagegamer-sagheadset-ppp-3c": {
    "brand": "RAGE!",
    "product": "RAGE! XP14 Stereo Gaming Headset",
-   "type": "Accessory",
+   "type": "Headset",
    "platform": "PC, PlayStation, Xbox, Switch",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGHEADSET[PPP-3C]",
@@ -4757,7 +4889,7 @@
   "g-stoneagegamer-sagn64stand10-mm-bck3": {
    "brand": "Hyperkin",
    "product": "10-Game Storage Stand for Nintendo 64 (2 Pack)",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Nintendo 64",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGN64STAND10[MM-BCK3]",
@@ -4856,7 +4988,7 @@
   "g-stoneagegamer-sagps1memxyab-rr-2n": {
    "brand": "XYAB",
    "product": "1MB Memory Card for Sony PlayStation 1 / PSOne",
-   "type": "Accessory",
+   "type": "Memory card",
    "platform": "PlayStation",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGPS1MEMXYAB[RR-2N]",
@@ -4890,7 +5022,7 @@
   "g-stoneagegamer-sagrfrmorpvs-mm-4g": {
    "brand": "Retro Frog",
    "product": "Vertical Stand for Morph 4K",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": null,
    "retailer": "stoneagegamer",
    "retailerSku": "SAGRFRMORPVS[MM-4G]",
@@ -4901,7 +5033,7 @@
   "g-stoneagegamer-sagrfrtvstd-hb-k6": {
    "brand": "Retro Frog",
    "product": "RetroTINK 4K Vertical Stand",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": null,
    "retailer": "stoneagegamer",
    "retailerSku": "SAGRFRTVSTD[HB-K6]",
@@ -4946,7 +5078,7 @@
   "g-stoneagegamer-sagsnes10stand-ll-bck3": {
    "brand": "Hyperkin",
    "product": "10-Game Storage Stand for Super NES (2 Pack)",
-   "type": "Accessory",
+   "type": "Stand",
    "platform": "Super NES",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGSNES10STAND[LL-BCK3]",
@@ -4979,7 +5111,7 @@
   "g-stoneagegamer-sagwiimotenun-zz-1h": {
    "brand": "Old Skool",
    "product": "Remote and Nunchuck for Wii Black",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Wii",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGWIIMOTENUN[ZZ-1H]",
@@ -5023,7 +5155,7 @@
   "g-stoneagegamer-sagxyabdscs-ee-2f": {
    "brand": "XYAB",
    "product": "Game Cartridge Case 6 in 1 - Nintendo DS",
-   "type": "Accessory",
+   "type": "Case",
    "platform": "Nintendo DS",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGXYABDSCS[EE-2F]",
@@ -5089,7 +5221,7 @@
   "g-ultrapro-074427153373": {
    "brand": "Ultra PRO",
    "product": "Rainbow SATIN® Tower DECK BOX®",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427153373",
@@ -5111,7 +5243,7 @@
   "g-ultrapro-074427155933": {
    "brand": "Ultra PRO",
    "product": "Classic SATIN® Cube - Royal Purple",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427155933",
@@ -5122,7 +5254,7 @@
   "g-ultrapro-074427157333": {
    "brand": "Ultra PRO",
    "product": "Classic SATIN® Tower DECK BOX® - Smoke Grey",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427157333",
@@ -5133,7 +5265,7 @@
   "g-ultrapro-074427158545": {
    "brand": "Ultra PRO",
    "product": "Hi-Gloss Emerald Green Satin Cube",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427158545",
@@ -5144,7 +5276,7 @@
   "g-ultrapro-074427158866": {
    "brand": "Ultra PRO",
    "product": "Glitter SATIN® Cube - Black",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427158866",
@@ -5155,7 +5287,7 @@
   "g-ultrapro-074427159283": {
    "brand": "Ultra PRO",
    "product": "Vivid ALCOVE® Flip DECK BOX®: Black",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427159283",
@@ -5166,7 +5298,7 @@
   "g-ultrapro-074427159306": {
    "brand": "Ultra PRO",
    "product": "Vivid Deluxe ALCOVE® Edge DECK BOX® - Red",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427159306",
@@ -5177,7 +5309,7 @@
   "g-ultrapro-074427159337": {
    "brand": "Ultra PRO",
    "product": "Vivid Deluxe ALCOVE® Flip DECK BOX® - Blue",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427159337",
@@ -5188,7 +5320,7 @@
   "g-ultrapro-074427163471": {
    "brand": "Ultra PRO",
    "product": "Marble SATIN® Tower DECK BOX® - Black / White",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427163471",
@@ -5199,7 +5331,7 @@
   "g-ultrapro-074427163532": {
    "brand": "Ultra PRO",
    "product": "Marble SATIN® Cube - White / Black",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427163532",
@@ -5210,7 +5342,7 @@
   "g-ultrapro-074427164935": {
    "brand": "Ultra PRO",
    "product": "Vivid ALCOVE® Edge DECK BOX® - Cool Matcha",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427164935",
@@ -5221,7 +5353,7 @@
   "g-ultrapro-074427166014": {
    "brand": "Ultra PRO",
    "product": "The Great Wave off Kanagawa ALCOVE® Edge DECK BOX®",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427166014",
@@ -5243,7 +5375,7 @@
   "g-ultrapro-074427166403": {
    "brand": "Ultra PRO",
    "product": "PATCHCRAFT™ ALCOVE® Flip DECK BOX® Black",
-   "type": "Accessory",
+   "type": "Deck box",
    "platform": "Tabletop",
    "retailer": "ultrapro",
    "retailerSku": "074427166403",
@@ -5280,6 +5412,7 @@
    "g-centralcomputer-fx-t99-md-xl-b",
    "g-centralcomputer-qat-00007",
    "g-colamco-910-005289",
+   "g-colamco-forcegc300w",
    "g-miniaturemarket-cge00070",
    "g-miniaturemarket-ggs60179ml",
    "g-retrofighters-huntr360wlwt",
@@ -5302,6 +5435,7 @@
    "g-centralcomputer-fx-zr-sf-xl-d",
    "g-centralcomputer-fx-zr-xs-xl-b",
    "g-colamco-64819",
+   "g-colamco-64831",
    "g-colamco-64933",
    "g-colamco-64940",
    "g-miniaturemarket-aredncg01cg",
@@ -5312,6 +5446,7 @@
    "g-steelseries-63843",
    "g-miniaturemarket-gf9bb751",
    "g-miniaturemarket-rvn24686",
+   "g-colamco-ep2-29919",
    "g-colamco-63825",
    "g-colamco-p518",
    "g-miniaturemarket-csgswrc01",
@@ -5367,6 +5502,7 @@
    "g-centralcomputer-plxpm101",
    "g-colamco-910-005792",
    "g-colamco-943-000776",
+   "g-colamco-versa300w",
    "g-miniaturemarket-aeg1123",
    "g-miniaturemarket-csgsv01",
    "g-miniaturemarket-stg22-s013-en",
@@ -5419,6 +5555,7 @@
    "g-centralcomputer-943-000797",
    "g-centralcomputer-nc16-rog-hone-ace",
    "g-centralcomputer-rog-sheath",
+   "g-colamco-forgegk100c",
    "g-miniaturemarket-usohb183-911",
    "g-powera-1526790-01",
    "g-powera-cphs0625-01",
@@ -5480,6 +5617,7 @@
    "g-miniaturemarket-rnr947",
    "g-stoneagegamer-sag02600stick-jj-2mb",
    "g-ultrapro-074427166038",
+   "g-colamco-clutchgm08",
    "g-powera-1501406-02",
    "g-powera-1511370-02",
    "g-powera-1517033-03",
@@ -5647,6 +5785,7 @@
    "g-centralcomputer-ch351",
    "g-centralcomputer-tufgamingh1wl",
    "g-miniaturemarket-rox505",
+   "g-colamco-920-010433",
    "g-miniaturemarket-ggs20231ml",
    "g-colamco-910-007737",
    "g-colamco-910-007745",
@@ -5660,6 +5799,7 @@
    "g-stoneagegamer-sagrtrnhd",
    "g-colamco-62603",
    "g-colamco-63826",
+   "g-colamco-920-010442",
    "g-stoneagegamer-sagintastrnvdr",
    "g-miniaturemarket-ggs20087ml",
    "g-miniaturemarket-zh012",
@@ -5673,6 +5813,7 @@
    "g-centralcomputer-ep2-29911",
    "g-centralcomputer-ep2-29935",
    "g-centralcomputer-kj1-h4",
+   "g-colamco-945-000032",
    "g-colamco-988-000556",
    "g-estarland-63047",
    "g-miniaturemarket-elabsol001",
@@ -5694,6 +5835,8 @@
    "g-centralcomputer-fx-k83-sf-xl-b",
    "g-powera-nsgp0632-01",
    "g-powera-pscs0240-01",
+   "g-colamco-61606",
+   "g-colamco-61612",
    "g-miniaturemarket-ggs20036ml",
    "g-centralcomputer-51mf8465aa000",
    "g-colamco-64795",
@@ -5702,6 +5845,7 @@
    "g-centralcomputer-fx-t99-md-xl-b",
    "g-centralcomputer-qat-00007",
    "g-colamco-910-005289",
+   "g-colamco-forcegc300w",
    "g-miniaturemarket-cge00042",
    "g-miniaturemarket-cge00070",
    "g-miniaturemarket-ggs60179ml",
@@ -5726,6 +5870,7 @@
    "g-centralcomputer-fx-zr-sf-xl-d",
    "g-centralcomputer-fx-zr-xs-xl-b",
    "g-colamco-64819",
+   "g-colamco-64831",
    "g-colamco-64933",
    "g-colamco-64940",
    "g-miniaturemarket-aredncg01cg",
@@ -5738,6 +5883,7 @@
    "g-miniaturemarket-gf9bb751",
    "g-miniaturemarket-gf9bb957",
    "g-miniaturemarket-rvn24686",
+   "g-colamco-ep2-29919",
    "g-colamco-63825",
    "g-colamco-p518",
    "g-miniaturemarket-csgswrc01",
@@ -5799,6 +5945,7 @@
    "g-centralcomputer-plxpm101",
    "g-colamco-910-005792",
    "g-colamco-943-000776",
+   "g-colamco-versa300w",
    "g-miniaturemarket-aeg1123",
    "g-miniaturemarket-csgsv01",
    "g-miniaturemarket-dblmn001",
@@ -5857,6 +6004,7 @@
    "g-centralcomputer-943-000797",
    "g-centralcomputer-nc16-rog-hone-ace",
    "g-centralcomputer-rog-sheath",
+   "g-colamco-forgegk100c",
    "g-miniaturemarket-usohb183-911",
    "g-powera-1526790-01",
    "g-powera-cphs0625-01",
@@ -5927,6 +6075,7 @@
    "g-miniaturemarket-rnr947",
    "g-stoneagegamer-sag02600stick-jj-2mb",
    "g-ultrapro-074427166038",
+   "g-colamco-clutchgm08",
    "g-powera-1501406-02",
    "g-powera-1511370-02",
    "g-powera-1517033-03",
@@ -6046,6 +6195,7 @@
    "g-miniaturemarket-cmm200",
    "g-miniaturemarket-devautumn",
    "g-miniaturemarket-devdeepdreams",
+   "g-miniaturemarket-devflash10",
    "g-miniaturemarket-devmatch",
    "g-miniaturemarket-devtinco",
    "g-miniaturemarket-fxm00188",

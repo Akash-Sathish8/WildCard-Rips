@@ -25,6 +25,10 @@ describe('gaming', () => {
     expect(shown({ brand: 'PowerA', product: 'Enhanced Wired Controller', type: 'Controller' }).name).toBe('Enhanced Wired Controller');
     expect(withoutBrand('Nintendo', 'Nintendo')).toBe('Nintendo');
     expect(createGamingPlugin().presentItem!({ ...item, product: 'Nintendo Switch 2 System' }).facts).toContainEqual({ label: 'Product', value: 'Nintendo Switch 2 System' });
+    // The type is said once, and stays among the facts.
+    const mouse = createGamingPlugin().presentItem!({ ...item, brand: 'Logitech G', product: 'G203 Gaming Mouse', type: 'Mouse', platform: 'PC' });
+    expect([mouse.subtitle, mouse.facts.find((f) => f.label === 'Type')?.value]).toEqual(['PC', 'Mouse']);
+    expect(createGamingPlugin().presentItem!({ ...item, brand: 'SteelSeries', product: 'Rival 5', type: 'Mouse', platform: 'PC' }).subtitle).toBe('PC · Mouse');
     // A game's row leads with its platform; its maker is still there to read and to search by.
     expect(createGamingPlugin().presentItem!({ ...item, type: 'Game', platform: 'Tabletop', brand: 'A Maker' }).facts).toContainEqual({ label: 'Brand', value: 'A Maker' });
     expect(gamingTitle({ brand: 'Nintendo', product: 'Nintendo™ Switch 2 System', platform: null, type: 'Console' })).toBe('Nintendo™ Switch 2 System');

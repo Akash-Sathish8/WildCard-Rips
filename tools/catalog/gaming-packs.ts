@@ -261,6 +261,8 @@ export function solve(pack: Pack, items: Item[], level: Volatility, ship: ShipMo
     top: everyday[0]!,
     tabletop: share((x) => !x.chase && !x.video),
     topType: types[0]!,
+    /** Headsets, mice, cases, dice and so on together: what a player who came for games and controllers may not expect. */
+    gear: share((x) => !x.chase && x.type !== 'Game' && x.type !== 'Controller'),
     margin: margins(price, items, r.weights, ship),
   };
 }
@@ -362,14 +364,14 @@ function main() {
     const [lo, hi] = BANDS[pack.pool]!;
     const groups = CHASE_GROUPS.filter((g) => pack.chaseOneIn[g]);
     console.log(`## $${pack.price} (${pack.pool}): ${built.items.filter((x) => !x.chase).length} everyday items, $${lo}-$${hi}${built.dropped.length ? `; ${built.dropped.length} non-video items left out for the 40% cap (${built.method})` : ''}`);
-    console.log(`| Level | Result | Payout | Pulls worth the price or more | ${groups.map((g) => `Any ${g} console`).join(' | ')} | Top everyday item | Non-video | Largest type | Margin, all sold back | Margin, all shipped | Worst mix |`);
-    console.log(`|---|---|---|---|${groups.map(() => '---|').join('')}---|---|---|---|---|---|`);
+    console.log(`| Level | Result | Payout | Pulls worth the price or more | ${groups.map((g) => `Any ${g} console`).join(' | ')} | Top everyday item | Non-video | Largest type | Not a game or controller | Margin, all sold back | Margin, all shipped | Worst mix |`);
+    console.log(`|---|---|---|---|${groups.map(() => '---|').join('')}---|---|---|---|---|---|---|`);
     for (const level of LEVELS) {
       const s = built.levels[level];
-      if (!s.ok) { console.log(`| ${level} | ${s.reason} |${' |'.repeat(8 + groups.length)}`); continue; }
+      if (!s.ok) { console.log(`| ${level} | ${s.reason} |${' |'.repeat(9 + groups.length)}`); continue; }
       const flag = (v: number, max: number) => `${pct(v)}${level === 'classic' && v > max ? ' (over target)' : ''}`;
       const m = s.margin;
-      console.log(`| ${level} | ok | ${pct(s.payout)} | ${pct(s.atLeastPrice)} | ${groups.map((g) => `1 in ${Math.round(s.consoleOneIn[g]!)}`).join(' | ')} | ${flag(s.top.s, TOP_MAX)} ${s.top.x.name} | ${flag(s.tabletop, TABLETOP_MAX)} | ${flag(s.topType.s, TYPE_MAX)} ${s.topType.type} | ${pct(m.soldBack)} | ${pct(m.shippedSingle)} | ${pct(m.worstSingle)} |`);
+      console.log(`| ${level} | ok | ${pct(s.payout)} | ${pct(s.atLeastPrice)} | ${groups.map((g) => `1 in ${Math.round(s.consoleOneIn[g]!)}`).join(' | ')} | ${flag(s.top.s, TOP_MAX)} ${s.top.x.name} | ${flag(s.tabletop, TABLETOP_MAX)} | ${flag(s.topType.s, TYPE_MAX)} ${s.topType.type} | ${pct(s.gear)} | ${pct(m.soldBack)} | ${pct(m.shippedSingle)} | ${pct(m.worstSingle)} |`);
     }
     console.log('');
   }

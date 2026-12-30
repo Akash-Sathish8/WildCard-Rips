@@ -39,6 +39,11 @@ export interface RebalanceOptions {
   dryRun?: boolean;
   /** Apply price moves beyond ±50% (once, after correcting made-up prices). */
   acceptMoves?: boolean;
+  /**
+   * The feed is a few corrections, not everything on sale: products it doesn't list keep their value
+   * and their place. Without it they are taken out as unpriced, and a feed quoting too few is refused.
+   */
+  onlyListed?: boolean;
   /** Only these packs. */
   packIds?: readonly string[];
   /** Only packs the EV guard or this job paused (the frequent tick). */
@@ -196,7 +201,7 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     const keys = new Set(pooled.map((p) => p.productKey!));
     const covered = [...keys].filter((k) => feed.has(k)).length;
     report.coverageBps = keys.size === 0 ? 10_000 : Math.floor((covered * 10_000) / keys.size);
-    if (report.coverageBps < MIN_FEED_COVERAGE_BPS) {
+    if (report.coverageBps < MIN_FEED_COVERAGE_BPS && !opts.onlyListed) {
       report.aborted = `The ${opts.feed!.name} feed quotes only ${(report.coverageBps / 100).toFixed(1)}% of products in packs (minimum ${MIN_FEED_COVERAGE_BPS / 100}%). Nothing was changed.`;
       alerts.push({ severity: 'critical', code: 'reprice_aborted', message: report.aborted });
       return finish();
@@ -407,7 +412,7 @@ async function rebalancePack(
   for (const c of candidates) {
     const quote = feed && c.productKey ? feed.get(c.productKey) : undefined;
     const target = quote ? ceilToDollar(quote.retailCents) : null;
-    const held = target !== null && !opts.acceptMoves && movedTooFar(c.oracleCents, target);
+    const held = target !== null && !opts.acceptMoves && !quote!.saleMove && movedTooFar(c.oracleCents, target);
     if (target !== null && !held && target !== c.oracleCents) {
       priceChanges.push({ itemId: c.itemId, productKey: c.productKey, fromCents: c.oracleCents?.toString() ?? null, toCents: target.toString(), asOf: quote!.asOf });
     }
@@ -436,6 +441,7 @@ async function rebalancePack(
       } else if (c.removedReason === 'out_of_stock' && usablePrice) want = 'active';
       else want = c.removedReason as JobRemovalReason;
     } else if (c.overrideCents !== null) want = 'active';
+    else if (!quote && opts.onlyListed) want = c.entryStatus === 'active' ? 'active' : (c.removedReason as JobRemovalReason);
     else if (!quote) want = 'unpriced';
     else if (held) want = 'held';
     else want = 'active';
@@ -627,9 +633,9 @@ async function repriceUnpooledItems(ctx: CoreContext, feed: Map<string, FeedRow>
     .map((r) => {
       const q = feed.get(r.productKey!)!;
       const to = ceilToDollar(q.retailCents);
-      return { ...r, to, asOf: q.asOf };
+      return { ...r, to, asOf: q.asOf, saleMove: q.saleMove };
     })
-    .filter((r) => r.to !== r.oracleCents && (opts.acceptMoves || !movedTooFar(r.oracleCents, r.to)));
+    .filter((r) => r.to !== r.oracleCents && (opts.acceptMoves || r.saleMove || !movedTooFar(r.oracleCents, r.to)));
   if (opts.dryRun) return changes.length;
   const source = `feed:${opts.feed!.name}`;
   for (let i = 0; i < changes.length; i += 500) {

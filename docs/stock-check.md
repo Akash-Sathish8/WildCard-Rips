@@ -9,6 +9,8 @@ wallet product from the store that sells it, and the site follows:
   or substitute). An item an earlier run took out as sold out comes back on the next reprice if it
   still has a price.
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
+  Golf and LEGO follow what the store sells it for today, sale included (decided 2026-12-30). A sale
+  starting or ending is applied however big, as long as the regular price is about what it was.
   A move over 50% is held for a person (`reprice_held`), not applied.
 - Odds are re-solved so every pack keeps its numbers.
 
@@ -21,7 +23,7 @@ ignored, so a value is never set to zero.
 
 Fragrances aren't in it (FragranceNet asks every visitor to prove they're human; we asked them for
 a reseller file instead, 2026-12-19). Apple's exact parts (`MD4A4LL/A`) are read on their
-own page; the 9 listed by a page name (`imac`, `iphone-17`) aren't, so check those by hand when Apple
+own page; the 8 listed by a page name (`imac`, `iphone-air`) aren't, so check those by hand when Apple
 changes prices (it raised iPad and Mac prices on 2026-06-25 with no new models). Bags and gold aren't on sale.
 
 ## Running it
@@ -46,6 +48,9 @@ uploads it (`ops reprice`, which emails the summary), and shows a notification.
 `--upload dry` shows what the upload would change without saving anything. With no `--upload` it
 only reads and writes the file. `--only lego --limit 5` tries one store on five products (never
 uploaded).
+
+To correct a few prices by hand without a full read, put them in a feed file and run `ops reprice --feed <csv>
+--category <id> --only-listed` (products not in the file stay as they are).
 
 ## When a store can't be read
 

@@ -215,6 +215,30 @@ describe('the feed', () => {
     ]);
   });
 
+  it('values a sale-priced product at what it sells for, and marks a sale starting or ending', () => {
+    const golf: Product[] = ['driver', 'watch', 'bag', 'new'].map((key) => ({ key, retailer: 'pgatss', valueCents: 60000, salePriced: true }));
+    const was = (regularCents: number, currentCents: number): Reading => ({ regularCents, currentCents, inStock: true, readAt: '2026-12-19T23:00:00Z' });
+    const state = { driver: was(62000, 62000), watch: was(30000, 9999), bag: was(18000, 18000) };
+    const { rows, changes } = buildFeed({ products: golf, reads: { driver: ok(62000, true, 29998), watch: ok(30000), bag: ok(180000, true, 179999), new: ok(60000, true, 40000) }, state, today });
+    expect(rows.map((r) => [r.key, r.retailCents, r.costCents, r.saleMove])).toEqual([
+      ['driver', 29998, 29998, true],
+      ['watch', 30000, 30000, true],
+      // The regular price itself jumped tenfold: a misread, left for the reprice to hold.
+      ['bag', 179999, 179999, undefined],
+      ['new', 40000, 40000, undefined],
+    ]);
+    expect(changes.prices.map((c) => [c.key, c.from, c.to])).toEqual([['driver', 62000, 29998], ['watch', 9999, 30000], ['bag', 18000, 179999], ['new', 60000, 40000]]);
+    expect(parseFeedCsv(feedCsv(rows)).map((r) => r.saleMove)).toEqual([true, true, undefined, undefined]);
+    // A price under a quarter of the regular one isn't believed as a sale.
+    expect(buildFeed({ products: golf.slice(0, 1), reads: { driver: ok(62000, true, 999) }, state, today }).rows[0]!.saleMove).toBeUndefined();
+  });
+
+  it('reads an iPhone unlocked, not at a carrier price', () => {
+    const page = (skus: Array<[string, number]>) => [ld(skus.map(([sku, price]) => ({ '@type': 'Offer', priceCurrency: 'USD', price, sku })))];
+    expect(readApple(page([['MG494LL/A+tmobile', 899], ['MG494LL/A+unlocked', 929], ['MG494LL/A+att', 899]]), 'MG494LL/A')).toEqual({ status: 'ok', regularCents: 92900, currentCents: 92900, inStock: true });
+    expect(readApple(page([['MG494LL/A+tmobile', 899]]), 'MG494LL/A').status).toBe('error');
+  });
+
   it('reads the Apple products it can and keeps the others, judging the store by those it asked for', () => {
     const apple: Product[] = [{ key: 'imac', retailer: 'apple', valueCents: 149900, fixed: true }, { key: 'ipad', retailer: 'apple', valueCents: 44900 }];
     const read = buildFeed({ products: apple, reads: { ipad: ok(49900, true) }, state: {}, today });

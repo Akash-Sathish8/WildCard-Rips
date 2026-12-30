@@ -110,6 +110,8 @@ tools or AI agents is not read again; its existing rows stay listed for the owne
 | Newegg, B&H, Best Buy, Target, Costco, Barnes & Noble, Bookshop.org, Penguin Random House, Dark Horse Direct, Chessex | Bar automated tools or AI agents (owner's list). Rows read from them are discarded. | — | no |
 | Sam's Club | May exclude resellers. | — | no |
 
+Recheck on 2026-12-30, before the last product batch: `www.gloriousgaming.com/robots.txt` and `www.keychron.com/robots.txt` both answered 403 with a "Verifying your connection…" challenge page, so Glorious and Keychron are not read again; their existing rows stay as evidence. SteelSeries, PowerA and Stone Age Gamer robots.txt answered 200 with no crawl-delay, and all 209 product pages read from them answered without a 403, 429 or challenge.
+
 ## Exclusions
 
 Banned by the brief and enforced by the build or its tests: used, refurbished, recertified and

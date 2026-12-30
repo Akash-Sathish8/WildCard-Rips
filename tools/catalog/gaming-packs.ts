@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
 const need = (name: string) => opt(name) ?? (() => { throw new Error(`--${name} is required`); })();
 
-const MANUAL_ONLY = new Set(['nintendo', 'gamestop', 'logitech', 'microcenter', 'antonline', 'hori']);
+const MANUAL_ONLY = new Set(['nintendo', 'gamestop', 'logitech', 'microcenter', 'antonline', 'hori', 'razer']);
 /** Stores whose search can't find an item by SKU: the item number is the product page's path (apps/api/src/buy-from.ts). */
 const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'hori']);
 /** Whole-dollar value range per pool. */

@@ -41,6 +41,7 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   xbox: { name: 'Xbox', url: (sku) => `https://www.xbox.com/en-US/search/results?q=${q(sku)}` },
   logitech: { name: 'Logitech G', url: (sku) => `https://www.logitechg.com/en-us/search.html?q=${q(sku)}` },
   funko: { name: 'Funko', url: (sku) => `https://funko.com/search?q=${q(sku)}` },
+  // Razer refused a scripted read (403): checked by hand only, held until its legal and business checks clear.
   razer: { name: 'Razer', url: (sku) => `https://www.razer.com/search/${q(sku)}` },
   // Maker stores whose own search finds the exact item by its SKU.
   stoneagegamer: { name: 'Stone Age Gamer', url: (sku) => `https://stoneagegamer.com/search.php?search_query=${q(sku)}` },

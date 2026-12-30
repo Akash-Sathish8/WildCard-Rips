@@ -3384,7 +3384,7 @@
   "g-stoneagegamer-sag00312sg": {
    "brand": "Retro-Bit",
    "product": "6-Button Controller for Sega Genesis Black - Officially Licensed - Retro-Bit",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Sega Genesis",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG00312SG",
@@ -3439,7 +3439,7 @@
   "g-stoneagegamer-sag0031544-mm-2n": {
    "brand": "Hyperkin",
    "product": "Cadet Premium Controller for NES - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "NES",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0031544[MM-2N]",
@@ -3450,7 +3450,7 @@
   "g-stoneagegamer-sag0031562-zz-1g": {
    "brand": "Old Skool",
    "product": "PGS Controller for TurboGrafx-16 and PC Engine - Old Skool",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "TurboGrafx-16",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0031562[ZZ-1G]",
@@ -3458,21 +3458,10 @@
    "costCents": 2999,
    "units": 1
   },
-  "g-stoneagegamer-sag0031657-hb-i6": {
-   "brand": "8BitDo",
-   "product": "Retro Receiver for Sega Genesis - 8BitDo",
-   "type": "Accessory",
-   "platform": "Sega Genesis",
-   "retailer": "stoneagegamer",
-   "retailerSku": "SAG0031657[HB-I6]",
-   "valueCents": 2000,
-   "costCents": 1999,
-   "units": 1
-  },
   "g-stoneagegamer-sag0033116": {
    "brand": "Hyperkin",
    "product": "Captain Controller for Nintendo 64 Gray - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Nintendo 64",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0033116",
@@ -3516,7 +3505,7 @@
   "g-stoneagegamer-sag0033244": {
    "brand": "Hyperkin",
    "product": "Admiral Bluetooth Controller for Nintendo 64 Black - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Nintendo 64",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0033244",
@@ -3538,7 +3527,7 @@
   "g-stoneagegamer-sag0033602": {
    "brand": "Old Skool",
    "product": "Digital Controller for GameCube Black - Old Skool",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "GameCube",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0033602",
@@ -3560,7 +3549,7 @@
   "g-stoneagegamer-sag0033775": {
    "brand": "Retro-Bit",
    "product": "Legacy16 2.4GHz Wireless Controller Classic Gray - Retro-Bit",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "SNES, Switch",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0033775",
@@ -3571,7 +3560,7 @@
   "g-stoneagegamer-sag00375usb": {
    "brand": "Retro-Bit",
    "product": "Legacy16 Wired USB Controller Classic Gray - Retro-Bit",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "PC, Mac, Switch",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG00375USB",
@@ -3593,7 +3582,7 @@
   "g-stoneagegamer-sag00a26tp-bb-2c": {
    "brand": "Hyperkin",
    "product": "Trooper Joystick Controller for Atari 2600 - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Atari 2600",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG00A26TP[BB-2C]",
@@ -3626,7 +3615,7 @@
   "g-stoneagegamer-sag00scoutbt-ddd-1b": {
    "brand": "Hyperkin",
    "product": "Scout Wireless Controller for Super NES - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "SNES",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG00SCOUTBT[DDD-1B]",
@@ -3659,7 +3648,7 @@
   "g-stoneagegamer-sag012017-zz-1g": {
    "brand": "Old Skool",
    "product": "Wired Controller for GameCube Black - Old Skool",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "GameCube",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG012017[ZZ-1G]",
@@ -3725,23 +3714,12 @@
   "g-stoneagegamer-sag014717-tt-4g": {
    "brand": "Hyperkin",
    "product": "GN6 USB Controller - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "PC, Mac",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG014717[TT-4G]",
    "valueCents": 1600,
    "costCents": 1599,
-   "units": 1
-  },
-  "g-stoneagegamer-sag015008-ff-2c": {
-   "brand": "8BitDo",
-   "product": "Retro Receiver for NES - 8BitDo",
-   "type": "Accessory",
-   "platform": "NES",
-   "retailer": "stoneagegamer",
-   "retailerSku": "SAG015008[FF-2C]",
-   "valueCents": 2500,
-   "costCents": 2499,
    "units": 1
   },
   "g-stoneagegamer-sag02600stick-jj-2mb": {
@@ -4011,7 +3989,7 @@
   "g-stoneagegamer-sag0cptnpls-zz-1c": {
    "brand": "Hyperkin",
    "product": "Captain+ Premium Controller for Nintendo 64 Green - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Nintendo 64",
    "retailer": "stoneagegamer",
    "retailerSku": "SAG0CPTNPLS[ZZ-1C]",
@@ -4286,7 +4264,7 @@
   "g-stoneagegamer-sagflcngcw-zz-1e": {
    "brand": "Old Skool",
    "product": "Falcon Wireless Controller for GameCube Silver - Old Skool",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "GameCube",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGFLCNGCW[ZZ-1E]",
@@ -4363,7 +4341,7 @@
   "g-stoneagegamer-saglegacygc": {
    "brand": "Retro-Bit",
    "product": "Legacy GC Controller for GameCube Indigo - Retro-Bit",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "GameCube",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGLEGACYGC",
@@ -4396,7 +4374,7 @@
   "g-stoneagegamer-sagnescntrlr-zz-1b": {
    "brand": "XYAB",
    "product": "Premier Wired Controller for NES - XYAB",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "NES",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGNESCNTRLR[ZZ-1B]",
@@ -4440,7 +4418,7 @@
   "g-stoneagegamer-sagorigin8": {
    "brand": "Retro-Bit",
    "product": "Origin8 2.4 GHz Wireless Controller Gray - Retro-Bit",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "NES, Switch",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGORIGIN8",
@@ -4462,7 +4440,7 @@
   "g-stoneagegamer-sagospgsgen-ll-4h": {
    "brand": "Old Skool",
    "product": "Pro Gamer Series 6-Button Controller for Sega Genesis - Old Skool",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Sega Genesis",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGOSPGSGEN[LL-4H]",
@@ -4517,7 +4495,7 @@
   "g-stoneagegamer-sagsggn6": {
    "brand": "Hyperkin",
    "product": "GN6 Controller for Sega Genesis Green - Hyperkin",
-   "type": "Accessory",
+   "type": "Controller",
    "platform": "Sega Genesis",
    "retailer": "stoneagegamer",
    "retailerSku": "SAGSGGN6",
@@ -5038,7 +5016,6 @@
    "g-powera-nshs0531-01",
    "g-powera-pscs0500-01",
    "g-retrofighters-jab",
-   "g-stoneagegamer-sag015008-ff-2c",
    "g-stoneagegamer-sagflcngcw-black",
    "g-stoneagegamer-sagflcngcw-zz-1e",
    "g-stoneagegamer-sagheadset-ppp-3c",
@@ -5079,7 +5056,6 @@
    "g-steelseries-63836",
    "g-stoneagegamer-sag0031470",
    "g-stoneagegamer-sag0031471",
-   "g-stoneagegamer-sag0031657-hb-i6",
    "g-stoneagegamer-sag00375usb",
    "g-stoneagegamer-sag00375usb-black",
    "g-stoneagegamer-sag012017-orange",
@@ -5446,7 +5422,6 @@
    "g-powera-nshs0531-01",
    "g-powera-pscs0500-01",
    "g-retrofighters-jab",
-   "g-stoneagegamer-sag015008-ff-2c",
    "g-stoneagegamer-sagflcngcw-black",
    "g-stoneagegamer-sagflcngcw-zz-1e",
    "g-stoneagegamer-sagheadset-ppp-3c",
@@ -5491,7 +5466,6 @@
    "g-steelseries-63836",
    "g-stoneagegamer-sag0031470",
    "g-stoneagegamer-sag0031471",
-   "g-stoneagegamer-sag0031657-hb-i6",
    "g-stoneagegamer-sag00375usb",
    "g-stoneagegamer-sag00375usb-black",
    "g-stoneagegamer-sag012017-orange",

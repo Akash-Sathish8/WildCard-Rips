@@ -1670,12 +1670,10 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   const [announcement, setAnnouncement] = useState('');
   const readyToAnnounce = announced && (props.valueReady ?? true);
-  const readyRef = useRef(readyToAnnounce);
-  readyRef.current = readyToAnnounce;
   const latestReveal = useRef({ item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer });
   latestReveal.current = { item, rarity, retailValue: props.retailValue, sellOffer: props.sellOffer };
   useEffect(() => {
-    if (!readyToAnnounce || !readyRef.current) {
+    if (!readyToAnnounce) {
       setAnnouncement('');
       return;
     }

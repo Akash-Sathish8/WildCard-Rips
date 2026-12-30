@@ -73,6 +73,35 @@ function land(win: boolean): void {
   }
 }
 
+/** How long the panel's entrance may hold back what is said about it. */
+const ENTRANCE_MS = 1000;
+
+/** Runs `then` once the element's own animations are over, or after ENTRANCE_MS whatever they do. Returns how to call it off. */
+function onceStill(el: Element | null | undefined, then: () => void): () => void {
+  let over = false;
+  const go = () => {
+    if (over) return;
+    over = true;
+    clearTimeout(limit);
+    then();
+  };
+  const limit = setTimeout(go, ENTRANCE_MS);
+  const look = () => {
+    // One that starts as another ends (Reduce Motion turned on mid-entrance) is waited for too.
+    const moving = (el?.getAnimations?.() ?? []).filter((a) => a.playState === 'running' || a.pending);
+    if (over) return;
+    if (moving.length === 0) return go();
+    void Promise.allSettled(moving.map((a) => a.finished)).then(look);
+  };
+  // From the next frame: the browser has started the entrance by then.
+  const frame = requestAnimationFrame(look);
+  return () => {
+    over = true;
+    clearTimeout(limit);
+    cancelAnimationFrame(frame);
+  };
+}
+
 /** The clock the sell timer reads: frozen with the vault in a parity frame. */
 const clockNow = () => (FREEZE_AT === null ? Date.now() : frozenEpochDate().getTime() + FREEZE_AT * 1000);
 
@@ -96,35 +125,35 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const runRef = useRef<HTMLSpanElement>(null);
   const onValueReadyRef = useRef(p.onValueReady);
   onValueReadyRef.current = p.onValueReady;
-  // Reduce Motion: no count, but set the final visible value immediately and wait until the panel
-  // fade-in is visible before signalling the live announcement.
+  /** The figure has reached the value (it never runs twice), and that has been told. */
+  const finished = useRef(false);
+  const told = useRef(false);
+  const tellOnceShown = () => {
+    if (told.current) return undefined;
+    return onceStill(runRef.current?.closest('.rip-panel'), () => {
+      told.current = true;
+      onValueReadyRef.current?.();
+    });
+  };
+  // Reduce Motion, from the start or turned on mid-count-up: no count, the value at once.
   useEffect(() => {
     if (!reduced) return;
+    const first = !finished.current;
+    finished.current = true;
     setShownCents(fmv);
     setLanded(true);
     if (runRef.current) runRef.current.textContent = formatMoney(fmv);
-    let cancelled = false;
-    let raf = 0;
-    const signalWhenVisible = () => {
-      if (cancelled) return;
-      const panel = runRef.current?.closest<HTMLElement>('.rip-panel');
-      if (!panel || parseFloat(getComputedStyle(panel).opacity) >= 0.99) {
-        onValueReadyRef.current?.();
-        return;
-      }
-      raf = requestAnimationFrame(signalWhenVisible);
-    };
-    raf = requestAnimationFrame(signalWhenVisible);
-    const id = setTimeout(() => land(fmv > price), 200);
+    const stop = tellOnceShown();
+    const id = first ? setTimeout(() => land(fmv > price), 200) : undefined;
     return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf);
+      stop?.();
       clearTimeout(id);
     };
-    // Once per pull (and if Reduce Motion turns on mid-count-up).
   }, [reduced, pull.id]);
   useEffect(() => {
     if (started.current || reduced) return;
+    // Reduce Motion went off again after the value was up: it stays up.
+    if (finished.current) return tellOnceShown();
     started.current = true;
     let raf = 0;
     let cancelled = false;
@@ -152,6 +181,8 @@ export function DecisionPanel(p: DecisionPanelProps) {
         } else {
           setShownCents(fmv);
           if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+          finished.current = true;
+          told.current = true;
           onValueReadyRef.current?.();
         }
       };

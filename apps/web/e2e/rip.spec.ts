@@ -483,3 +483,60 @@ test('Reduce Motion toggled mid-count-up sets final visible value, and Reduce Mo
   expect(events[0]!.shown).toBe(secondRetail);
   expect(events[0]!.opacity).toBeGreaterThanOrEqual(0.99);
 });
+
+test('a keep that fails says the prize after all, once; Reduce Motion going off leaves its value up', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'reveal-held' });
+  await deposit(user, 600);
+  await signIn(context, user);
+  await page.goto(`/packs/${PACK.slug}`);
+  const purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const { pull } = (await (await purchase).json()) as { pull: Pull };
+  const retail = formatUsd(BigInt(pull.fmvAtRevealCents));
+
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  const live = stage.locator('p[aria-live="polite"]');
+  const counter = stage.locator('.decision-amount-run');
+  const skip = stage.getByRole('button', { name: 'Skip', exact: true });
+  await expect(skip).toBeVisible();
+  await stage.evaluate((el) => {
+    const said: string[] = ((window as unknown as { __said: string[] }).__said = []);
+    let last = '';
+    new MutationObserver(() => {
+      const now = el.querySelector('p[aria-live="polite"]')?.textContent ?? '';
+      if (now && now !== last) said.push(now);
+      last = now;
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+
+  // The keep is refused only once the count-up is over.
+  let refuse = () => {};
+  const held = new Promise<void>((r) => (refuse = r));
+  await page.route(/\/pulls\/[^/]+\/vault$/, async (route) => {
+    await held;
+    await route.fulfill({ status: 409, json: { error: { code: 'BUSY', message: 'Busy right now. Try again.' } } });
+  });
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+  await stage.getByRole('button', { name: 'Rip another, keep this' }).click();
+  await expect(counter).toHaveText(retail);
+  await page.waitForTimeout(300);
+  await expect(live).toHaveText('');
+  refuse();
+  await expect(live).toContainText(`Retail value ${retail}.`);
+
+  // On, then off: the figure never runs again, and nothing is said twice.
+  const shown = await counter.evaluateHandle((el) => {
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(el.textContent ?? '')).observe(el, { childList: true, characterData: true, subtree: true });
+    return seen;
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(500);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForTimeout(1200);
+  expect((await shown.jsonValue()).filter((t) => t !== retail)).toEqual([]);
+  await expect(counter).toHaveText(retail);
+  expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toHaveLength(1);
+});

@@ -90,3 +90,4 @@ const MODELS = {
   [g('sagfrvrpk64-purple')]: pak({ c: '9a80c8', lo: '6a5296', hi: 'cbb8ec', line: '3a2a5c', clear: '6d559c' }),
 };
 export default Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, { ...m, parts: m.parts.map(lighter) }]));
+export { brawlerPro, WHITE };

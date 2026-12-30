@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { SignJWT, createLocalJWKSet, createRemoteJWKSet, customFetch, exportJWK, generateKeyPair, type JWTPayload, type JWTVerifyGetKey } from 'jose';
-import { jwtIdentityVerifier, type AppleClient, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { AppleTokenError, jwtIdentityVerifier, publishedKeys, type AppleClient, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
 
 export const APPLE_AUD = 'dev.akash.Rip';
 export const APPLE_WEB_AUD = 'com.ripwildcard.web';
@@ -12,10 +12,11 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256' };
   const local = createLocalJWKSet({ keys: [jwk] });
-  /** Set to answer for Apple's and Google's key addresses, read the way production reads them. */
+  /** Set to answer for Apple's and Google's key addresses, read (and kept) the way production does. */
   let answer: (() => Promise<Response>) | null = null;
-  const keys: JWTVerifyGetKey = (header, jws) =>
-    answer ? createRemoteJWKSet(new URL('https://keys.test/'), { [customFetch]: answer })(header, jws) : local(header, jws);
+  let asked = 0;
+  let published = local as JWTVerifyGetKey;
+  const keys: JWTVerifyGetKey = (header, jws) => (answer ? published : local)(header, jws);
   const verifier: IdentityVerifier = jwtIdentityVerifier({
     appleAudiences: [APPLE_AUD, APPLE_WEB_AUD],
     googleAudiences: opts.google === false ? [] : [GOOGLE_AUD, GOOGLE_WEB_AUD],
@@ -36,9 +37,12 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
   return {
     verifier,
     keySet: { keys: [jwk] },
+    /** Null: the local key set again. After null, the next answer starts with nothing kept. */
     answerKeysWith(next: typeof answer) {
+      if (!answer) published = publishedKeys('https://keys.test/', () => (asked++, answer!()));
       answer = next;
     },
+    timesAsked: () => asked,
     /** An Apple identity token plus the raw nonce the app would send alongside it. */
     async apple(claims: JWTPayload, overrides: { aud?: string; nonceFor?: string; expiresIn?: string | number } = {}) {
       const rawNonce = randomBytes(16).toString('hex');
@@ -72,7 +76,11 @@ export function fakeAppleTokens() {
   };
   const client: AppleTokenClient = {
     async exchangeCode(code, appleClient) {
-      if (code === 'bad-code') throw new Error('invalid_grant');
+      if (code === 'bad-code') throw new AppleTokenError('invalid_grant');
+      if (code === 'bad-client') throw new AppleTokenError('invalid_client');
+      // Whatever a client throws, an Error or not.
+      if (code === 'says-too-much') throw new Error('refused for someone@example.com');
+      if (code === 'not-an-error') return Promise.reject(undefined);
       calls.exchanged.push(code);
       calls.exchangeClients.push(appleClient);
       return `refresh-for-${code}`;

@@ -17,7 +17,7 @@ import { waapiEasing } from '../../design/motion';
 import { Motion } from '../vault/curves';
 import { BrandHero } from './BrandHero';
 import { takeOutcome } from './google';
-import { clearCodeStep, readCodeStep, saveCodeStep } from './codeStep';
+import { clearCodeStep, clearTypedEmail, readCodeStep, readTypedEmail, saveCodeStep, saveTypedEmail } from './codeStep';
 import { GoogleButton } from './GoogleButton';
 import { AppleButton, type AppleCredential } from './AppleButton';
 import { APPLE_SERVICES_ID } from './apple';
@@ -48,6 +48,12 @@ function savedCodeEmail(): string | null {
   } catch {
     return null;
   }
+}
+
+/** The email typed before Google took this tab away, or nothing. */
+function typedEmail(): string {
+  const store = tabStore();
+  return (store && readTypedEmail(store)) ?? '';
 }
 
 const tabStore = (): Storage | null => {
@@ -93,7 +99,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
   const [mode, setMode] = useState<Mode>(() => (emailFirst && initialMode() === 'providers' ? 'email' : initialMode()));
   /** Opened on the email step: no keyboard over the sheet before it has been read. */
   const opening = useRef(emailFirst);
-  const [email, setEmail] = useState(() => savedCodeEmail() ?? (initialMode() === 'code' ? 'you@example.com' : ''));
+  const [email, setEmail] = useState(() => savedCodeEmail() ?? (initialMode() === 'code' ? 'you@example.com' : typedEmail()));
   const [password, setPassword] = useState('');
   // first-timer-16: see what you typed.
   const [showPassword, setShowPassword] = useState(false);
@@ -183,6 +189,12 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     },
     [],
   );
+
+  // Back in the field by now.
+  useEffect(() => {
+    const store = tabStore();
+    if (store) clearTypedEmail(store);
+  }, []);
 
   // A Google sign-in that finished on the callback page (popup blocked) left word of how it went.
   useEffect(() => {
@@ -459,6 +471,10 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                 loading={working === 'google'}
                 disabled={working !== null}
                 onCredential={(token, nonce) => void google(token, nonce)}
+                onLeave={() => {
+                  const store = tabStore();
+                  if (store && email.trim()) saveTypedEmail(store, email.trim());
+                }}
                 onError={(m) => setError(m)}
               />
               {GOOGLE_CLIENT_ID || APPLE_SERVICES_ID ? (

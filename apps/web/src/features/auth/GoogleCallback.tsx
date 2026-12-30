@@ -22,6 +22,7 @@ import {
   returnPath,
   type GoogleCallbackMessage,
 } from './google';
+import { clearTypedEmail } from './codeStep';
 import { clearGate, markReturning } from './gateReturn';
 
 type View = 'working' | 'done' | 'orphan';
@@ -56,7 +57,10 @@ export default function GoogleCallback() {
           try {
             await api.signInWithGoogle(result.idToken, result.rawNonce);
             // The page goes on with what the sign-in was for.
-            if (store) markReturning(store);
+            if (store) {
+              markReturning(store);
+              clearTypedEmail(store);
+            }
           } catch (e) {
             if (store) {
               if (e instanceof ApiError && e.code === 'INVITE_REQUIRED') leaveOutcome(store, { kind: 'invite', message: e.message });

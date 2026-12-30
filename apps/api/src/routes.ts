@@ -101,6 +101,7 @@ import { WhopError, isDeclinedPaymentStatus, verifyWhopWebhook, type WhopEvent }
 import { walletQuotes } from './wallet-quotes';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
+import { AppleTokenError } from './identity';
 import { fakeKyc, recordKycResult } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -180,8 +181,8 @@ function idempotencyKey(req: FastifyRequest): string {
 export interface RouteHooks {
   /** An email that had to go didn't (Resend down or refusing): ops hear, at most every 15 minutes. */
   emailDown(err: unknown, path: string | null): void;
-  /** Tell ops about Apple or Google sign-in, each kind at most every `everyMs`. */
-  signinProblem(code: string, provider: 'Apple' | 'Google', message: string, everyMs: number): void;
+  /** Tell ops about Apple or Google sign-in: each code, provider and reason at most every `everyMs`. */
+  signinProblem(problem: { code: string; provider: 'Apple' | 'Google'; reason?: string; message: string; everyMs: number }): void;
 }
 
 export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined, signinProblem: () => undefined }): Promise<void> {
@@ -536,20 +537,27 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // Keep a refresh token so access can be revoked at Apple if the account is deleted.
       // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
       if (req.body.authorizationCode && deps.appleTokens) {
-        try {
-          // The web's Services ID needs its own client id (and redirect URI) for the exchange.
-          const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
-          const token = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
-          await saveAppleRefreshToken(ctx, identity.subject, { token, clientId: client });
-        } catch (err) {
-          req.log.warn({ err }, 'Apple authorization code exchange failed');
+        // The errors themselves can name the player (Apple's words, a failed query's values): only our own words go out.
+        const failed = (code: string, reason: string, message: string) => {
+          req.log.warn({ code, reason }, 'Apple refresh token not kept');
           // Without the token, deleting this account can't revoke it at Apple, and nothing would say so then.
-          hooks.signinProblem(
-            'APPLE_CODE_NOT_EXCHANGED',
-            'Apple',
-            `Apple didn't take a sign-in's code: ${(err as Error).message.slice(0, 200)}. The player is signed in. If it keeps happening, check the Sign in with Apple key.`,
-            6 * 60 * 60_000,
-          );
+          hooks.signinProblem({ code, provider: 'Apple', reason, message, everyMs: 6 * 60 * 60_000 });
+        };
+        // The web's Services ID needs its own client id (and redirect URI) for the exchange.
+        const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
+        let refresh: string | null = null;
+        try {
+          refresh = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
+        } catch (err) {
+          const reason = err instanceof AppleTokenError ? err.reason : 'unknown';
+          failed('APPLE_CODE_NOT_EXCHANGED', reason, `Apple didn't take a sign-in's code (${reason}). The player is signed in. If it keeps happening, check the Sign in with Apple key.`);
+        }
+        if (refresh !== null) {
+          try {
+            await saveAppleRefreshToken(ctx, identity.subject, { token: refresh, clientId: client });
+          } catch {
+            failed('APPLE_TOKEN_NOT_SAVED', 'database', "A player's Apple token couldn't be saved to our database. The player is signed in. If it keeps happening, check Neon.");
+          }
         }
       }
       return issueSession(req, reply, token, user);

@@ -22,7 +22,7 @@ we don't work around that. Until then, the monthly re-crawl below (by hand, in a
 - A bottle stays only if FragranceNet sells exactly it: same SKU, concentration, size (±2 ml or
   5%), sealed. No testers, unboxed, refills, gift sets, or its 8 ml travel-spray decants.
 - No sample vials (fn_cheap.py): the Deuce is real minis.
-- Free shipping only on bottles worth over $100; otherwise $9.99 from the balance.
+- Shipping is $9.99 per item from the balance.
 
 ## Steps
 1. Crawl, in a normal Chrome tab on fragrancenet.com (product pages and sitemaps only; robots.txt

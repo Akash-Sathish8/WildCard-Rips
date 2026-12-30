@@ -13,6 +13,10 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
   activatePack,
   addToPool,
+  cancelShipment,
+  markShipmentDelivered,
+  markShipmentShipped,
+  pruneExpired,
   checkLedgerInvariants,
   createPack,
   ensureSystemAccounts,
@@ -278,6 +282,7 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     expect(codes()).toEqual(['DEPOSIT_REVERSED', 'CHARGEBACK_OPENED']);
     expect(await getUserReceivable(handle.db, u.id)).toBe(2000n);
     // Owing $20 and on hold: the account can't be deleted out from under the debt.
+    expect((await app.inject({ method: 'GET', url: '/me/deletion', headers: u.h() })).json().paymentsHold).toBe(true);
     const del = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: { expectedBalanceCents: '0', expectedItems: 0 } });
     expect(del.statusCode).toBe(403);
     expect(del.json().error).toMatchObject({ code: 'PAYMENTS_HOLD', details: { owedCents: '2000' } });
@@ -859,7 +864,7 @@ describe('Deleting an account while a Whop payout is on its way, or a prize is t
     await expectBalancedBooks();
   });
 
-  it('a prize waiting to ship: the shipment is canceled and ops hear which one', async () => {
+  async function waitingToShip() {
     const { item } = await intakeItem(ctx, OPS, {
       categoryId: 'fragrances',
       title: 'Deleted Before Shipping',
@@ -870,7 +875,7 @@ describe('Deleting an account while a Whop payout is on its way, or a prize is t
     await addToPool(ctx, OPS, pack.id, [{ itemId: item.id, weight: 1 }]);
     await activatePack(ctx, OPS, pack.id);
     const u = await newUser();
-    await credited(u, 'pay_SHIPDEL');
+    const depositId = await credited(u, `pay_SHIPDEL_${randomUUID()}`);
     const buy = await app.inject({ method: 'POST', url: `/packs/${pack.id}/purchase`, headers: u.h({ 'idempotency-key': `buy-${randomUUID()}` }), payload: {} });
     expect(buy.statusCode, buy.body).toBe(200);
     const pullId: string = buy.json().pull.id;
@@ -878,14 +883,50 @@ describe('Deleting an account while a Whop payout is on its way, or a prize is t
     expect(ship.statusCode, ship.body).toBe(200);
     const shipmentId: string = ship.json().shipment.id;
     await pausePack(ctx, OPS, pack.id, 'test');
+    const shipment = async () => (await handle.db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId)))[0]!;
+    return { u, shipmentId, shipment, depositId };
+  }
 
+  const cleared = { recipientName: '', line1: '', line2: null, city: '', region: '', postalCode: '', country: '' };
+
+  it.each(['canceled', 'delivered', 'shipped'])('deleting with a %s order keeps only the address still needed for delivery', async (state) => {
+    const { u, shipmentId, shipment } = await waitingToShip();
+    if (state === 'canceled') await cancelShipment(ctx, OPS, shipmentId, 'test');
+    else await markShipmentShipped(ctx, OPS, shipmentId, 'UPS', '12345');
+    if (state === 'delivered') await markShipmentDelivered(ctx, OPS, shipmentId);
+    await pruneExpired(ctx);
+    const before = await shipment();
+    expect(before.line1).toBe('1 Franklin St');
+    const preview = (await app.inject({ method: 'GET', url: '/me/deletion', headers: u.h() })).json();
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: { expectedBalanceCents: preview.balanceCents, expectedItems: preview.items } });
+    expect(res.statusCode, res.body).toBe(200);
+    if (state === 'shipped') {
+      await pruneExpired(ctx);
+      expect(await shipment()).toEqual(before);
+      await markShipmentDelivered(ctx, OPS, shipmentId);
+      await pruneExpired(ctx);
+    }
+    expect(await shipment()).toMatchObject({ ...cleared, status: state === 'canceled' ? state : 'delivered', trackingNumber: before.trackingNumber, feeTransactionId: before.feeTransactionId, pullId: before.pullId });
+    await expectBalancedBooks();
+  });
+
+  it('a prize waiting to ship: the shipment is canceled and ops hear which one', async () => {
+    const { u, shipmentId, depositId } = await waitingToShip();
+    const deposit = await depositRow(depositId);
+    await handle.db.update(schema.users).set({ signupCreator: 'test', payoutOwnLabel: 'Bank ••1234', whopAccountId: 'biz_keep' }).where(eq(schema.users.id, u.id));
+    await handle.db.insert(schema.payoutDestinations).values({ userId: u.id, method: 'usdc_solana', address: 'saved' });
     const preview = (await app.inject({ method: 'GET', url: '/me/deletion', headers: u.h() })).json();
     expect(preview).toMatchObject({ items: 1, shippingItems: 1 });
     alerts.length = 0;
     const res = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: { expectedBalanceCents: preview.balanceCents, expectedItems: preview.items } });
     expect(res.statusCode, res.body).toBe(200);
     const [s] = await handle.db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
-    expect(s!.status).toBe('canceled');
+    expect(s).toMatchObject({ status: 'canceled', ...cleared });
+    expect((await app.inject({ method: 'GET', url: '/me', headers: u.h() })).statusCode).toBe(401);
+    expect(await userRow(u.id)).toMatchObject({ signupCreator: null, signupRegion: null, payoutOwnLabel: null, whopAccountId: 'biz_keep' });
+    expect(await handle.db.select().from(schema.payoutDestinations).where(eq(schema.payoutDestinations.userId, u.id))).toHaveLength(0);
+    expect(await handle.db.select().from(schema.addresses).where(eq(schema.addresses.userId, u.id))).toHaveLength(0);
+    expect(await depositRow(depositId)).toEqual(deposit);
     expect(alerts.filter((a) => a.code === 'SHIPMENT_CANCELLED_BY_DELETION')).toEqual([
       expect.objectContaining({ severity: 'warning', data: expect.objectContaining({ shipmentId, itemId: s!.itemId, itemTitle: 'Deleted Before Shipping', userId: u.id }) }),
     ]);
@@ -910,7 +951,7 @@ describe('Deleting an account with added funds left (Akash, 2026-12-16)', () => 
     return pack.id;
   }
 
-  it('asks them to use it on rips while it buys a pack they can open; gives up what buys nothing', async () => {
+  it('offers support while unused funds buy a pack and confirms forfeiture otherwise', async () => {
     const u = await newUser();
     await credited(u, 'pay_RIPFIRST');
     const packId = await packAt(1500n);
@@ -919,7 +960,7 @@ describe('Deleting an account with added funds left (Akash, 2026-12-16)', () => 
     const body = { expectedBalanceCents: preview.balanceCents, expectedItems: preview.items };
     const refused = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: body });
     expect(refused.statusCode).toBe(409);
-    expect(refused.json().error).toMatchObject({ code: 'RIP_FIRST', message: 'Your $25.00 in added funds is for rips. Use it, then delete your account.', details: { ripFirstCents: '2500' } });
+    expect(refused.json().error).toMatchObject({ code: 'RIP_FIRST', message: 'Your $25.00 in added funds is unused. Email support@ripwildcard.com to close without buying a pack.', details: { ripFirstCents: '2500' } });
     expect(await balance(u)).toBe(2500n);
 
     // No pack they can open: nothing to spend it on, so deleting is never a dead end.

@@ -13,6 +13,17 @@ describe('the privacy page', () => {
     expect(collected).toMatch(/<strong>Creator links\.<\/strong>[^<]*creator's link[^<]*your browser[^<]*your account when you sign up/);
   });
 
+  it('explains when order addresses are cleared and which records remain', () => {
+    const privacy = read('../public/privacy.html');
+    expect(privacy).toContain('canceled and delivered orders');
+    expect(privacy).toContain('next daily cleanup after delivery is recorded');
+    expect(privacy).toContain('payment and ID-check references');
+    for (const page of [privacy, read('../public/support.html')]) {
+      expect(page).toContain('cancel unshipped orders without refunding shipping');
+      expect(page).toMatch(/unused funds[^<]*pack/);
+    }
+  });
+
   it('says the want list is kept in the browser, or with the account, as the code does', () => {
     expect(read('../src/features/packs/browserWants.ts')).toContain('localStorage.setItem(SAVED_KEY');
     expect(read('../src/api/client.ts')).toContain("'/me/wants'");

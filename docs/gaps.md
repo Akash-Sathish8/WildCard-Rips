@@ -5,6 +5,10 @@ Top: why Wildcard will struggle to grow as built today. Then every gap by area. 
 here (or delete them) as they're fixed; keep it current. Source of each item: checked in the code
 on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
+## Sell-back timing, 2026-12-30
+
+- [ ] The full 24 hours at 90% is not proven live. Check the displayed offer and balance credit for a sale between 24 hours and 24 hours 2 minutes after the pull.
+
 ## $5 Joker packs, 2026-12-29
 
 - [ ] Paid fulfillment is not proven live. Check the first real purchases against the payment provider and confirm shipment tracking for each category.

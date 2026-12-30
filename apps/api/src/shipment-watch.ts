@@ -8,6 +8,8 @@ import { schema } from '@rip/db';
 import type { CoreContext } from '@rip/core';
 import { remindersDue, sendReminderAlert } from './reminders';
 
+export const UNAVAILABLE_ITEM = 'If no store can ship it, get Akash’s approval and tell the player first. Refund shipping with ops ship:cancel <id> <reason>, then credit full reveal value with ops pull:buyout <shipment id> <reason>.';
+
 const DAY_MS = 24 * 60 * 60_000;
 /** Listed in one email; the rest are counted (ops ship:list has them all). */
 const LISTED = 20;
@@ -42,7 +44,7 @@ export async function watchShipments(ctx: CoreContext, log: { error: (obj: objec
     code: 'SHIPMENTS_WAITING',
     message,
     data: { shipmentIds: waiting.map((s) => s.id) },
-    text: [`${message}.`, '', ...lines, '', 'Addresses: ops ship:list', 'When one ships: ops ship:mark <id> <carrier> <tracking number>', "Can't be bought: ops ship:cancel <id> <reason>"].join('\n'),
+    text: [`${message}.`, '', ...lines, '', 'Addresses: ops ship:list', 'When one ships: ops ship:mark <id> <carrier> <tracking number>', UNAVAILABLE_ITEM].join('\n'),
   });
   return waiting.length;
 }

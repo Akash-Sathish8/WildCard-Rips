@@ -6,7 +6,6 @@ import { addressFor, type AddressRow, type UserRow } from './auth';
 /** Spec §8: users must be 18 or older. KYC confirms it before the first withdrawal or shipment. */
 export const MINIMUM_AGE = 18;
 
-/** The "Last updated" date on the live Terms page (apps/site/terms.html). Bump it with every Terms change. */
 import { TERMS_VERSION } from './terms';
 
 export { TERMS_VERSION };

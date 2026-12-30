@@ -24,6 +24,6 @@ Give each creator one short name and use it everywhere:
 Safari may also forget it after 7 days without a visit. So the numbers run a little low.
 
 **Privacy.** The name sits in the visitor's own browser and goes to our API only with a sign-up. No cookie, pixel or outside service.
-The privacy page lists what we collect and doesn't include it: `docs/trust-copy.md` asks the lawyer.
+Deleting the account clears the tag from the account and the browser used to delete it. Those sign-ups, deposits and pulls leave the creator totals.
 
 Code: `apps/web/src/lib/creator.ts`.

@@ -86,11 +86,11 @@ export async function withdrawableNowAndLater(
   balance: Cents,
   unplayed: Cents,
   now: Date,
-): Promise<{ now: Cents; later: Cents; clearsAt: Date | null }> {
+): Promise<{ now: Cents; later: Cents; clearsAt: Date | null; owed: Cents }> {
   const owed = await getUserReceivable(db, userId);
   const clearing = await clearingOf(db, userId, now);
   const free = balance - (owed < balance ? owed : balance);
-  return { now: withdrawableFrom(free, heldBackOf(unplayed, clearing.cents)), later: withdrawableFrom(free, unplayed), clearsAt: clearing.until };
+  return { owed, now: withdrawableFrom(free, heldBackOf(unplayed, clearing.cents)), later: withdrawableFrom(free, unplayed), clearsAt: clearing.until };
 }
 
 export async function withdrawalLimits(db: DbOrTx, userId: string, now: Date): Promise<WithdrawalLimits> {

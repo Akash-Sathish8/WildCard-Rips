@@ -1,0 +1,30 @@
+# Gaming price research scripts
+
+These read product pages in a real Chrome over CDP (`http://localhost:29229`) as a signed-out
+visitor. They don't log in or get around blocks, CAPTCHAs or rate limits. Output goes to
+`$RESEARCH_DIR` (default `research-out/`, not committed).
+
+| Script | Reads | Writes |
+|---|---|---|
+| `gs3.mjs urls.txt out.jsonl` | GameStop pages: the selected condition card, each card's price and class, the New card's buyability, the delivery text and Add to Cart | one JSON line per page |
+| `gen2.mjs urls.txt out.jsonl` | Other stores: the JSON-LD offer, visible was or strike-through prices, "% off" and "save $" text, stock text | one JSON line per page |
+| `dims.mjs urls.txt out.jsonl` | Description, size and dimension lines, and color words, for `gaming-models.csv` | one JSON line per page |
+| `links.mjs pattern url...` | Product links on listing pages | URLs to stdout |
+| `terms.mjs url...` | Terms pages | text into `$RESEARCH_DIR/terms/` |
+| `curate.py` | All of the above plus `prices-v1.csv`, which is the previous `gaming-prices.csv` and supplies the stable keys | `docs/designs/gaming-prices.csv` and `gaming-recheck.csv` |
+| `models.py` | `gaming-prices.csv` and `dims.jsonl` | `docs/designs/gaming-models.csv` |
+
+Then run `python3 tools/catalog/build_gaming.py`. It refuses any row that breaks a rule.
+
+## GameStop rule
+
+A GameStop row counts only if all of these hold:
+
+- The New card is the selected condition.
+- The New card has its own price.
+- The New card can be bought.
+- The page offers Ship to Home, not in-store only.
+- Add to Cart is present.
+- The New price is not below the Pre-Owned price, since that is clearance, not a regular price.
+
+The first extractor read the first price and any Add to Cart on the page. When New was unavailable, both of those came from the Pre-Owned card.

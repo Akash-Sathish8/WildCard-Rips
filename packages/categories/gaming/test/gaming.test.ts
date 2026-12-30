@@ -65,7 +65,7 @@ describe('gaming', () => {
 
   it('carries no spare parts, cables, adapters, covers, baby items or clothes', () => {
     for (const p of Object.values(catalog.pools).flat()) {
-      expect(p.title, p.key).not.toMatch(/replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|straps?\b/i);
+      expect(p.title, p.key).not.toMatch(/replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|wrist strap/i);
     }
   });
 

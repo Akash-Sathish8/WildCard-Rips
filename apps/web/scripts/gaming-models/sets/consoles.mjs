@@ -471,7 +471,7 @@ export default {
   'g-microcenter-704385': withPad(ps5({ H: 3.58 }), sony(), [1.22, 1.0], -8, [-0.62, 0.2]),
   'g-wish-ps5-pro': withPad(ps5({ H: 3.88, pro: 1 }), sony(), [1.22, 1.0], -8, [-0.62, 0.2]),
   'g-wish-xbox-series-x': seriesX(),
-  'g-wish-xbox-series-s': seriesS(),
+  'g-xbox-series-s-512': seriesS(),
   'g-microcenter-695288': switch2(),
   'g-microcenter-674398': switchOled(),
   'g-microcenter-675124': portal(),

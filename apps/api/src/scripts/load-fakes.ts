@@ -15,7 +15,8 @@
  *
  * A small control port (LOAD_FAKES_PORT, default 4011, this machine only) plays what happens
  * outside the API: GET /code?email= is the sign-in code Resend "delivered", POST /pay {checkoutId}
- * is the player paying at Whop's checkout (Whop then sends its signed payment.succeeded webhook),
+ * is the player paying at Whop's checkout (Whop then sends its signed payment.succeeded webhook;
+ * "webhook": false loses it, for the deposit watch and ops deposit:check to find),
  * GET /stats counts what each fake accepted and turned away.
  */
 import { createHmac, randomUUID } from 'node:crypto';
@@ -104,8 +105,18 @@ function whop(path: string, init: RequestInit): Response {
   const paymentId = method === 'GET' ? /^\/payments\/(pay_[A-Za-z0-9]+)$/.exec(path)?.[1] : undefined;
   const paidWith = paymentId ? [...checkouts.values()].find((c) => c.paymentId === paymentId) : undefined;
   if (paidWith) return (stats.whopOk++, json(paymentOf(paidWith)));
-  // The money watches (the jobs tick) list payments, refunds and disputes: none here but what was paid.
-  if (method === 'GET' && /^\/(payments|refunds|disputes)\?/.test(path)) return (stats.whopOk++, json({ data: [], page_info: { has_next_page: false, end_cursor: null } }));
+  // The money watches (the jobs tick) list what was paid, newest first, a page at a time; no refunds or disputes here.
+  if (method === 'GET' && path.startsWith('/payments?')) {
+    const query = new URLSearchParams(path.split('?')[1]);
+    const from = query.get('created_after') ?? '';
+    const before = query.get('created_before') ?? '9999';
+    const paid = [...checkouts.values()].filter((c) => c.paidAt && c.paidAt > from && c.paidAt < before).sort((a, b) => (a.paidAt! < b.paidAt! ? 1 : -1));
+    const start = Number(query.get('after') ?? 0);
+    const end = start + Math.min(Number(query.get('first') ?? 20), 100);
+    stats.whopOk++;
+    return json({ data: paid.slice(start, end).map(paymentOf), page_info: { has_next_page: end < paid.length, end_cursor: String(end) } });
+  }
+  if (method === 'GET' && /^\/(refunds|disputes)\?/.test(path)) return (stats.whopOk++, json({ data: [], page_info: { has_next_page: false, end_cursor: null } }));
   return refuse(404, 'not_found', `load-fakes has no ${method} ${path.split('?')[0]}`);
 }
 
@@ -124,11 +135,12 @@ const paymentOf = (c: Checkout) => ({
 });
 
 /** The player paid at Whop's checkout: Whop's signed payment.succeeded, retried like Whop does while we answer 5xx. */
-async function pay(checkoutId: string): Promise<{ status: number }> {
+async function pay(checkoutId: string, webhook = true): Promise<{ status: number }> {
   const checkout = checkouts.get(checkoutId);
   if (!checkout) return { status: 404 };
   checkout.paymentId ??= `pay_${randomUUID().replaceAll('-', '').slice(0, 14)}A1`;
   checkout.paidAt ??= new Date().toISOString();
+  if (!webhook) return { status: 200 };
   const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: paymentOf(checkout) });
   let status = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -175,12 +187,15 @@ createServer((req, res) => {
     req.on('data', (chunk: Buffer) => (text += chunk.toString()));
     req.on('end', () => {
       let checkoutId = '';
+      let webhook = true;
       try {
-        checkoutId = String((JSON.parse(text) as { checkoutId?: unknown }).checkoutId ?? '');
+        const body = JSON.parse(text) as { checkoutId?: unknown; webhook?: unknown };
+        checkoutId = String(body.checkoutId ?? '');
+        webhook = body.webhook !== false;
       } catch {
         // Not JSON: no such checkout.
       }
-      void pay(checkoutId).then((r) => send(r.status === 200 ? 200 : 502, r));
+      void pay(checkoutId, webhook).then((r) => send(r.status === 200 ? 200 : 502, r));
     });
     return;
   }

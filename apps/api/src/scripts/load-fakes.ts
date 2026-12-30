@@ -21,12 +21,12 @@
  */
 import { createHmac, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { connectsLocally } from '../env';
 
 if (process.env.NODE_ENV === 'production') throw new Error('load-fakes: never in production');
 // A load test's secrets are written in docs/load-test.md, so its API listens on this machine only.
 if (!['127.0.0.1', 'localhost'].includes(process.env.API_HOST ?? '')) throw new Error('load-fakes: API_HOST must be 127.0.0.1 (the default listens on every interface)');
-const databaseUrl = process.env.DATABASE_URL ?? '';
-if (!/^postgres(ql)?:\/\/([^@/]*@)?(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl)) throw new Error('load-fakes: DATABASE_URL must be a Postgres on this machine');
+if (!connectsLocally(process.env.DATABASE_URL ?? '')) throw new Error('load-fakes: DATABASE_URL must be a Postgres on this machine');
 
 const RESEND_PER_SECOND = 10;
 const WHOP_PER_SECOND = Number(process.env.LOAD_WHOP_PER_SECOND ?? 20);

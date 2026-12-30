@@ -22,9 +22,11 @@
  * says `catalogShared`, so those reads are the ones the edge can answer from its copy.
  */
 import { randomUUID } from 'node:crypto';
+import { testTarget } from './test-target';
 
-const base = process.env.SOAK_URL;
-if (!base || /api\.ripwildcard\.com/.test(base)) throw new Error('SOAK_URL must be a test deployment');
+/** The stand-ins, when the run is on this machine; the API under test is then on this machine too. */
+const fakes = process.env.LOAD_FAKES_URL ? testTarget('LOAD_FAKES_URL', process.env.LOAD_FAKES_URL, { localOnly: true }) : undefined;
+const base = testTarget('SOAK_URL', process.env.SOAK_URL, { localOnly: Boolean(fakes) });
 const minutes = Number(process.argv[2] ?? 10);
 const rippers = Number(process.argv[3] ?? 100);
 const visitors = Number(process.argv[4] ?? 200);
@@ -32,8 +34,6 @@ const rampSeconds = Number(process.argv[5] ?? 60);
 /** Share of visitors who sign up without adding funds (launch day's browsers who make an account). */
 const signUpShare = Number(process.argv[6] ?? 0.1);
 const REGION = { 'x-dev-region': 'US-NC' };
-const fakes = process.env.LOAD_FAKES_URL;
-if (fakes && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(fakes)) throw new Error('LOAD_FAKES_URL must be on this machine');
 /** A deployed test copy returns sign-in codes only to its OPS_SECRET. */
 const DEV_CODES: Record<string, string> = process.env.OPS_SECRET ? { 'x-ops-secret': process.env.OPS_SECRET } : {};
 

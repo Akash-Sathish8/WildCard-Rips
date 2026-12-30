@@ -7,9 +7,9 @@
  *     pnpm --filter @rip/api exec tsx src/scripts/soak.ts [minutes=10] [players=8]
  */
 import { randomUUID } from 'node:crypto';
+import { testTarget } from './test-target';
 
-const base = process.env.SOAK_URL;
-if (!base || /api\.ripwildcard\.com/.test(base)) throw new Error('SOAK_URL must be a test deployment');
+const base = testTarget('SOAK_URL', process.env.SOAK_URL);
 const minutes = Number(process.argv[2] ?? 10);
 const players = Number(process.argv[3] ?? 8);
 const REGION = { 'x-dev-region': 'US-NC' };

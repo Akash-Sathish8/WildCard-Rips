@@ -36,6 +36,16 @@
     width: 72px;
   }
 }
+@media (max-width: 375px) and (max-height: 600px) {
+  .ship-card {
+    width: 56px;
+    margin-top: 0;
+  }
+  .ship-confirm .ship-summary {
+    gap: 8px;
+    padding-block: 10px;
+  }
+}
 .ship-title {
   margin: 0;
   text-align: center;

@@ -1,6 +1,6 @@
 # Wider packs, a want list, and odds on Top pulls
 
-**2026-12-29. In review; nothing here is live.** The aim is packs worth coming back to: fewer repeats and more pulls that
+**2026-12-29. Live since 2026-12-29.** The aim is packs worth coming back to: fewer repeats and more pulls that
 match the price, from real products at checked prices. The solver, the draw and every payout target are unchanged, and
 the odds stay published and the same for everyone. Nothing looks at a player's history, balance or losses.
 

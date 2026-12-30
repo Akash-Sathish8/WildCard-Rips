@@ -63,7 +63,8 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
   `rippable: false` and are switched off, so `/categories` does not list them.
 - **No fit items:** no product has to fit its winner. No foundations, concealers or skin-tone powders,
   no golf gloves or iron sets (decision 2026-12-13). Makeup shows its shade; clubs are the stock spec.
-- **Value shown** is the store's regular price, rounded up to the dollar. A sale price is ignored.
+- **Value shown** is the store's regular price, rounded up to the dollar. Golf and LEGO use today's
+  selling price instead, sale included (2026-12-30).
 - **Tiers** are set by value against the pack price: under 0.5x common, under 1x uncommon, under 2x
   rare, under 5x epic, 5x and up legendary (`packages/core/src/views/views.ts`).
 - Each pack shows its odds by tier and the chance of pulling at least its price

@@ -29,6 +29,8 @@ export interface Product {
   valueCents: number;
   /** Not read at the store: keeps its value and counts as in stock. */
   fixed?: boolean;
+  /** Worth what its store sells it for today (a sale counts), not its regular price. */
+  salePriced?: boolean;
 }
 export interface Reading {
   regularCents: number;
@@ -43,6 +45,8 @@ export interface FeedRow {
   inStock: boolean | null;
   source: string;
   asOf: string;
+  /** A sale started or ended (the store's regular price is about what it was): not held, however big. */
+  saleMove?: boolean;
 }
 export interface StoreSummary {
   products: number;

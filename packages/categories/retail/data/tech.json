@@ -519,9 +519,9 @@
   "tech-apple-iphone-17": {
    "brand": "Apple",
    "retailer": "apple",
-   "retailerSku": "iphone-17",
-   "valueCents": 89900,
-   "costCents": 89900,
+   "retailerSku": "MG494LL/A",
+   "valueCents": 92900,
+   "costCents": 92900,
    "units": 1,
    "aspectMilli": 1459,
    "tint": "#e6dde9",

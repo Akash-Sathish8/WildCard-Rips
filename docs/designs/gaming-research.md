@@ -126,6 +126,22 @@ Stores tried on 2026-12-30 for a $30-100 batch (one request every 13 s or slower
 
 No product qualified, so no rows were added.
 
+Maker stores tried on 2026-12-30 for the Stone Age Gamer and maker-store batch (robots.txt first, then the terms; one request every 12 s or slower; stopped stores are not opened again):
+
+| Store | Result | Evidence |
+|---|---|---|
+| CRKD | Stopped | https://crkd.gg/robots.txt answered 403 with a Cloudflare verification challenge. |
+| Genki | Stopped | https://www.genkithings.com/robots.txt answered 403 with a Cloudflare verification challenge. |
+| Mega Cat Studios (own store) | Stopped | https://megacatstudios.com/robots.txt answered 403 with a Cloudflare verification challenge. |
+| VGNY Soft | Stopped | https://www.vgnysoft.com/robots.txt answered 403 with a "Checking Your Request" page. |
+| Flydigi | Stopped | https://www.flydigi.com/robots.txt redirected to https://shops.flydigi.com/, which answered 403 with a Cloudflare verification challenge. |
+| Lizard Skins | Stopped | https://www.lizardskins.com/robots.txt answered 403 with a Cloudflare verification challenge. |
+| GuliKit | Stopped | https://www.gulikit.com/ sends a script that unpacks the page; its own comment says requests it judges to be abnormal crawlers get "压缩报文内容无法直接识别" (compressed content that can't be read). Treated as a block; not read around. |
+| 8BitMods | Not usable | [Terms](https://8bitmods.com/terms-and-conditions/): you may not use the site "to spam, phish, pharm, pretext, spider, crawl, or scrape", and "We reserve the right to limit or prohibit orders that, in our sole judgment, appear to be placed by dealers, resellers or distributors." |
+| Insert Coin | Not usable | https://www.insertcoinclothing.com/robots.txt: `User-agent: ClaudeBot` / `Disallow: /` and `User-agent: anthropic-ai` / `Disallow: /`; it sells clothing. |
+| ZOWIE | Not read | Its store is https://buy.benq.com/us-buy-zowie/. The [shopping FAQ](https://zowie.benq.com/en-us/shopping-faqs.html): "Sometimes we cannot process your order if your billing address does not match your credit card's billing address OR if your billing address does not match your shipping address." So it can't ship to winners; no terms of sale were found. Could be checked by hand only, like HORI, if the owner wants it. |
+| Retro Fighters (own store) | Read, 24 product pages | robots.txt (https://retrofighters.com/robots.txt): `Crawl-delay: 30`, disallows only `/my-account/`, `/cart/`, `/checkout/`; read 31 s apart. As it happened: the first three requests (robots.txt at 07:58:00Z, the home page at 07:58:14Z, the terms at 07:58:36Z) were 14 s and 22 s apart, before the 30 s delay had been read; every product page after that was 31 s or more apart (24 page loads), and the colour photos came from its image CDN (i0.wp.com) 13 s apart. Its [terms of use](https://retrofighters.com/terms-of-use/) page shows no terms text, so nothing bars resale or automated reading. Prices in USD; [FAQ](https://retrofighters.com/faqs/): "we use USPS with tracking for both Domestic (U.S.) and International orders" from Chatsworth, CA (no rate given, $6.99 modeled). Each colour's stock, SKU, price and photo come from the page's own colour list. |
+
 ## Exclusions
 
 Banned by the brief and enforced by the build or its tests: used, refurbished, recertified and

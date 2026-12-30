@@ -89,7 +89,7 @@ $11.17 each · Clerky post-incorporation $299 · Clerky Stock Adoption Plan $199
 3. **Rip it:** the vault opening animation reveals one bottle.
 4. Choose:
    - **Keep** it in your Collection (a dresser you swipe along, real bottle cutouts).
-   - **Ship** it to a US address (free for bottles worth $100+, else $9.99 from the balance; ground only).
+   - **Ship** it to a US address ($9.99 per item from the balance, fragrance by ground in the contiguous US only).
    - **Sell it back** for balance credit: **100% of value for 2 minutes, 90% for the next 24 hours, 80% after**.
 5. **Withdraw** cash to your own bank after an ID check, once deposited money has been played through.
 

@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isValidPostalCode, normalizeUsername, relativeTime, sellOfferCaption, stateCode, usernameProblem } from '../src/lib/rules';
+import { FRAGRANCE_SHIPPING, isValidPostalCode, normalizeUsername, relativeTime, sellOfferCaption, stateCode, usernameProblem } from '../src/lib/rules';
 
 describe('rules (mirrors the iOS app)', () => {
   it('usernames', () => {
@@ -19,6 +20,15 @@ describe('rules (mirrors the iOS app)', () => {
     expect(isValidPostalCode('27514')).toBe(true);
     expect(isValidPostalCode('27514-1234')).toBe(true);
     expect(isValidPostalCode('2751')).toBe(false);
+  });
+
+  it.each(['terms', 'support'])('shows the same offer and shipping rules on %s', (page) => {
+    const copy = readFileSync(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
+    expect(copy).toContain('2 minutes after the pull, 90% for the next 24 hours, then 80%');
+    expect(copy).toContain('$9.99 per item');
+    expect(copy).toContain('5–10 business days');
+    expect(copy).toContain(FRAGRANCE_SHIPPING);
+    expect(copy).toContain('credit your balance with the shipping fee and the full value at the pull');
   });
 
   it('sell offer caption', () => {

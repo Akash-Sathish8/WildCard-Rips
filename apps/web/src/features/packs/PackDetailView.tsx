@@ -23,6 +23,7 @@ import { PrimaryButton, SecondaryButton, usePresence } from '../../design/compon
 import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { AccountPill, useAccountReady, useGateReturn, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
+import { FRAGRANCE_SHIPPING } from '../../lib/rules';
 import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
@@ -171,8 +172,10 @@ export default function PackDetailView() {
             ...(fromBalance > 0n ? [{ label: 'From balance', value: `−${formatMoney(fromBalance)}` }] : []),
             { label: 'Card', value: formatMoney(payAmount) },
           ],
-          // Only when the $10 card minimum is more than the shortfall.
-          footnote: left > 0n ? `Card minimum is ${formatMoney(MIN_DEPOSIT)}. ${formatMoney(left)} stays in your balance.` : undefined,
+          footnote: [
+            left > 0n ? `Card minimum is ${formatMoney(MIN_DEPOSIT)}. ${formatMoney(left)} stays in your balance.` : '',
+            detail.categoryId === 'fragrances' ? FRAGRANCE_SHIPPING : '',
+          ].filter(Boolean).join(' '),
         };
       })()
     : undefined;
@@ -352,6 +355,7 @@ function PackContent({
         <div className="pk-detail-head">
           <p className="eyebrow pk-kind">{kind}</p>
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
+          {pack.categoryId === 'fragrances' && <span className="t-footnote secondary">{FRAGRANCE_SHIPPING}</span>}
           <OpenInBrowser />
         </div>
         {buyBar}

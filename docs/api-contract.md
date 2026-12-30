@@ -379,7 +379,7 @@ interface Address {
 ### Onboarding
 
 - Order in the app: account, **Before you play** (home state + "I'm 18 or older and agree to the Terms and Privacy Policy"), how it works. `onboardedAt` marks the end.
-- `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the "Last updated" date of the live Terms page, `TERMS_VERSION` in `apps/api/src/profile.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
+- `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the last version requiring acceptance, `TERMS_VERSION` in `apps/api/src/terms.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
 - `POST /me/terms` accepts the current Terms again after `TERMS_VERSION` (`apps/api/src/terms.ts`) is bumped. Until then `user.termsCurrent` is false, both apps show the update screen, and buying packs and adding funds return 403 `TERMS_REQUIRED`. Selling, shipping and withdrawing stay open.
 - `POST /packs/:id/purchase` and `POST /wallet/deposit` return `403 ONBOARDING_REQUIRED` until that's saved. Accounts from the earlier sign-up (legal name, birthday, address) qualify too; migration 0005 backfilled them.
 - Region gate: the IP region and the user's state both have to be allowed (purchase, sell-back, deposit). The state is the saved address's when there is one, else the declared home state.
@@ -417,10 +417,10 @@ interface Shipment {
 }
 ```
 
-- Free for bottles worth $100 or more (the item's current value), $9.99 otherwise, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
+- $9.99 per item, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
 - Needs a saved address with a recipient name: `409 ADDRESS_REQUIRED` otherwise. Fragrance ships by ground only: `451 SHIP_REGION_BLOCKED` for AK, HI and US territories.
 - The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits do not reroute it. Account deletion clears canceled and delivered addresses. For shipped items, daily maintenance clears the address after delivery is recorded.
-- Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the bottle returns to the collection.
+- Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the item returns to the collection. If no store can ship it, notify the player first, cancel and then buy it back at full reveal value (runbook §5.2).
 
 ### Withdrawals and ID verification
 

@@ -98,6 +98,7 @@ export const SELL_BACK_SCHEDULE = 'Full pull value for 2 minutes, 90% for the ne
 
 /** Every shipment pays this, whatever the item is worth (the server decides; this is the label). */
 export const SHIPPING_FEE_CENTS = 999n;
+export const FRAGRANCE_SHIPPING = 'Fragrance ships by ground only within the contiguous US.';
 
 // ---------------------------------------------------------------------------
 // Dates

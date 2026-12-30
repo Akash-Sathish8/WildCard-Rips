@@ -143,7 +143,7 @@ function receiver(c, at, r) {
     ...plug64('26282d', '5b5e67', [-0.04, 0.5, 0], [0, 0, 0], 0.62), box([0.3, 0.13, 0.01, 0.01], c.line, [0, 0.165, -0.076]),
   ], r, at);
 }
-function brawler(c, { wired }) {
+function brawler(c, { wired, alone }) {
   const P = front(571), o = even(BRAWLER.map(([x, y]) => P(x, y))), z = F, S = P(187, 250), D = P(260, 354), C = P(508, 262);
   const grip = handle(o, P(0, 210)[1], { D: 0.33 }), inner = handle(o, P(0, 215)[1], { D: 0.33, thin: 0.018 }), high0 = height(o);
   // The face ends in a slanting step on each side; the handle begins there.
@@ -187,7 +187,7 @@ function brawler(c, { wired }) {
           ...lead(P(0, 178)[1], '474a52', 0.025, [[0.3, 0.42, -0.42], [0.2, 0.22, -0.3], [0.12, 0.15, -0.16]]),
           ...pose([box([0.13, 0.13, 0.11, 0.03], c.mid, [0, 0, 0]), box([0.21, 0.17, 0.15, 0.045], c.mid, [0, 0.12, 0]), box([0.24, 0.2, 0.18, 0.05], c.skin, [0, 0.12, 0], { f: 'clear' }), box([0.15, 0.13, 0.13, 0.035], c.skin, [0, -0.01, 0], { f: 'clear' }), ...plug64('b9bdc8', 'e6e8ee', [0, 0.25, 0])], [0, -16, 88], [0.04, 0.12, -0.1])]
         : [// A lamp under the red button and a socket to charge it; its receiver stands beside it.
-          box([0.034, 0.05, 0.012, 0.008], '17181b', [...P(350, 374), z + 0.002]), box([0.016, 0.03, 0.012, 0.005], '7dea6e', [...P(350, 374), z + 0.006], { f: 'glow' }), box([0.15, 0.02, 0.07, 0.024], '08090b', [0, P(0, 178)[1] - 0.004, -0.03]), ...receiver(c, [-0.9, 0, 0.2], [0, 16, 0])]),
+          box([0.034, 0.05, 0.012, 0.008], '17181b', [...P(350, 374), z + 0.002]), box([0.016, 0.03, 0.012, 0.005], '7dea6e', [...P(350, 374), z + 0.006], { f: 'glow' }), box([0.15, 0.02, 0.07, 0.024], '08090b', [0, P(0, 178)[1] - 0.004, -0.03]), ...(alone ? [] : receiver(c, [-0.9, 0, 0.2], [0, 16, 0]))]),
     ],
     joints: leans([S, z + 0.06]), view: [-0.35, 0.16],
   };
@@ -319,6 +319,8 @@ const SMOKE = { clear: 1, hollow: 1, litF: 'satin', skin: '8f8b78', deep: '353f3
 const GRAY = { shell: 'a3a3a8', back: '919197', dish: '97979c', edge: 'c3c3c8', line: '6a6a70', fold: 'b0b0b6', gate: '8b8b90', gateIn: '55555a', post: '55555a', cap: '6b6b6c', capHi: '97979a', pad: PAD, small: '5a5b60', bump: '66676d', bumpHi: '97989e', well: '2b2d32', bay: '919197' };
 const BLACK = { rim: '6d717b', shell: '393b41', back: '34363c', skin: '2e3035', edge: '666a73', line: '15161a', well: '0c0d0f', pad: '484b52', cross: '5d6068', mark: '9ba0a8', key: '565961', lamp: '5b5e67', bump: '3f4248' };
 const WHITE = { rim: '9ba0a8', shell: 'f1f2f4', back: 'dfe1e5', skin: 'b9bbbf', edge: 'c3c6cc', line: '8f9299', well: '4a4d55', pad: 'b3b5b9', cross: 'cfd0d3', mark: '7b7e85', key: 'c6c7ca', lamp: '3f4248', bump: 'e2e4e8' };
+
+export { brawler, circle, clipped, cross, dense, disc, even, facing, flat, F, gem, GRAY, handle, height, hill, inset, joined, lead, leans, lighter, oblong, pill, pose, range, screw, seam, shells, stick, trigger, USB, wing };
 
 const R = (id) => `g-retrofighters-${id}`;
 const MODELS = {

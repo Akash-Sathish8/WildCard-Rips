@@ -112,6 +112,10 @@
   "title": "Change My Mind: For the Family"
  },
  {
+  "id": "g-miniaturemarket-cmntad001",
+  "title": "Ta-Da!"
+ },
+ {
   "id": "g-miniaturemarket-csgsv01",
   "title": "Suna Valo"
  },
@@ -612,6 +616,10 @@
   "title": "QcK Performance XL - Balance"
  },
  {
+  "id": "g-stoneagegamer-rfb64btnso",
+  "title": "Brawler64 NSO Edition Wireless Controller for Switch Gray - Retro Fighters"
+ },
+ {
   "id": "g-stoneagegamer-sag00312sg",
   "title": "6-Button Controller for Sega Genesis Black - Officially Licensed - Retro-Bit"
  },
@@ -662,6 +670,10 @@
  {
   "id": "g-stoneagegamer-sag00a26tp-bb-2c",
   "title": "Trooper Joystick Controller for Atari 2600 - Hyperkin"
+ },
+ {
+  "id": "g-stoneagegamer-sag00b64v2",
+  "title": "Brawler64 Wired Controller v2.0 for Nintendo 64 Gray - Retro Fighters"
  },
  {
   "id": "g-stoneagegamer-sag00scoutbt-ddd-1b",
@@ -728,6 +740,10 @@
   "title": "Neo Geo CD Control Pad Stand Black - Retro Frog"
  },
  {
+  "id": "g-stoneagegamer-sag0btlrgcpro",
+  "title": "BattlerGC Pro Wireless Controller for GameCube Indigo - Retro Fighters"
+ },
+ {
   "id": "g-stoneagegamer-sag0colspacr",
   "title": "Super Space Acer - ColecoVision"
  },
@@ -736,8 +752,24 @@
   "title": "Captain+ Premium Controller for Nintendo 64 Green - Hyperkin"
  },
  {
+  "id": "g-stoneagegamer-sag0dsred-zz-1e",
+  "title": "Double-Shock 4 Wired Controller for PS4 Scarlet Red - Old Skool"
+ },
+ {
   "id": "g-stoneagegamer-sag0dutchess-bxshlf",
   "title": "DuchesS Wired Controller - Xbox Series X|S, Xbox One"
+ },
+ {
+  "id": "g-stoneagegamer-sag0nurival-lll-3d",
+  "title": "NuRival Wireless Controller for Switch - Armor3"
+ },
+ {
+  "id": "g-stoneagegamer-sag0ps3xyab-bb-3h",
+  "title": "Eclipse Wireless Controller for PlayStation 3 - XYAB"
+ },
+ {
+  "id": "g-stoneagegamer-sag0wiicproxyab",
+  "title": "Wired Classic Controller Pro Style for Wii Black - XYAB"
  },
  {
   "id": "g-stoneagegamer-sag0wrmltgba",
@@ -758,6 +790,10 @@
  {
   "id": "g-stoneagegamer-sagbig6usb-tt-3c",
   "title": "BIG6 Arcade Pad for USB Devices - Officially Licensed - Retro-Bit"
+ },
+ {
+  "id": "g-stoneagegamer-sagdefendbt",
+  "title": "Defender BT Wireless Controller for PlayStation 3 and 4 Black - Retro Fighters"
  },
  {
   "id": "g-stoneagegamer-sageveractv2",

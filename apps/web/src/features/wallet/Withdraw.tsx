@@ -8,7 +8,7 @@
  * to it (Plaid) or the account and routing number typed in (sent straight to the API, never
  * kept in the page). With manual payouts we confirm the bank by email and send the transfer by hand.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { neverHappened, readAttempt, saveAttempt, settleAttempt, withdrawalAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
@@ -47,10 +47,13 @@ const SAME_WITHDRAWAL_MS = 60 * 60_000;
 /** How much to withdraw. Only deposits used on rips (and sell-backs) can go. */
 export function WithdrawSheet(props: WithdrawSheetProps) {
   // A fresh sheet (amount, key, sent state) every time it opens, like a SwiftUI sheet's @State.
+  // The sheet keeps showing what it had while it slides away: this says it's on its way out.
+  const up = useRef(props.open);
+  up.current = props.open;
   return (
     <Sheet open={props.open} onClose={props.onClose} label="Withdraw">
       <div className="ios-sheet">
-        <WithdrawBody {...props} />
+        <WithdrawBody {...props} up={up} />
       </div>
     </Sheet>
   );
@@ -88,7 +91,7 @@ type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } 
 /** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. name: the bank couldn't confirm it. */
 type Step = 'amount' | 'choose' | 'bank' | 'name';
 
-function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false }: WithdrawSheetProps) {
+function WithdrawBody({ onClose, withdrawable: available, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false, up }: WithdrawSheetProps & { up: RefObject<boolean> }) {
   const app = useApp();
   // As it was when the form opened: the amount on screen never changes by itself.
   const [withdrawable] = useState(available);
@@ -107,6 +110,14 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
   const [refusedId, setRefusedId] = useState<string>();
   /** The key each amount was asked for with, until it's answered (when storage is full, only here). */
   const keys = useRef(new Map<string, string>());
+  // Closed before the answer came: nobody saw it, so it stays unsettled, as a rip's does.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const [quotes, setQuotes] = useState<Quotes>({ status: 'none' });
   const [quoteTry, setQuoteTry] = useState(0);
   // Once saved here, the sign-in was fresh enough.
@@ -178,7 +189,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
       keys.current.set(asked, use);
       if (userId) saveAttempt(what, { key: use, userId, request: asked, since: Date.now() });
       const res = await api.withdraw(asked, use, userId, confirmsName);
-      answered();
+      if (here.current && up.current) answered();
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         if (res.withdrawal.nameUnconfirmed) {

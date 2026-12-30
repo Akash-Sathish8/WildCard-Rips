@@ -98,7 +98,7 @@ export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<
 }
 
 /**
- * Ops (pull:buyout, launch-plan E2): a won item nobody can buy (sold out everywhere) is bought from
+ * Ops (pull:buyout): a won item nobody can buy (sold out everywhere) is bought from
  * the player at 100% of its value at the reveal, whatever the sell-back window says. Booked exactly
  * like a sell-back (the item goes back to inventory at that price). For a pull still in the
  * player's collection: a requested shipment is canceled first (ship:cancel, which refunds its fee).

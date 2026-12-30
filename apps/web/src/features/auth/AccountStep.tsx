@@ -433,7 +433,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         <p key={`s-${mode}`} className="acct-subtitle enter" style={stagger(2)}>
           {subtitle}
         </p>
-        {/* Before they sign up, not at "Where do you live?" after it. Only said: whether to stop them is Akash's call. */}
+        {/* Before they sign up, not at "Where do you live?" after it. */}
         {(mode === 'providers' || mode === 'email') && isAbroad() && <p className="acct-abroad">You need to live in the US to use Wildcard.</p>}
 
         {/* The sign-in options sit at the bottom, in thumb reach; the space above flexes. */}

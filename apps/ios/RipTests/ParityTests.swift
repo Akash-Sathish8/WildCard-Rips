@@ -18,7 +18,7 @@ import Testing
 
     @Test func personalTabs() {
         #expect(route("https://ripwildcard.com/collection?sheet=item") == .collection(openNewest: true, collector: nil))
-        #expect(route("https://ripwildcard.com/collection?collector=Robby") == .collection(openNewest: false, collector: "robby"))
+        #expect(route("https://ripwildcard.com/collection?collector=Sam") == .collection(openNewest: false, collector: "sam"))
         #expect(route("https://ripwildcard.com/wallet?sheet=deposit") == .wallet(sheet: .deposit))
         #expect(route("https://ripwildcard.com/profile/fairness") == .profile(.fairness))
         #expect(route("https://ripwildcard.com/profile?sheet=how-it-works") == .profile(.howItWorks))
@@ -36,7 +36,7 @@ import Testing
     @Test func browsingNeedsNoAccount() {
         #expect(AppRoute.packs(shelf: nil).needsAccount == false)
         #expect(AppRoute.pack(slug: "x", sheet: nil).needsAccount == false)
-        #expect(AppRoute.collection(openNewest: false, collector: "robby").needsAccount)
+        #expect(AppRoute.collection(openNewest: false, collector: "sam").needsAccount)
         #expect(AppRoute.collection(openNewest: true, collector: nil).needsAccount)
         #expect(AppRoute.wallet(sheet: nil).needsAccount)
     }

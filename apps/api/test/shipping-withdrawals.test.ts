@@ -707,7 +707,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   /** A real payout quote token is this long (634 characters, 2026-12-11): longer than Whop lets an Idempotency-Key be. */
   const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
   /**
-   * Whop's record of every payout it took, as Whop shapes one (wdrl_ ids; Robby's, 2026-12-12: status
+   * Whop's record of every payout it took, as Whop shapes one (wdrl_ ids; status
    * processing, status_detail in_transit, estimated_arrival a few business days on, net after the
    * fee, our withdrawal id echoed in metadata). Created "requested" with no arrival date yet; tests
    * move them along as Whop would.

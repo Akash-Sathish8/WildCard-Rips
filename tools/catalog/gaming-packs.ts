@@ -1,7 +1,7 @@
 // Builds the Gaming default pools from a price CSV, solves the $10, $25 and $75 packs at the fixed console odds,
 // and prices each pack's margin with tax and delivery, prizes bought and shipped singly or from the owner's stock.
 //   pnpm exec tsx tools/catalog/gaming-packs.ts --console-name "Nintendo Switch" --console-price 339.99 --console-store gamestop \
-//     [--console-sku SKU] [--console-platform "Nintendo Switch"] [--console-shipping 0] [--csv FILE] \
+//     --console-platform "Nintendo Switch" [--console-sku SKU] [--console-shipping 0] [--csv FILE] \
 //     [--postage 5.00] [--bulk-discount 0] [--tax 0.075] [--ship-fee 9.99] [--manual gamestop,...] [--own-stock] [--write]
 // --own-stock lets stores we check by hand into the pools (the owner buys ahead and holds the goods); the catalog records
 // stockModel "owned", and a pack sells only when every unit is in hand (gamingPackSellable). Default is strict.
@@ -23,7 +23,14 @@ export const NEVER = ['nintendo', 'antonline', 'razer'];
 /** Stores we may only check by hand. Strict mode leaves them out; own-stock mode lets them in, since a person buys in bulk ahead of time and checks the price then. */
 export const MANUAL_ONLY = ['gamestop', 'logitech', 'microcenter', 'hori', 'estarland'];
 /** Stores whose search can't find an item by SKU: the item number is the product page's path (apps/api/src/buy-from.ts). */
-const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'hori']);
+export const PATH_STORES = new Set(['powera', 'glorious', 'keychron', 'steelseries', 'hori', 'estarland']);
+
+/** The item number saved for the buy link: the product page's path for path stores, the store's own item number for search stores. */
+export function retailerSku(r: Pick<Row, 'key' | 'store' | 'id' | 'url'>): string {
+  const sku = PATH_STORES.has(r.store) ? new URL(r.url).pathname.replace(/^\/+/, '') : r.id.trim();
+  if (!sku) throw new Error(`No ${PATH_STORES.has(r.store) ? 'product page path' : 'item number'} for the buy link on ${r.key}`);
+  return sku;
+}
 /** Whole-dollar value range per pool. */
 export const BANDS: Record<string, [number, number]> = { g10: [4, 40], g25: [12, 100], g75: [35, 250] };
 export const LEVELS: Volatility[] = ['steady', 'classic', 'wild'];
@@ -169,12 +176,18 @@ export function buildPack(pack: Pack, eligible: Item[], console_: Item, ship: Sh
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
+/** The catalog allows 40 characters for a platform, so a long console name can't stand in for it. */
+export function consolePlatform(platform: string): string {
+  if (platform.length > 40) throw new Error(`--console-platform "${platform}" is ${platform.length} characters; the catalog allows 40 (for example "Nintendo Switch")`);
+  return platform;
+}
+
 function main() {
   const args = process.argv.slice(2);
   const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
   const need = (name: string) => opt(name) ?? (() => { throw new Error(`--${name} is required`); })();
   const usd = (name: string, fallback: string) => cents(opt(name) ?? fallback)!;
-  const con: Console = { name: need('console-name'), store: need('console-store'), priceCents: usd('console-price', ''), shippingCents: usd('console-shipping', '0'), sku: opt('console-sku'), platform: opt('console-platform') };
+  const con: Console = { name: need('console-name'), store: need('console-store'), priceCents: usd('console-price', ''), shippingCents: usd('console-shipping', '0'), sku: opt('console-sku'), platform: consolePlatform(need('console-platform')) };
   const ship: ShipModel = { postage: usd('postage', '5.00'), bulkDiscount: Number(opt('bulk-discount') ?? 0), tax: Number(opt('tax') ?? 0.075), shipFee: usd('ship-fee', '9.99') };
   const manual = opt('manual')?.split(',') ?? MANUAL_ONLY;
   const ownStock = args.includes('--own-stock');
@@ -217,12 +230,12 @@ function main() {
     const r = x.row!;
     products[x.key] = {
       brand: r.brand, product: r.name, type: r.type, platform: r.platform || null, retailer: r.store,
-      retailerSku: PATH_STORES.has(r.store) ? new URL(r.url).pathname.replace(/^\/+/, '') : r.id,
+      retailerSku: retailerSku(r),
       valueCents: x.value, costCents: x.cost, units: 1, chase: false,
     };
   }
   products[chase.key] = {
-    brand: con.name.split(' ')[0], product: con.name, type: 'Console', platform: con.platform ?? con.name,
+    brand: con.name.split(' ')[0], product: con.name, type: 'Console', platform: con.platform!,
     retailer: con.store, retailerSku: con.sku ?? con.name, valueCents: chase.value, costCents: con.priceCents, units: 1, chase: true,
   };
   for (const keys of Object.values(pools)) keys.sort((a, b) => (products[b] as { valueCents: number }).valueCents - (products[a] as { valueCents: number }).valueCents || a.localeCompare(b));

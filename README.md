@@ -146,6 +146,7 @@ Set up after the workflow and both preview configs reach the default branch.
    `PREVIEW_CLOUDFLARE_ACCOUNT_ID` and `WORKERS_SUBDOMAIN` (the label before `.workers.dev`).
 
 The run summary links the pair after the API signs in and finds the new session in its child.
+Product pictures are copied from the live site, so a model that isn't live yet shows without one.
 Updates renew the seven-day database expiry. Close removes the pair and the verified child.
 On the first close check `pnpm exec wrangler containers list --json` in the preview account for
 `wildcard-api_<preview-slug>_ApiContainer`. Confirm ownership and use only the exact app ID

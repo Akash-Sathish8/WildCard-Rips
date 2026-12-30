@@ -305,6 +305,8 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
           cd apps/web
+          # Before the live address is replaced below. A preview without pictures is still worth having.
+          node scripts/three-borrow.mjs https://ripwildcard.com || echo "::warning::Product pictures could not be copied from the live site."
           sed -i -e "s|https://api\.ripwildcard\.com|$VITE_API_BASE_URL|g" \
             -e "s|https://ripwildcard\.com|$WEB|g" public/_headers index.html deploy/worker.ts
           pnpm build --mode preview

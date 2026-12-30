@@ -829,7 +829,7 @@ describe('proof of the awarded item and the odds shown', () => {
       buying.catch(() => undefined);
       try {
         await expect
-          .poll(async () => (await sql.unsafe(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)).length, { timeout: 10_000 })
+          .poll(async () => (await sql.unsafe(`SELECT 1 FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = 'advisory' AND NOT granted`)).length, { timeout: 10_000 })
           .toBe(1);
         await env.ctx.db.update(schema.items).set({ title: 'Edited mid-draw' }).where(eq(schema.items.id, itemId!));
       } finally {

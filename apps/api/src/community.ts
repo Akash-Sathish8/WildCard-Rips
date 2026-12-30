@@ -38,7 +38,7 @@ export function normalizeUsername(raw: string): string {
 /** The player's row as it is now, held until the transaction ends: a choice and a removal by ops wait for each other. */
 export async function lockUser(tx: Tx, id: string): Promise<UserRow> {
   const [row] = await tx.select().from(schema.users).where(eq(schema.users.id, id)).for('update');
-  if (!row) throw new DomainError('NOT_FOUND', 'No such account.');
+  if (!row || row.deletedAt) throw new DomainError('NOT_FOUND', 'No such account.');
   return row;
 }
 

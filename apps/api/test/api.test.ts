@@ -573,6 +573,52 @@ describe('A username ops took away', () => {
     expect(await choose(name)).toBe(422);
   });
 
+  /** Runs `during` while this player's row is held by `first`, then lets it commit. */
+  async function whileHeld(userId: string, first: (tx: Parameters<Parameters<typeof inTransaction>[1]>[0]) => Promise<unknown>, during: () => Promise<unknown>) {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let ready = () => {};
+    const isReady = new Promise<void>((r) => (ready = r));
+    const holding = inTransaction(handle.db, async (tx) => {
+      await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
+      await first(tx);
+      ready();
+      await held;
+    });
+    await isReady;
+    const result = during().then(
+      (value) => ({ value }),
+      (error: Error) => ({ error }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await holding;
+    return result;
+  }
+
+  it('ops touch nothing when the player moved to another name first; a closed account gets no name', async () => {
+    const token = await signIn();
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const old = `old_${randomUUID().slice(0, 8)}`;
+    const next = `new_${old.slice(4)}`;
+    const choose = async (username: string) => (await app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username } })).statusCode;
+    expect(await choose(old)).toBe(200);
+    const row = async () => (await handle.db.select().from(schema.users).where(eq(schema.users.id, id)))[0]!;
+    const [{ id }] = (await handle.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.username, old))) as [{ id: string }];
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    const commands = [() => ops['user:clear-username']!([old]), () => ops['user:rename']!([old, `ops_${old.slice(4)}`])];
+    for (const command of commands) {
+      const out = await whileHeld(id, (tx) => tx.update(schema.users).set({ username: next }).where(eq(schema.users.id, id)), command);
+      expect((out as { error?: Error }).error?.message).toContain(`just became @${next}`);
+      expect((await row()).username).toBe(next);
+      expect(await choose(old)).toBe(200);
+    }
+    const closed = await whileHeld(id, (tx) => tx.update(schema.users).set({ username: null, deletedAt: new Date() }).where(eq(schema.users.id, id)), () => choose(old));
+    expect(closed).toEqual({ value: 404 });
+    expect((await row()).username).toBeNull();
+  });
+
   it('can’t be taken back while ops are still renaming', async () => {
     const token = await signIn();
     const adminEmail = `${randomUUID()}@test.local`;

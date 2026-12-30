@@ -101,9 +101,9 @@ describe('an address the app doesn’t have', () => {
       expect(await res.text()).toContain('<title>');
     }
     const app = readFileSync(join(__dirname, '../src/app/App.tsx'), 'utf8');
-    const written = [...app.matchAll(/\bpath=\{?\s*["'`]([^"'`]+)["'`]/g)].map(([, p]) => p!);
+    const written = [...app.matchAll(/\bpath\s*=\s*\{?\s*["'`]([^"'`]+)["'`]/g)].map(([, p]) => p!);
     // One this can't read (a variable) would go unchecked: write it out.
-    expect(written.length).toBe(app.match(/<Route\s+(?=[^>]*\bpath=)/g)!.length);
+    expect(written.length).toBe(app.match(/<Route\s+(?=[^>]*\bpath\s*=)/g)!.length);
     const routes = written.filter((p) => p !== '*').map((p) => p.replace(/:\w+|\*/, 'x'));
     expect(routes.length).toBeGreaterThan(8);
     for (const path of [...routes, '/profile', '/auth/google/callback', '/packs/minis/']) expect([path, (await get(path)).status]).toEqual([path, 200]);

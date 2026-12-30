@@ -470,6 +470,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const actor = await adminActor();
       const [before, after] = await inTransaction(db, async (tx) => {
         const now = await lockUser(tx, u.id);
+        if (now.username !== u.username) throw new Error(`@${u.username} just became @${now.username}. Nothing was changed: check the new name and run this again.`);
         const updated = await setUsername(tx, now, args[1]!);
         await writeAudit(tx, {
           actor,
@@ -490,6 +491,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const actor = await adminActor();
       const before = await inTransaction(db, async (tx) => {
         const now = await lockUser(tx, u.id);
+        if (now.username !== u.username) throw new Error(`@${u.username} just became @${now.username}. Nothing was changed: check the new name and run this again.`);
         await tx.update(schema.users).set({ username: null, collectionPublic: false }).where(eq(schema.users.id, u.id));
         await writeAudit(tx, { actor, action: 'ops.username_cleared', entityType: 'user', entityId: u.id, before: { username: now.username } });
         return now.username;

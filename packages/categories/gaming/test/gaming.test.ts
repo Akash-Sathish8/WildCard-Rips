@@ -127,13 +127,13 @@ describe('gaming', () => {
     expect(same('The Legend of Zelda\u2122: Breath of the Wild \u2013 Nintendo Switch\u2122 2 Edition')).toBe(same('The Legend of Zelda: Breath of the Wild Nintendo Switch 2 Edition - Nintendo Switch 2'));
   });
 
-  // Charging, display and vertical stands are whole products; a bare stand is a console part.
+  // Charging, display, storage and vertical stands are whole products; a bare stand is a console part.
   // Whole display stands the owner allowed by name, though their titles don't say "display".
   const allowedStands = new Set(['Retro Frog Analogue Pocket Stand - Retro Frog', 'Humble Bazooka Virtual Boy Cartridge and Box Stand - Humble Bazooka']);
   const notAPrize = (title: string) =>
     !allowedStands.has(title) &&
     /replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|t-?shirt|hoodie|pajama|pants|apparel|wrist strap/i.test(
-      title.replace(/\b(charging|display|vertical) stand\b/gi, ''),
+      title.replace(/\b(charging|display|vertical|storage) stand\b/gi, ''),
     );
 
   it('carries no spare parts, cables, adapters, covers, baby items or clothes', () => {

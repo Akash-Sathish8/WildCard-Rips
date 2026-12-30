@@ -9,6 +9,7 @@ import catalogJson from '../../packages/categories/gaming/data/catalog.json' wit
 import { parseGamingCatalog } from '../../packages/categories/gaming/src/index';
 import { CHASE_GROUPS, levelChaseOdds, solveLevel, type ChaseGroup, type ChaseGroupOdds } from '../../packages/core/src/packs/chase';
 import { VOLATILITIES, type Volatility } from '../../packages/core/src/packs/volatility';
+import { MODELED_DELIVERY } from './gaming-packs';
 
 const arg = (name: string, fallback: number) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -26,7 +27,7 @@ const TAX = 0.075;
 const PLAYER_SHIP_FEE = 999;
 /** A winner who ships tops up the $9.99 fee with a minimum $10 deposit (assumption: every shipment). */
 const SHIP_TOPUP_FEE = depositFee(1000);
-/** Store delivery to the winner, per product, from docs/designs/gaming-prices.csv (each store's own shipping page, or modeled where marked). */
+/** Store delivery to the winner, per product, from docs/designs/gaming-products-full.csv, then gaming-prices.csv (each store's own shipping page, or modeled where marked). */
 /** The store's own price in cents, before the price job rounds it up to the dollar (VALUE=exact simulates that). */
 let EXACT = new Map<string, number>();
 /** Christmas and winter items, which sell out or are cleared after the season. NO_SEASONAL=1 simulates the packs without them. */
@@ -48,14 +49,25 @@ const DELIVERY = (() => {
     }
     return [...out, cur];
   };
-  const [head, ...lines] = readFileSync('docs/designs/gaming-prices.csv', 'utf8').trim().split(/\r?\n/).map(parse);
+  const read = (file: string) => readFileSync(file, 'utf8').trim().split(/\r?\n/).map(parse);
+  const [head, ...lines] = read('docs/designs/gaming-prices.csv');
   const k = head!.indexOf('key'), d = head!.indexOf('shipping_to_winner_usd'), v = head!.indexOf('regular_price_usd');
   const z = head!.indexOf('seasonal');
   SEASONAL = new Set(lines.filter((c) => c[z] === 'yes').map((c) => c[k]!));
   const t = head!.indexOf('type'), n = head!.indexOf('name'), r = head!.indexOf('retailer_id');
   FIGURES = new Set(lines.filter((c) => isFigure(c[t]!, c[n]!, c[r]!)).map((c) => c[k]!));
   EXACT = new Map(lines.map((c) => [c[k]!, Math.round(Number(c[v]) * 100)] as const));
-  return new Map(lines.map((c) => [c[k]!, Math.round(Number(c[d]) * 100)] as const));
+  const delivery = new Map(lines.map((c) => [c[k]!, Math.round(Number(c[d]) * 100)] as const));
+  // The full product list is what the packs are built from, so its figures win.
+  const [top, ...rows] = read('docs/designs/gaming-products-full.csv');
+  const at = (name: string) => top!.indexOf(name);
+  for (const c of rows) {
+    const key = c[at('key')]!, ship = c[at('shipping_usd')]!;
+    delivery.set(key, ship === '' ? MODELED_DELIVERY.item : Math.round(Number(ship) * 100));
+    EXACT.set(key, Math.round(Number(c[at('current_price_usd')] || c[at('regular_price_usd')]) * 100));
+    if (isFigure(c[at('type')]!, c[at('name')]!, c[at('store')]!)) FIGURES.add(key);
+  }
+  return delivery;
 })();
 /** Sell-back steps (DEFAULT_BUYBACK_POLICY): 100% for 2 minutes, 90% to 24 hours, 80% after. */
 const BLENDS: Record<string, { at100: number; at90: number; at80: number; ship: number }> = {
@@ -82,15 +94,15 @@ const outcomes = (r: Row, s: Stress = {}) => {
 const SCENARIOS = ['sold_back', 'shipped', 'worst_mix', ...Object.keys(BLENDS)];
 
 const catalog = parseGamingCatalog(catalogJson);
-const fail = (key: string): never => { throw new Error(`${key} has no row in gaming-prices.csv`); };
+const fail = (key: string): never => { throw new Error(`${key} has no row in gaming-products-full.csv`); };
 
 function rowsFor(pool: string): Row[] {
   return catalog.pools[pool]!.filter((c) => !(process.env.NO_SEASONAL && SEASONAL.has(c.key)) && !(process.env.NO_FIGURES && FIGURES.has(c.key))).flatMap((c) => {
     const type = (c.unitAttributes(0) as { type: string }).type;
-    // A console from the console list has no CSV row: its price is the listed one, shipping included.
-    const named = !!c.chase && !DELIVERY.has(c.key);
+    // A console from the console list is priced there, and its delivery is modeled.
+    const named = !!c.chase;
     const value = process.env.VALUE === 'exact' ? (named ? Number(c.costCents) : EXACT.get(c.key) ?? fail(c.key)) : Number(c.valueCents);
-    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: named ? 0 : DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase ?? null }));
+    return Array.from({ length: c.units }, () => ({ key: c.key, title: c.title, type, value, cost: Number(c.costCents ?? c.valueCents), delivery: named ? MODELED_DELIVERY.console : DELIVERY.get(c.key) ?? fail(c.key), chase: c.chase ?? null }));
   });
 }
 

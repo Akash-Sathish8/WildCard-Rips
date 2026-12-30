@@ -5,7 +5,7 @@
 // Stock model is buy_on_win: nothing is held, and each prize is bought from its store after it is won. So only what is
 // easy to buy now counts: in stock (never "limited availability"), and --write refuses any everyday row checked more
 // than 7 days before --now (default: the clock).
-// The CSV is docs/designs/gaming-prices.csv or a list in the helper format (key, store, name, brand, type, platform,
+// The CSV is docs/designs/gaming-products-full.csv (every product has a 3D model) or a list in the helper format (key, store, name, brand, type, platform,
 // upc_or_model, url, condition, regular_price_usd, current_price_usd, stock_text_seen, shipping_usd, sold_by, checked_utc, video, and
 // optionally second_source_url and second_source_stock for items over $100).
 // The consoles are named inputs (docs/designs/gaming-consoles.json; their keys name the 3D models), each hand-checked and
@@ -170,10 +170,12 @@ export function leftOut(r: Row, opts: { manual?: readonly string[] } = {}): stri
 
 /** What the store charges: never more than its selling price, whatever the regular price says. */
 export const sellingPrice = (r: Row): number => Math.min(...[r.regular, r.current].filter((c): c is number => c !== null));
-export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(sellingPrice(r)), cost: r.current ?? r.regular!, shipping: r.shipping ?? 0, chase: null, row: r });
+/** Modeled delivery where the store's own rate wasn't read: a small parcel, and a console (as docs/designs/gaming-research.md models GameStop's). Never free. */
+export const MODELED_DELIVERY = { item: 699, console: 1500 };
+export const asItem = (r: Row): Item => ({ key: r.key, name: r.name, type: r.type, video: r.video, value: dollarsUp(sellingPrice(r)), cost: r.current ?? r.regular!, shipping: r.shipping ?? MODELED_DELIVERY.item, chase: null, row: r });
 /** The console's brand: the retro group is Hyperkin's consoles; a new console is named after its maker's brand. */
 export const consoleBrand = (c: Pick<Console, 'name' | 'group'>) => (c.group === 'retro' ? 'Hyperkin' : c.name.split(' ')[0]!);
-export const consoleItem = (c: Console): Item => ({ key: c.key, name: c.name, type: 'Console', video: true, value: dollarsUp(Math.round(c.price * 100)), cost: Math.round(c.price * 100), shipping: 0, chase: c.group });
+export const consoleItem = (c: Console): Item => ({ key: c.key, name: c.name, type: 'Console', video: true, value: dollarsUp(Math.round(c.price * 100)), cost: Math.round(c.price * 100), shipping: MODELED_DELIVERY.console, chase: c.group });
 
 /** The console list (docs/designs/gaming-consoles.json), checked. */
 export function readConsoles(text: string): Console[] {
@@ -325,7 +327,7 @@ function main() {
   const list = readConsoles(readFileSync(opt('consoles') ?? CONSOLES, 'utf8'));
   const consoles = list.map(consoleItem);
 
-  const rows = readRows(readFileSync(opt('csv') ?? 'docs/designs/gaming-prices.csv', 'utf8'));
+  const rows = readRows(readFileSync(opt('csv') ?? 'docs/designs/gaming-products-full.csv', 'utf8'));
   const why = new Map<string, number>();
   const eligible: Item[] = [];
   for (const r of rows) {

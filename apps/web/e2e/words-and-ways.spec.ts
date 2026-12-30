@@ -38,7 +38,7 @@ async function ripWithValue(page: Page, fmv: (price: bigint) => bigint, rarity?:
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const stage = page.getByRole('dialog', { name: `Opening ${JACK.name}` });
   await skipOpening(stage);
-  await expect(stage.getByText('Retail value')).toBeVisible();
+  await expect(stage.getByText('Retail value', { exact: true })).toBeVisible();
   // The value has run up and the result has landed.
   await expect(stage.locator('.decision-verdict.landed')).toBeVisible();
 }

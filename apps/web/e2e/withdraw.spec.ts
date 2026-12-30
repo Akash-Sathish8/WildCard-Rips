@@ -570,4 +570,37 @@ test.describe('the bank changed since', () => {
       }
     });
   }
+
+test('account type radio group supports roving tabindex and arrow keys', async ({ page, context }) => {
+  const user = createUser({ tag: 'wd-radio' });
+  await signIn(context, user);
+  const real = await apiCall<Record<string, unknown>>(user, 'GET', '/wallet');
+  await page.route('**/wallet', (route) => {
+    if (route.request().method() !== 'GET' || route.request().resourceType() === 'document') return route.fallback();
+    return route.fulfill({
+      json: { ...real, withdrawalsEnabled: true, kycStatus: 'verified', balanceCents: '5000', withdrawableCents: '5000', payoutMode: 'whop', payoutAccount: null },
+    });
+  });
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: null, signInFirst: false } }));
+
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+
+  const group = page.getByRole('radiogroup', { name: 'Account type' });
+  const checking = group.getByRole('radio', { name: 'Checking' });
+  const savings = group.getByRole('radio', { name: 'Savings' });
+  await expect(checking).toHaveAttribute('aria-checked', 'true');
+  await expect(checking).toHaveAttribute('tabindex', '0');
+  await expect(savings).toHaveAttribute('tabindex', '-1');
+
+  await checking.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(savings).toHaveAttribute('aria-checked', 'true');
+  await expect(savings).toHaveAttribute('tabindex', '0');
+  await expect(checking).toHaveAttribute('tabindex', '-1');
+  await expect(savings).toBeFocused();
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(checking).toHaveAttribute('aria-checked', 'true');
+  await expect(checking).toBeFocused();
 });

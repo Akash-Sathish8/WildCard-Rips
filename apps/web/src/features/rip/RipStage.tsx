@@ -113,6 +113,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const quick = run > 0 || practised;
   const [showPanel, setShowPanel] = useState(false);
   const [revealed, setRevealed] = useState(false);
+  const [valueReady, setValueReady] = useState(false);
+  /** The value is up on the panel, said or not (not said while the panel is on its way out). */
+  const valueUp = useRef(false);
   const [panelHeight, setPanelHeight] = useState(0);
   const [exit, setExit] = useState<VaultExit | null>(null);
   const [pillCatch, setPillCatch] = useState<number | null>(null);
@@ -245,9 +248,11 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const again = useCallback(() => {
     const reset = () => {
       leavingPanel.current = false;
+      valueUp.current = false;
       model.reset();
       setShowPanel(false);
       setRevealed(false);
+      setValueReady(false);
       setExit(null);
       setChaining(false);
       setPanelHeight(0);
@@ -271,7 +276,11 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     if (d.kind === 'vaulted') {
       Haptics.keep();
       again();
-    } else setChaining(false);
+    } else {
+      // Still on this one: what was held back is said now.
+      setChaining(false);
+      if (valueUp.current) setValueReady(true);
+    }
   }, [model, again]);
   // After a reset the model is idle again: buy once it is.
   useEffect(() => {
@@ -281,7 +290,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   /** The purchase failed and they try again: re-arm a fresh vault. */
   const { retry: retryPurchase } = model;
   const retry = useCallback(() => {
+    valueUp.current = false;
     setRevealed(false);
+    setValueReady(false);
     setRun((r) => r + 1);
     void retryPurchase();
   }, [retryPurchase]);
@@ -372,6 +383,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
           handle={vault}
           item={pull?.item ?? null}
           rarity={pull?.rarity ?? null}
+          retailValue={pull ? formatMoney(cents(pull.fmvAtRevealCents)) : undefined}
+          sellOffer={pull?.buyback.available ? formatMoney(cents(pull.buyback.offerCents)) : null}
+          valueReady={valueReady}
           finish={finish}
           light={vanity ? 'vanity' : 'kit'}
           failed={error !== null}
@@ -477,6 +491,10 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             onOfferExpired={() => void model.refreshOffer()}
             packSlug={pack.slug}
             onSharing={(on) => (sharing.current = on)}
+            onValueReady={() => {
+              valueUp.current = true;
+              if (!chaining && !leavingPanel.current && !leaving) setValueReady(true);
+            }}
             reduced={reduced}
             light={vanity ? 'vanity' : 'kit'}
             context={

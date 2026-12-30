@@ -63,7 +63,7 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
     // The field takes focus once the sheet is up (a keyboard mid-slide pans the page under it).
     <Sheet open={open} onClose={close} onSettled={() => input.current?.focus({ preventScroll: true })} label={opened ? `@${opened}` : 'Find a collector'} detent="large">
       {opened ? (
-        <PublicCollectionView username={opened} onBack={fromLink ? onClose : () => setOpened(null)} reporting={reporting} setReporting={setReporting} />
+        <PublicCollectionView username={opened} onBack={fromLink ? onClose : () => setOpened(null)} onSearch={() => setOpened(null)} reporting={reporting} setReporting={setReporting} />
       ) : (
         <form className="collector-search cx-full-sheet" onSubmit={submit} noValidate>
           <SheetBar className="cx-bar" title="Find a collector" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
@@ -105,11 +105,14 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
 function PublicCollectionView({
   username,
   onBack,
+  onSearch,
   reporting,
   setReporting,
 }: {
   username: string;
   onBack: () => void;
+  /** To the search field: Back from a shared link leaves instead. */
+  onSearch: () => void;
   reporting: boolean;
   setReporting: (v: boolean) => void;
 }) {
@@ -276,7 +279,7 @@ function PublicCollectionView({
         <div className="public-unavailable">
           <UnknownPersonIcon />
           <h3>{error.message}</h3>
-          <SecondaryButton compact type="button" onClick={error.final ? onBack : again}>
+          <SecondaryButton compact type="button" onClick={error.final ? onSearch : again}>
             {error.final ? 'Find someone else' : 'Try again'}
           </SecondaryButton>
         </div>

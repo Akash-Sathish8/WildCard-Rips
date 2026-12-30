@@ -14,6 +14,7 @@ import {
   createPack,
   ensureSystemAccounts,
   holdUser,
+  openHold,
   releaseHold,
   intakeItem,
   markShipmentShipped,
@@ -613,7 +614,7 @@ describe('Withdrawals', () => {
     expect(JSON.stringify(held)).not.toContain('chargeback');
     expect(Date.parse(held.updatedAt)).toBeGreaterThanOrEqual(Date.parse(waiting.createdAt));
     // Released: "last update" never goes back.
-    await releaseHold(ctx, { type: 'system', name: 'test' }, userId);
+    await releaseHold(ctx, { type: 'system', name: 'test' }, userId, await openHold(ctx.db, userId));
     const released = (await open.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals[0];
     expect(released.state).toBe('processing');
     expect(Date.parse(released.updatedAt)).toBeGreaterThanOrEqual(Date.parse(held.updatedAt));

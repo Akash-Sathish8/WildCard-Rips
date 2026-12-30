@@ -226,10 +226,18 @@ jobs:
           unset SESSION_SECRET ORIGIN_SECRET SEED_ENCRYPTION_KEY
           web="https://$PREVIEW_NAME-wildcard-app.$WORKERS_SUBDOMAIN.workers.dev"
           pnpm exec wrangler containers push "$IMAGE"
-          pnpm exec wrangler preview --config publish/wrangler.json --name "$PREVIEW_NAME" --json \
-            --ignore-base-config --secrets-file "$secrets" --var "WEB_ORIGINS:$web" \
-            --var "WHOP_RETURN_URL_WEB:$web/wallet/return" --var "WHOP_RETURN_URL:$web/wallet/return" \
-            > "$RUNNER_TEMP/api.json"
+          log=$(mktemp)
+          trap 'rm -f "$secrets" "$log"' EXIT
+          # A new PR's Durable Object takes a moment to reach the containers service. Retry only that error.
+          for attempt in {1..6}; do
+            if pnpm exec wrangler preview --config publish/wrangler.json --name "$PREVIEW_NAME" --json \
+              --ignore-base-config --secrets-file "$secrets" --var "WEB_ORIGINS:$web" \
+              --var "WHOP_RETURN_URL_WEB:$web/wallet/return" --var "WHOP_RETURN_URL:$web/wallet/return" \
+              > "$RUNNER_TEMP/api.json" 2> "$log"; then cat "$log" >&2; break; fi
+            cat "$log" >&2
+            if [[ $attempt == 6 ]] || ! grep -q DURABLE_OBJECT_NOT_FOUND "$log" "$RUNNER_TEMP/api.json"; then exit 1; fi
+            sleep 15
+          done
 
       - name: Check readiness, cookie sign-in and the session write in this child
         id: ready

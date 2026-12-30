@@ -6,9 +6,10 @@
  * packArtReady() before drawing, or the canvas keeps the fallback face.
  */
 import { alpha, BLACK, css, hex, mix, WHITE, type RGBA } from './color';
+import { cachedFace, storeFace } from './faceCache';
 import { guillocheRosette } from './Guilloche';
 import { drawPhoto } from './images';
-import { even, linear, polygon, radial, rectPath, roundedRect, type PathSink, type Rect } from './paths';
+import { even, linear, polygon, prepare, radial, rectPath, roundedRect, type PathSink, type Rect } from './paths';
 import { GOLD_STOPS, HOLO, HOLO_STOPS, type PackTheme } from './packTheme';
 import { strokeWildMark } from './wildMark';
 
@@ -474,20 +475,23 @@ function drawHeroPlate(ctx: CanvasRenderingContext2D, t: PackTheme, image: Canva
   ctx.lineWidth = line * 0.6;
   ctx.strokeStyle = css(alpha(t.foil, 0.35));
   ctx.stroke(archPath(r, topRadius, bottomRadius, line * 3 + line * 0.3));
-  if (image) {
-    const ir = heroImageRect(r, iw, ih);
-    const rim = heroRim(t, r.w);
-    if (rim) {
-      // The rim light: the bottle's own outline, lit from behind (a shadow that is light).
-      ctx.save();
-      ctx.shadowColor = rim.color;
-      // A canvas shadow is measured in the canvas's own pixels, whatever the scale.
-      ctx.shadowBlur = rim.blur * ctx.getTransform().a;
-      drawPhoto(() => ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h));
-      ctx.restore();
-    }
+  if (image) drawHeroBottle(ctx, t, image, iw, ih, r);
+}
+
+/** Draws just the bottle photo (and its rim light) inside the hero plate. */
+function drawHeroBottle(ctx: CanvasRenderingContext2D, t: PackTheme, image: CanvasImageSource, iw: number, ih: number, r: Rect) {
+  const ir = heroImageRect(r, iw, ih);
+  const rim = heroRim(t, r.w);
+  if (rim) {
+    // The rim light: the bottle's own outline, lit from behind (a shadow that is light).
+    ctx.save();
+    ctx.shadowColor = rim.color;
+    // A canvas shadow is measured in the canvas's own pixels, whatever the scale.
+    ctx.shadowBlur = rim.blur * ctx.getTransform().a;
     drawPhoto(() => ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h));
+    ctx.restore();
   }
+  drawPhoto(() => ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h));
 }
 
 /**
@@ -580,4 +584,58 @@ function drawSealRing(ctx: CanvasRenderingContext2D, t: PackTheme, cx: number, c
   ctx.strokeStyle = ring;
   ctx.stroke();
   ctx.restore();
+}
+
+const themeIds = new WeakMap<PackTheme, number>();
+let lastThemeId = 0;
+const themeId = (t: PackTheme) => {
+  let id = themeIds.get(t);
+  if (id === undefined) themeIds.set(t, (id = ++lastThemeId));
+  return id;
+};
+const faceDpr = () => (typeof window === 'undefined' ? 1 : Math.max(1, Math.min(window.devicePixelRatio || 1, 3)));
+
+/**
+ * Everything a face is drawn from, as one string. Keyed by exact backing pixel dimensions
+ * (`prepare`'s `pw`×`ph`) so a cached face is only reused when it matches pixel for pixel.
+ */
+export function packFaceKey(theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): string {
+  const dpr = faceDpr();
+  const pw = Math.max(1, Math.round(w * dpr));
+  const ph = Math.max(1, Math.round(h * dpr));
+  return [themeId(theme), name, hero?.src ?? '', hero && drawsHero ? 1 : 0, windowed ? 1 : 0, pw, ph].join('|');
+}
+
+/** Draws a face offscreen and keeps it in faceCache. Reuses a cached empty-window base face when adding a hero photo. */
+export function renderCachedPackFace(key: string, theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): HTMLCanvasElement | null {
+  const existing = cachedFace<HTMLCanvasElement>(key);
+  if (existing) return existing;
+  const face = document.createElement('canvas');
+  const ctx = prepare(face, w, h);
+  if (!ctx) return null;
+  if (hero && drawsHero && windowed) {
+    const base = cachedFace<HTMLCanvasElement>(packFaceKey(theme, name, null, false, true, w, h));
+    if (base && base.width === face.width && base.height === face.height) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(base, 0, 0, face.width, face.height);
+      ctx.restore();
+      const box = new BoxGeometry(w, h);
+      drawHeroBottle(ctx, theme, hero, hero.naturalWidth || 1, hero.naturalHeight || 1, heroPlate(box.front, box.lid).rect);
+      storeFace(key, face);
+      return face;
+    }
+  }
+  drawPackFace(ctx, w, h, { theme, name, hero, drawsHero, window: windowed });
+  storeFace(key, face);
+  return face;
+}
+
+/** Copies a cached offscreen face onto `el`. */
+export function blitPackFace(el: HTMLCanvasElement, face: HTMLCanvasElement, w: number, h: number): boolean {
+  const ctx = prepare(el, w, h);
+  if (!ctx) return false;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(face, 0, 0, el.width, el.height);
+  return true;
 }

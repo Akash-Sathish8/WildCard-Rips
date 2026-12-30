@@ -382,7 +382,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   refund was a mistake.
 - `DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT`: part of the payment was refunded before its credit landed. The
   deposit is credited and each refund taken back off it, so the player has what is left, and they are on a
-  payments hold like after any refund: look, then `ops user:release`. If Whop's refund list and its refunded
+  payments hold like after any refund: look, then `ops user:release <email> <code>`. If Whop's refund list and its refunded
   total don't agree yet, nothing is credited (`DEPOSIT_PAID_NOT_CREDITED` says so) and it is tried again
   every tick. A deposit closed as refunded before 2026-12-27 when only part was: `ops deposit:credit <pay_…>`
   credits the rest.

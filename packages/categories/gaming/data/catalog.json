@@ -1653,18 +1653,6 @@
    "units": 1,
    "chase": false
   },
-  "g-gamestop-884095212643": {
-   "brand": "Wild Card Football",
-   "product": "Wild Card Football - PlayStation 5",
-   "type": "Game",
-   "platform": "PlayStation 5",
-   "retailer": "gamestop",
-   "retailerSku": "884095212643",
-   "valueCents": 1500,
-   "costCents": 1499,
-   "units": 1,
-   "chase": false
-  },
   "g-gamestop-884095225049": {
    "brand": "007: First Light",
    "product": "007: First Light - PlayStation 5",
@@ -3993,7 +3981,6 @@
    "g-gamestop-710425590337",
    "g-gamestop-710425594946",
    "g-gamestop-819338024813",
-   "g-gamestop-884095212643",
    "g-nintendo-00810044403640",
    "g-nintendo-00810166780391",
    "g-nintendo-00810166780407",
@@ -4302,7 +4289,6 @@
    "g-gamestop-710425590337",
    "g-gamestop-710425594946",
    "g-gamestop-819338024813",
-   "g-gamestop-884095212643",
    "g-nintendo-00810044403640",
    "g-nintendo-00810166780391",
    "g-nintendo-00810166780407",

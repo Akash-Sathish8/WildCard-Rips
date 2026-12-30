@@ -62,7 +62,7 @@ def evid(url):
     j=GEN.get(url); return (gen_eval(j,url) if j else None), url
 BANQ=re.compile(r'replacement|eyeshade|bracket|\bstand\b|battery cover|pot cover|cable|adapter|rattle|lovey|board book|\b\d{1,2} ?(m|mo|months?)\b|onesie|bodysuit|\bbib\b|socks|hair tie|t-?shirt|\btee\b|hoodie|sweat|beanie|\bhat\b|\bcap\b|pajama|pants|shirt|jacket|dress|leggings|slippers|apparel|wrist strap|joy-con\W*2? straps|pompompurin|sanrio|hello kitty|game[- ]key card|game card case|cardboard model|playstand|- (xs|s|m|l|xl|xxl|2xl|3xl)$',re.I)
 HOME=re.compile(r'my mario|fisher-price|little people|infant|grabber|bath toy|hello, mario|wood block|kitchen|apron|oven mitt|hot pad|measuring cup|casserole|gratin|platter|ceramic containers|cookie jar|salt and pepper|soap dispenser|freeze pack|drip hanger|bento|hair pin|compact mirror|headband|eye mask|necktie|wallet|id holder|wristlet|protection case|lunch tote|picnic blanket|insulated bag',re.I)
-BAN=re.compile(r'refurb|recertif|pre-owned|digital code|download|gift card|code in box|e-?shop card|madden|\bfc ?2\d|nba 2k|\bmlb\b|\bnhl\b|\bpga\b|wwe 2k|membership|subscription',re.I)
+BAN=re.compile(r'refurb|recertif|pre-owned|digital code|download|gift card|code in box|e-?shop card|madden|\bfc ?2\d|nba 2k|\bmlb\b|\bnhl\b|\bpga\b|wwe 2k|wild card football|membership|subscription',re.I)
 TRIV=re.compile(r'\s*\((metallic|flocked|glow[^)]*|chrome|diamond[^)]*|blacklight|gitd|translucent)\)',re.I)
 def plat_fix(name,pl,url):
     n=re.sub('[™®©]','',name).lower()

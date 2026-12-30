@@ -4,10 +4,11 @@
  * through every money and account step, some of them failing, and none of those values may appear.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
-import { rawRun, schema } from '@rip/db';
+import { inTransaction, rawAll, rawRun, schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, createPack, ensureSystemAccounts, intakeItem, reverseDeposit, setKycStatus, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
@@ -78,12 +79,20 @@ const payouts: PayoutsProvider = {
 
 let app: FastifyInstance;
 let token = '';
-let userId = '';
 let packId = '';
 const spies: { mockRestore(): void }[] = [];
 
 const call = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) =>
   app.inject({ method, url, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...REGION, 'idempotency-key': `k-${randomUUID()}` }, ...(payload ? { payload } : {}) });
+
+/** The person signs in (the first time, signs up). Each test does, so each runs on its own. */
+async function signIn() {
+  const start = await call('POST', '/auth/email/start', { email: PERSON.email, password: PERSON.password });
+  secrets.code = start.json().devCode;
+  const verify = await call('POST', '/auth/email/verify', { email: PERSON.email, code: secrets.code });
+  expect(verify.statusCode).toBe(200);
+  token = secrets.session = verify.json().token;
+}
 
 beforeAll(async () => {
   await truncateAll();
@@ -128,21 +137,19 @@ afterAll(async () => {
 });
 beforeEach(() => {
   mail.length = subjects.length = lines.length = 0;
+  token = '';
 });
 
 describe('alerts, logs and support text about one player', () => {
   it('name the player by id: no email, name, address, bank, password, code or session', async () => {
-    const start = await call('POST', '/auth/email/start', { email: PERSON.email, password: PERSON.password });
-    secrets.code = start.json().devCode;
-    const verify = await call('POST', '/auth/email/verify', { email: PERSON.email, code: secrets.code });
-    token = secrets.session = verify.json().token;
+    await signIn();
     expect((await call('PUT', '/me/eligibility', { region: 'NC', acceptTerms: true })).statusCode).toBe(200);
     expect((await call('PUT', '/me/profile', { legalFirstName: PERSON.firstName, legalLastName: PERSON.lastName, dateOfBirth: PERSON.dateOfBirth })).statusCode).toBe(200);
     const address = { line1: PERSON.line1, line2: PERSON.line2, city: PERSON.city, region: 'NC', postalCode: '27514', recipientName: `${PERSON.firstName} ${PERSON.lastName}` };
     expect((await call('PUT', '/me/address', address)).statusCode).toBe(200);
     // Moved: the security email about it doesn't send, so ops are told to reach the player.
     expect((await call('PUT', '/me/address', { ...address, line2: null })).statusCode).toBe(200);
-    userId = (await call('GET', '/me')).json().user.id;
+    const userId: string = (await call('GET', '/me')).json().user.id;
 
     const deposit = await call('POST', '/wallet/deposit', { amountCents: '20000' });
     expect(deposit.statusCode).toBe(200);
@@ -172,6 +179,7 @@ describe('alerts, logs and support text about one player', () => {
   });
 
   it('a query the database refuses is logged without the values it was given', async () => {
+    await signIn();
     await rawRun(handle.db, sql`ALTER TABLE addresses ADD CONSTRAINT refuse_all CHECK (false) NOT VALID`);
     await rawRun(handle.db, sql`ALTER TABLE email_login_codes ADD CONSTRAINT refuse_all CHECK (false) NOT VALID`);
     try {
@@ -191,7 +199,36 @@ describe('alerts, logs and support text about one player', () => {
     expectNothingPersonal(everything());
   });
 
+  it("the log's own writing of a database error has no values, however the query was made", async () => {
+    await signIn();
+    const taken = sql`INSERT INTO users (email) VALUES (${PERSON.email})`;
+    const wrongType = sql`SELECT ${PERSON.email}::text::int`;
+    await rawRun(handle.db, sql`CREATE TABLE late_unique (email text CONSTRAINT late_email UNIQUE DEFERRABLE INITIALLY DEFERRED)`);
+    const failing: (() => Promise<unknown>)[] = [
+      () => handle.db.insert(schema.users).values({ email: PERSON.email }),
+      () => handle.db.execute(wrongType),
+      () => rawAll(handle.db, taken),
+      () => rawRun(handle.db, wrongType),
+      () => inTransaction(handle.db, () => rawRun(handle.db, sql`INSERT INTO late_unique VALUES (${PERSON.email}), (${PERSON.email})`)),
+    ];
+    try {
+      for (const fail of failing) {
+        const err: unknown = await fail().then(() => null, (e: unknown) => e);
+        expect(err).toBeInstanceOf(Error);
+        app.log.error(err);
+        app.log.error({ err }, 'failed');
+        console.error('failed', inspect(err, { depth: 20, showHidden: true }));
+      }
+    } finally {
+      await rawRun(handle.db, sql`DROP TABLE late_unique`);
+    }
+    expect(everything()).toContain('late_email');
+    expect(everything()).toContain('invalid input syntax for type integer');
+    expectNothingPersonal(everything());
+  });
+
   it('a job that keeps failing on a query alerts without the values either', async () => {
+    await signIn(); // A row to fail on.
     const step = createJobStepRunner(ctx.alerts, app.log);
     for (let i = 0; i < 3; i++) await step('test job', () => handle.db.select({ x: sql`1/0` }).from(schema.users).where(eq(schema.users.email, PERSON.email)));
     expect(subjects.join('\n')).toContain('JOBS_FAILING');

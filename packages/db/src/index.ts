@@ -11,6 +11,7 @@ export type Tx = Db;
 /** Anything that can run queries. */
 export type DbOrTx = Db;
 export { DbBusy, DbUnavailable, LedgerUnbalanced, inTransaction, pgCode, rawAll, rawRun, runtimeOf, Runtime, sessionOptions, type RuntimeOptions, type WriterStats } from './runtime';
+export { DbError } from './db-error';
 export { NOW_MS, UUID_SQL } from './schema';
 
 export interface DbHandle {
@@ -45,7 +46,7 @@ export function openDb(opts: RuntimeOptions): DbHandle {
  */
 export async function migrate(rt: Runtime, list = migrations()): Promise<string[]> {
   const ran: string[] = [];
-  await rt.sql.begin(async (sql) => {
+  await rt.begin('', async (sql) => {
     await sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK})`;
     await sql.unsafe(`CREATE TABLE IF NOT EXISTS _migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
     const done = new Set((await sql<Array<{ name: string }>>`SELECT name FROM _migrations`).map((r) => r.name));

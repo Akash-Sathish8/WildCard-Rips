@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { DbBusy, inTransaction, LedgerUnbalanced, openDb, rawAll, rawRun, runtimeOf, schema, type Db } from '../src/index';
+import { DbBusy, DbError, DbUnavailable, inTransaction, LedgerUnbalanced, openDb, rawAll, rawRun, pgCode, runtimeOf, schema, type Db } from '../src/index';
+import { withoutValues } from '../src/db-error';
 import { createTestDb, testDatabaseUrl, truncateAll } from '../src/testing';
 
 const h = createTestDb();
@@ -102,14 +104,6 @@ describe('Postgres runtime', () => {
     expect(await fails(db.insert(schema.users).values({ email: 'r@t.t', role: 'root' as never }))).toBeTruthy();
   });
 
-  it('names the statement that failed, not the values it was given', async () => {
-    const person = { email: 'someone@synthetic.test' };
-    await db.insert(schema.users).values(person);
-    const said = (await fails(db.insert(schema.users).values(person)))?.message;
-    expect(said).toMatch(/insert into "users".*duplicate key/s);
-    expect(said).not.toContain(person.email);
-  });
-
   it('runs transactions concurrently and keeps every balance exact', async () => {
     const { capital, inventory } = await accounts(db);
     await Promise.all(Array.from({ length: 40 }, (_, i) => post(db, inventory.id, capital.id, BigInt(i + 1))));
@@ -139,6 +133,88 @@ describe('Postgres runtime', () => {
     const results = await Promise.allSettled([slow(), slow(), slow(), slow()]);
     expect(results.filter((r) => r.status === 'rejected' && r.reason instanceof DbBusy).length).toBe(1);
     await small.close();
+  });
+});
+
+describe('An error from the database says what failed, never the values', () => {
+  const EMAIL = 'someone@synthetic.test';
+  const thrown = (p: Promise<unknown>) => p.then(() => { throw new Error('it should have failed'); }, (e: unknown) => e as DbError);
+  /** Every way an error gets written down: inspected with its hidden fields, as JSON, and each field of its causes. */
+  const written = (err: unknown): string => {
+    const parts = [inspect(err, { depth: 20, showHidden: true })];
+    for (let e = err as Error | undefined; e; e = e.cause as Error | undefined) parts.push(JSON.stringify(e), ...Object.getOwnPropertyNames(e).map((k) => `${k}: ${String((e as unknown as Record<string, unknown>)[k])}`));
+    return parts.join('\n');
+  };
+  const innermost = (err: Error): DbError => (err.cause ? innermost(err.cause as Error) : (err as DbError));
+  const user = { email: EMAIL };
+  const taken = sql`INSERT INTO users (email) VALUES (${EMAIL})`;
+  const notANumber = sql`SELECT ${EMAIL}::text::int`;
+
+  const paths: Record<string, { run: () => Promise<unknown>; code: string; says: RegExp }> = {
+    'Drizzle, a unique value': { run: () => db.insert(schema.users).values(user), code: '23505', says: /insert into "users"/ },
+    'Drizzle, in a transaction': { run: () => inTransaction(db, (tx) => tx.insert(schema.users).values(user)), code: '23505', says: /insert into "users"/ },
+    'Drizzle, a value of the wrong type': { run: () => db.select({ n: sql`${EMAIL}::text::int` }).from(schema.users), code: '22P02', says: /invalid input syntax for type integer/ },
+    'rawAll, a unique value': { run: () => rawAll(db, taken), code: '23505', says: /INSERT INTO users \(email\) VALUES \(\$1\)/ },
+    'rawAll, a value of the wrong type': { run: () => rawAll(db, notANumber), code: '22P02', says: /invalid input syntax for type integer/ },
+    'rawRun': { run: () => rawRun(db, taken), code: '23505', says: /INSERT INTO users/ },
+    'rawRun, in a transaction': { run: () => inTransaction(db, async () => { await rawRun(db, notANumber); }), code: '22P02', says: /SELECT \$1::text::int/ },
+    'the connection itself, as migrations use it': { run: () => runtimeOf(db).begin('', async (c) => c`INSERT INTO users (email) VALUES (${EMAIL})`), code: '23505', says: /INSERT INTO users/ },
+  };
+  for (const [name, p] of Object.entries(paths)) {
+    it(name, async () => {
+      await db.insert(schema.users).values(user);
+      const err = await thrown(p.run());
+      expect(written(err)).not.toContain(EMAIL);
+      expect(pgCode(err)).toBe(p.code);
+      expect(innermost(err)).toBeInstanceOf(DbError);
+      expect(written(err)).toMatch(p.says);
+      expect(innermost(err).stack).toContain('runtime.ts');
+      if (/^raw|connection/.test(name)) expect(innermost(err).stack).toContain('db.test.ts');
+      if (p.code === '23505') expect(innermost(err)).toMatchObject({ table_name: 'users', constraint_name: expect.stringContaining('email') });
+    });
+  }
+
+  it('a unique value refused only at COMMIT', async () => {
+    await rawRun(db, sql`CREATE TABLE late_unique (email text CONSTRAINT late_email UNIQUE DEFERRABLE INITIALLY DEFERRED)`);
+    try {
+      const twice = () => rawRun(db, sql`INSERT INTO late_unique VALUES (${EMAIL})`);
+      const err = await thrown(inTransaction(db, async () => { await twice(); await twice(); }));
+      expect(written(err)).not.toContain(EMAIL);
+      expect(err).toMatchObject({ code: '23505', constraint_name: 'late_email', table_name: 'late_unique', message: 'duplicate key value violates unique constraint "late_email"' });
+    } finally {
+      await rawRun(db, sql`DROP TABLE late_unique`);
+    }
+  });
+
+  it('a value with quotes and line breaks in it, and one the driver itself refuses to send', async () => {
+    const odd = `x"\n    at ${EMAIL}: "y`;
+    expect(written(await thrown(rawAll(db, sql`SELECT ${odd}::text::int`)))).not.toContain(EMAIL);
+    const refused = Object.assign(new TypeError(`cannot send '${EMAIL}'`, { cause: new Error(`not ${EMAIL}`) }), { code: 'ERR_INVALID_ARG_TYPE', query: 'SELECT $1', parameters: [EMAIL], args: [EMAIL] });
+    const clean = withoutValues(refused);
+    expect(clean).toMatchObject({ code: 'ERR_INVALID_ARG_TYPE', query: 'SELECT $1' });
+    expect(written(clean)).not.toContain(EMAIL);
+  });
+
+  it('a connection lost in a transaction, with a statement on it', async () => {
+    const err = await thrown(
+      inTransaction(db, async () => {
+        const [me] = await rawAll<{ pid: number }>(db, sql`SELECT pg_backend_pid() AS pid`);
+        const other = createTestDb({ max: 1 });
+        const asked = rawAll(db, sql`SELECT ${EMAIL}::text, pg_sleep(5)`);
+        await rawAll(other.db, sql`SELECT pg_terminate_backend(${me!.pid})`);
+        await other.close();
+        await asked;
+      }),
+    );
+    expect(err instanceof DbUnavailable || pgCode(err) === '57P01').toBe(true);
+    expect(written(err)).not.toContain(EMAIL);
+  });
+
+  it("our own error thrown in a transaction comes out as it was, even one that looks like a connection's", async () => {
+    for (const own of [new Error(`no such player ${EMAIL}`), Object.assign(new Error('the mail service is down'), { code: 'ECONNREFUSED', detail: 'kept' })]) {
+      expect(await thrown(inTransaction(db, () => Promise.reject(own)))).toBe(own);
+    }
+    expect(await thrown(inTransaction(db, () => Promise.reject('just words')))).toBe('just words');
   });
 });
 

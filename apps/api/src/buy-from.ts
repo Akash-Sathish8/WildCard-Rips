@@ -61,6 +61,8 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   // HORI cancels orders whose billing and shipping addresses differ, so it can't ship to winners: checked by hand only.
   hori: { name: 'HORI', url: (path) => `https://stores.horiusa.com/${pathOf(path)}` },
   steelseries: { name: 'SteelSeries', url: (path) => `https://steelseries.com/${pathOf(path)}` },
+  // Retro Fighters: the path keeps the colour (?attribute_pa_color=...).
+  retrofighters: { name: 'Retro Fighters', url: (path) => `https://retrofighters.com/${pathOf(path)}` },
   ultrapro: { name: 'Ultra PRO', url: (sku) => `https://ultrapro.com/search?q=${q(sku)}` },
   // Miniature Market's own search form (its search answered only a maintenance page on 2026-12-30).
   miniaturemarket: { name: 'Miniature Market', url: (sku) => `https://www.miniaturemarket.com/search?search=${q(sku)}` },

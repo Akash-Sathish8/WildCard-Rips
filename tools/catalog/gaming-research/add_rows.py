@@ -15,6 +15,7 @@ STORES = {
     'www.gloriousgaming.com': ('glorious', 'Glorious', 'Glorious', lambda v: 0 if v >= 49 else 6.99, 'modeled: help page says free shipping depends on the address; $6.99 under $49 modeled'),
     'shop.8bitdo.com': ('8bitdo', '8BitDo', '8BitDo', lambda v: 0 if v >= 49 else 6.99, 'modeled: shipping page shows no rates; $6.99 under $49 modeled'),
     'steelseries.com': ('steelseries', 'SteelSeries', 'SteelSeries', lambda v: 0 if v >= 75 else 6.99, 'store page: "Free Shipping on orders over $75.00"; under that $6.99 modeled'),
+    'retrofighters.com': ('retrofighters', 'Retro Fighters', 'Retro Fighters', lambda v: 6.99, 'modeled: FAQ says domestic (U.S.) orders ship by USPS from Chatsworth, CA, with no rate shown; $6.99 per order modeled'),
     'www.keychron.com': ('keychron', 'Keychron', 'Keychron', lambda v: 0 if v >= 69 else 7.99, 'store banner: "free shipping $69+"; under that $7.99 modeled'),
 }
 CHARACTER = re.compile(r'amiibo|plush|\bpins?\b|badge|figure|figurine|statue|pok[eé]mon|pikachu|mario|zelda|kirby|sonic|yoshi|luigi|koopa|bowser|peach|metroid|mega ?man|castlevania|pac-?man|donkey kong|hello kitty|sanrio|star wars|marvel|disney|naruto|one piece|dragon ball|gundam|street fighter|evangelion|halo|minecraft|fortnite|call of duty|overwatch|wuthering|genshin|espeon|umbreon|spongebob|tmnt|turtles|batman|spider-?man|animal crossing|splatoon|master sword|mushroom|hyrule|triforce|heroes|color splash|pikmin|inkling|sneki|wuthering', re.I)

@@ -723,6 +723,30 @@ describe('The transfer to a linked bank\'s account', () => {
     await sound(w);
   });
 
+  it('paid, came back, and the transfer back never made: refunded once a person says so, after one transfer back', async () => {
+    const w = await requested('linked bank');
+    expect(await payWithdrawal(ctx, payouts, w.id, quiet)).toBe('paid');
+    comeBack(payoutsOf(w)[0]!, 'reversed');
+    const watch = () => watchSentPayouts(ctx, payouts, quiet, { all: true });
+    contract.fail('POST /transfers', 'lost_before');
+    await watch();
+    for (let i = 0; i < 3; i++) {
+      pass(25 * HOUR);
+      await watch();
+      await expect(ops('wd:return', [w.id, 'by hand'])).rejects.toThrow();
+      expect((await rowOf(w)).status).toBe('paid');
+      expect(transfersOf(w, 'back')).toEqual([]);
+    }
+    await retryWithdrawalPayouts(ctx, payouts, quiet);
+    expect(alerts.find((a) => a.code === 'WITHDRAWAL_UNRESOLVED')!.message).toContain(`from the player's sub-account ${w.account} to our account`);
+    await notMade(w);
+    await watch();
+    expect((await rowOf(w)).status).toBe('returned');
+    expect(transfersOf(w, 'back')).toHaveLength(1);
+    expect(whop.balances.get(w.account)).toBe(0);
+    await sound(w);
+  });
+
   for (const fault of ['page_4xx', 'empty_error', 'lost_after', 'crash_after', 'page'] as WhopFault[]) {
     it(`the transfer back ${fault}: refunded once, after one transfer back`, async () => {
       const w = await requested('linked bank');
@@ -913,7 +937,7 @@ describe('Any run of faults', () => {
           await tick();
           await sound(w, at());
           const row = await rowOf(w);
-          if (row.status !== 'requested' || !payoutsModule.isUnresolved(row)) continue;
+          if (!payoutsModule.isUnresolved(row)) continue; // a paid one too: its transfer back
           // Told what to look for; and a person who looks and finds none is the only way on.
           expect(alerts.map((a) => a.code), at()).toContain('WITHDRAWAL_UNRESOLVED');
           pass(11 * MIN);

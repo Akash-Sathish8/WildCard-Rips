@@ -415,7 +415,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 
 ### 5.2 A prize is sold out at its store, or can't be shipped
 - Decided 2026-12-19, reaffirmed 2026-12-27: when a won product is out of stock or has stale/unverified
-  stock, we find it at another site and ship it — no wallet credit and no substitute.
+  stock, we find that exact item at another site and ship it, no substitute. Wallet credit only as the
+  last resort below.
 - Since 2026-12-27 a sold-out item stays in its packs at its last good price and can be won on
   purpose, so expect `SOLD_OUT_WIN` every time one is won, not only between stock checks. It still
   leaves its packs with no price, a move over 50%, a reading over 3 days old, or when the product is
@@ -428,6 +429,9 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - Last resort only (if Akash confirms it truly cannot be had anywhere): `ops ship:cancel <id> <reason>`
   (refunds the $9.99 fee, item back in their collection), then `ops pull:buyout <shipment id> <reason>`:
   100% of its value at the reveal goes to their balance, booked like a sell-back. Tell the player first.
+  Run the two commands one right after the other: in between, the item can be sold back at today's lower
+  offer, and the buyout then answers `INVALID_STATE`. If that happens, the player is owed the rest of the
+  reveal value: tell Akash before replying to them.
 - Confirm the request and address in `ops ship:list` before buying. When the carrier confirms delivery,
   run `ops ship:delivered <id>`. Daily cleanup clears delivered addresses for closed accounts.
 - `SHIPMENT_CANCELLED_BY_DELETION`: a player deleted their account with a shipment waiting. If you already

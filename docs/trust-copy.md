@@ -2,7 +2,7 @@
 
 The sheet is `apps/web/src/features/trust/BeforeYouPay.tsx`: on every pack page when signed out, and in Add funds.
 The offer clock follows the existing Terms. A noon pull gets full value until 12:02 and 90% until 12:02 the following day, measured in elapsed time.
-The clock needs no new acceptance. The acceptance version stays unchanged pending review of the shipping and closure wording and notice to players.
+The shipping and closure wording changed on 2026-12-30, so the Terms version moved with it: the app shows the new Terms once and asks each player to accept them.
 
 | Line | Source |
 |---|---|

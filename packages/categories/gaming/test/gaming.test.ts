@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { categoryEnabled, categoryManifest } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
-import { createGamingPlugin, parseGamingCatalog } from '../src/index';
+import { createGamingPlugin, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
 
 const item = { brand: 'Nintendo', product: 'Nintendo Switch 2 System', type: 'Console' as const, platform: 'Nintendo Switch 2', condition: 'new' as const, retailer: 'nintendo' as const, retailerSku: '123669', serial: 'g-1', valueCents: '49999' };
 const catalog = parseGamingCatalog(catalogJson);
@@ -15,6 +15,20 @@ runCategoryPluginContract(() => createGamingPlugin({ blockedSkus: ['blocked-1'] 
 });
 
 describe('gaming', () => {
+  it('never repeats the brand before a name that already starts with it', () => {
+    const shown = (a: object) => createGamingPlugin().presentItem!({ ...item, ...a } as typeof item).display!;
+    expect(shown({}).name).toBe('Switch 2 System');
+    expect(shown({ brand: 'NINTENDO', product: 'Nintendo™ Switch™ 2 System' }).name).toBe('Switch™ 2 System');
+    expect(shown({ brand: 'Razer®', product: 'Razer Goliathus Mobile', type: 'Accessory' }).name).toBe('Goliathus Mobile');
+    expect(shown({ brand: 'Razer', product: 'Razer® - Goliathus Mobile', type: 'Accessory' }).name).toBe('Goliathus Mobile');
+    expect(shown({ brand: 'Hori', product: 'Horipad Wired Controller', type: 'Controller' }).name).toBe('Horipad Wired Controller');
+    expect(shown({ brand: 'PowerA', product: 'Enhanced Wired Controller', type: 'Controller' }).name).toBe('Enhanced Wired Controller');
+    expect(withoutBrand('Nintendo', 'Nintendo')).toBe('Nintendo');
+    expect(createGamingPlugin().presentItem!({ ...item, product: 'Nintendo Switch 2 System' }).facts).toContainEqual({ label: 'Product', value: 'Nintendo Switch 2 System' });
+    expect(gamingTitle({ brand: 'Nintendo', product: 'Nintendo™ Switch 2 System', platform: null, type: 'Console' })).toBe('Nintendo™ Switch 2 System');
+    expect(gamingTitle({ brand: 'PowerA', product: 'Enhanced Wired Controller', platform: null, type: 'Controller' })).toBe('PowerA Enhanced Wired Controller');
+  });
+
   it('is hidden from players and cannot be opened unless switched on', () => {
     const plugin = createGamingPlugin();
     expect(plugin.defaultEnabled).toBe(false);

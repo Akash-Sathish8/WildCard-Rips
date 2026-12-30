@@ -41,6 +41,13 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   logitech: { name: 'Logitech G', url: (sku) => `https://www.logitechg.com/en-us/search.html?q=${q(sku)}` },
   funko: { name: 'Funko', url: (sku) => `https://funko.com/search?q=${q(sku)}` },
   razer: { name: 'Razer', url: (sku) => `https://www.razer.com/search/${q(sku)}` },
+  ultrapro: { name: 'Ultra PRO', url: (sku) => `https://ultrapro.com/search?q=${q(sku)}` },
+  // Miniature Market's own search form (its search answered only a maintenance page on 2026-12-30).
+  miniaturemarket: { name: 'Miniature Market', url: (sku) => `https://www.miniaturemarket.com/search?search=${q(sku)}` },
+  microcenter: { name: 'Micro Center', url: (sku) => `https://www.microcenter.com/search/search_results.aspx?Ntt=${q(sku)}` },
+  // Antonline: a product path ("Sony/Accessories/.../1534258") opens the item; anything else goes to its search page.
+  antonline: { name: 'Antonline', url: (sku) => `https://www.antonline.com/${sku.includes('/') ? sku.split('/').map(q).join('/') : q(sku.replace(/\s+/g, '_'))}` },
+  asmodee: { name: 'Asmodee', url: (sku) => `https://store.asmodee.com/search?q=${q(sku)}` },
 };
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);

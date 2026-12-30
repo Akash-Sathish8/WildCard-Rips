@@ -11,9 +11,9 @@ import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 
 /** Where a unit is bought new. Only these count as authorized. */
-export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer'] as const;
+export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee'] as const;
 
-export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Accessory', 'Collectible', 'Merch'] as const;
+export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Accessory', 'Collectible', 'Merch', 'Tabletop'] as const;
 
 export const gamingAttributesSchema = z
   .object({
@@ -84,7 +84,7 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
         ],
         display: {
           brand: a.type === 'Game' && a.platform ? a.platform : a.brand,
-          name: a.product,
+          name: withoutBrand(a.type === 'Game' && a.platform ? a.platform : a.brand, a.product),
           detail,
           highlight: null,
           scale: a.type === 'Console' ? 0.8 : 0.6,
@@ -133,8 +133,24 @@ const catalogFileSchema = z.object({
   pools: z.record(z.string(), z.array(z.string())),
 });
 
+const MARKS = /[™®©]/;
+
+/** The product name after a leading brand ("Nintendo™ Switch 2" less "Nintendo" is "Switch 2"), ignoring case and ™/®/©; the whole name when it does not start with the brand. */
+export function withoutBrand(brand: string, product: string): string {
+  const want = [...brand].filter((ch) => !MARKS.test(ch)).join('').toLowerCase();
+  let i = 0;
+  for (const ch of want) {
+    while (i < product.length && MARKS.test(product[i]!)) i++;
+    if (product[i]?.toLowerCase() !== ch) return product;
+    i++;
+  }
+  if (i < product.length && /[\p{L}\p{N}]/u.test(product[i]!)) return product;
+  const rest = product.slice(i).replace(/^[\s™®©:–—-]+/u, '');
+  return rest || product;
+}
+
 export const gamingTitle = (p: { brand: string; product: string; platform: string | null; type: string }) => {
-  const name = p.product.toLowerCase().startsWith(p.brand.toLowerCase()) ? p.product : `${p.brand} ${p.product}`;
+  const name = withoutBrand(p.brand, p.product) !== p.product ? p.product : `${p.brand} ${p.product}`;
   return p.type === 'Game' && p.platform && !name.includes(p.platform) ? `${name} (${p.platform})` : name;
 };
 

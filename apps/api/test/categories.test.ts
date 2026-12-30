@@ -210,7 +210,7 @@ describe('where ops buy a won item', () => {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
         expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
-        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer)\.com\//);
+        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|ultrapro|miniaturemarket|microcenter|antonline|asmodee)\.com\//);
         seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
       }
     }
@@ -221,6 +221,8 @@ describe('where ops buy a won item', () => {
     expect(STORES.apple!.url('MFHP4LL/A')).toBe('https://www.apple.com/shop/product/mfhp4ll/a');
     expect(STORES.apple!.url('vision-pro')).toBe('https://www.apple.com/apple-vision-pro/');
     expect(STORES.ekster!.url('ekster-wallet:41568912441407')).toBe('https://www.ekster.com/products/ekster-wallet?variant=41568912441407');
+    expect(STORES.antonline!.url('Sony/Accessories/Gaming_Accessories/Gaming_Controllers/1534258')).toBe('https://www.antonline.com/Sony/Accessories/Gaming_Accessories/Gaming_Controllers/1534258');
+    expect(STORES.antonline!.url('PlayStation 5')).toBe('https://www.antonline.com/PlayStation_5');
   });
 
   it('a club says which one to order; a LEGO set does not repeat its number; an unknown store still gives the number', () => {

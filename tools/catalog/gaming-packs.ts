@@ -58,6 +58,8 @@ export interface Row {
   video: boolean; character: boolean; held: string | null; secondSource: boolean;
   /** When the page was read (ISO), '' when not recorded. */
   checked: string;
+  /** The price text recorded from the page ('' when none). */
+  priceText: string;
   /** Marked down below the store's own regular price or MSRP: valued at the selling price, and out until the owner agrees to sale items. */
   onSale?: boolean;
 }
@@ -120,6 +122,7 @@ export function readRows(text: string): Row[] {
       onSale: r.on_sale === 'yes',
       held: ours && r.in_catalog !== 'yes' ? heldReason(r.exclusion ?? '') : null,
       checked: r.checked_utc ?? '',
+      priceText: (ours ? r.price_evidence : r.price_text_seen) ?? '',
       secondSource: Boolean(r.second_source_url && /^(InStock|In stock)/.test(r.second_source_stock ?? '')),
     };
   });
@@ -134,20 +137,30 @@ export function heldReason(exclusion: string): string {
 }
 
 const IN_STOCK = /^(InStock|In stock)|in stock|add to cart|usually ships/i;
-/** Limited availability is not easy to buy after a win, so it is not in stock. */
-const NOT_IN_STOCK = /out of stock|sold out|unavailable|pre-?order|backorder|limited ?availability/i;
+/** Limited availability is not easy to buy after a win, so it is not in stock; nor is "backordered. Expected in stock <date>". */
+const NOT_IN_STOCK = /out of stock|sold out|unavailable|pre-?order|backorder|expected in stock|limited ?availability/i;
+/** BigCommerce stores: stock text on the page can belong to the related-products strip, so only the product's own "instock" flag counts (written as InStock). */
+export const OWN_FLAG_STORES = new Set(['stoneagegamer']);
+/** "$5.99 $4.49 (You save $1.50)" by the title: a markdown, whatever the regular and current columns say. */
+export const YOU_SAVE = /\(You save/i;
+
+/** The product's own stock, as the research reader records it (tools/catalog/gaming-research/page_rules.py). */
+export function inStock(r: Pick<Row, 'store' | 'stock'>): boolean {
+  if (OWN_FLAG_STORES.has(r.store)) return r.stock === 'InStock';
+  return IN_STOCK.test(r.stock) && !NOT_IN_STOCK.test(r.stock);
+}
 
 /** Why a row is not in the default packs, or null when it is. */
 export function leftOut(r: Row, opts: { manual?: readonly string[] } = {}): string | null {
   if (r.character) return 'character item';
-  if (r.onSale) return 'on sale (the owner has not agreed to sale items)';
+  if (r.onSale || YOU_SAVE.test(r.priceText)) return 'on sale (the owner has not agreed to sale items)';
   if (r.store === 'nintendo') return 'Nintendo Store item';
   if (NEVER.includes(r.store)) return 'store barred in every mode';
   if ((opts.manual ?? MANUAL_ONLY).includes(r.store)) return 'store checked by hand only';
   if (r.held) return r.held;
   if (r.type === 'Console') return 'console (consoles come from the console list)';
   if (!/^new$/i.test(r.condition)) return 'not New';
-  if (!IN_STOCK.test(r.stock) || NOT_IN_STOCK.test(r.stock)) return 'not in stock';
+  if (!inStock(r)) return OWN_FLAG_STORES.has(r.store) && IN_STOCK.test(r.stock) && !NOT_IN_STOCK.test(r.stock) ? "not in stock: the page's own stock flag isn't recorded" : 'not in stock';
   if (r.soldBy && /marketplace|third.?party|other seller/i.test(r.soldBy)) return 'not sold by the store itself';
   if (!r.regular) return 'no regular price';
   if (r.current && r.current > r.regular) return 'current price above regular price';

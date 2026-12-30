@@ -32,10 +32,13 @@ def same_product(name: str) -> str:
     return " ".join(t for t in re.findall(r"[a-z0-9]+", re.sub("[\u2122\u00ae\u00a9]", "", name).lower().replace("&", " and ")) if t not in STOP)
 
 
+OWN_FLAG_STORES = {"stoneagegamer"}
+
+
 def broken(r: dict) -> list[str]:
     """Every reason a catalog row may not be sold. The CSV is the evidence, so each rule reads it."""
     out = []
-    if r.get("on_sale") == "yes":
+    if r.get("on_sale") == "yes" or re.search(r"\(You save", r.get("price_evidence") or "", re.I):
         out.append("on sale: the owner has not agreed to sale items")
     if r["condition"] != "New":
         out.append(f"condition {r['condition']!r}, not New")
@@ -47,8 +50,11 @@ def broken(r: dict) -> list[str]:
         out.append("current price above regular price")
     elif r["regular_price_usd"] and cents(r["current_price_usd"]) < cents(r["regular_price_usd"]) and r.get("on_sale") != "yes":
         out.append("selling below its regular price but not marked on_sale")
-    # As tools/catalog/gaming-packs.ts reads it: limited availability is not easy to buy after a win.
-    if not re.search(r"^(InStock|In stock)|in stock|add to cart|usually ships", r["stock"], re.I) or re.search(r"out of stock|sold out|unavailable|pre-?order|backorder|limited ?availability", r["stock"], re.I):
+    # As tools/catalog/gaming-packs.ts reads it: limited availability or a backorder is not easy to buy after a win, and a
+    # BigCommerce store (Stone Age Gamer) counts only its own "instock" flag, recorded as InStock.
+    if r["retailer_id"] in OWN_FLAG_STORES:
+        pass  # checked in main(): rows without the flag wait for a re-read and stay out of the packs (gaming-packs.ts)
+    elif not re.search(r"^(InStock|In stock)|in stock|add to cart|usually ships", r["stock"], re.I) or re.search(r"out of stock|sold out|unavailable|pre-?order|backorder|expected in stock|limited ?availability", r["stock"], re.I):
         out.append(f"stock {r['stock']!r}")
     if not r["identifier"]:
         out.append("no identifier")
@@ -69,6 +75,9 @@ def main() -> None:
         if same in seen:
             problems.append(f"{r['key']}: same product as {seen[same]} ({r['name']}, {r['platform']})")
         seen[same] = r["key"]
+    unflagged = [r["key"] for r in rows if r["retailer_id"] in OWN_FLAG_STORES and r["stock"] != "InStock"]
+    if unflagged:
+        print(f"{len(unflagged)} rows wait for a re-read of the page's own stock flag; gaming-packs.ts leaves them out of the packs: " + ", ".join(unflagged))
     if problems:
         raise SystemExit("gaming-prices.csv breaks the catalog rules:\n" + "\n".join(problems))
     print(len(rows), "catalog rows pass; write the catalog with tools/catalog/gaming-packs.ts --write")

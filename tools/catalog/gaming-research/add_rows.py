@@ -4,6 +4,8 @@ and gaming-recheck.csv. Reads <RESEARCH_DIR>/<file>.jsonl written by gen2.mjs; e
     RESEARCH_DIR=research-out python3 tools/catalog/gaming-research/add_rows.py razer.jsonl powera.jsonl ...
 """
 import csv, json, math, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from page_rules import own_stock, selling_price, you_save  # noqa: E402
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../docs/designs/')
 R = os.environ.get('RESEARCH_DIR', 'research-out').rstrip('/') + '/'
 
@@ -38,14 +40,21 @@ def evaluate(j):
     ld = j.get('ldPrice')
     cur = float(ld) if ld not in (None, '') else (float(j['prices'][0].replace(',', '')) if j.get('prices') else None)
     strikes = sorted({v for s in j.get('strike') or [] for v in money(s)})
+    # BigCommerce: "$5.99 $4.49 (You save $1.50)" by the title; the last price before "(You save" is what it sells for.
+    was, now = selling_price(seen)
+    if now is not None: cur, strikes = now, sorted(set(strikes) | {was})
     # A was-price counts only when it is the page's single struck price; product grids list other items' prices too.
     reg = strikes[0] if len(strikes) == 1 and cur and strikes[0] > cur else cur
     st = (j.get('stockText') or [''])[0]  # the item's own buy box comes first; later matches are related products
     av = (j.get('ldAvail') or '').split('/')[-1]
+    # The product's own stock flag wins over any stock text, which may belong to the related-products strip.
+    own = own_stock(host, j)
+    if own: av, st = own, ('Add to Cart' if own == 'InStock' else own)
     # PowerA's page template always carries hidden "Backorder" and "Pre-Order" labels; its JSON-LD gives the item's stock.
-    if host == 'www.powera.com' and av == 'InStock' and any(re.fullmatch(r'add to cart', t, re.I) for t in j.get('stockText') or []): st = 'Add to Cart'
+    if host == 'www.powera.com' and av == 'InStock' and not own and any(re.fullmatch(r'add to cart', t, re.I) for t in j.get('stockText') or []): st = 'Add to Cart'
     if cur is None: reasons.append('price not readable')
-    if cur is not None and any(v != cur for v in strikes): reasons.append('on sale: regular price not verified on the page')
+    if you_save(seen): reasons.append('on sale: "(You save" by the title')
+    elif cur is not None and any(v != cur for v in strikes): reasons.append('on sale: regular price not verified on the page')
     elif re.search(r'\d+% off|save \$|\bsale\b', ' '.join(j.get('offText') or []), re.I): reasons.append('on sale ("' + '", "'.join(j['offText']) + '" by the price)')
     if re.search(r'sold out|out of stock|currently unavailable|notify me|coming soon|pre-?order', st, re.I) or (av and av not in ('InStock', 'LimitedAvailability')): reasons.append('not in stock: ' + (av or st)[:40])
     if not re.search(r'add to cart|buy now|in stock', st, re.I): reasons.append('no add-to-cart')
@@ -81,11 +90,11 @@ def evaluate(j):
     character = 'yes' if CHARACTER.search(name) else ''
     v = cur
     # Any struck price above the selling price means a markdown: on sale, valued at what the store charges.
-    on_sale = 'yes' if cur is not None and any(s > cur for s in strikes) else ''
+    on_sale = 'yes' if you_save(seen) or (cur is not None and any(s > cur for s in strikes)) else ''
     return dict(key=f'g-{rid}-' + re.sub(r'[^a-z0-9]+', '-', ident.lower()).strip('-'), brand=brand, name=name, type=ty, platform=platform, retailer=retailer, retailer_id=rid, id_type=idt, identifier=ident,
                 url=j['url'], condition='New', regular_price_usd=reg if reg is not None else '', current_price_usd=cur if cur is not None else '', stock=av or st[:40],
                 shipping_to_winner_usd=ship(v or 0), shipping_source=ship_src, checked_utc=j.get('checked', ''), modeled_cost_usd=cur if cur is not None else '', on_sale=on_sale,
-                character=character, reasons=reasons, ptxt=f"ld offer: {ld}; struck prices: {'; '.join(j.get('strike') or []) or 'none'}; page: {seen[:260]}", stxt=f"ld availability: {av or 'none'}; seen: {', '.join(j.get('stockText') or [])}")
+                character=character, reasons=reasons, ptxt=f"ld offer: {ld}; struck prices: {'; '.join(j.get('strike') or []) or 'none'}; page: {seen[:260]}", stxt=f"own flag: {json.dumps(j.get('ownFlags')) if j.get('ownFlags') else 'none'}; backorder: {j.get('backorder') or 'none'}; availability: {av or 'none'}; seen: {', '.join(j.get('stockText') or [])}")
 
 def pools(v, ty):
     if ty == 'Console': return ['g10', 'g25', 'g75']

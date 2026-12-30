@@ -4,8 +4,8 @@ import { BANDS, buildPack, sellingPrice, dropMostDrawn, solve, consoleItem, held
 
 const HEAD = 'key,store,name,brand,type,platform,upc_or_model,url,condition,regular_price_usd,current_price_usd,stock_text_seen,shipping_usd,sold_by,checked_utc,video';
 const line = (key: string, price: number, o: Partial<Record<'store' | 'type' | 'condition' | 'stock' | 'soldBy' | 'video' | 'name', string>> = {}) =>
-  [key, o.store ?? 'stoneagegamer', o.name ?? `Made-up item ${key}`, 'Brand', o.type ?? 'Accessory', '', `M-${key}`, `https://example.com/${key}`, o.condition ?? 'New',
-    price.toFixed(2), price.toFixed(2), o.stock ?? 'In stock', price < 59 ? '5.99' : '0', o.soldBy ?? 'Stone Age Gamer', '2026-12-30T05:00:00Z', o.video ?? 'yes'].join(',');
+  [key, o.store ?? 'powera', o.name ?? `Made-up item ${key}`, 'Brand', o.type ?? 'Accessory', '', `M-${key}`, `https://example.com/${key}`, o.condition ?? 'New',
+    price.toFixed(2), price.toFixed(2), o.stock ?? 'In stock', price < 59 ? '5.99' : '0', o.soldBy ?? 'PowerA', '2026-12-30T05:00:00Z', o.video ?? 'yes'].join(',');
 
 // A made-up pool shaped like the targets: cheap items for $15, a middle for $25, dearer items, plenty of tabletop.
 const prices = [
@@ -111,7 +111,9 @@ describe('gaming pack builder', () => {
     expect(named('Ultra PRO').store).toBe('ultrapro');
     expect(named('eStarland').store).toBe('estarland');
     expect(named('Stone Age Gamer', 'Usually ships in 1-2 business days')).toMatchObject({ store: 'stoneagegamer' });
-    expect(leftOut(named('Stone Age Gamer', 'Usually ships in 1-2 business days'))).toBeNull();
+    expect(leftOut(named('PowerA', 'Usually ships in 1-2 business days'))).toBeNull();
+    // Stone Age Gamer counts only its own stock flag (reader.test.ts).
+    expect(leftOut(named('Stone Age Gamer', 'InStock'))).toBeNull();
     expect(() => named('Some Other Shop')).toThrow('Unknown store "Some Other Shop" on g-x');
   });
 

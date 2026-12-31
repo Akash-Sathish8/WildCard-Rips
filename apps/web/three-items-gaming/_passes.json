@@ -252,12 +252,32 @@
   "title": "Buru: Standard Edition"
  },
  {
+  "id": "g-creative-hs-230-lightweight-headset",
+  "title": "Creative HS-230 Lightweight Headset"
+ },
+ {
+  "id": "g-creative-live-cam-sync-1080p-v2-webcam",
+  "title": "Creative Live! Cam Sync 1080p V2 Webcam"
+ },
+ {
+  "id": "g-creative-live-cam-sync-v3-2k-webcam",
+  "title": "Creative Live! Cam Sync V3 2K Webcam"
+ },
+ {
+  "id": "g-creative-pebble-pro-rgb-bluetooth-desktop-speakers",
+  "title": "Creative Pebble Pro RGB Bluetooth Desktop Speakers"
+ },
+ {
   "id": "g-creative-pebble-pro-rgb-bluetooth-desktop-speakers-white",
   "title": "Creative Pebble Pro RGB Bluetooth Desktop Speakers White"
  },
  {
   "id": "g-creative-pebble-se-rgb-desktop-speakers-black",
   "title": "Creative Pebble SE RGB Desktop Speakers Black"
+ },
+ {
+  "id": "g-creative-pebble-v2-usb-c-desktop-speakers-black",
+  "title": "Creative Pebble V2 USB-C Desktop Speakers Black"
  },
  {
   "id": "g-creative-pebble-v3-usb-c-bluetooth-desktop-speakers-black",
@@ -282,6 +302,10 @@
  {
   "id": "g-creative-sound-blaster-gs5-gaming-soundbar",
   "title": "Sound Blaster GS5 Gaming Soundbar"
+ },
+ {
+  "id": "g-creative-t60-bluetooth-desktop-speakers",
+  "title": "Creative T60 Bluetooth Desktop Speakers"
  },
  {
   "id": "g-crowd-games-ganesha-tabletop",
@@ -640,8 +664,32 @@
   "title": "Almanac: The Crystal Peaks"
  },
  {
+  "id": "g-koss-sb45-usb-gaming-headset",
+  "title": "Koss SB45 USB Gaming Headset"
+ },
+ {
+  "id": "g-lenovo-legion-k500-rgb-mechanical-gaming-keyboard",
+  "title": "Lenovo Legion K500 RGB Mechanical Gaming Keyboard"
+ },
+ {
+  "id": "g-logitech-brio-100-full-hd-webcam-off-white",
+  "title": "Logitech Brio 100 Full HD Webcam Off-White"
+ },
+ {
+  "id": "g-logitech-brio-105-full-hd-webcam-graphite",
+  "title": "Logitech Brio 105 Full HD Webcam Graphite"
+ },
+ {
+  "id": "g-logitech-brio-305-full-hd-webcam-graphite",
+  "title": "Logitech Brio 305 Full HD Webcam Graphite"
+ },
+ {
   "id": "g-logitech-c270-hd-webcam",
   "title": "C270 HD Webcam"
+ },
+ {
+  "id": "g-logitech-c920s-hd-pro-webcam",
+  "title": "Logitech C920S HD Pro Webcam"
  },
  {
   "id": "g-logitech-g-blue-yeti-orb-rgb-gaming-microphone",
@@ -720,6 +768,10 @@
   "title": "Logitech G203 LIGHTSYNC Gaming Mouse Blue"
  },
  {
+  "id": "g-logitech-g213-prodigy-rgb-gaming-keyboard",
+  "title": "Logitech G213 Prodigy RGB Gaming Keyboard"
+ },
+ {
   "id": "g-logitech-g305-lightspeed-wireless-gaming-mouse-white",
   "title": "Logitech G305 LIGHTSPEED Wireless Gaming Mouse White"
  },
@@ -758,6 +810,14 @@
  {
   "id": "g-logitech-s150-usb-stereo-speakers",
   "title": "S150 USB Stereo Speakers"
+ },
+ {
+  "id": "g-logitech-z150-stereo-speakers-black",
+  "title": "Logitech Z150 Stereo Speakers Black"
+ },
+ {
+  "id": "g-logitech-z207-bluetooth-computer-speakers-black",
+  "title": "Logitech Z207 Bluetooth Computer Speakers Black"
  },
  {
   "id": "g-logitech-z313-speaker-system-with-subwoofer",
@@ -1366,6 +1426,10 @@
  {
   "id": "g-ravensburger-the-druids-of-edora-tabletop",
   "title": "The Druids of Edora"
+ },
+ {
+  "id": "g-razer-firefly-v2-pro-led-backlit-mouse-mat",
+  "title": "Razer Firefly V2 Pro LED Backlit Mouse Mat"
  },
  {
   "id": "g-rebel-san-francisco-tabletop",

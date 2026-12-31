@@ -412,7 +412,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 - **Whop's answer was unclear** (a timeout, a 5xx, a page that isn't its API's, a list that can't be read): the withdrawal
   waits until it's certain whether the money went out. Each tick repeats the same request, same key and quote, for 23 hours,
   then only looks for it on Whop's list. A refused repeat, an empty list or time passing settles nothing: no new payout, no
-  refund, and `ops wd:reject`, `wd:pay` and `wd:reclaim` refuse. A withdrawal waiting for a person now and then is right; paying twice isn't.
+  refund, and `ops wd:reject`, `wd:pay` and `wd:reclaim` refuse. A 401 or 403 to a payout or transfer is such an answer too: the alert
+  says it looks like our key's access, so check the key and its permissions in Whop. A withdrawal waiting for a person now and then is right; paying twice isn't.
 - **`WITHDRAWAL_UNRESOLVED`** (critical after 30 minutes, then daily): look in Whop's dashboard for the payout or transfer the alert
   describes. If it's there, leave it: it settles by itself. If it isn't, 24 hours after the last send:
   the command in the alert, `ops wd:unresolved <id> --not-made --confirm 20.00` (the withdrawal's amount). It asks Whop once more, then the next tick sends a new one
@@ -456,7 +457,8 @@ isn't checked. Linked banks and the iPhone app never send it.
   withdrawal in one step (the money is in their Wildcard balance once). If it says the transfer back is
   processing, run it again in a few minutes. A paid one that bounced: the 5-minute tick brings it back by
   itself (`ops wd:check` to do it now). By hand, if Whop's API won't: transfer it back in Whop's dashboard,
-  `ops wd:returned <id> <ctt_…>`, then `ops wd:reject` or `ops wd:return`. It takes only a finished transfer of the same amount from that
+  `ops wd:returned <id> <ctt_…>`, then `ops wd:reject` (`ops wd:return` if it was paid). Once the money is recorded as back, nothing is
+  sent for that withdrawal again, and ops are told until it is refunded. It takes only a finished transfer of the same amount from that
   sub-account to ours, made after the withdrawal was asked for and not another withdrawal's.
 - `WITHDRAWAL_PAYOUT_MISMATCH` or `WITHDRAWAL_PAYOUT_STATUS_UNKNOWN`: nothing was changed. Look at Whop before
   you touch it. A mismatch is a payout that isn't the one on record, or one with another withdrawal,
@@ -468,7 +470,11 @@ isn't checked. Linked banks and the iPhone app never send it.
   90) with the same alerts as above. One Whop can't answer for is retried after 15 minutes, behind the
   others. `ops wd:check` asks now, due or not: the 25 longest
   unasked each run, so run it again to go further down the list.
-- `ops wd:return <id> <reason>`: a paid withdrawal came back some other way.
+- `ops wd:return <id> <reason>`: a paid withdrawal came back and the tick hasn't seen it. It asks Whop for the payout and refunds only if
+  Whop says it failed, was canceled or came back. One still on its way, or that can't be read, is refused. For one Whop finished, or one
+  paid by hand, see the money back from the bank first, then
+  `ops wd:return <id> --bank-sent-back --confirm 20.00 <reason>` (the withdrawal's amount; it is written to the audit log). From a
+  player's own Whop account, move the money back to ours and record it with `ops wd:returned` before either.
 
 ### 4.7 Stolen cards, cash-out attempts
 - Card money can be ripped at once but not withdrawn until Whop settles it (5 days if Whop gives no date, never over 14). A changed payout destination waits
@@ -601,7 +607,7 @@ If a command says a username is also the start of another player's id, give the 
 contact Whop. Balances stay safe in the ledger.
 
 What a queued withdrawal does when Whop won't pay it:
-- **Waits and is tried again:** 401, 403, 408, 409, 429, any 5xx, no answer, a code starting `idempotency_`, not
+- **Waits and is tried again** (a payout or transfer only as the same request, see 4.5): 401, 403, 408, 409, 429, any 5xx, no answer, a code starting `idempotency_`, not
   enough settled money, or a failed look-up of an earlier payout or transfer. For a Plaid bank, also any refusal
   of the first transfer to the sub-account.
 - **Is rejected and refunded:** any other 4xx on the payout or its quote (a 400), a payout Whop lists as failed,

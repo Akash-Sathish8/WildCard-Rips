@@ -36,6 +36,8 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [ ] A payout whose answer from Whop was unclear: the same key and quote sent again return the first payout
 - [ ] The same for a transfer to or from a player's Whop sub-account
 - [ ] `wd:unresolved`, after looking in Whop's dashboard
+- [ ] A linked bank's money moved back by hand, `wd:returned`, then `wd:reject`
+- [ ] `wd:return`: for a payout Whop says came back, and with `--bank-sent-back` for one it finished
 - [ ] A linked bank's payout refused: the money back from the sub-account, then the refund
 - [ ] A transfer's record as Whop's docs give it: both accounts and our metadata on every one, its amount once it succeeded
 - [ ] What Whop's docs leave out: how long a payout quote lasts, the code for one that ran out, how soon a new payout

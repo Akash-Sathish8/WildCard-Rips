@@ -4,7 +4,7 @@ import { useApi, useStatus } from '../api';
 import { ago, money, time } from '../format';
 import { Badge, Card, NeedsAttention, PlayerLink, Ready, Table } from '../ui';
 
-const KINDS: Record<string, string> = { deposit: 'Deposit pending', withdrawal: 'Withdrawal to send', payout: 'Payout on its way', shipment: 'Item to ship' };
+const KINDS: Record<string, string> = { deposit: 'Payment without an answer', withdrawal: 'Withdrawal to send', payout: 'Payout on its way', shipment: 'Item to ship' };
 const REASONS: Record<string, string> = { hold: 'On hold', funds: 'Short of funds', delayed: 'Delayed' };
 
 export function Operations() {

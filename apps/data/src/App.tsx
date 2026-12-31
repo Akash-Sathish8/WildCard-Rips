@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import type { Status } from '@rip/data/queries';
-import { RANGES, StatusContext, Version, ask, useRange, useStatus, type RangeKey } from './api';
+import { RANGES, Reload, StatusContext, Version, ask, useRange, useStatus, type RangeKey } from './api';
 import { ago, day, time } from './format';
 import { DataPage } from './pages/Data';
 import { Growth } from './pages/Growth';
@@ -9,6 +9,7 @@ import { Money } from './pages/Money';
 import { Operations } from './pages/Operations';
 import { Overview } from './pages/Overview';
 import { Packs } from './pages/Packs';
+import { Profit } from './pages/Profit';
 import { Player } from './pages/Player';
 import { Players } from './pages/Players';
 import { Failed, Icon, Tabs, type IconName } from './ui';
@@ -16,6 +17,7 @@ import { Failed, Icon, Tabs, type IconName } from './ui';
 const PAGES: { path: string; name: string; icon: IconName; dated: boolean }[] = [
   { path: '/', name: 'Overview', icon: 'overview', dated: true },
   { path: '/money', name: 'Money', icon: 'money', dated: true },
+  { path: '/profit', name: 'Profit', icon: 'profit', dated: true },
   { path: '/packs', name: 'Packs', icon: 'packs', dated: true },
   { path: '/players', name: 'Players', icon: 'players', dated: true },
   { path: '/growth', name: 'Growth', icon: 'growth', dated: true },
@@ -96,6 +98,7 @@ function Shell({ reload }: { reload: () => Promise<void> }) {
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/money" element={<Money />} />
+          <Route path="/profit" element={<Profit />} />
           <Route path="/packs" element={<Packs />} />
           <Route path="/players" element={<Players />} />
           <Route path="/players/:key" element={<Player />} />
@@ -114,6 +117,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const last = useRef<string | null>(null);
+  const bump = useCallback(() => setVersion((v) => v + 1), []);
   const load = useCallback(async () => {
     try {
       const s = await ask<Status | null>('/api/status');
@@ -147,7 +151,7 @@ export function App() {
     <StatusContext value={status}>
       <Version value={version}>
         {error && <div className="lost"><Failed text={error} /></div>}
-        <Shell reload={load} />
+        <Reload value={bump}><Shell reload={load} /></Reload>
       </Version>
     </StatusContext>
   );

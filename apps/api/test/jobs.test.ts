@@ -25,7 +25,7 @@ import {
   type CoreContext,
   type PriceFeed,
 } from '@rip/core';
-import { buildApp } from '../src/app';
+import { buildApp, type AppDeps } from '../src/app';
 import { collectLaunchMetrics, formatLaunchReport } from '../src/ops/launch';
 import { createJobStepRunner, feedFromConfig, runDbVerifyTick, runTick, summarize, watchSoldOutWins } from '../src/jobs';
 import { ALERT_EMAILS_PER_HOUR, emailAlerts, type DeliverableAlertSink } from '../src/providers';
@@ -52,7 +52,7 @@ beforeEach(async () => {
 });
 
 const SECRET = 's'.repeat(40);
-async function appWith(jobs?: { secret: string; tick: () => Promise<unknown>; lanes?: Record<string, () => Promise<unknown>> }) {
+async function appWith(jobs?: AppDeps['jobs']) {
   return buildApp({
     ctx,
     geo: headerGeoProvider,
@@ -160,6 +160,32 @@ describe('POST /internal/jobs/tick', () => {
     }
     await new Promise((r) => setTimeout(r, 10));
     expect(ran.tick).toBe(2);
+  });
+
+  it('runs the cost lane after the tick and payouts while later money jobs can start independently', async () => {
+    let finishTick!: () => void;
+    let failPayouts!: (err: Error) => void;
+    let finishCosts!: () => void;
+    const tick = vi.fn().mockReturnValueOnce(new Promise<void>((resolve) => (finishTick = resolve))).mockResolvedValue(undefined);
+    const payouts = vi.fn().mockReturnValueOnce(new Promise<void>((_, reject) => (failPayouts = reject))).mockResolvedValue(undefined);
+    const costs = vi.fn(() => new Promise<void>((resolve) => (finishCosts = resolve)));
+    const app = await appWith({ secret: SECRET, tick, lanes: { payouts }, after: { name: 'deposit-costs', run: costs } });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+
+    expect((await cron()).json().lanes).toEqual(['tick', 'payouts', 'deposit-costs']);
+    expect(costs).not.toHaveBeenCalled();
+    failPayouts(new Error('Payout job failed'));
+    await vi.waitFor(() => expect(payouts).toHaveBeenCalledTimes(1));
+    expect(costs).not.toHaveBeenCalled();
+    finishTick();
+    await vi.waitFor(() => expect(costs).toHaveBeenCalledTimes(1));
+
+    expect((await cron()).json().lanes).toEqual(['tick', 'payouts']);
+    expect(tick).toHaveBeenCalledTimes(2);
+    expect(payouts).toHaveBeenCalledTimes(2);
+    finishCosts();
+    await vi.waitFor(async () => expect((await collectLaunchMetrics(ctx, clock.now)).jobLanes['deposit-costs']).toBe(clock.now.toISOString()));
+    await app.close();
   });
 
   it('a tick still running is not started again; one stuck for 15 minutes answers 503', async () => {

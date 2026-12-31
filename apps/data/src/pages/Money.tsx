@@ -47,6 +47,7 @@ export function Money() {
                   <div><dt>First time</dt><dd>{count(d.totals.first_deposits)}</dd></div>
                   <div><dt>Repeat</dt><dd>{count(d.repeat_deposits)}</dd></div>
                   <div><dt>Played from winnings</dt><dd>{money(d.totals.recycled_cents)}<small>{d.totals.sales_cents ? `${pct(d.totals.recycled_cents / d.totals.sales_cents, 0)} of pack sales` : ''}</small></dd></div>
+                  <div><dt>Checkouts not finished</dt><dd>{count(d.attempts.unfinished)}<small>Opened and left. Nobody was charged.</small></dd></div>
                   <div><dt>Refunds and disputes</dt><dd>{money(d.totals.reversed_cents)}</dd></div>
                 </dl>
               </Card>
@@ -63,7 +64,7 @@ export function Money() {
                 columns={[
                   { label: 'When', cell: (r) => <span className="dim">{time(r.at)}</span>, sort: (r) => r.at }, { label: 'Player', cell: (r) => <PlayerLink id={r.player_key} /> }, { label: 'Paid with', cell: (r) => words(r.provider) },
                   { label: 'Amount', right: true, cell: (r) => money(r.amount_cents, { cents: true }), sort: (r) => r.amount_cents },
-                  { label: 'Status', cell: (r) => <><Badge of={r.status} />{r.reversed_cents ? <Badge tone="critical">{money(r.reversed_cents)} taken back</Badge> : null}</> },
+                  { label: 'Status', cell: (r) => <><Badge of={r.status}>{r.status === 'unfinished' ? 'Checkout not finished' : undefined}</Badge>{r.reversed_cents ? <Badge tone="critical">{money(r.reversed_cents)} taken back</Badge> : null}</> },
                 ]}
               />
             </Card>

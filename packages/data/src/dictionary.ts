@@ -59,9 +59,10 @@ export const DATASETS = {
       at: ['time', 'When the money was credited, or when it was started if it never was.'],
       day: ['day', 'The Eastern day.'],
       amount_cents: ['cents', 'The amount.'],
-      status: ['text', 'succeeded, failed or pending.'],
+      status: ['text', 'succeeded, failed, pending, or unfinished: checkout was opened over an hour ago and no payment was started.'],
       provider: ['text', 'How it was paid.'],
       declines: ['int', 'Declines recorded on this deposit.'],
+      cost_cents: ['cents', 'What the payment cost us: the amount credited, less what reached us after Whop’s fees and sales tax. Empty until Whop’s record is read, and for a refunded deposit.'],
       reversed_cents: ['cents', 'Taken back by a refund or dispute, less anything later restored.'],
       deposit_no: ['int', 'Which successful deposit of the player’s this is. Empty unless succeeded.'],
       state: ['text', 'The player’s state.'],
@@ -207,6 +208,9 @@ export type Tables = { [D in DatasetName]: RowOf<D>[] };
 
 /** What each headline number means: the words the dashboard shows beside it. */
 export const DEFINITIONS = {
+  profit: 'House kept, plus shipping fees players paid, less payment costs, less the shipping, prize, creator and other costs entered here. A prize counts at its listed value until what we paid for it is entered.',
+  paymentCosts: 'Deposits credited, less what reached us after Whop’s fees and any sales tax we covered. Read from Whop for each payment. Refunded deposits are left out.',
+  visits: 'People who opened the site, counted once a day each. From our own counter, without cookies. Days before it started are Cloudflare’s estimate, from a sample.',
   deposits: 'Money players added, on the Eastern day it was credited. Refunds and disputes are shown on their own line.',
   sales: 'The price of every pack opened, whatever paid for it: a new deposit or money won back. The same number as GMV in ops stats.',
   house: 'Pack sales, less what items were sold back for, less the value of items players hold, less credited parcels. Before payment fees, shipping, item sourcing and creator pay, which are not recorded here: it is not profit.',

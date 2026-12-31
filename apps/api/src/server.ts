@@ -23,6 +23,7 @@ import { loadCatalogs, lookupCatalogs, productKeysBySku, supplierSkus } from './
 import { checkWebhookCoverage } from './deposit-credit';
 import { declineWatch } from './decline-watch';
 import { creditMissedDeposits } from './deposit-watch';
+import { recordDepositCosts } from './deposit-costs';
 import { applyMissedReversals } from './reversal-watch';
 import { watchSentPayouts } from './payout-watch';
 import { watchShipments } from './shipment-watch';
@@ -65,7 +66,8 @@ const ctx: CoreContext = {
 if (whop) whop.onError = whopErrorAlerts(ctx.alerts);
 
 // Whop stays wired while its keys are set, so webhooks for its deposits still work if Add funds is closed.
-const paymentProviders = whop ? [whopPayments(whop)] : [];
+const whopProvider = whop ? whopPayments(whop) : null;
+const paymentProviders = whopProvider ? [whopProvider] : [];
 const activePayments =
   env.PAYMENTS_PROVIDER === 'fake' ? fakePayments : env.PAYMENTS_PROVIDER === 'none' ? noPayments : paymentProviders.find((p) => p.name === env.PAYMENTS_PROVIDER)!;
 const payouts =
@@ -136,6 +138,10 @@ const app = await buildApp({
             await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
           },
         },
+        after: whopProvider ? {
+          name: 'deposit-costs',
+          run: () => step('deposit costs', () => recordDepositCosts(ctx, whopProvider, app.log)),
+        } : undefined,
       }
     : undefined,
 });

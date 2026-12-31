@@ -1,4 +1,4 @@
-// Wildcard Data: the dashboard at data.ripwildcard.com (../worker/index.ts). Deployed by
+// Wildcard Data: the dashboard at data.ripwildcard.com (../worker/main.ts). Deployed by
 // tools/deploy/data.sh from main.
 //
 // Secrets (wrangler secret put <NAME>):
@@ -12,7 +12,7 @@
   "compatibility_date": "2026-11-01",
   // The Postgres client (postgres.js) needs Node's built-ins.
   "compatibility_flags": ["nodejs_compat"],
-  "main": "../worker/index.ts",
+  "main": "../worker/main.ts",
   "workers_dev": false,
   "preview_urls": false,
   "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": true },

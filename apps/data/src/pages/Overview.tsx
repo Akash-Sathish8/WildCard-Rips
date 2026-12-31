@@ -40,13 +40,13 @@ function Statement({ t }: { t: Totals }) {
   );
 }
 
-const STATE: Record<string, string> = { sold: 'Sold back', kept: 'Kept', undecided: 'Not decided', shipped: 'Shipping', funds: 'Short of funds' };
+const STATE: Record<string, string> = { unfinished: 'Checkout not finished', sold: 'Sold back', kept: 'Kept', undecided: 'Not decided', shipped: 'Shipping', funds: 'Short of funds' };
 export function activityWords(a: Row): { what: string; detail: string; badge: string | null } {
   if (a.kind === 'rip') {
     const [cat, pack, shelf, ...item] = (a.text ?? '').split('|');
     return { what: `Opened ${pack ?? 'a pack'}`, detail: `Worth ${money(a.value_cents)}: ${item.join('|') || 'item'} (${category(cat ?? '', shelf || null)})`, badge: a.outcome };
   }
-  if (a.kind === 'deposit' || a.kind === 'deposit_failed') return { what: a.kind === 'deposit' ? 'Deposited' : 'Deposit failed', detail: words(a.text), badge: a.outcome };
+  if (a.kind === 'deposit' || a.kind === 'deposit_failed') return { what: a.kind === 'deposit_failed' ? 'Deposit failed' : a.outcome === 'unfinished' ? 'Opened checkout' : 'Deposited', detail: words(a.text), badge: a.outcome };
   if (a.kind === 'withdrawal') return { what: 'Asked to withdraw', detail: words(a.text), badge: a.outcome };
   if (a.kind === 'shipment') return { what: 'Asked for shipping', detail: a.text ?? 'Item', badge: a.outcome };
   return { what: 'Signed up', detail: a.text ? `From ${a.text}` : '', badge: null };

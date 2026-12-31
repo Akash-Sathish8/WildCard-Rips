@@ -30,6 +30,8 @@ const seen = new Map<string, unknown>();
 
 /** Goes up each time the numbers change, and every page asks again. */
 export const Version = createContext(0);
+/** Makes every page ask again now, after something was saved here. */
+export const Reload = createContext<() => void>(() => {});
 
 /** GET /api/<path>. Keeps the last answer on screen while the next loads: no flash, no jump. */
 export function useApi<T>(path: string, params: Record<string, string | number | null | undefined> = {}): Loaded<T> {

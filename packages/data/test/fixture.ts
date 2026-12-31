@@ -4,7 +4,7 @@
  *   A  NC  through a creator: 5 packs over two days (Nov 2, Nov 8), one shipped and later credited
  *   B  TX  2 packs on Nov 3, then a withdrawal that arrived
  *   C  NC  1 pack on Nov 20; the deposit was refunded five days later, more than the balance held
- *   F      deposited, never opened a pack; a second deposit is still pending
+ *   F      deposited, never opened a pack; a second payment has no answer yet, a third checkout was left
  *   D demo, E staff: never counted
  */
 import type { Raw } from '../src/source';
@@ -23,8 +23,8 @@ const pack = (id: string, name: string, category: string, shelf: string, price_c
 const pull = (id: string, player_key: string, pack_id: string, price_cents: number, value_cents: number, when: string, soldAt?: string, soldFor = value_cents, status = 'vaulted'): Raw['pulls'][number] => ({
   id, player_key, pack_id, item_id: `i-${id}`, price_cents, value_cents, volatility: 'classic', status: soldAt ? 'sold' : status, decided_at: null, sold_for_cents: soldAt ? soldFor : null, sold_at: soldAt ? et(soldAt) : null, created_at: et(when),
 });
-const deposit = (id: string, player_key: string, amount_cents: number, when: string, status = 'succeeded'): Raw['deposits'][number] => ({
-  id, player_key, provider: 'whop', amount_cents, status, declines: status === 'failed' ? 1 : 0, created_at: et(when) - 20_000, updated_at: et(when), credited_at: status === 'succeeded' ? et(when) : null,
+const deposit = (id: string, player_key: string, amount_cents: number, when: string, status = 'succeeded', charging = 0): Raw['deposits'][number] => ({
+  id, player_key, provider: 'whop', amount_cents, status, declines: status === 'failed' ? 1 : 0, charging, after_fees_cents: status === 'succeeded' ? Math.round(amount_cents * 0.95) - 30 : null, created_at: et(when) - 20_000, updated_at: et(when), credited_at: status === 'succeeded' ? et(when) : null,
 });
 let n = 0;
 const move = (player_key: string, kind: string, amount_cents: number, when: string): Raw['moves'][number] => ({ id: ++n, player_key, kind, amount_cents, created_at: et(when) });
@@ -60,7 +60,7 @@ export function fixture(): Raw {
     pulls,
     deposits: [
       deposit('dA', KEY.A, 5000, '2026-11-02 10:00:00'), deposit('dB', KEY.B, 10000, '2026-11-03 09:00:00'), deposit('dB2', KEY.B, 2500, '2026-11-03 09:30:00', 'failed'), deposit('dC', KEY.C, 1500, '2026-11-20 20:00:00'),
-      deposit('dF', KEY.F, 2500, '2026-11-05 15:10:00'), deposit('dF2', KEY.F, 4000, '2026-12-03 10:00:00', 'pending'), deposit('dD', KEY.D, 1000000, '2026-11-04 11:00:00', 'pending'), deposit('dE', KEY.E, 5000, '2026-12-03 09:00:00', 'pending'),
+      deposit('dF', KEY.F, 2500, '2026-11-05 15:10:00'), deposit('dF2', KEY.F, 4000, '2026-12-03 10:00:00', 'pending', 1), deposit('dD', KEY.D, 1000000, '2026-11-04 11:00:00', 'pending'), deposit('dE', KEY.E, 5000, '2026-12-03 09:00:00', 'pending', 1), deposit('dF3', KEY.F, 9900, '2026-12-02 10:00:00', 'pending'),
     ],
     reversals: [{ id: 'v1', deposit_id: 'dC', kind: 'deposit_reversed', amount_cents: 1500, created_at: et('2026-11-25 09:00:00') }],
     withdrawals: [

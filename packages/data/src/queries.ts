@@ -196,7 +196,7 @@ export async function attention(db: ServingDb, s: Status): Promise<Attention[]> 
     }
   }
   const pending = waiting('deposit', 60 * MIN);
-  add('warning', pending, `${n(pending.length, 'deposit')} pending for over an hour`);
+  add('warning', pending, `${n(pending.length, 'payment')} without an answer for over an hour`);
   const slow = queue.filter((q) => q.kind === 'payout' && (q.reason === 'delayed' || at - Date.parse(q.at!) > 7 * 1440 * MIN));
   add('warning', slow, `${n(slow.length, 'payout')} sent but not arrived`);
   const ship = waiting('shipment', 2 * 1440 * MIN);
@@ -285,7 +285,7 @@ export interface Money {
   waiting_cents: number;
   waiting: number;
   /** Attempts in the range. Pending ones are not counted either way. */
-  attempts: { succeeded: number; failed: number };
+  attempts: { succeeded: number; failed: number; unfinished: number };
   repeat_deposits: number;
   avg_deposit_cents: number | null;
   sizes: { amount_cents: number; deposits: number }[];
@@ -300,7 +300,7 @@ export async function money(db: ServingDb, r: Range, s: Status): Promise<Money> 
     compare(db, r, s), series(db, r, grain),
     db.all<{ cents: number; players: number }>(`SELECT coalesce(sum(balance_cents), 0) AS cents, count(*) AS players FROM players WHERE balance_cents > 0`),
     db.all<{ cents: number; n: number }>(`SELECT coalesce(sum(amount_cents), 0) AS cents, count(*) AS n FROM withdrawals WHERE stage = 'waiting'`),
-    db.all<{ succeeded: number; failed: number }>(`SELECT coalesce(sum(status = 'succeeded'), 0) AS succeeded, coalesce(sum(status = 'failed'), 0) AS failed FROM deposits WHERE day BETWEEN ? AND ?`, p),
+    db.all<{ succeeded: number; failed: number; unfinished: number }>(`SELECT coalesce(sum(status = 'succeeded'), 0) AS succeeded, coalesce(sum(status = 'failed'), 0) AS failed, coalesce(sum(status = 'unfinished'), 0) AS unfinished FROM deposits WHERE day BETWEEN ? AND ?`, p),
     db.all<{ amount_cents: number; deposits: number }>(`SELECT amount_cents, count(*) AS deposits FROM deposits WHERE status = 'succeeded' AND day BETWEEN ? AND ? GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 6`, p),
     db.all<RowOf<'deposits'>>(`SELECT * FROM deposits WHERE day BETWEEN ? AND ? ORDER BY at DESC LIMIT 100`, p),
     db.all<RowOf<'withdrawals'>>(`SELECT * FROM withdrawals WHERE day BETWEEN ? AND ? ORDER BY at DESC LIMIT 100`, p),
@@ -309,6 +309,69 @@ export async function money(db: ServingDb, r: Range, s: Status): Promise<Money> 
     grain, totals: now, before, series: line, owed_cents: owed!.cents, owed_players: owed!.players, waiting_cents: wait!.cents, waiting: wait!.n, attempts: tries!,
     repeat_deposits: now.deposits - now.first_deposits, avg_deposit_cents: div(now.deposited_cents, now.deposits), sizes, deposits, withdrawals,
   };
+}
+
+// --- Profit --------------------------------------------------------------------------------------
+
+export interface CostRow {
+  id: string;
+  day: string;
+  kind: string;
+  cents: number;
+  shipment_id: string | null;
+  note: string | null;
+  who: string;
+  /** The prize, when it is for a parcel. */
+  item: string | null;
+}
+export interface ProfitTotals {
+  sales_cents: number;
+  house_cents: number;
+  shipping_fees_cents: number;
+  payment_cents: number;
+  /** The listed value of the prizes whose price has been entered: house kept already took it off. */
+  prize_value_cents: number;
+  prize_cents: number;
+  shipping_cents: number;
+  creator_cents: number;
+  other_cents: number;
+  profit_cents: number;
+}
+export interface Profit {
+  now: ProfitTotals;
+  before: ProfitTotals | null;
+  /** Costs that are known to exist and are not in the numbers yet. */
+  missing: { payments: number; parcels: { shipment_id: string; day: string; item: string | null; value_cents: number | null; status: string; prize: number; shipping: number }[] };
+  costs: CostRow[];
+}
+
+async function profitTotals(db: ServingDb, r: Range): Promise<ProfitTotals> {
+  const p = [r.from, r.to];
+  const [[d], [s], [f], costs] = await Promise.all([
+    db.all<{ sales: number; house: number }>(`SELECT coalesce(sum(sales_cents), 0) AS sales, coalesce(sum(house_cents), 0) AS house FROM days WHERE day BETWEEN ? AND ?`, p),
+    db.all<{ fees: number }>(`SELECT coalesce(sum(fee_cents), 0) AS fees FROM shipments WHERE status <> 'canceled' AND day BETWEEN ? AND ?`, p),
+    db.all<{ cost: number }>(`SELECT coalesce(sum(cost_cents), 0) AS cost FROM deposits WHERE day BETWEEN ? AND ?`, p),
+    db.all<{ kind: string; cents: number; value: number }>(`SELECT c.kind, sum(c.cents) AS cents, coalesce(sum(CASE WHEN c.kind = 'prize' THEN s.value_cents END), 0) AS value FROM costs c LEFT JOIN shipments s ON s.shipment_id = c.shipment_id WHERE c.removed_at IS NULL AND c.day BETWEEN ? AND ? GROUP BY c.kind`, p),
+  ]);
+  const of = (kind: string): number => costs.find((c) => c.kind === kind)?.cents ?? 0;
+  const t = {
+    sales_cents: d!.sales, house_cents: d!.house, shipping_fees_cents: s!.fees, payment_cents: f!.cost, prize_value_cents: costs.find((c) => c.kind === 'prize')?.value ?? 0,
+    prize_cents: of('prize'), shipping_cents: of('shipping'), creator_cents: of('creator'), other_cents: of('other'),
+  };
+  return { ...t, profit_cents: t.house_cents + t.shipping_fees_cents - t.payment_cents + t.prize_value_cents - t.prize_cents - t.shipping_cents - t.creator_cents - t.other_cents };
+}
+
+export async function profit(db: ServingDb, r: Range, s: Status): Promise<Profit> {
+  const p = [r.from, r.to];
+  const back = previous(r);
+  const has = (kind: string) => `EXISTS (SELECT 1 FROM costs c WHERE c.shipment_id = s.shipment_id AND c.kind = '${kind}' AND c.removed_at IS NULL)`;
+  const [now, before, [pay], parcels, costs] = await Promise.all([
+    profitTotals(db, r), back.from >= s.firstDay ? profitTotals(db, back) : null,
+    db.all<{ n: number }>(`SELECT count(*) AS n FROM deposits WHERE status = 'succeeded' AND provider = 'whop' AND cost_cents IS NULL AND reversed_cents = 0 AND day BETWEEN ? AND ?`, p),
+    db.all<Profit['missing']['parcels'][number]>(`SELECT * FROM (SELECT s.shipment_id, s.day, s.item, s.value_cents, s.status, ${has('prize')} AS prize, ${has('shipping')} AS shipping FROM shipments s WHERE s.status IN ('shipped', 'delivered') AND s.day BETWEEN ? AND ?) WHERE NOT (prize AND shipping) ORDER BY day DESC`, p),
+    db.all<CostRow>(`SELECT c.id, c.day, c.kind, c.cents, c.shipment_id, c.note, c.who, s.item FROM costs c LEFT JOIN shipments s ON s.shipment_id = c.shipment_id WHERE c.removed_at IS NULL AND c.day BETWEEN ? AND ? ORDER BY c.day DESC, c.at DESC`, p),
+  ]);
+  return { now, before, missing: { payments: pay!.n, parcels }, costs };
 }
 
 // --- Packs ---------------------------------------------------------------------------------------
@@ -487,13 +550,36 @@ export interface GroupRow {
 }
 export interface Growth {
   grain: Grain;
-  tiles: Record<'signups' | 'firstDeposits' | 'conversion', Compared>;
+  tiles: Record<'visits' | 'signups' | 'firstDeposits' | 'conversion', Compared>;
   series: Series[];
+  visits: {
+    /** The first day we counted ourselves. Earlier days are an estimate. Null: not started. */
+    since: string | null;
+    series: { bucket: string; people: number }[];
+    sources: { source: string; people: number }[];
+    devices: { device: string; people: number }[];
+    pages: { path: string; views: number }[];
+    /** From outside the US, where nobody can play. */
+    abroad: number;
+    /** From the first day with visits on record, so the two can be compared. */
+    signups: number;
+  };
   /** Accounts made in the range and everything they have done since. `null` = no creator link. */
-  creators: GroupRow[];
+  creators: (GroupRow & { visits: number })[];
   states: GroupRow[];
   ages: GroupRow[];
   methods: GroupRow[];
+}
+
+/** Each creator's visits beside their sign-ups, and the creators whose link was opened but nobody joined. */
+function withVisits(rows: GroupRow[], sources: { source: string; people: number }[]): Growth['creators'] {
+  const from = new Map(sources.filter((x) => x.source.startsWith('creator:')).map((x) => [x.source.slice(8), x.people]));
+  const rest = sources.filter((x) => !x.source.startsWith('creator:')).reduce((t, x) => t + x.people, 0);
+  const known = new Set(rows.map((x) => x.name));
+  return [
+    ...rows.map((x) => ({ ...x, visits: x.name === null ? rest : (from.get(x.name.toLowerCase()) ?? 0) })),
+    ...[...from].filter(([name]) => !known.has(name)).map(([name, visits]) => ({ name, signups: 0, depositors: 0, deposited_cents: 0, sales_cents: 0, house_cents: 0, visits })),
+  ];
 }
 
 export async function growth(db: ServingDb, r: Range, s: Status): Promise<Growth> {
@@ -505,17 +591,32 @@ export async function growth(db: ServingDb, r: Range, s: Status): Promise<Growth
     const [c] = await db.all<{ n: number; d: number }>(`SELECT count(*) AS n, coalesce(sum(deposits > 0), 0) AS d FROM players WHERE joined_day BETWEEN ? AND ?`, [x.from, x.to]);
     return div(c!.d, c!.n);
   };
+  const p = [r.from, r.to];
+  const people = async (x: Range) => (await db.all<{ n: number }>(`SELECT coalesce(sum(people), 0) AS n FROM visits WHERE day BETWEEN ? AND ?`, [x.from, x.to]))[0]!.n;
+  const [seen, seenBefore, [first], perBucket, sources, devices, pages, [away], [joined]] = await Promise.all([
+    people(r), people(previous(r)),
+    db.all<{ any: string | null; own: string | null }>(`SELECT min(day) AS any, min(CASE WHEN origin = 'site' THEN day END) AS own FROM visits`),
+    db.all<{ bucket: string; people: number }>(`SELECT ${BUCKET[grain]} AS bucket, sum(people) AS people FROM visits WHERE day BETWEEN ? AND ? GROUP BY 1 ORDER BY 1`, p),
+    db.all<{ source: string; people: number }>(`SELECT source, sum(people) AS people FROM visits WHERE day BETWEEN ? AND ? GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 50`, p),
+    db.all<{ device: string; people: number }>(`SELECT device, sum(people) AS people FROM visits WHERE day BETWEEN ? AND ? GROUP BY 1 ORDER BY 2 DESC`, p),
+    db.all<{ path: string; views: number }>(`SELECT path, sum(views) AS views FROM visit_pages WHERE day BETWEEN ? AND ? GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 12`, p),
+    db.all<{ n: number }>(`SELECT coalesce(sum(people), 0) AS n FROM visits WHERE country = 'other' AND day BETWEEN ? AND ?`, p),
+    db.all<{ n: number }>(`SELECT coalesce(sum(signups), 0) AS n FROM days WHERE day BETWEEN ? AND ? AND day >= (SELECT min(day) FROM visits)`, p),
+  ]);
   const [{ now, before }, line, creators, states, ages, methods, rate, rateBefore] = await Promise.all([
     compare(db, r, s), series(db, r, grain), by('creator'), by('state'), by('age_band'), by('signup_method'), converted(r), converted(previous(r)),
   ]);
   return {
     grain,
     tiles: {
+      visits: { value: first!.any ? seen : null, prev: first!.any && previous(r).from >= first!.any ? seenBefore : null },
       signups: { value: now.signups, prev: before?.signups ?? null },
       firstDeposits: { value: now.first_deposits, prev: before?.first_deposits ?? null },
       conversion: { value: rate, prev: before ? rateBefore : null },
     },
-    series: line, creators, states, ages, methods,
+    series: line, states, ages, methods,
+    creators: withVisits(creators, sources),
+    visits: { since: first!.own, series: perBucket, sources, devices, pages, abroad: away!.n, signups: joined!.n },
   };
 }
 

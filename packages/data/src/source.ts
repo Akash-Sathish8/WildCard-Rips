@@ -30,7 +30,7 @@ export const RAW = {
   },
   packs: { id: S, slug: S, name: S, category: S, tier: S, shelf: S, price_cents: N, status: S, target_bps: N, paused_by: S, paused_at: N },
   items: { id: S, title: S, product_key: S, brand: S },
-  deposits: { id: S, player_key: S, provider: S, amount_cents: N, status: S, declines: N, created_at: N, updated_at: N, credited_at: N },
+  deposits: { id: S, player_key: S, provider: S, amount_cents: N, status: S, declines: N, charging: N, after_fees_cents: N, created_at: N, updated_at: N, credited_at: N },
   reversals: { id: S, deposit_id: S, kind: S, amount_cents: N, created_at: N },
   withdrawals: {
     id: S, player_key: S, amount_cents: N, status: S, method: S, speed: S, waiting_for: S, delayed: N, receive_cents: N, sent_at: N, arrived_at: N, decided_at: N, created_at: N,
@@ -102,6 +102,8 @@ export const EXPORTS: ExportSpec[] = [
     player: true,
     sql: `SELECT d.id, d.user_id, d.provider, d.amount_cents, d.status::text AS status,
         (SELECT count(*) FROM payment_declines x WHERE x.deposit_id = d.id) AS declines,
+        ${flag(`EXISTS (SELECT 1 FROM deposit_charges c WHERE c.deposit_id = d.id AND c.status <> 'declined')`)} AS charging,
+        (SELECT f.after_fees_cents FROM deposit_costs f WHERE f.deposit_id = d.id) AS after_fees_cents,
         ${ms('d.created_at')} AS created_at, ${ms('d.updated_at')} AS updated_at,
         (SELECT ${ms('t.created_at')} FROM ledger_transactions t WHERE t.id = d.ledger_transaction_id) AS credited_at
       FROM deposits d`,
@@ -169,6 +171,8 @@ export const GRANTS: Record<string, readonly string[]> = {
   items: ['id', 'title', 'product_key', 'attributes'],
   deposits: ['id', 'user_id', 'provider', 'amount_cents', 'status', 'created_at', 'updated_at', 'ledger_transaction_id'],
   payment_declines: ['deposit_id'],
+  deposit_charges: ['deposit_id', 'status'],
+  deposit_costs: ['deposit_id', 'after_fees_cents'],
   withdrawals: [
     'id', 'user_id', 'amount_cents', 'status', 'payout_method', 'payout_speed', 'payout_waiting_for', 'payout_delayed', 'payout_receive_cents', 'payout_arrived_at', 'settle_transaction_id',
     'decided_at', 'created_at',

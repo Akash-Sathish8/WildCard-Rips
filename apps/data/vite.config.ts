@@ -33,7 +33,10 @@ function localApi(): Plugin {
             open = { file: target, db: openServing(target) };
           }
           const db = open.db as ReturnType<typeof openServing>;
-          const response = await handleApi(new Request(`http://localhost${req.url}`, { method: req.method, headers: { 'x-wildcard': String(req.headers['x-wildcard'] ?? '') } }), {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) chunks.push(chunk as Buffer);
+          const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
+          const response = await handleApi(new Request(`http://localhost${req.url}`, { method: req.method, body, headers: { 'x-wildcard': String(req.headers['x-wildcard'] ?? '') } }), {
             db,
             who: 'local',
           });

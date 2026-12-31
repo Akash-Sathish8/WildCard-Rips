@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DATASETS, DATASET_NAMES } from '../src/dictionary';
 import { openServing } from '../src/local';
 import { easternDay, model } from '../src/model';
-import { attention, csvOf, grainFor, growth, money, operations, overview, packs, player, players, status, toCsv, type Status } from '../src/queries';
+import { attention, csvOf, grainFor, growth, money, operations, overview, packs, player, players, profit, status, toCsv, type Status } from '../src/queries';
+import { COST_KINDS, addCosts, removeCost } from '../src/costs';
 import { refresh } from '../src/refresh';
 import { sample } from '../src/sample';
+import { countVisit, siteName, type Visit } from '../src/visits';
 import { KEY, NOW, fixture } from './fixture';
 
 const NOV = { from: '2026-11-01', to: '2026-11-30' };
@@ -148,7 +150,7 @@ describe('the pages', () => {
 
   it('money: cash, who is owed, and how deposits went', async () => {
     const m = await money(db, NOV, s);
-    expect(m).toMatchObject({ owed_cents: 5900, owed_players: 3, waiting: 0, attempts: { succeeded: 4, failed: 1 }, repeat_deposits: 0, avg_deposit_cents: 4750 });
+    expect(m).toMatchObject({ owed_cents: 5900, owed_players: 3, waiting: 0, attempts: { succeeded: 4, failed: 1, unfinished: 0 }, repeat_deposits: 0, avg_deposit_cents: 4750 });
     expect(m.withdrawals[0]).toMatchObject({ stage: 'arrived', receive_cents: 1900, sent_day: '2026-11-04' });
     expect(m.deposits[0]).toMatchObject({ deposit_id: 'dC', reversed_cents: 1500 });
   });
@@ -185,8 +187,8 @@ describe('the pages', () => {
     const g = await growth(db, NOV, s);
     expect(g.tiles.conversion.value).toBe(1);
     expect(g.creators).toEqual([
-      { name: null, signups: 3, depositors: 3, deposited_cents: 14000, sales_cents: 14000, house_cents: 6300 },
-      { name: 'scentguy', signups: 1, depositors: 1, deposited_cents: 5000, sales_cents: 8500, house_cents: -4400 },
+      { name: null, signups: 3, depositors: 3, deposited_cents: 14000, sales_cents: 14000, house_cents: 6300, visits: 0 },
+      { name: 'scentguy', signups: 1, depositors: 1, deposited_cents: 5000, sales_cents: 8500, house_cents: -4400, visits: 0 },
     ]);
   });
 
@@ -200,9 +202,110 @@ describe('the pages', () => {
   });
 });
 
+describe('a checkout nobody finished', () => {
+  it('is not a payment waiting for us, unless one was started', async () => {
+    const status = (id: string, now = NOW) => model(fixture(), now).tables.deposits.find((d) => d.deposit_id === id)!.status;
+    expect([status('dF3'), status('dF2')]).toEqual(['unfinished', 'pending']);
+    // Still being filled in.
+    expect(status('dF3', NOW - 25.5 * 3_600_000)).toBe('pending');
+    expect((await operations(db, s)).queue.map((q) => q.id)).not.toContain('dF3');
+    expect((await money(db, { from: '2026-12-01', to: '2026-12-03' }, s)).attempts).toEqual({ succeeded: 0, failed: 0, unfinished: 1 });
+  });
+});
+
+describe('profit', () => {
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const at = new Date(NOW);
+  const cost = (n: number, kind: string, cents: number, over = {}) => ({ id: id(n), day: '2026-11-10', kind, cents, ...over });
+
+  it('starts from house kept, takes off what is recorded, and names what is missing', async () => {
+    // Payments cost 5% and 30 cents: $50, $100 and $25. C's was refunded, so it is left out.
+    const p = await profit(db, NOV, s);
+    expect(p.now).toMatchObject({ sales_cents: 22500, house_cents: 1900, payment_cents: 280 + 530 + 155, profit_cents: 1900 - 965 });
+    expect(p.before).toBeNull();
+    expect(p.missing).toEqual({ payments: 0, parcels: [{ shipment_id: 's5', day: '2026-11-08', item: 'Item a5', value_cents: 2000, status: 'shipped', prize: 0, shipping: 0 }] });
+  });
+
+  it('takes entered costs once, and a prize at what was paid instead of its value', async () => {
+    const list = [cost(1, 'prize', 1300, { shipment_id: 's5' }), cost(2, 'shipping', 450, { shipment_id: 's5' })];
+    await addCosts(db, list, 'one@example.com', at);
+    await addCosts(db, list, 'one@example.com', at);
+    await addCosts(db, [cost(3, 'creator', 500, { note: 'November' }), cost(4, 'other', 99, { day: '2026-12-01' })], 'one@example.com', at);
+    const p = await profit(db, NOV, s);
+    // The $20 prize cost $13: $7 better than house kept says.
+    expect(p.now.profit_cents).toBe(1900 - 965 + 2000 - 1300 - 450 - 500);
+    expect(p.missing.parcels).toEqual([]);
+    expect(p.costs.map((c) => [c.kind, c.cents, c.item, c.who]).sort()).toEqual([['creator', 500, null, 'one@example.com'], ['prize', 1300, 'Item a5', 'one@example.com'], ['shipping', 450, 'Item a5', 'one@example.com']]);
+    await expect(addCosts(db, [cost(5, 'prize', 1, { shipment_id: 's5' })], 'x', at)).rejects.toThrow('already has this cost');
+    // Entered costs outlive a refresh; a removed one leaves the numbers and can be entered again.
+    await refresh(db, async () => sample({ now: NOW }), { now: () => NOW + 1000 });
+    await refresh(db, async () => fixture(), { now: () => NOW + 2000 });
+    await removeCost(db, id(1), 'two@example.com', at);
+    expect((await profit(db, NOV, s)).now.profit_cents).toBe(1900 - 965 - 450 - 500);
+    expect((await profit(db, NOV, s)).missing.parcels[0]).toMatchObject({ prize: 0, shipping: 1 });
+    await addCosts(db, [cost(5, 'prize', 1300, { shipment_id: 's5' })], 'x', at);
+  });
+
+  it('refuses what cannot be right', async () => {
+    const bad = [
+      null, [], {}, [null], [cost(1, 'prize', -5)], [cost(1, 'prize', 1.5)], [cost(1, 'prize', 0)], [cost(1, 'prize', 10_000_001)], [cost(1, 'prize', '5' as never)], [cost(1, 'constructor', 5)], [cost(1, 'other', 5, { id: 'x' })],
+      [cost(1, 'other', 5, { day: '2026-12-04' })], [cost(1, 'other', 5, { day: '2026-02-30' })], [cost(1, 'other', 5, { day: 'x' })], [cost(1, 'other', 5, { note: 'x'.repeat(201) })], [cost(1, 'shipping', 5, { shipment_id: 'nope' })], [cost(1, 'creator', 5, { shipment_id: 's5' })],
+    ];
+    for (const body of bad) await expect(addCosts(db, body, 'x', at), JSON.stringify(body)).rejects.toThrow();
+    // All or none.
+    await expect(addCosts(db, [cost(1, 'other', 5), cost(2, 'nope', 5)], 'x', at)).rejects.toThrow('Pick what it was for');
+    expect((await profit(db, NOV, s)).costs).toEqual([]);
+    expect(Object.keys(COST_KINDS)).toEqual(['prize', 'shipping', 'creator', 'other']);
+  });
+});
+
+describe('visits', () => {
+  const SECRET = 'visit-secret';
+  const visit = (over: Partial<Visit> = {}): Visit => ({ path: '/packs', referrer: null, creator: null, device: 'mobile', country: 'US', ip: '203.0.113.9', agent: 'Safari', ...over });
+  const DEC = { from: '2026-12-01', to: '2026-12-03' };
+
+  it('count a person once a day, where they first came from', async () => {
+    await countVisit(db, SECRET, visit({ referrer: 'l.instagram.com' }), NOW);
+    await countVisit(db, SECRET, visit({ path: '/packs/minis' }), NOW + 1000);
+    await countVisit(db, SECRET, visit({ ip: '203.0.113.10', creator: 'ScentGuy' }), NOW);
+    await countVisit(db, SECRET, visit({ ip: '203.0.113.11', creator: 'newface', country: 'CA', device: 'fridge' }), NOW);
+    await countVisit(db, SECRET, visit(), NOW - 86_400_000);
+    const g = await growth(db, DEC, s);
+    expect(g.tiles.visits).toEqual({ value: 4, prev: null });
+    expect(g.visits).toMatchObject({ since: '2026-12-02', abroad: 1, pages: [{ path: '/packs', views: 4 }, { path: '/packs/minis', views: 1 }], devices: [{ device: 'mobile', people: 3 }, { device: 'desktop', people: 1 }] });
+    expect(g.visits.sources).toEqual([{ source: 'creator:newface', people: 1 }, { source: 'creator:scentguy', people: 1 }, { source: 'direct', people: 1 }, { source: 'instagram.com', people: 1 }]);
+    expect(g.creators.map((c) => [c.name, c.visits, c.signups]).sort()).toEqual([['newface', 1, 0], ['scentguy', 1, 0]]);
+    expect((await growth(db, { from: '2026-11-01', to: '2026-12-03' }, s)).creators.find((c) => c.name === 'scentguy')).toMatchObject({ visits: 1, signups: 1 });
+  });
+
+  it('keep nothing that says who it was, and forget the code after a day', async () => {
+    await countVisit(db, SECRET, visit(), NOW);
+    await countVisit(db, SECRET, visit(), NOW + 86_400_000);
+    const codes = await db.all<{ day: string; code: string }>(`SELECT day, code FROM visit_seen ORDER BY day`);
+    expect(new Set(codes.map((c) => c.code)).size).toBe(2);
+    expect(JSON.stringify([codes, await db.all(`SELECT * FROM visits`)])).not.toMatch(/203\.0|Safari/);
+    await refresh(db, async () => fixture(), { now: () => NOW + 2 * 86_400_000 });
+    expect((await db.all<{ day: string }>(`SELECT day FROM visit_seen`)).map((x) => x.day)).toEqual(['2026-12-04']);
+  });
+
+  it('name a site once, however its links are wrapped', () => {
+    expect(['L.Instagram.com', 'www.instagram.com', 'lm.facebook.com', 't.co', 'youtu.be', 'm.co', 'news.google.com'].map(siteName)).toEqual(['instagram.com', 'instagram.com', 'facebook.com', 'x.com', 'youtube.com', 'm.co', 'news.google.com']);
+  });
+
+  it('ignore nonsense and a script that never stops', async () => {
+    for (const v of [visit({ path: '' }), visit({ path: "/x'; DROP TABLE visits" }), visit({ ip: '' })]) await countVisit(db, SECRET, v, NOW);
+    expect(await db.all(`SELECT * FROM visits`)).toEqual([]);
+    await countVisit(db, SECRET, visit({ creator: '<b>' }), NOW);
+    expect((await growth(db, DEC, s)).visits.sources).toEqual([{ source: 'direct', people: 1 }]);
+    await db.batch([{ sql: `UPDATE visit_seen SET views = 300` }]);
+    await countVisit(db, SECRET, visit(), NOW);
+    expect((await growth(db, DEC, s)).visits.pages[0]!.views).toBe(1);
+  });
+});
+
 describe('what needs a person', () => {
   it('is quiet about what is merely in progress, and measured from the last refresh', async () => {
-    expect((await attention(db, s)).map((a) => a.title)).toEqual(['2 deposits pending for over an hour', '1 pack paused', '1 player owes us money']);
+    expect((await attention(db, s)).map((a) => a.title)).toEqual(['2 payments without an answer for over an hour', '1 pack paused', '1 player owes us money']);
   });
 
   it('speaks up about stuck withdrawals, late payouts, parcels and jobs', async () => {

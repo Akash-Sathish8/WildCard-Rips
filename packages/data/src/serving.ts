@@ -19,10 +19,16 @@ export interface ServingDb {
 const SQL_TYPE: Record<Kind, string> = { text: 'TEXT', int: 'INTEGER', cents: 'INTEGER', real: 'REAL', bool: 'INTEGER', time: 'TEXT', day: 'TEXT' };
 const INDEXES: Partial<Record<DatasetName, string>> = { rips: 'day', deposits: 'day', withdrawals: 'day' };
 
-/** Tables that outlive a refresh: facts about it, and who downloaded what. */
+/** Tables that outlive a refresh: facts about it, who downloaded what, the costs people enter, and visits. */
 export const FIXED_TABLES: Statement[] = [
   { sql: `CREATE TABLE IF NOT EXISTS facts (key TEXT PRIMARY KEY, value TEXT NOT NULL)` },
   { sql: `CREATE TABLE IF NOT EXISTS downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT NOT NULL, dataset TEXT NOT NULL, rows INTEGER NOT NULL)` },
+  // Never deleted, only marked removed: it is the only record of these.
+  { sql: `CREATE TABLE IF NOT EXISTS costs (id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, cents INTEGER NOT NULL, shipment_id TEXT, note TEXT, who TEXT NOT NULL, at TEXT NOT NULL, removed_by TEXT, removed_at TEXT)` },
+  { sql: `CREATE UNIQUE INDEX IF NOT EXISTS costs_parcel_idx ON costs (shipment_id, kind) WHERE removed_at IS NULL AND shipment_id IS NOT NULL` },
+  { sql: `CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, origin TEXT NOT NULL, source TEXT NOT NULL, device TEXT NOT NULL, country TEXT NOT NULL, people INTEGER NOT NULL, PRIMARY KEY (day, origin, source, device, country))` },
+  { sql: `CREATE TABLE IF NOT EXISTS visit_pages (day TEXT NOT NULL, path TEXT NOT NULL, views INTEGER NOT NULL, PRIMARY KEY (day, path))` },
+  { sql: `CREATE TABLE IF NOT EXISTS visit_seen (day TEXT NOT NULL, code TEXT NOT NULL, views INTEGER NOT NULL, PRIMARY KEY (day, code))` },
 ];
 
 export const setFact = (key: string, value: string): Statement => ({ sql: `INSERT INTO facts (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, params: [key, value] });

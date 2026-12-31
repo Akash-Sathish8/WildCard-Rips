@@ -688,6 +688,10 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
   answered, or the API stopped mid-charge). It names each deposit, charge and age, once. Look the deposit up in Whop
   (its id is in the payment's metadata). Paid: `ops deposit:check` (last 48 hours) or `ops deposit:credit <pay_…>`.
   No payment, or a failed one: nothing was taken, and the player can pay again with a new deposit.
+- `DEPOSIT_COST_MISSING` (warning): a credited Whop deposit still has no cost record after 24 hours. Each deposit is
+  listed once. Look up the payment in Whop and check for a USD total and amount after fees, then check for
+  `GET /payments/:id` alerts and `could not record Whop deposit cost` in the API logs. The job keeps trying.
+  For reporting, the deposit cost is the credited amount minus `deposit_costs.after_fees_cents`.
 - `KYC_REVIEW_REQUESTED`: only with `KYC_PROVIDER=manual` (production uses Whop). Follow the steps in the alert.
 - `APPLE_REVOKE_FAILED`: the Apple token of an account that was deleted or moved to a new email wasn't revoked. Nothing for players.
 - `ACCOUNT_NAME_CORRECTED`: someone ran `user:legal-name`. Check it was meant. If not, `ops user:hold <email> <reason>`, then look.
@@ -716,6 +720,12 @@ fails when its numbers are over 35 minutes old.
 - **Deploy:** `tools/deploy/data.sh`, from main. **Undo:** `cd apps/data/deploy && pnpm exec wrangler rollback`.
 - **Who gets in:** the Cloudflare Access policy and `DATA_ALLOWED_EMAILS` in `prod.env`, then deploy. Both must have the person.
 - Never change `PLAYER_KEY_SECRET`: every player would get a new key.
+- **Order:** a version that reads a new table or column needs the API deployed first (its migration makes them); the
+  deploy stops at the role otherwise. The site's visit count needs this Worker's `Visits` entrypoint, so the site goes last.
+- **Entered costs and visits** exist only in the D1 database `wildcard-data`; a refresh never touches them. Lost or wrong:
+  `wrangler d1 time-travel restore wildcard-data --timestamp=<before>` (30 days back), then press Refresh. A removed cost
+  stays in the table `costs` with who removed it.
+- **Profit** counts what is recorded: Whop's fees (`deposit_costs`, 5.8) and the costs entered on the page. What has none yet is listed there.
 
 ---
 

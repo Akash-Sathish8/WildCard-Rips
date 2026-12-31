@@ -12,10 +12,10 @@
  *   pnpm db:seed    (migrates DATABASE_URL first)
  */
 import { hash as hashPassword } from '@node-rs/argon2';
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { openDatabase } from '../database';
-import { consoleAlerts, parseSeedKey, startDeposit, type Actor, type CoreContext } from '@rip/core';
+import { consoleAlerts, parseSeedKey, repriceAndRebalance, startDeposit, type Actor, type CoreContext } from '@rip/core';
 import { loadEnv } from '../env';
 import { TERMS_VERSION } from '../profile';
 import { fakePayments } from '../providers';
@@ -69,6 +69,17 @@ async function main() {
       log: (line) => console.log(line),
     });
     if (created.length === 0) console.log('Every catalog pack is already seeded.');
+
+    // No store check runs here: categories that only have what their stores have (soldOutLeaves) start as if one just had. Never in production.
+    const strict = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
+    if (process.env.NODE_ENV !== 'production' && strict.length) {
+      const { items: i, productPrices: p } = schema;
+      const now = ctx.now();
+      const products = await db.selectDistinctOn([i.productKey], { productKey: i.productKey, retailCents: i.oracleFmvCents }).from(i).where(inArray(i.categoryId, strict)).orderBy(i.productKey);
+      const rows = products.filter((x) => x.productKey && x.retailCents).map((x) => ({ productKey: x.productKey!, retailCents: x.retailCents!, inStock: true, source: 'seed', asOf: now, priceSource: 'seed', priceAsOf: now }));
+      if (rows.length) await db.insert(p).values(rows).onConflictDoUpdate({ target: p.productKey, set: { inStock: true, asOf: now, priceAsOf: sql`excluded.price_as_of` } });
+      await repriceAndRebalance(ctx, actor, { feed: null, onlyAutoPaused: true });
+    }
 
     if (!SEED_DEMO) {
       console.log('Users: admin@rip.local (admin). No demo account (SEED_DEMO=0).');

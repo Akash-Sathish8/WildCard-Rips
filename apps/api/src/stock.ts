@@ -332,20 +332,28 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         itemIds.map((itemId, i) => ({ itemId, weight: classic.weights![i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild?.ok ? wild.weights[i]! : null, chaseGroup: chase[i]! })),
       );
       // On the prices we hold now: a product held for review, or too old, waits outside as in the other packs.
+      if (ctx.registry.get(catalog.categoryId).soldOutLeaves) {
+        // Only what its stores have: off sale, as if the rebalance had paused it, until their readings say what that is. Then it opens by itself.
+        await tx.update(schema.packs).set({ status: 'paused', pausedBy: 'rebalance', pausedReason: 'Waiting for its first store check', pausedAt: ctx.now() }).where(eq(schema.packs.id, pack.id));
+        const { packReport } = await rebalanceWithin(tx, within, actor, pack.id);
+        const waits = packReport.statusAfter !== 'active';
+        return { evBps: waits ? (added.ok ? added.ratioBps : null) : packReport.ratioBpsAfter, active: waits ? units.length : packReport.poolSizeAfter, out: waits ? [] : packReport.pulled, waits };
+      }
       if (!draftOnly) {
         const { packReport } = await rebalanceWithin(tx, within, actor, pack.id, true);
         if (packReport.statusAfter !== 'active') throw new Error(`${spec.slug}: its odds can't be solved (${packReport.note ?? packReport.statusAfter}). Nothing was saved for this pack.`);
-        return { evBps: packReport.ratioBpsAfter, active: packReport.poolSizeAfter, out: packReport.pulled };
+        return { evBps: packReport.ratioBpsAfter, active: packReport.poolSizeAfter, out: packReport.pulled, waits: false };
       }
-      return { evBps: added.ok ? added.ratioBps : null, active: units.length, out: [] };
+      return { evBps: added.ok ? added.ratioBps : null, active: units.length, out: [], waits: false };
     });
     if (!done) {
       report.skipped += 1;
       continue;
     }
-    const { evBps, active, out } = done;
+    const { evBps, active, out, waits } = done;
     report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: active, evBps });
     opts.log(`${catalog.categoryId.padEnd(12)} ${spec.name.padEnd(15)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(active).padStart(3)} items  EV ${evBps !== null ? (evBps / 100).toFixed(2) : '?'}%`);
+    if (waits) opts.log(`${spec.slug.padEnd(24)} off sale until a store check finds its prizes in stock (docs/stock-check.md)`);
     if (out.length) opts.log(`${spec.slug.padEnd(24)} left out until priced or reviewed: ${[...new Set(out.map((o) => `${o.productKey} (${o.reason})`))].join(', ')}`);
   }
   return report;

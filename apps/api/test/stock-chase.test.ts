@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { chaseChance, ensureSystemAccounts, loadActivePool, type CoreContext } from '@rip/core';
+import { chaseChance, ensureSystemAccounts, loadActivePool, repriceAndRebalance, type CoreContext } from '@rip/core';
 import { INSTALLED_CATEGORIES, buildRegistry } from '../src/registry';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
@@ -27,6 +27,11 @@ afterAll(() => handle.close());
 
 it('catalog:restock brings each console back in its own group, each group at exactly its published chance', async () => {
   await ops['catalog:stock']!(['--category', 'gaming', '--images', 'https://img.example.com/items']);
+  // Every product read as in stock: Gaming has nothing else in its packs.
+  const keys = await handle.db.selectDistinct({ productKey: schema.items.productKey, retailCents: schema.items.oracleFmvCents }).from(schema.items);
+  const now = new Date();
+  await handle.db.insert(schema.productPrices).values(keys.map((k) => ({ productKey: k.productKey!, retailCents: k.retailCents!, inStock: true, source: 'store-check:test', asOf: now, priceSource: 'store-check:test', priceAsOf: now })));
+  await repriceAndRebalance(ctx, { type: 'system', name: 'test' }, { feed: null });
   const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'gaming')).limit(1);
   const published = { new: pack!.chaseOneInClassic, retro: pack!.chaseRetroOneInClassic };
   const groups = (['new', 'retro'] as const).filter((g) => published[g] !== null);

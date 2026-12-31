@@ -8,7 +8,7 @@ wallet and gaming product from the store that sells it, and the site follows:
   triggers a `SOLD_OUT_WIN` alert so ops can buy that exact item from another site and ship it (last
   resort: [runbook 5.2](runbook.md)). An item an earlier run took out as sold out comes back on the next reprice if it
   still has a price: at that price, or held (ops are told) if its value is more than 50% away from it.
-  Gaming is the exception: a sold-out item leaves its packs, and comes back when its store has it again (decided 2026-12-31).
+  Gaming is the exception ([below](#gaming)).
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
   Golf and LEGO follow what the store sells it for today, sale included (decided 2026-12-30). A sale
   starting or ending is applied however big. Any other move over 50% is held for a person
@@ -21,7 +21,7 @@ moved over 50% (`held`), when its last reading is over 3 days old though the res
 `ops pool:remove`: never put back). A sold-out page that shows no price is unreadable: the item keeps its
 last reading.
 
-Gaming's stores have no address by SKU, so each product's page (and which of its colours is ours) is in
+Gaming's stores have no address by SKU, so each product's page (and which of its colours or SKUs is ours) is in
 `tools/stock-check/gaming-pages.json`: a product added to Gaming needs a line there, or the tests fail.
 
 Fragrances follow [their own refresh](fragrance-prices.md). Apple parts like `MD4A4LL/A` are read
@@ -30,6 +30,22 @@ changes prices. Bags and gold aren't on sale.
 
 For a confirmed permanent removal, get owner approval and run
 `ops pool:remove --keys <file> <reason>` (one product key per line). A temporary sellout stays in.
+
+## Gaming
+
+Gaming only has what its stores have (`soldOutLeaves`, decided 2026-12-31). A prize is in the packs only while a reading of
+the last 36 hours says it is in stock:
+
+- Sold out, unclear, or not read for 36 hours: it leaves its packs, however many leave at once, and comes back with the next
+  reading that says in stock. Ops get `prizes_not_in_stock`. If a pack's consoles are all gone, or its odds can't be solved, it
+  pauses (`pack_auto_paused`) and goes back on sale by itself. An upload is never held back for a person, and a price set by
+  hand keeps nothing in.
+- A purchase checks it again under the pack's lock. If one prize has no such reading the player gets "temporarily
+  unavailable", no money is taken, and ops get `pack_stock_unproven` (once a day a pack).
+- New packs start off sale and open once a store check has read their stores. So if the check doesn't run for a day and a
+  half, Gaming stops selling: run it.
+- "In stock" has to be plain: a back-order, a pre-order, "limited", a disabled button, a page that leads elsewhere or names
+  another SKU is not. A store never read triggers `store_check_stale` too.
 
 ## Running it
 

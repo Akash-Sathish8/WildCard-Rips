@@ -321,7 +321,8 @@ describe('repriceAndRebalance', () => {
       widgetsPlugin.soldOutLeaves = true;
       try {
         const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
-        const soldOut = feedOf(full, { k3: { inStock: false } });
+        const read = Object.fromEntries(Object.keys(full).map((k) => [k, { inStock: true, asOf: env.clock.now }]));
+        const soldOut = feedOf(full, { ...read, k3: { inStock: false, asOf: env.clock.now } });
         const r = await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
         expect(r.packs[0]!.pulled).toEqual([{ itemId: ids[3], productKey: 'k3', reason: 'out_of_stock' }]);
         await expectOnTarget(packId);
@@ -329,7 +330,7 @@ describe('repriceAndRebalance', () => {
         await repriceAndRebalance(env.ctx, env.admin, { feed: null });
         await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
         expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'removed', removedReason: 'out_of_stock' });
-        const back = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf(full) });
+        const back = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf(full, read) });
         expect(back.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);
         await expectOnTarget(packId);
       } finally {

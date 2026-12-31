@@ -11,7 +11,20 @@ mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage();
 
-async function fit({ src, eagle }) {
+const products = JSON.parse(readFileSync(new URL('../../../../packages/categories/gold/data/catalog.json', import.meta.url))).products;
+
+function disc(title, { fineOzMilli, metal }) {
+  const depth = { 100: .08, 250: .076, 500: .078, 1000: .077 }[fineOzMilli];
+  if (title.includes('American Silver Eagle')) return { depth: .074, reeds: 200 };
+  if (title.includes('American Gold Eagle')) return { depth: { 100: .075, 250: .083, 500: .08, 1000: .088 }[fineOzMilli], reeds: fineOzMilli === 1000 ? 184 : 136 };
+  if (title.includes('Kookaburra')) return { depth: .084, reeds: 180 };
+  if (title.includes('Stacker')) return { depth: .115, reeds: 0 };
+  if (title.includes('Philharmonic')) return { depth: .075, reeds: 0 };
+  if (title.includes('Maple Leaf')) return { depth: metal === 'silver' ? .083 : .089, reeds: 160 };
+  return { depth, reeds: fineOzMilli >= 500 ? 176 : 120 };
+}
+
+async function fit({ src, title, metal }) {
   const photo = new Image();
   photo.src = src;
   await photo.decode();
@@ -24,9 +37,26 @@ async function fit({ src, eagle }) {
   field.addColorStop(1, '#cacaca');
   ctx.fillStyle = field;
   ctx.fillRect(0, 0, 640, 640);
-  ctx.drawImage(photo, 38, 15, 542, 609, 0, 0, 640, 640);
+  const k = photo.height / 640;
+  if (title.includes('Stacker')) {
+    for (let i = 0; i < 120; i++) {
+      ctx.beginPath();
+      ctx.moveTo(320, 320);
+      ctx.arc(320, 320, 325, i * Math.PI / 60, (i + .5) * Math.PI / 60);
+      ctx.fillStyle = '#353033';
+      ctx.fill();
+    }
+    ctx.drawImage(photo, 30, 3, 559, 631, 0, 0, 640, 640);
+  } else {
+    // The face is an ellipse. Leave the photographed rim and edge behind.
+    if (metal === 'gold') {
+      ctx.fillStyle = '#e3bb68';
+      ctx.fillRect(0, 0, 640, 640);
+    }
+    ctx.drawImage(photo, 38 * k, 15 * k, 542 * k, 609 * k, 0, 0, 640, 640);
+  }
   // The cutout stops at Liberty's dress. Strike the missing end of the legend.
-  if (eagle) {
+  if (title.includes('American Silver Eagle')) {
     const stamp = (text, x, y, size, rotation = 0) => {
       ctx.save();
       ctx.translate(x, y);
@@ -50,11 +80,12 @@ async function fit({ src, eagle }) {
 try {
   for (const { id, category, title } of JSON.parse(readFileSync(list))) {
     if (ids.length && !ids.includes(id)) continue;
-    const eagle = title.includes('American Silver Eagle');
+    const product = products[id];
+    const { metal } = product;
     const src = 'data:image/webp;base64,' + readFileSync(join(photos, id + '.webp')).toString('base64');
     const skin = id + '.skin.webp';
-    const bytes = await page.evaluate(fit, { src, eagle });
-    const item = { id, category, metal: 'silver', skin, depth: eagle ? .074 : .084, reeds: eagle ? 200 : 180 };
+    const bytes = await page.evaluate(fit, { src, title, metal });
+    const item = { id, category, metal, skin, ...disc(title, product) };
     writeFileSync(join(dir, skin), Buffer.from(bytes, 'base64'));
     writeFileSync(join(dir, id + '.json'), JSON.stringify(item, null, 2) + '\n');
   }

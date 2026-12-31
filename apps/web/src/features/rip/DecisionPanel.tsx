@@ -303,7 +303,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         ) : decision.kind === 'vaulted' ? (
           <Outcome pull={p.pull} badge="Vaulted_Tile" title="In your collection" detail="Sell it back later, at a lower offer." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : decision.kind === 'shipped' ? (
-          <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
+          <Outcome pull={p.pull} badge="Shipped_Tile" title="Getting ready" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : (
           <div className="decision-choices">
             {decision.kind === 'failed' && (

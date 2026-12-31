@@ -120,7 +120,7 @@ test('a new player, from a creator’s link to money out', async ({ page }) => {
   await expect(ship.getByText('$9.99', { exact: true })).toBeVisible();
   await shot('ship');
   await ship.getByRole('button', { name: 'Ship it' }).click();
-  await expect(ship.getByText('On its way soon')).toBeVisible();
+  await expect(ship.getByText('Getting ready')).toBeVisible();
   await shot('shipped');
   await ship.getByRole('button', { name: 'Done' }).last().click();
   await leaving.leave(() => page.goto('/profile/shipments'));

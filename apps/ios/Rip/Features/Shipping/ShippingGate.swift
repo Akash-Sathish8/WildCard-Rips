@@ -72,7 +72,7 @@ struct ShipSheet: View {
                 if let shipped {
                     VStack(spacing: 8) {
                         Image(systemName: "shippingbox.fill").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.positive)
-                        Text("On its way soon").font(.ripHeadline).foregroundStyle(Theme.textPrimary)
+                        Text("Getting ready").font(.ripHeadline).foregroundStyle(Theme.textPrimary)
                         Text("We'll add tracking when it ships. Find it under Profile, Shipments.")
                             .font(.ripFootnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
                         Text(shipped.address.oneLine).font(.ripFootnote).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center)

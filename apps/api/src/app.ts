@@ -273,7 +273,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Per-route limits only (routes opt in with `config.rateLimit`), answered in the contract's envelope.
   await app.register(rateLimit, {
     global: false,
-    errorResponseBuilder: () => new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.'),
+    errorResponseBuilder: () => new DomainError('RATE_LIMITED', 'Too many tries. Try again later.'),
   });
 
   if (deps.jobs) {

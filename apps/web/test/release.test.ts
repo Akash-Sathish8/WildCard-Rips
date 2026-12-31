@@ -14,12 +14,35 @@ function run(name: string, stubs: string, env: Record<string, string> = {}) {
   const body = step(name).split(/ {8}run: (?:&guard )?\|\n/)[1];
   if (!body) throw new Error(`Missing shell block for ${name}`);
   return spawnSync('bash', ['-eo', 'pipefail', '-c', stubs + '\n' + body], {
+    cwd: new URL('../../../', import.meta.url),
     encoding: 'utf8',
     env: { PATH: process.env.PATH, GITHUB_SHA: 'abc', GITHUB_REPOSITORY: 'owner/repo', GITHUB_ENV: '/dev/null', ...env },
   });
 }
 
 describe('release', () => {
+  it('records the checked image, revision, migration target and secret owners together', () => {
+    const load = (sha: string) => run('Load the image tested by CI', `
+      GITHUB_STEP_SUMMARY=$(mktemp)
+      trap 'cat "$GITHUB_STEP_SUMMARY"; rm -f "$GITHUB_STEP_SUMMARY"' EXIT
+      gh() { :; }
+      docker() {
+        if [[ $1 == inspect ]]; then
+          echo '[{"Id":"sha256:fixture","Config":{"Env":["RELEASE_SHA=${sha}","OTHER=private"]}}]'
+        fi
+      }
+    `, { CI_RUN: '7' });
+    const result = load('abc');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Revision abc (CI run 7)');
+    expect(result.stdout).toContain('sha256:fixture');
+    expect(result.stdout).toMatch(/Migration target \d+_\w+/);
+    expect(result.stdout).toContain('release owner in GitHub production');
+    expect(result.stdout).toContain('wildcard-api owner in Cloudflare');
+    expect(result.stdout).not.toContain('private');
+    expect(load('old').status).not.toBe(0);
+  });
+
   it('limits production to main and keeps rehearsal from publishing', () => {
     expect(workflow).toContain("  release:\n    if: github.ref == 'refs/heads/main'\n    environment: production\n");
     for (const name of ['Upload the tested image and pin its registry digest', 'Deploy API', 'Deploy web', 'Deploy redirect']) {

@@ -229,7 +229,7 @@ function Confirm({
         <>
           <div className="card ship-done" role="status">
             <ShippingBoxFillIcon size={34} />
-            <p className="t-headline">On its way soon</p>
+            <p className="t-headline">Getting ready</p>
             <p className="t-footnote secondary">We’ll add tracking when it ships. Find it under Profile, Shipments.</p>
             <p className="t-footnote tertiary">{addressOneLine(shipped.address)}</p>
           </div>

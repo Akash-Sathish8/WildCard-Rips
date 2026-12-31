@@ -70,6 +70,6 @@ for (const [slug, kind] of [
     const sheet = page.getByRole('dialog', { name: 'Ship to me' });
     if (pull!.item.display.detail) await expect(sheet.locator('.ship-version')).toHaveText(pull!.item.display.detail);
     await sheet.getByRole('button', { name: 'Ship it' }).click();
-    await expect(sheet.getByRole('status')).toContainText('On its way soon');
+    await expect(sheet.getByRole('status')).toContainText('Getting ready');
   });
 }

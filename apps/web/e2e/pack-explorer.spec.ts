@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { API_PORT } from './env';
+import { createUser, deposit, ops, signIn } from './support/backend';
+import { skipOpening } from './support/ui';
 
 test('browse the real pool, save a find and revisit it without paying', async ({ page }) => {
   const purchases: string[] = [];
@@ -118,6 +120,41 @@ test('the list opens before all of it is in: counted right, never "no match" too
   await expect(pool.getByRole('status')).toHaveText(`${products} products · 100.0% of all pulls`);
   await pool.getByRole('button', { name: 'Show all' }).click();
   await expect(pool.locator('.pk-row')).toHaveCount(Number(products));
+});
+
+test('ripped while the rest of the list is still out: one item, by the same name from the reveal to the order', async ({ page, context }) => {
+  const user = createUser({ tag: 'partly' });
+  await deposit(user, 100);
+  await signIn(context, user);
+  let held = 0;
+  await page.route(
+    (url) => url.port === String(API_PORT) && /\/packs\/[^/]+$/.test(url.pathname) && url.searchParams.has('offer'),
+    (route) => (held++, route.abort()),
+  );
+  await page.goto('/packs/daily-wear');
+  await expect(page.getByRole('region', { name: 'Every item' }).locator('.pk-row')).toHaveCount(6);
+  const bought = page.waitForResponse((r) => r.url().endsWith('/purchase'));
+  await page.getByRole('button', { name: 'Rip pack', exact: true }).click();
+  const { pull } = (await (await bought).json()) as { pull: { item: { title: string; display: { name: string; fullLabel: string } } } };
+  expect(held).toBeGreaterThan(0);
+  const { name, fullLabel } = pull.item.display;
+  const stage = page.getByRole('dialog', { name: 'Opening Jack' });
+  await skipOpening(stage);
+  await expect(stage.locator('.decision-title')).toContainText(name);
+  await stage.getByRole('button', { name: /^Keep/ }).click();
+  await expect(stage.getByText('In your collection')).toBeVisible();
+
+  await page.goto('/collection');
+  await page.getByRole('button', { name: `${fullLabel}, ` }).click();
+  await page.getByRole('button', { name: /^Ship it/ }).click();
+  const ship = page.getByRole('dialog', { name: 'Ship to me' });
+  await ship.getByRole('button', { name: 'Ship it' }).click();
+  await expect(ship.getByRole('status')).toContainText('Getting ready');
+  await page.goto('/profile/shipments');
+  await expect(page.locator('.shipment-title')).toHaveText(fullLabel);
+  const order = ops('ship:list').split('\n');
+  const to = order.findIndex((l) => l.includes(`<${user.email}>`));
+  expect(order[to - 1]).toContain(fullLabel);
 });
 
 /**

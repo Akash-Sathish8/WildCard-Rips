@@ -378,7 +378,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const payoutLimiter = requestLimit(30, (req) => `payout|${req.user?.id ?? limitIp(req)}`);
   const payoutPerUser = async (req: FastifyRequest) => {
     const result = await payoutLimiter(req);
-    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again later.');
   };
   // Deposits, wallet quotes and wallet charges each call Whop (600 calls/min per operation for the whole
   // business): one account looping on them must not use that up for every player. Request rates only.
@@ -386,7 +386,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const limiter = requestLimit(max, (req) => `${name}|${req.user?.id ?? limitIp(req)}`);
     return async (req: FastifyRequest) => {
       const result = await limiter(req);
-      if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+      if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again later.');
     };
   };
   const depositPerUser = userLimit('deposit', 40);
@@ -398,7 +398,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const reports = requestLimit(deps.emailAuthPerIp ?? OTHERS_PER_NETWORK, (req) => `report|${limitIp(req)}`);
   const reportPerIp = async (req: FastifyRequest) => {
     const result = await reports(req);
-    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again later.');
   };
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
   const signup = deps.signup ?? { inviteOnly: false };
@@ -1096,7 +1096,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     asked: { userId: string; amountCents: bigint; idempotencyKey: string },
     name: { asksName?: boolean; confirmsName?: string },
   ) => {
-    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', 'Withdrawals are closed');
     await requireProfile(ctx.db, user);
     const account = await payouts.payoutAccount(user.id);
     if (user.kycStatus === 'verified' && !account) {
@@ -1120,7 +1120,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         .from(schema.withdrawals)
         .where(and(eq(schema.withdrawals.userId, user.id), eq(schema.withdrawals.status, 'requested'), eq(schema.withdrawals.payoutMethod, 'whop_own')))
         .limit(1);
-      if (open) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again in a few minutes.');
+      if (open) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again later.');
       await payouts.quote({ amount: asked.amountCents, account });
     }
     return requestWithdrawal(ctx, {
@@ -1159,7 +1159,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).
   app.get('/wallet/withdrawals/quote', { schema: { querystring: z.object({ amountCents: CentsString, speed: PayoutSpeed }) } }, async (req) => {
     const user = requireUser(req);
-    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', 'Withdrawals are closed');
     standardOnly(req.query.speed);
     await payoutPerUser(req);
     const amount = BigInt(req.query.amountCents);
@@ -1175,7 +1175,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   app.post('/me/identity/session', async (req) => {
     const user = requireUser(req);
     await identityPerUser(req);
-    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', 'Withdrawals are closed');
     await requireProfile(ctx.db, user);
     if (user.kycStatus === 'verified') return { status: 'verified', verificationUrl: null };
     // An operator's rejection stands: asking again doesn't reopen the review.
@@ -1215,7 +1215,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // audited, and the player is emailed when it replaces another.
   const ownMethodsFor = async (req: FastifyRequest) => {
     const user = requireUser(req);
-    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', 'Withdrawals are closed');
     if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
     const own = payouts.ownMethods;
     if (!own || !user.whopAccountId || !(await payoutOptionsFor(user)).includes('plaid')) throw new DomainError('FEATURE_DISABLED', 'Enter your account and routing number instead.');
@@ -1279,7 +1279,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     },
     async (req) => {
       const user = requireUser(req);
-      if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+      if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', 'Withdrawals are closed');
       if (!payouts.saveBank) throw new DomainError('FEATURE_DISABLED', 'Send your bank details by email for now.');
       if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
       await requireProfile(ctx.db, user);
@@ -1320,7 +1320,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // Manual payouts: where to send bank details (an email).
   app.post('/me/payout-account/link', async (req) => {
     const user = requireUser(req);
-    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', 'Withdrawals are closed');
     if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
     if (!payouts.payoutAccountLinkUrl) throw new DomainError('INVALID_STATE', 'Add your bank in the app');
     return { url: await payouts.payoutAccountLinkUrl(user.id, clientKind(req)) };
@@ -1500,7 +1500,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
             }),
           ).catch(() => undefined);
         }
-        throw new DomainError('PAYMENT_UNCONFIRMED', "We couldn't confirm that payment yet. If it went through, it's added within 10 minutes.");
+        throw new DomainError('PAYMENT_UNCONFIRMED', "We couldn't confirm that payment yet. If it went through, your balance will update.");
       }
       // A decline can also come back as an answer (HTTP 200) with a declined status: recorded the same way.
       if (isDeclinedPaymentStatus(paid.status)) {

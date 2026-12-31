@@ -128,6 +128,7 @@ export async function collectPackMix(ctx: CoreContext, now: Date) {
     const mix = packMix(priceCents, rows, now, design);
     if (mix && !checkEvBand(bandFor(pack, level), rows).ok) mix.review.push('outside EV band');
     return [{ slug, level, priceCents, mix,
+      before: design ? { repeatPpm: design.repeatPpm, topPpm: design.topPpm, belowPpm: design.belowPpm, medianShortfallCents: design.medianShortfallCents } : null,
       designRevision: design ? revision!.revision : null, designDate: design ? revision!.createdAt.toISOString().slice(0, 10) : null,
     }];
   }));
@@ -146,13 +147,17 @@ export function formatPackMix(report: PackMixReport): string[] {
     '  Review increases from the first matching revision: repeat ≥5 points, top or below ≥10 points, median gap ≥20% of price.',
     '  Also review outside the EV band, missing cost, margin <5%, or ≥10% chance of an undated or ≥3-day-old price (excluding pinned prices).',
     ...staleManualFeeds(report).map((feed) => `  REVIEW stale price feed: ${feed} (manual refresh)`),
-    ...report.map(({ slug, level, priceCents, designRevision, designDate, mix: m }) => {
+    ...report.map(({ slug, level, priceCents, before, designRevision, designDate, mix: m }) => {
       const pack = `  ${slug} ${level} ${formatUsd(priceCents)}`;
       if (!m) return pack + ' REVIEW unpriced';
       const baseline = designRevision === null ? 'unavailable' : `revision ${designRevision} (${designDate} UTC)`;
       const gap = m.medianShortfallCents === null ? 'n/a' : formatUsd(m.medianShortfallCents);
       const margin = m.grossMarginPpm === null ? 'unknown' : pct(m.grossMarginPpm);
-      const review = m.review.length ? ' REVIEW ' + m.review.join(', ') : '';
+      const was: Record<string, string> = before ? {
+        repeat: pct(before.repeatPpm), concentration: pct(before.topPpm), 'below price': pct(before.belowPpm),
+        shortfall: before.medianShortfallCents === null ? 'none' : formatUsd(before.medianShortfallCents),
+      } : {};
+      const review = m.review.length ? ' REVIEW ' + m.review.map((r) => (was[r] ? `${r} (was ${was[r]})` : r)).join(', ') : '';
       return `${pack} [${m.offerVersion.slice(0, 10)}] EV ${pct(m.evPpm)}, repeat ${pct(m.repeatPpm)}, ` +
         `top ${m.mostLikely} ${pct(m.topPpm)}, below ${pct(m.belowPpm)}, median gap ${gap}, ` +
         `stale ${pct(m.stalePpm)}, pinned ${pct(m.pinnedPpm)}, margin ${margin}, baseline ${baseline}${review}`;

@@ -310,7 +310,7 @@ struct CollectionItemSheet: View {
     private var statusRow: some View {
         let (badge, text): (StatusBadge, String) = switch pull.status {
         case .revealed, .vaulted: (.vaulted, "In your vault")
-        case .shipRequested: (.shipped, "Shipping soon")
+        case .shipRequested: (.shipped, "Getting ready")
         case .shipped: (.shipped, "Shipped")
         case .sold: (.soldBack, "Sold back")
         }

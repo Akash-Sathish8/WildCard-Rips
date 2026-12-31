@@ -136,7 +136,7 @@ test.describe('390x660', () => {
     await expect(go).toBeEnabled();
     await expect(why).toHaveCount(0);
     await go.click();
-    await expect(ship.getByText('On its way soon')).toBeVisible();
+    await expect(ship.getByText('Getting ready')).toBeVisible();
   });
 
   test('Ship it refused for funds by the server: the same message and Add funds', async ({ page, context }) => {

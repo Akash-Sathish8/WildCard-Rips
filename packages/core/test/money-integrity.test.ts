@@ -738,7 +738,7 @@ describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
     const del = () => inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), { expectedBalanceCents: 4_000n, expectedItems: 0 }));
 
     expect((await deletionPreview(env.ctx.db, user, env.ctx.now())).pendingWithdrawals).toEqual([{ id: withdrawal.id, amountCents: 1_000n }]);
-    expect(await del().catch((e: unknown) => e)).toMatchObject({ code: 'WITHDRAW_FIRST', message: 'Your withdrawal is still on its way. Delete your account once it arrives.' });
+    expect(await del().catch((e: unknown) => e)).toMatchObject({ code: 'WITHDRAW_FIRST', message: 'Your withdrawal is in progress. Delete your account once it settles.' });
     // Through the player's own sub-account: the same.
     await sent({ payoutMethod: 'whop_own' });
     await expectCode(del(), 'WITHDRAW_FIRST');

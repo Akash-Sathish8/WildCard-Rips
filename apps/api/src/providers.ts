@@ -429,7 +429,7 @@ export const fakePayments: PaymentsProvider = {
  * No processor yet (PAYMENTS_PROVIDER=none): the app is open for accounts and browsing, and adding
  * funds says it opens soon. The deposit route refuses before a deposit is made; this is a backstop.
  */
-export const DEPOSITS_CLOSED_MESSAGE = 'Adding funds opens soon.';
+export const DEPOSITS_CLOSED_MESSAGE = 'Adding funds is closed.';
 export const noPayments: PaymentsProvider = {
   name: 'none',
   async createPayment() {

@@ -3,7 +3,8 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { chaseChance, ensureSystemAccounts, loadActivePool, VOLATILITIES, type CoreContext } from '@rip/core';
+import { chaseChance, ensureSystemAccounts, loadActivePool, VOLATILITIES, type CategoryPlugin, type CoreContext } from '@rip/core';
+import { createGoldPlugin, fixedSpotProvider, type SpotPriceProvider } from '@rip/category-gold';
 import { INSTALLED_CATEGORIES, buildRegistry, type InstalledCategory } from '../src/registry';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
@@ -25,9 +26,12 @@ const twoGroups: InstalledCategory = {
   },
 };
 
+/** The categories whose catalogs are read. */
+let installed: InstalledCategory[] = [twoGroups];
 vi.mock('../src/catalog', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/catalog')>();
-  return { ...real, loadCatalogs: (registry: Parameters<typeof real.loadCatalogs>[0]) => real.loadCatalogs(registry, [twoGroups]) };
+  const loadCatalogs: typeof real.loadCatalogs = (registry, _, want) => real.loadCatalogs(registry, installed, want);
+  return { ...real, loadCatalogs };
 });
 
 const handle = createTestDb();
@@ -114,18 +118,33 @@ it('a category off by default is stocked and restocked only when it is named', a
   expect((await loadActivePool(handle.db, pack!.id)).some((p) => p.chaseGroup)).toBe(false);
   await quiet['catalog:restock']!(['--packs', pack!.slug, ...images]);
   await expectExact(pack!.id);
-  // The units it had were still there, in no pool: taken up again, not booked twice.
-  expect(await units()).toBe(stocked);
+  expect(await units()).toBeGreaterThan(stocked);
 });
 
-it('odds its pool cannot carry are refused before anything is booked, and a failed run is picked up by the next', async () => {
+const images = ['--images', 'https://img.example.com/items'];
+async function fresh() {
   await truncateAll();
   await ensureSystemAccounts(handle.db);
   await handle.db.insert(schema.users).values({ email: 'admin@rip.local', role: 'admin', displayName: 'Admin' });
-  const images = ['--images', 'https://img.example.com/items'];
-  const items = async () => (await handle.db.select({ id: schema.items.id }).from(schema.items)).length;
-  const intakes = async () => (await handle.db.select({ id: schema.auditLog.id }).from(schema.auditLog).where(eq(schema.auditLog.action, 'inventory.intake'))).length;
+}
+/** Everything stocking writes. */
+async function booked() {
+  const count = async (table: string) => Number((await handle.db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM ${sql.identifier(table)}`))[0]!.n);
+  return { items: await count('items'), postings: await count('ledger_transactions'), packs: await count('packs'), entries: await count('pool_entries'), quotes: await count('price_quotes') };
+}
+/** Runs `fn` while the database refuses `check` on `table`. */
+async function refusing(table: string, check: string, fn: () => Promise<void>) {
+  await handle.db.execute(sql.raw(`ALTER TABLE ${table} ADD CONSTRAINT test_refused CHECK (${check}) NOT VALID`));
+  try {
+    await fn();
+  } finally {
+    await handle.db.execute(sql.raw(`ALTER TABLE ${table} DROP CONSTRAINT test_refused`));
+  }
+}
+const NOTHING = { items: 0, postings: 0, packs: 0, entries: 0, quotes: 0 };
 
+it('chase odds its pool cannot carry are refused before anything is booked, in a dry run too', async () => {
+  await fresh();
   // Each in range, together impossible; and possible on Classic, impossible on Steady.
   for (const bad of [{ steady: 2, classic: 2, wild: 2 }, { steady: 2 }]) {
     const [n, r] = [{ ...NEW }, { ...RETRO }];
@@ -137,35 +156,108 @@ it('odds its pool cannot carry are refused before anything is booked, and a fail
       Object.assign(NEW, n);
       Object.assign(RETRO, r);
     }
-    expect(await items()).toBe(0);
   }
+  expect(await booked()).toEqual(NOTHING);
+});
 
-  // Stopped after intake (the pack itself can't be written): the next run uses the units already booked.
-  await handle.db.execute(sql`ALTER TABLE packs ADD CONSTRAINT test_no_packs CHECK (false) NOT VALID`);
-  try {
+it.each([
+  ['an item', 'items', "storage_location NOT LIKE '%/030'"],
+  ['the pack', 'packs', 'false'],
+  ['its pool', 'pool_entries', 'false'],
+  ['putting it on sale', 'packs', "status <> 'active'"],
+])('stocking that fails at %s saves nothing, and the next run stocks one set', async (_, table, check) => {
+  await fresh();
+  await refusing(table, check, async () => {
     for (let i = 0; i < 2; i++) await expect(ops['catalog:stock']!(images)).rejects.toThrow();
-  } finally {
-    await handle.db.execute(sql`ALTER TABLE packs DROP CONSTRAINT test_no_packs`);
-  }
-  const booked = await items();
-  expect(booked).toBeGreaterThan(0);
+  });
+  expect(await booked()).toEqual(NOTHING);
   await ops['catalog:stock']!(images);
-  expect(await items()).toBe(booked);
-  expect(await intakes()).toBe(booked);
-  const [pack] = await handle.db.select().from(schema.packs).limit(1);
+  const [pack] = await handle.db.select().from(schema.packs);
   expect(pack!.status).toBe('active');
-  expect(await expectExact(pack!.id)).toHaveLength(booked);
+  const pool = await expectExact(pack!.id);
+  expect(await booked()).toEqual({ items: pool.length, postings: pool.length, packs: 1, entries: pool.length, quotes: pool.length });
+});
 
-  // The same for a restock stopped before its pool is written.
-  await handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
-  await handle.db.execute(sql`ALTER TABLE pool_entries ADD CONSTRAINT test_no_entries CHECK (false) NOT VALID`);
-  try {
+it('two runs at once stock and restock one set', async () => {
+  await fresh();
+  await Promise.all([ops['catalog:stock']!(images), ops['catalog:stock']!(images)]);
+  const [pack] = await handle.db.select().from(schema.packs);
+  const whole = await expectExact(pack!.id);
+  expect(await booked()).toMatchObject({ packs: 1, items: whole.length, entries: whole.length });
+
+  const drop = () => handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
+  await drop();
+  await Promise.all([ops['catalog:restock']!(images), ops['catalog:restock']!(images)]);
+  expect(await expectExact(pack!.id)).toHaveLength(whole.length);
+  expect((await booked()).items).toBe(whole.length + 4);
+
+  // A restock that fails changes nothing.
+  await drop();
+  const before = await booked();
+  const was = await handle.db.select().from(schema.packs);
+  await refusing('pool_entries', 'false', async () => {
     for (let i = 0; i < 2; i++) await expect(ops['catalog:restock']!(images)).rejects.toThrow();
+  });
+  expect(await booked()).toEqual(before);
+  expect(await handle.db.select().from(schema.packs)).toEqual(was);
+});
+
+it('a restock that would take a pack off sale adds nothing and leaves it on sale', async () => {
+  await fresh();
+  const catalog = await twoGroups.catalog!();
+  const spec = catalog.packs[0]!;
+  const { chaseOneIn: _, ...plain } = spec;
+  const everyday = (p: (typeof catalog.pools)[string][number], valueCents = p.valueCents) => Object.assign(Object.create(Object.getPrototypeOf(p) as object) as typeof p, p, { chase: undefined, valueCents });
+  const pool = catalog.pools[spec.pool]!.map((p) => everyday(p));
+  installed = [{ ...tech, catalog: async () => ({ ...catalog, packs: [plain], pools: { [spec.pool]: pool } }) }];
+  await ops['catalog:stock']!(images);
+  const [pack] = await handle.db.select().from(schema.packs);
+  // One more product, and the pack's target moved out of the pool's reach.
+  const key = 'tech-made-up-extra';
+  const extra = Object.assign(everyday(pool[0]!), { key, title: 'Made-up extra' });
+  installed = [{ ...tech, catalog: async () => ({ ...catalog, packs: [plain], pools: { [spec.pool]: [...pool, extra] } }) }];
+  await handle.db.update(schema.packs).set({ priceCents: 1n });
+  const before = await booked();
+  try {
+    await expect(ops['catalog:restock']!(images)).rejects.toThrow(/Nothing was added/);
   } finally {
-    await handle.db.execute(sql`ALTER TABLE pool_entries DROP CONSTRAINT test_no_entries`);
+    installed = [twoGroups];
   }
-  const again = await items();
-  await ops['catalog:restock']!(images);
-  expect(await items()).toBe(again);
-  await expectExact(pack!.id);
+  expect(await booked()).toEqual(before);
+  expect((await handle.db.select().from(schema.packs).where(eq(schema.packs.id, pack!.id)))[0]!.status).toBe('active');
+});
+
+it('a dry run uses the same live prices as the real one: chase odds that only work at catalog values are refused', async () => {
+  await fresh();
+  const gold = INSTALLED_CATEGORIES.find((c) => c.id === 'gold')!;
+  const catalog = await gold.catalog!();
+  const spec = catalog.packs.find((p) => p.slug === 'gold-deuce')!;
+  const [dearest] = [...catalog.pools[spec.pool]!].sort((a, b) => Number(b.valueCents - a.valueCents));
+  const pool = catalog.pools[spec.pool]!.map((p) => (p === dearest ? { ...p, chase: 'new' as const } : p));
+  const run = (spot: SpotPriceProvider | null) => {
+    installed = [{ ...gold, plugin: () => createGoldPlugin({ spot }) as CategoryPlugin, catalog: async () => ({ ...catalog, packs: [{ ...spec, chaseOneIn: { new: { steady: null, classic: 16, wild: null } } }], pools: { [spec.pool]: pool } }) }];
+    return makeOps({ NODE_ENV: 'production' } as Env, { ...ctx, registry: buildRegistry({}, installed) }, { out: () => {}, err: () => {} }, 'admin@rip.local')['catalog:stock']!;
+  };
+  try {
+    await run(null)(['--dry-run', ...images]); // at the catalog's values it works
+    for (const dry of [['--dry-run'], []]) await expect(run(fixedSpotProvider({ gold: 400_000n, silver: 5_000n }))([...dry, ...images])).rejects.toThrow(/can't reach/);
+  } finally {
+    installed = [twoGroups];
+  }
+  expect(await booked()).toEqual(NOTHING);
+});
+
+it('a hidden category with a broken catalog does not stop the others', async () => {
+  await fresh();
+  const broken: InstalledCategory = { id: 'watches', plugin: () => ({ ...tech.plugin({})!, id: 'watches', defaultEnabled: false }), catalog: async () => { throw new Error('unreadable'); } };
+  installed = [twoGroups, broken];
+  const both = makeOps({ NODE_ENV: 'production' } as Env, { ...ctx, registry: buildRegistry({ SPOT_PRICES: 'off' }, installed) }, { out: () => {}, err: () => {} }, 'admin@rip.local');
+  try {
+    await both['catalog:stock']!(images);
+    await both['catalog:restock']!(images);
+    await expect(both['catalog:stock']!([...images, '--category', 'watches'])).rejects.toThrow('unreadable');
+  } finally {
+    installed = [twoGroups];
+  }
+  expect((await booked()).packs).toBe(1);
 });

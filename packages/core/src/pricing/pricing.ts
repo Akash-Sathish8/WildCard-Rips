@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { schema, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
-import { inTransaction, type Actor, type CoreContext } from '../context';
+import { inTransaction, joinTransaction, type Actor, type CoreContext } from '../context';
+import type { Item } from '../categories/plugin';
 import { DomainError } from '../errors';
 import { getItem, toPluginItem } from '../inventory/items';
 import { ceilToDollar, maxCents, type Cents } from '../money';
@@ -17,19 +18,24 @@ export interface RefreshedPrice {
   packsChecked: string[];
 }
 
-/**
- * Pull a fresh quote from the category oracle, enforce the category floor,
- * store it, and re-solve the odds of any pack holding the item (so its payout stays on target).
- */
-export async function refreshItemPrice(ctx: CoreContext, itemId: string): Promise<RefreshedPrice> {
-  const row = await getItem(ctx.db, itemId);
-  const plugin = ctx.registry.get(row.categoryId);
-  const item = toPluginItem(ctx, row);
+/** What a unit is worth now, not saved yet. */
+export interface ItemQuote {
+  cents: Cents;
+  source: string;
+  floorCents: Cents | null;
+  /** The floor the oracle or the category gave, as stored with the quote. */
+  storedFloorCents: Cents | null;
+  asOf: Date;
+  components: Record<string, unknown>;
+}
 
+/** Ask for a unit's value (it may call an outside service, so never inside a transaction). Saves nothing. */
+export async function quoteItem(ctx: CoreContext, item: Item, productKey: string | null): Promise<ItemQuote> {
+  const plugin = ctx.registry.get(item.categoryId);
   // A product the price feed has quoted is priced from the feed (rounded up, like the daily job),
   // so intake of a new unit never undercuts or overrides the feed with the category's guide price.
-  const fed = row.productKey
-    ? (await ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, row.productKey)))[0]
+  const fed = productKey
+    ? (await ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, productKey)))[0]
     : undefined;
   const quote = fed
     ? { cents: ceilToDollar(fed.retailCents), source: `feed:${fed.source}`, asOf: fed.asOf, components: { retailCents: fed.retailCents.toString() } }
@@ -39,24 +45,33 @@ export async function refreshItemPrice(ctx: CoreContext, itemId: string): Promis
   const effective = floor === null ? quote.cents : maxCents(quote.cents, floor);
   const source = effective === quote.cents ? quote.source : 'value_floor';
 
-  await inTransaction(ctx.db, async (tx) => {
-    await tx.insert(schema.priceQuotes).values({
-      itemId,
-      cents: effective,
-      floorCents: floor ?? quote.floorCents ?? null,
-      source,
-      asOf: quote.asOf,
-      components: { ...(quote.components ?? {}), oracleCents: quote.cents.toString() },
-    });
-    await tx
-      .update(schema.items)
-      .set({ oracleFmvCents: effective, oracleFmvSource: source, oracleFmvAt: quote.asOf, updatedAt: ctx.now() })
-      .where(eq(schema.items.id, itemId));
-  });
+  return {
+    cents: effective, source, floorCents: floor, storedFloorCents: floor ?? quote.floorCents ?? null, asOf: quote.asOf,
+    components: { ...(quote.components ?? {}), oracleCents: quote.cents.toString() },
+  };
+}
+
+/** Save a unit's quote as its value. */
+export async function saveQuote(tx: Tx, itemId: string, q: ItemQuote, now: Date): Promise<void> {
+  await tx.insert(schema.priceQuotes).values({ itemId, cents: q.cents, floorCents: q.storedFloorCents, source: q.source, asOf: q.asOf, components: q.components });
+  await tx
+    .update(schema.items)
+    .set({ oracleFmvCents: q.cents, oracleFmvSource: q.source, oracleFmvAt: q.asOf, updatedAt: now })
+    .where(eq(schema.items.id, itemId));
+}
+
+/**
+ * Pull a fresh quote from the category oracle, enforce the category floor,
+ * store it, and re-solve the odds of any pack holding the item (so its payout stays on target).
+ */
+export async function refreshItemPrice(ctx: CoreContext, itemId: string): Promise<RefreshedPrice> {
+  const row = await getItem(ctx.db, itemId);
+  const quote = await quoteItem(ctx, toPluginItem(ctx, row), row.productKey);
+  await inTransaction(ctx.db, (tx) => saveQuote(tx, itemId, quote, ctx.now()));
 
   const packs = await packsContainingItems(ctx.db, [itemId]);
   await resolveOdds(ctx, { type: 'system', name: 'price_refresh' }, packs);
-  return { itemId, cents: effective, source, floorCents: floor, packsChecked: packs };
+  return { itemId, cents: quote.cents, source: quote.source, floorCents: quote.floorCents, packsChecked: packs };
 }
 
 /**
@@ -87,7 +102,7 @@ export async function setPriceOverrides(ctx: CoreContext, actor: Actor, itemIds:
 async function overrideOne(ctx: CoreContext, actor: Actor, itemId: string, cents: Cents | null, reason: string): Promise<void> {
   if (!reason.trim()) throw new DomainError('VALIDATION', 'A reason is required for a price override');
   if (cents !== null && cents < 0n) throw new DomainError('VALIDATION', 'Price cannot be negative');
-  await inTransaction(ctx.db, async (tx) => {
+  await joinTransaction(ctx.db, async (tx) => {
     const [before] = await tx.select().from(schema.items).where(eq(schema.items.id, itemId)).for('update');
     if (!before) throw new DomainError('NOT_FOUND', 'Item not found');
     const now = ctx.now();

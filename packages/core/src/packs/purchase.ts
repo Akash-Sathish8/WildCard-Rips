@@ -65,11 +65,11 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
   // A category off by default that this player can't see: there is no such pack, in the same words.
   const plugin = ctx.registry.has(packMeta.categoryId) ? ctx.registry.get(packMeta.categoryId) : null;
   if (plugin?.defaultEnabled === false && !(await enabledCategoriesFor(ctx, input.geo.ipRegion, input.userId)).includes(plugin)) throw new DomainError('NOT_FOUND', 'Pack not found');
-  await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId, userId: input.userId });
   // Demo accounts (play money) may open closed categories too.
   if (!demo && plugin?.rippable === false) {
     throw new DomainError('PACK_UNAVAILABLE', 'Not available yet', { categoryId: packMeta.categoryId });
   }
+  await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId, userId: input.userId });
 
   const level: Volatility = input.volatility ?? 'classic';
   const alerts: Alert[] = [];

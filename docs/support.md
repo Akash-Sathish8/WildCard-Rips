@@ -51,10 +51,24 @@ The owner decides who holds each role. One person can hold several.
 
 ## What to do
 
+Every reply about money must include three things:
+
+1. **The last confirmed state**, matching the labels shown in **Wallet → Activity**:
+   - Withdrawals: `Processing`, `Waiting to send`, `On hold`, `On its way` (or `Sent` for manual payouts), `Arrived`, `Returned`, `Declined`, `Being checked`.
+   - Deposits: `Deposit` (once credited in Activity), `Payment processing`, or no completed payment on record.
+2. **What the player should do** (for example: check Activity, wait without submitting again, update bank details in Withdraw, or reply with details).
+3. **When the next update comes**, with a `[day, time, and time zone]` placeholder until a person fills it in.
+
 ### Paid, not in the balance
 1. Ask for what Help asks for: the amount, the date and the payment reference. Tell them not to pay again.
 2. `ops deposit:check --dry-run`, then runbook 4.1. Crediting can't happen twice.
 3. Close when the deposit shows in their balance.
+
+Replies:
+- **Need details / not credited yet:** "We don't see a `Deposit` row in your Activity yet (last confirmed state: no credited deposit on record for that payment). Please reply with the amount, date, and payment reference, and don't pay again or send card details. We'll send the next update by [day, time, and time zone]."
+- **Paid at Whop, still waiting to credit:** "Our last confirmed state shows your payment [pay_…] was received by our payment processor, and the deposit is not credited to your Wildcard balance yet. Please don't submit another payment. We're checking it now and will send the next update by [day, time, and time zone]."
+- **Credited:** "Our last confirmed state shows payment [pay_…] ([amount]) is credited to your Wildcard balance as a `Deposit` in Wallet → Activity. Please refresh Wallet to check your balance, and reply if anything looks off. If you still need help, we'll follow up by [day, time, and time zone]."
+- **Declined or no payment found:** "Our last confirmed state shows no completed charge on your account for that attempt. Please check your card statement to see if a pending hold drops off, and don't send card details by email. If a charge posts, reply with the amount, date, and reference; otherwise you can try again in Add funds. We'll follow up if needed by [day, time, and time zone]."
 
 ### Charged twice
 1. Find both payments in Whop. One of them may be a bank's pending line that drops off by itself: Whop shows one payment.
@@ -62,36 +76,56 @@ The owner decides who holds each role. One person can hold several.
 3. Both credited: both are in the balance. If they want one back and haven't used it, Money decides and refunds it in Whop.
    The refund comes off the balance and puts the account on hold by itself. Lift that with "Lifting a hold" below.
 
+Replies:
+- **One payment at Whop (bank pending hold):** "Our last confirmed state shows one payment ([pay_…], [amount]) on our side, credited once as `Deposit` in Wallet → Activity. A second pending hold on your statement usually drops off on its own. Please don't pay again or send card details; reply without card numbers if both charges post. We'll check again if needed and update you by [day, time, and time zone]."
+- **Two payments for one deposit:** "Our last confirmed state shows one [amount] `Deposit` credited to your balance and the second payment ([pay_…]) [refunded / being refunded] on [date]. Please check Wallet → Activity and your bank statement, and don't submit another payment. We'll send the next update if needed by [day, time, and time zone]."
+- **Two separate deposits both credited:** "Our last confirmed state shows both [amount] deposits ([pay_1] and [pay_2]) credited as `Deposit` rows in Wallet → Activity. Please leave the extra funds unused if you want us to review a refund, and reply with the payment ID you'd like reviewed (a refund also puts a temporary hold on the account while it settles). We'll send the next update by [day, time, and time zone]."
+
 ### Refund asked for
 1. Opened packs are final (Terms; Help). Point to the sell-back offer on the item in Collection.
 2. Money added and not used, or a payment they don't recognize: pass to Money. Never promise a refund first.
 3. A refund is made in Whop, never with `deposit:reverse` alone: that command only changes our record.
 4. If they say they'll dispute it with the bank, tell Money the same day (runbook 4.4).
 
+Replies:
+- **Opened pack:** "Our last confirmed state is that the pack was opened and the item is in your Collection. Opened packs are final and can't be refunded, so please check the Sell back offer on the item in Collection. Reply if you have questions, and we'll follow up if needed by [day, time, and time zone]."
+- **Unused funds or unrecognized payment:** "Our last confirmed state shows [deposit status / `Deposit` in Activity]. Please don't spend those funds while Money reviews your request. We'll send the next update by [day, time, and time zone]."
+
 ### Withdrawal late or missing
-1. `ops wd:list all`: requested, paid, arrived or returned. Bank transfers usually take 1 to 5 business days once sent.
+1. `ops wd:list all`: check the state shown in Wallet → Activity (`Processing`, `Waiting to send`, `On hold`, `On its way` or `Sent`, `Arrived`, `Returned`, `Declined`, `Being checked`). Bank transfers usually take 1 to 5 business days once sent.
 2. Requested: runbook 4.5. Paid and past its date: `ops wd:check --dry-run`, 4.6. If it shows a bank trace, give it to them; not every payout has one.
 3. Never pay by hand while Whop has a payout for it.
+
+Replies:
+- **Delayed (`Processing` or `Waiting to send`):** "Your withdrawal [REF] for [amount] is currently in `[Processing / Waiting to send]` and hasn't been sent to your bank yet. Please don't submit the same withdrawal again, and check Wallet → Activity for the latest status. We'll send the next update by [day, time, and time zone]."
+- **Delayed (`On its way`, or `Sent` if paid by hand):** "Your withdrawal [REF] for [amount] is currently `[On its way / Sent]` (sent on [date][, bank trace: <trace> if shown]). Bank transfers usually take 1 to 5 business days once sent, and yours is taking longer than usual. Please check Activity for updates, share the trace number with your bank if shown, and don't submit the same withdrawal again. We'll send the next update by [day, time, and time zone]."
+- **Delayed (`Being checked`):** "Your withdrawal [REF] for [amount] is currently `Being checked` while we confirm its status with our payment processor. Please wait for our check and don't submit another withdrawal for this amount. We'll send the next update by [day, time, and time zone]."
+- **Delayed (`On hold`):** "Your withdrawal [REF] for [amount] is currently `On hold` because your account is under review, so it hasn't been sent. Please wait for our review and don't submit new withdrawals right now; reply if you have questions about recent account activity. We'll send the next update by [day, time, and time zone]."
+- **Shows `Arrived`, not in bank:** "Our last confirmed state for withdrawal [REF] ([amount]) is `Arrived` on [date][, bank trace: <trace> if shown]. Please check your bank account using that trace number and confirm your bank details in Withdraw. Reply if your bank can't locate it, and we'll follow up by [day, time, and time zone]."
+- **Returned (`Returned`):** "Your withdrawal [REF] for [amount] shows as `Returned`, and [amount] is back in your Wildcard balance. Please check or update your bank details in Withdraw (never send bank numbers by email) and submit a new withdrawal when ready; replacing your bank starts a 48-hour wait before you can withdraw to it. Reply if you don't see the funds in your balance, and we'll follow up by [day, time, and time zone]."
+- **Returned linked-bank payout still returning (`Being checked`):** "Your withdrawal [REF] for [amount] came back from the bank and is currently `Being checked` while the funds return to your Wildcard balance. Please wait and don't submit a new withdrawal or change your bank yet. We'll send the next update by [day, time, and time zone]."
+- **Submitted twice (only one created):** "Our last confirmed state shows only one withdrawal ([REF] for [amount]), currently in `[state]`. No duplicate withdrawal was created. Please check Wallet → Activity and don't submit another request unless you mean to withdraw more. We'll follow up if needed by [day, time, and time zone]."
+- **Submitted twice (two created):** "Our last confirmed state shows two withdrawals in Activity: [REF 1] ([amount], currently `[state]`) and [REF 2] ([amount], currently `[state]`). [If one was canceled before sending: We canceled [REF 2] and returned [amount] to your balance. / If both are `On its way`: Both have already been sent to your bank and can't be canceled.] Please check Wallet → Activity and don't submit another request. We'll send the next update by [day, time, and time zone]."
 
 ### ID check
 1. `ops user:kyc-sync <email>` reads the result back from Whop.
 2. More needed: tell them what, and that they do it from Withdraw in the app. Rejected: runbook 5.4.
-3. Their balance stays theirs, and they can still play and ship.
+3. Their balance stays in their account; an unverified check only blocks withdrawals (unless a hold or region block applies). Give the last confirmed ID check status, what they should do next, and `[day, time, and time zone]` for the next update.
 
 ### The bank couldn't confirm the name
-Withdraw asks "Is this account in the name …?". Nothing was sent; the money is in their balance.
+Withdraw asks "Is this account in the name …?". Nothing was sent; the money is in their balance (shown as `Declined` in Activity).
 Only the website asks, for a bank typed in, and only while the check is on (runbook 4.5). The iPhone app and a page opened before
 the check can't ask, so those withdrawals go without it, as they always did: a payout sent doesn't mean the bank confirmed the name.
 1. The name is right (a joint account, a short form at the bank): they tap "Yes, send" themselves. Never tell them to when the account is someone else's.
 2. The account isn't theirs: they add one that is ("No, fix it").
-3. The name we show is wrong: they can't change a verified one. Pass to Money: "Correct a verified name", below.
+3. The name we show is wrong: they can't change a verified one. Pass to Money: "Correct a verified name", below, and tell the player the withdrawal is `Declined` in their balance, to wait while Money checks it, and that the next update comes by `[day, time, and time zone]`.
 
 ### Account on hold or blocked
 These are two restrictions, and an account can have both. *On hold*: no withdrawals, payouts, shipments or card charges;
 they can sign in and play. *Blocked*: no sign-in at all, and blocking adds a hold too.
 
 1. `ops user:identity <email>` says whether it's blocked, and lists every reason it's on hold.
-2. Tell them the account is under review and when they'll hear next. Don't say how it was noticed.
+2. Tell them the last confirmed state (account under review, and `On hold` for any waiting withdrawals), what to do (wait for our review and don't submit new requests), and when they'll hear next (`[day, time, and time zone]`). Don't say how it was noticed.
 3. Blocked by mistake: `ops user:unblock <email>`. **The hold stays.** Lift it separately, below.
 4. Check with `ops user:identity <email>`: "Not blocked" and "No payments hold". Only then say it's open again.
 
@@ -161,7 +195,7 @@ Same rules as Delete account in the app, and any unused added funds are in the w
 ### Make a parcel right
 The owner decides: credit it or send another. Never both; the commands refuse the second one.
 - **Credit:** `ops ship:credit <shipment id> <lost|damaged|wrong> --dry-run`, then the line it printed, with the reason.
-  Pays the item's value at the pull plus the shipping fee into the balance, once, and emails the player.
+  Pays the item's value at the pull plus the shipping fee into the balance, once, and emails the player. Reply on the thread confirming the credit is in Wallet → Activity, what they can do next (use it on packs or withdraw if eligible), and when we'll follow up if anything looks off (`[day, time, and time zone]`).
 - **Another one sent:** `ops ship:replaced <shipment id> <lost|damaged|wrong> --dry-run` before you send it (an account on hold is
   refused: settle that first), and the line it printed the same day you do. Email them the new tracking yourself; a closed account has no address, so use the support thread.
 

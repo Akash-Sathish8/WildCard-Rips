@@ -15,7 +15,7 @@ a retailer. After the reveal the player can:
 
 - **Where:** https://ripwildcard.com, a web app. The iOS app is TestFlight only (section 7).
 - **Who:** US adults 18+. Sign-up is open (`INVITE_ONLY=false`). Packs and deposits work only in
-  the US, and not in Washington.
+  the US; blocked states (currently Washington) cannot deposit, rip, sell back, ship, or withdraw.
 - **Money:** players add funds through Whop (card, Apple Pay, Google Pay) to a Wildcard balance, rip
   packs with it, and withdraw to their own bank after Whop's ID check (no Venmo, since 2026-12-20).
 - **Odds:** fixed, published per pack, paying 85% to about 90% of the pack price in expected value, and
@@ -67,7 +67,7 @@ in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances F
   when set. Products with no fresh price or moved over 50% leave their pack and come back once
   resolved (`pool_entries.removed_reason`). A sold-out product stays in at its last good price
   (decision 2026-12-27). Manual pauses are never lifted by the job.
-- **Evening store check** (`tools/stock-check`, `docs/stock-check.md`): at 6:05 PM a launchd job on
+- **Evening store check** (`tools/stock-check`, `docs/stock-check.md`): at 18:15 (6:15 PM) a launchd job on
   the Mac reads price and stock for Tech, Golf, LEGO, Makeup and Wallets from Target, PGA TOUR
   Superstore, Ulta, Sephora, Nordstrom, Ekster, LEGO and Apple, then `ops reprice` applies it. A sold-out item stays
   in its packs; a win of it sends `SOLD_OUT_WIN`. Check dates in `ops launch`. The morning job flags missed stores with `store_check_stale`.
@@ -136,7 +136,7 @@ in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances F
 | Control | Rule | Where |
 |---|---|---|
 | Age | 18+ attested at sign-up; Whop's ID check before the first withdrawal | account gate, `apps/api/src/kyc.ts` |
-| Location | From Cloudflare's headers. `US-WA` blocked (`blocked_regions`). `packs` and `deposits` flags on for `US` only, so abroad gets "Wildcard is only available in the US." Withdrawals require a known IP region. Both that region and any verified address region must be unblocked and allow withdrawals | `packages/core/src/compliance/regions.ts` |
+| Location | From Cloudflare's headers. `US-WA` blocked (`blocked_regions`). `packs` and `deposits` flags on for `US` only, so abroad gets "Wildcard is only available in the US." Withdrawals require a known IP region, and both that region and the player's saved address region (or declared home state) must be unblocked and allow withdrawals | `packages/core/src/compliance/regions.ts` |
 | Switches | Any feature or category can be turned off per state or for everyone, without a deploy (`ops flag:set`) | `feature_flags` |
 | Per deposit | $10 to $2,500 | `MIN_DEPOSIT_CENTS`, `MAX_DEPOSIT_CENTS` in `packages/core/src/payments/deposits.ts` |
 | Play-through | Deposited money must be spent on packs before it can be withdrawn (`users.unplayed_deposit_cents`) | `packages/core/src/payments/withdrawals.ts` |
@@ -178,8 +178,8 @@ Returned payouts, withdrawals after clearing and the others unchecked in [gaps.m
 1. `GET /wallet/withdrawals/quote` shows Whop's fee first (about $2.50 + 1%, paid by the player).
    `POST /wallet/withdrawals` then sends at once, after the checks: ID check, play-through, clearing,
    the 48-hour destination wait, holds, $10 minimum.
-2. Standard transfer only, 1 to 5 business days (no Instant since 2026-12-15). The wallet shows
-   arrival as a range.
+2. Standard transfer only, usually 1 to 5 business days once sent (no Instant since 2026-12-15). The wallet shows
+   Whop's expected arrival window as a range once given.
 3. Two destinations:
    - **A bank typed in** (routing and account, `PUT /me/payout-account/bank`): a Whop recipient payout
      from our Whop balance. The player has no Whop account.

@@ -18,6 +18,7 @@ import {
   date as pgDate,
   index,
   integer,
+  json as pgJson,
   jsonb,
   pgEnum,
   pgTable,
@@ -1048,6 +1049,37 @@ export const shipments = pgTable(
 /** returned: paid, then the payout bounced or failed and the money went back to the balance. */
 export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected', 'returned']);
 
+/**
+ * One request to move a withdrawal's money, saved before it goes. Until `resolvedAt` it isn't known
+ * whether it moved anything: only the same request may be sent again, and nothing is refunded.
+ */
+export interface PayoutSend {
+  /** Its Idempotency-Key. Empty: nothing has been sent yet. */
+  key: string;
+  /** What was sent, to the byte. Null once resolved (it holds the quote and the payout method), or when it was never kept. */
+  body: Record<string, unknown> | null;
+  /** The first ever sent for this withdrawal: what the provider has for it can't be an older one's. */
+  first: boolean;
+  /** When its quote was made, by the provider's clock (ISO). */
+  quotedAt: string | null;
+  /** When it was first and last sent (ISO). */
+  firstSentAt: string | null;
+  sentAt: string | null;
+  /** When it became certain what it did (ISO). */
+  resolvedAt: string | null;
+  /** The payout is refused for good: decided. The money goes back, and nothing is sent again. */
+  refused?: PayoutRefusal | null;
+}
+
+/** Why a payout was refused for good, saved before anything is done about it. */
+export interface PayoutRefusal {
+  why: string;
+  /** The bank couldn't confirm the player's name. */
+  nameUnconfirmed?: boolean;
+  /** The provider's payout that was refused or came back, when it made one. */
+  reference?: string | null;
+}
+
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
 export const withdrawals = pgTable(
   'withdrawals',
@@ -1059,7 +1091,10 @@ export const withdrawals = pgTable(
     amountCents: money('amount_cents').notNull(),
     status: withdrawalStatus('status').notNull().default('requested'),
     idempotencyKey: text('idempotency_key').notNull(),
-    /** The payout's reference: Whop's payout id (`po_…`), or a bank trace recorded by ops. */
+    /**
+     * The payout's reference: Whop's payout id (`wdrl_…`), or a bank trace recorded by ops. On a
+     * `requested` one: the payout Whop's webhook named, which the next try settles.
+     */
     reference: text('reference'),
     /**
      * Where it goes, fixed when requested: whop_bank (payout_address = the player's bank saved as our
@@ -1123,6 +1158,14 @@ export const withdrawals = pgTable(
      * Null: not checked (a page or app that can't show the question, and older rows).
      */
     payoutNameCheck: text('payout_name_check').$type<'ask' | 'confirmed' | 'unconfirmed' | 'answered'>(),
+    /**
+     * The payout, and whop_own's transfer (into the sub-account, or back), as last sent: saved before
+     * each goes, resolved once the provider's answer is certain (PayoutSend). payout_send is null until
+     * a version that saves sends first tries the withdrawal.
+     * json, not jsonb, which reorders the keys: a repeat must be the same bytes.
+     */
+    payoutSend: pgJson('payout_send').$type<PayoutSend>(),
+    payoutTransferSend: pgJson('payout_transfer_send').$type<PayoutSend>(),
     decidedAt: ts('decided_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
   },

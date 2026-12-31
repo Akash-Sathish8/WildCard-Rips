@@ -52,12 +52,16 @@
  *                                             (the API does this itself, and its jobs tick retries; this is by hand).
  *                                             With PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
  *   wd:pay <id> <reference>                   paid some other way: record the bank transfer's reference. Refused when
- *                                             Whop already has a payout for it (that would be paying twice)
+ *                                             Whop already has a payout for it (that would be paying twice). A payout made
+ *                                             in Whop's dashboard (wdrl_…) is read first: it must be for the same amount
  *   wd:reject <id> <reason...>                refuse: money returns to the balance. Refused when Whop already has a
  *                                             payout for it (it was sent: the tick records it; rejecting would pay twice)
  *   wd:reclaim <id> <reason...>               a requested Plaid withdrawal whose money sits   in the player's Whop
  *                                             sub-account (held, or refused there): transfer it back to ours and reject
  *                                             it, in one step (the money is back in their Wildcard balance, once)
+ *   wd:unresolved <id> --not-made --confirm 20.00   (its amount) a payout or transfer whose answer never came, and Whop's
+ *                                             dashboard shows there is none: close it, so the next tick can send a new
+ *                                             one. Refused within 24 hours of the last send, or if Whop lists it
  *   flag:set payouts '*' off                  stop every payout: nothing leaves Whop, withdrawals wait "requested" and
  *                                             go out by themselves once it's on again (flag:set payouts '*' on)
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
@@ -83,7 +87,9 @@
  *                                            dispute id (or the reversal's ledger transaction id): only what it took
  *                                            comes back, what's owed is cancelled first, the rest goes to the balance.
  *                                            Other refunds and disputes stay taken back. The hold stays: user:release
- *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
+ *   wd:return <id> [--bank-sent-back --confirm 20.00] <reason...>
+ *                                             a paid withdrawal came back: money returns to the balance. Whop is asked
+ *                                             first; the flag is for a payout it finished, or one paid by hand
  *   catalog:restock --images <base> [--packs a,b] [--keys <file>] [--dry-run]
  *                                             add catalog products packs on sale lack (or only those listed), sync descriptions, re-solve
  *   pool:remove --keys <file> [--packs a,b] <reason...>
@@ -137,7 +143,7 @@
  */
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, ne, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { rawRun, runtimeOf, schema } from '@rip/db';
+import { rawRun, runtimeOf, schema, type Tx } from '@rip/db';
 import {
   assertNoHold,
   blockUser,
@@ -179,7 +185,7 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
+import { accountOf, assertCameBack, fakePayouts, manualPayouts, mismatchByHand, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, recordReturnedByHand, resolveNotMade, ruleOutPayout, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
@@ -326,20 +332,44 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
    * already has a payout for it that hasn't bounced. A payout can be accepted and then go
    * unrecorded here (a crash or a database error between the two); the tick finds and records it,
    * but paying or refunding by hand in that window pays the player twice. When the provider can't
-   * be asked, nothing is settled either: "none found" has to mean none.
+   * be asked, or a send it never answered is on record, nothing is settled either (wd:unresolved).
+   * Returns the payout that bounced, if there was one.
    */
-  const assertNotSentAlready = async (id: string, why: string) => {
+  const assertNotSentAlready = async (id: string, why: string): Promise<string | undefined> => {
     const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
     if (!w || w.status !== 'requested' || !(WHOP_PAYOUT_METHODS as readonly string[]).includes(w.payoutMethod ?? '')) return;
     const payouts = payoutsProvider();
     // A transfer whose answer was lost: ask Whop whether it was made before anything else (throws when it can't tell).
     await settleStartedTransfer(ctx, payouts, w);
     assertMoneyNotInSubAccount(w, why);
-    if (!payouts.findPayout) return;
-    const sent = await payouts.findPayout({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource });
-    if (sent && sent.phase !== 'bounced') {
-      throw new Error(`${payouts.name} already has payout ${sent.reference} for this withdrawal (${sent.status}): ${why}. The jobs tick records it as paid; if the account is on hold, release it first (user:release).`);
-    }
+    return ruleOutPayout(payouts, w, (sent) => `${payouts.name} already has payout ${sent.reference} for this withdrawal (${sent.status}): ${why}. The jobs tick records it as paid; if the account is on hold, release it first (user:release).`);
+  };
+
+  /** A payout of Whop's recorded by hand (wd:pay): throws unless it can be this withdrawal's. True when it names none. */
+  const assertPayoutFits = async (id: string, ref: string): Promise<boolean> => {
+    if (!ref.startsWith('wdrl_')) return false;
+    const payouts = payoutsProvider();
+    const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+    if (!w || w.status !== 'requested') return false; // markWithdrawalPaid says so
+    if (!payouts.payoutState) throw new Error(`Payouts are ${payouts.name}, which can't be asked about payout ${ref}: run this with Whop's`);
+    const state = await payouts.payoutState(ref);
+    if (!state || state.reference !== ref) throw new Error(`Not recorded: payout ${ref} can't be read`);
+    const wrong = mismatchByHand(w, state) ?? (state.phase === 'bounced' ? `it is ${state.status}: it paid nobody` : null);
+    if (wrong) throw new Error(`Not recorded: payout ${ref} can't be taken for this withdrawal's: ${wrong}`);
+    return !state.withdrawalId;
+  };
+
+  /** In the transaction that records it: two wd:pay at once can't both take one payout. */
+  const assertPayoutFree = async (tx: Tx, id: string, ref: string): Promise<void> => {
+    if (!ref.startsWith('wdrl_')) return;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${ref}))`);
+    const [other] = await tx.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(and(eq(schema.withdrawals.reference, ref), ne(schema.withdrawals.id, id))).limit(1);
+    if (other) throw new Error(`Not recorded: payout ${ref} is already withdrawal ${other.id}'s`);
+  };
+
+  /** The amount a person confirms, as the alerts write it or as people do. */
+  const assertAmount = (w: { amountCents: bigint }, said: string) => {
+    if (said.replace(/[$,]/g, '') !== (Number(w.amountCents) / 100).toFixed(2)) throw new Error(`This withdrawal is for ${usd(w.amountCents)}, not ${said}: is it the right one?`);
   };
 
   /**
@@ -998,8 +1028,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:pay'(args) {
       need(args, 2, 'wd:pay <id> <reference>');
-      await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
-      const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
+      const bounced = await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
+      const unnamed = await assertPayoutFits(args[0]!, args[1]!);
+      const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!, { bounced, also: (tx) => assertPayoutFree(tx, args[0]!, args[1]!) });
+      if (unnamed) io.out(`Payout ${args[1]} names no withdrawal: recorded by hand as this one's. If it comes back, an alert says so and wd:return refunds it.`);
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
     },
 
@@ -1208,22 +1240,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'wd:returned <id> <ctt_… transfer back>');
       const [id, transferId] = args as [string, string];
       if (!/^ctt_[A-Za-z0-9]+$/.test(transferId)) throw new Error('Give the transfer id Whop shows (ctt_…)');
-      const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
-      if (!w) throw new Error('No such withdrawal');
-      if (!moneyInSubAccount(w)) throw new Error(`Nothing to record: ${w.payoutTransferId ? `already back (${w.payoutReturnTransferId})` : 'no money was moved to a sub-account'}`);
-      // Checked at Whop: a typo or a transfer that failed would unlock a refund that pays twice.
-      const payouts = payoutsProvider();
-      if (!payouts.transferState) throw new Error(`Payouts are ${payouts.name}: there is no transfer to check`);
-      const t = await payouts.transferState(transferId);
-      const wrong = [
-        t.status !== 'succeeded' && `it is ${t.status}, not succeeded`,
-        t.origin !== w.payoutSource && `it came from ${t.origin ?? 'nowhere'}, not the player's sub-account ${w.payoutSource}`,
-        t.destination !== whopConfigFromEnv(env)?.accountId && `it went to ${t.destination ?? 'nowhere'}, not our account`,
-        t.amountCents !== w.amountCents && `it moved ${t.amountCents === null ? 'an unknown amount' : usd(t.amountCents)}, not ${usd(w.amountCents)}`,
-      ].filter(Boolean);
-      if (wrong.length) throw new Error(`Not recorded: Whop's transfer ${transferId} ${wrong.join('; ')}.`);
-      await db.update(schema.withdrawals).set({ payoutReturnTransferId: transferId }).where(eq(schema.withdrawals.id, id));
-      io.out(`Withdrawal ${id}: the money is recorded as back in our Whop balance (${transferId}). Now wd:reject or wd:return it if it isn't going out.`);
+      await recordReturnedByHand(ctx, payoutsProvider(), id, transferId, whopConfigFromEnv(env)?.accountId ?? null);
+      io.out(`Withdrawal ${id}: the money is recorded as back in our Whop balance (${transferId}). Nothing more is sent for it: wd:reject returns it to the player (wd:return if it was paid).`);
     },
 
     async 'wd:reclaim'(args) {
@@ -1232,21 +1250,46 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`Withdrawal ${args[0]} rejected: ${usd(r.amountCents)} brought back from the player's Whop sub-account (${r.transferId}) and back in their Wildcard balance.`);
     },
 
+    async 'wd:unresolved'(args) {
+      const [id, notMade, confirm, amount] = args;
+      if (!id || notMade !== '--not-made' || confirm !== '--confirm' || !amount || args.length !== 4) throw new Error('Usage: wd:unresolved <id> --not-made --confirm 20.00  (its amount; after looking for it in Whop\'s dashboard)');
+      const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+      if (!w) throw new Error('No such withdrawal');
+      assertAmount(w, amount);
+      const what = await resolveNotMade(ctx, payoutsProvider(), await adminActor(), id);
+      io.out(`Withdrawal ${id}: recorded that no ${what} was made. ${w.payoutReturnTransferId ? 'Its money is back with us: wd:reject returns it to the player.' : "The next tick sends a new one, or wd:reject returns the money (wd:reclaim if it is in the player's sub-account)."}`);
+    },
+
     async 'wd:reject'(args) {
       need(args, 2, 'wd:reject <id> <reason...>');
-      await assertNotSentAlready(args[0]!, 'returning the money to the balance would pay the player twice');
-      const w = await rejectWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      const bounced = await assertNotSentAlready(args[0]!, 'returning the money to the balance would pay the player twice');
+      const w = await rejectWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '), { bounced });
       io.out(`Withdrawal ${w.id} rejected; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
     },
 
     async 'wd:return'(args) {
-      need(args, 2, 'wd:return <id> <reason...>');
+      const usage = 'wd:return <id> [--bank-sent-back --confirm 20.00] <reason...>';
+      const flagged = args[1] === '--bank-sent-back';
+      const reason = args.slice(flagged ? 4 : 1);
+      need([args[0]!, ...reason].filter(Boolean), 2, usage);
+      if ((flagged && args[2] !== '--confirm') || reason.some((a) => a.startsWith('--'))) throw new Error(`Usage: ${usage}`);
       const [row] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
+      const actor = await adminActor();
+      let said: string | undefined;
       if (row) {
+        if (flagged) assertAmount(row, args[3]!);
         await settleStartedTransfer(ctx, payoutsProvider(), row);
         assertMoneyNotInSubAccount(row, 'returning the money to the balance would pay the player twice');
+        if (row.status === 'paid') said = await assertCameBack(ctx, payoutsProvider(), row, flagged, (now) => io.out(`Withdrawal ${row.id} for ${usd(row.amountCents)}: ${now}.`));
       }
-      const w = await reversePaidWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      const w = await reversePaidWithdrawal(ctx, actor, args[0]!, reason.join(' '), {
+        check: (now) => {
+          if (now.reference !== row!.reference || now.payoutReturnTransferId !== row!.payoutReturnTransferId) throw new Error('This withdrawal changed meanwhile: nothing returned, look again');
+        },
+        withMoney: async (tx) => {
+          if (flagged) await writeAudit(tx, { actor, action: 'withdrawal.bank_sent_back', entityType: 'withdrawal', entityId: row!.id, reason: reason.join(' '), after: { reference: row!.reference, said } });
+        },
+      });
       io.out(`Withdrawal ${w.id} returned; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
     },
 

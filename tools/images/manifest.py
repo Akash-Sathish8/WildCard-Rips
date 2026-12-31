@@ -1,12 +1,11 @@
-#!/usr/bin/env python3
 """Build docs/bottle-images.json: which catalog products have a photo, where it is served, and its credit.
 
 Covers every catalog: docs/fragrance-catalog.json and each packages/categories/<id>/data/catalog.json
 (makeup, bags, ...; their dev photos are written to the same BottlesDev folder by
 tools/catalog/build_category.py).
 
-Licensed photos (apps/ios/Rip/Resources/Bottles, docs/image-credits.md) win over dev placeholders
-(apps/ios/Rip/Resources/BottlesDev: gitignored). Served paths are content-addressed
+Dev placeholders live in apps/ios/Rip/Resources/BottlesDev (gitignored, see docs/image-credits.md).
+Served paths are content-addressed
 (<key>.<sha256[:10]>.<ext>), so the image host can cache them forever and a new photo gets a new URL.
 
     python3 tools/images/manifest.py        # rewrite the manifest
@@ -23,13 +22,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "docs/fragrance-catalog.json"
 OUT = ROOT / "docs/bottle-images.json"
 DEV_DIR = ROOT / "apps/ios/Rip/Resources/BottlesDev"
-LICENSED_DIR = ROOT / "apps/ios/Rip/Resources/Bottles"
-
-# catalog key -> (file in LICENSED_DIR, credit). Keep in sync with docs/image-credits.md.
-LICENSED = {
-    "versace-eros-edt-100": ("versace-eros-edt.png", "Photo: Benny191, Wikimedia Commons, CC BY-SA 4.0"),
-    "jean-paul-gaultier-le-male-edt-75": ("jpg-le-male-edt.png", "Photo: Bruce The Deus, Wikimedia Commons, CC BY-SA 3.0"),
-}
 PLACEHOLDER_CREDIT = "Placeholder image, not licensed. Replace before launch."
 
 
@@ -49,18 +41,13 @@ def main() -> int:
         return 1
     dev = {}
     for f in DEV_DIR.iterdir():
-        if f.suffix in (".webp", ".png"):
-            # Prefer webp when both exist (smaller).
-            if f.stem not in dev or f.suffix == ".webp":
-                dev[f.stem] = f
+        # Prefer webp when both exist (smaller).
+        if f.suffix == ".webp" or (f.suffix == ".png" and f.stem not in dev):
+            dev[f.stem] = f
 
     images = {}
     for key in keys:
-        if key in LICENSED:
-            file, credit = LICENSED[key]
-            src = LICENSED_DIR / file
-            images[key] = {"source": str(src.relative_to(ROOT)), "path": f"licensed/{key}.{digest(src)}{src.suffix}", "credit": credit}
-        elif key in dev:
+        if key in dev:
             src = dev[key]
             images[key] = {"source": str(src.relative_to(ROOT)), "path": f"dev/{key}.{digest(src)}{src.suffix}", "credit": PLACEHOLDER_CREDIT}
 
@@ -69,7 +56,7 @@ def main() -> int:
         "images": images,
     }, indent=1, sort_keys=False) + "\n")
     missing = len(keys) - len(images)
-    print(f"{len(images)} of {len(keys)} catalog products have a photo ({sum(1 for v in images.values() if v['path'].startswith('licensed/'))} licensed); {missing} will be drawn.")
+    print(f"{len(images)} of {len(keys)} catalog products have a photo; {missing} will be drawn.")
     return 0
 
 

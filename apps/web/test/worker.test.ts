@@ -27,9 +27,19 @@ describe('the worker', () => {
 });
 
 describe('app and www aliases', () => {
-  for (const path of ['/packs/minis', '/wallet/return?x=1']) {
-    it(`preserves ${path} on the way to the app`, async () => {
-      const res = await redirect.fetch(new Request(`https://app.ripwildcard.com${path}`));
+  it('associates pack links with the iPhone app and leaves checkout returns in the browser', () => {
+    const file = readFileSync(join(__dirname, '../public/.well-known/apple-app-site-association'), 'utf8');
+    const [app] = JSON.parse(file).applinks.details;
+    expect(app.appIDs).toContain('6LUH3937N2.dev.akash.Rip');
+    const packs = app.components.find((rule: { '/': string }) => rule['/'] === '/packs/*');
+    expect(packs).toBeDefined();
+    expect(packs.exclude).not.toBe(true);
+    expect(app.components).toContainEqual(expect.objectContaining({ '/': '/wallet/return*', exclude: true }));
+  });
+
+  for (const path of ['/packs/minis', '/wallet/return?payment=pay_1&status=succeeded']) {
+    it.each(['app', 'www'])(`preserves ${path} from %s`, async (host) => {
+      const res = await redirect.fetch(new Request(`https://${host}.ripwildcard.com${path}`));
       expect(res.status).toBe(301);
       expect(res.headers.get('location')).toBe(`https://ripwildcard.com${path}`);
       expect((await worker.fetch(new Request(res.headers.get('location')!), env)).status).toBe(200);

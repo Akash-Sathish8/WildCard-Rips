@@ -5,7 +5,8 @@
 //
 // Secrets (pnpm exec wrangler secret put <NAME>): DATABASE_URL (Neon's pooled string), OPS_SECRET, SESSION_SECRET,
 // SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, WHOP_API_KEY,
-// WHOP_WEBHOOK_SECRET, REVIEW_ACCOUNT_CODE, JOB_SECRET. Non-secret settings are the vars below.
+// WHOP_WEBHOOK_SECRET, JOB_SECRET. Optional: ALERT_SMS_EMAIL and the pair REVIEW_ACCOUNT_EMAIL
+// and REVIEW_ACCOUNT_CODE. Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
 // the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
 // required too (the API refuses to start with only some of the three).

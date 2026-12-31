@@ -135,7 +135,12 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   `REFUND`) are also texted (`ALERT_SMS_EMAIL`): at most 3 per code and 12 in all an hour, but a code not
   texted yet this hour always goes. Info alerts are logged only, except `SHIPMENT_REQUESTED`,
   `WITHDRAWAL_SENT` and `WITHDRAWAL_ARRIVED`, which are emailed.
-  Support mail (support@ripwildcard.com) lands in the same inbox: filter `[Wildcard` into its own label.
+  Support mail (support@ripwildcard.com) does not land there: it is a Google Group, "Wildcard Support"
+  (admin.google.com, Directory, Groups), that sends each email to akash@ and robby@ripwildcard.com. Mail Google
+  suspects is spam can wait under Pending at groups.google.com. Gmail put the first test in Spam, so each person
+  needs a Gmail filter: to `support@ripwildcard.com`, "Never send it to Spam" (akash@ has it). It bounced until 2026-12-31: the domain's mail had
+  moved to Google Workspace and the address had not been made there. After any change to the domain's mail (MX),
+  send support@ a test from an outside address.
   How each kind of case is handled: `docs/support.md`.
 - **Health:** `curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' https://api.ripwildcard.com/health/ready`
   (200 in about 0.2 s on 2026-12-19), and `curl -sI https://ripwildcard.com/ | head -1`.

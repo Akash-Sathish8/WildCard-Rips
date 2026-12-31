@@ -236,18 +236,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       dbCode === 'DB_BUSY' ? 'queue' : dbCode === '55P03' ? 'lock_timeout' : dbCode === '57014' ? 'statement_timeout' : dbCode === 'DB_UNAVAILABLE' || dbCode === '53300' || dbCode === '57P01' || dbCode === '57P02' || dbCode === '57P03' || dbCode === '08006' || dbCode === '08001' ? 'unavailable' : null;
     if (reason) {
       req.log.warn({ dbCode, message: (err as Error).message }, 'database busy');
-      return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again.', { reason }));
+      return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.', { reason }));
     }
     // Whop asking us to slow down (600 calls a minute per operation, for the whole business):
     // busy for a moment, like the database, not "Something went wrong". whopClient told ops.
     if (err instanceof WhopError && err.status === 429) {
       req.log.warn({ message: err.message }, 'Whop rate limit');
-      return reply.status(503).header('retry-after', '5').send(errorBody('BUSY', 'Busy right now. Try again.', { reason: 'provider' }));
+      return reply.status(503).header('retry-after', '5').send(errorBody('BUSY', 'Busy right now. Try again in a moment.', { reason: 'provider' }));
     }
     if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') {
       req.log.error({ message: (err as Error).message }, 'email provider unavailable');
       emailDown(err, req.routeOptions.url ?? null);
-      return reply.status(503).send(errorBody('EMAIL_UNAVAILABLE', "We couldn't send the email just now. Try again later."));
+      return reply.status(503).send(errorBody('EMAIL_UNAVAILABLE', "We couldn't send the email just now. Try again in a minute."));
     }
     if (err instanceof SigninUnavailable) {
       req.log.error({ provider: err.provider, message: err.message }, 'sign-in provider unavailable');
@@ -257,7 +257,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         message: `${err.provider}'s signing keys couldn't be read: ${err.message}. Players can't sign in with ${err.provider} until they can.`,
         everyMs: 15 * 60_000,
       });
-      return reply.status(503).send(errorBody(err.code, `${err.provider} sign-in isn't answering. Try again later, or use your email.`));
+      return reply.status(503).send(errorBody(err.code, `${err.provider} sign-in isn't answering. Try again in a minute, or use your email.`));
     }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {

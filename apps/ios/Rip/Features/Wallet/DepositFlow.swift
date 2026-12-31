@@ -196,7 +196,7 @@ final class DepositFlow {
         }
     }
 
-    private static let processing = "Processing. Your balance updates when the payment clears."
+    private static let processing = "Processing. Your balance updates once it's confirmed."
     private static let unconfirmed = "We couldn't confirm that payment yet. If it went through, your balance will update."
 
     private static func isCancel(_ error: Error) -> Bool {

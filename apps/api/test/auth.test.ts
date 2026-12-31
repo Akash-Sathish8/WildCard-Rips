@@ -869,7 +869,7 @@ describe("Apple's or Google's signing keys can't be read", () => {
         ids.answerKeysWith(fail);
         const res = await post(`/auth/${provider}`, body);
         expect(res.statusCode).toBe(503);
-        expect(res.json().error).toMatchObject({ code: 'SIGNIN_UNAVAILABLE', message: `${name} sign-in isn't answering. Try again later, or use your email.` });
+        expect(res.json().error).toMatchObject({ code: 'SIGNIN_UNAVAILABLE', message: `${name} sign-in isn't answering. Try again in a minute, or use your email.` });
       }
       expect(told(name)).toHaveLength(1);
       expect(told(name)[0]!.message).toContain('no answer');

@@ -192,7 +192,7 @@ export function nothingToWithdraw(withdrawable: Cents, unplayed: Cents, clearing
   // "Sell-backs right away" only when nothing is clearing: card money clears first, sold back or not.
   if (unplayed > 0n && unplayed >= clearing)
     return clearing > 0n
-      ? 'Deposits have to be used on rips before they can be withdrawn. Card payments must clear first.'
+      ? 'Deposits have to be used on rips before they can be withdrawn. Card payments clear first, usually in a few days.'
       : 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn.';
   const clears = clearingLine(clearing, clearsAt);
   if (clears) return `Card money clears before it can be withdrawn: ${clears}.`;

@@ -131,7 +131,7 @@ describe('before a withdrawal', () => {
     expect(nothingToWithdraw(0n, 5000n)).toMatch(/Sell-backs can be withdrawn\.$/);
     // A fresh card deposit is unplayed and clearing: a sell-back waits for it to clear, so don't promise "right away".
     const fresh = nothingToWithdraw(0n, 2500n, 2500n, '2026-12-16T17:00:00.000Z')!;
-    expect(fresh).toMatch(/^Deposits have to be used on rips/);
+    expect(fresh).toBe('Deposits have to be used on rips before they can be withdrawn. Card payments clear first, usually in a few days.');
     expect(fresh).not.toMatch(/right away/);
   });
 

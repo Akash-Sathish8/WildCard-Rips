@@ -61,7 +61,7 @@ const FAILED = 'That payment didn’t go through. Try again.';
 /** Paid and waiting for the credit; maybe paid (no answer); or Whop's status isn't final yet. */
 type InFlight = 'paid' | 'unconfirmed' | 'processing';
 const AWAITING_NOTE: Record<InFlight, string> = {
-  paid: 'Processing. Your balance updates when it clears.',
+  paid: 'Processing. Your balance updates once it’s confirmed.',
   unconfirmed: 'We couldn’t confirm that payment yet. If it went through, your balance will update.',
   processing: 'Payment processing. Your balance updates when it goes through.',
 };

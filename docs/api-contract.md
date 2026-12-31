@@ -228,6 +228,9 @@ are never updated or deleted, and a revision nobody bought is kept like any othe
   packId: string; revision: number;            // 1, 2, 3, … per pack; in force from createdAt until the next one
   status: 'draft' | 'active' | 'paused' | 'archived';   // only 'active' revisions were on sale
   priceCents: string; targetEvBps: number; evBandLowBps: number; evBandHighBps: number; classicShape: string;
+  wildOffered: boolean | null;                          // null on rows from before it was kept (Wild was offered)
+  chaseOneIn: Record<Volatility, number | null> | null;       // the published "1 in N" of the "new" chase group; null: none
+  chaseOneInRetro: Record<Volatility, number | null> | null;  // the same for "retro"
   oddsVersions: Record<Volatility, string | null>;      // the `oddsVersion` each level showed
   entries: {                                   // the active pool, ascending itemId
     entryId: string; itemId: string;
@@ -274,7 +277,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account). The want list goes with it. |
-| GET | `/me/wants` | | `{ keys: string[], packs: Record<packId, number> }`: the products on the player's want list, newest first, and how many of them each pack on sale holds. Only the player sees it; it never changes any odds. |
+| GET | `/me/wants` | | `{ keys: string[], packs: Record<packId, number> }`: the products on the player's want list, newest first, and how many of them each pack on sale holds (packs of a category hidden from this player, or off in their region, are left out). Only the player sees it; it never changes any odds. |
 | PUT | `/me/wants` | `{ add?: string[], remove?: string[] }` (product keys, up to 100 each; body up to 256 KB) | The list after the change, as `GET` gives it. Adding one twice or removing one that isn't there does nothing. At most 500 products: past that the rest of `add` is left out, so read the answer. |
 | GET | `/me` | none | `{ user: User, balanceCents, fairness: FairnessState, catalogShared: boolean }` (`catalogShared`: this viewer's catalog is the signed-out one, so the web asks for it without the cookie and the edge cache answers) |
 | PUT | `/me/profile` | `{ legalFirstName, legalLastName, dateOfBirth }` (`YYYY-MM-DD`) | `{ user: User }`; `403 AGE_RESTRICTED` under 18, `409 INVALID_STATE` once KYC is verified |
@@ -283,7 +286,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/me/onboarding/complete` | none | `{ user: User }`; `403 ONBOARDING_REQUIRED` until `/me/eligibility` is saved (older accounts: profile and address) |
 | PUT | `/me/username` | `{ username }` | `{ user: User }`; `400 VALIDATION` (format), `422 USERNAME_NOT_ALLOWED` (reserved or offensive), `409 USERNAME_TAKEN`. See Usernames. |
 | PUT | `/me/collection/visibility` | `{ public: boolean }` | `{ user: User }`; `409 INVALID_STATE` when making it public without a username |
-| GET | `/users/:username/collection` | none (no sign-in needed) | `{ username, items: { id, item: ItemCard, rarity, packName }[], totalValueCents }`; `404` when private or unknown |
+| GET | `/users/:username/collection` | none (no sign-in needed) | `{ username, items: { id, item: ItemCard, rarity, packName }[], totalValueCents }`, without items (or their value) from a category the viewer can't see; `404` when private or unknown |
 | POST | `/users/:username/report` | `{ reason: 'offensive_username' \| 'impersonation' \| 'spam' \| 'other', note? }` | `{ ok: true }`; logged for review (audit `user.reported` + `USER_REPORTED` alert). `404` when not public, `409` for yourself. |
 | GET | `/categories` | none | `{ categories: CategoryManifest[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |

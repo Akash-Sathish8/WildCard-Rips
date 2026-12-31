@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { bandFor, chaseChance, chaseOddsProblems, checkEvBand, oddsRevisionContent, solveLevel, solveVolatility, VOLATILITIES, type EvBand, type PoolRow } from '../src/index';
+import { bandFor, catalogProblems, categoryManifest, chaseChance, chaseOddsProblems, checkEvBand, oddsRevisionContent, solveLevel, solveVolatility, VOLATILITIES, withinSolveTolerance, type CategoryCatalog, type EvBand, type PoolRow } from '../src/index';
 
 const c = (d: number) => BigInt(Math.round(d * 100));
 // A synthetic $10 pool: everyday prizes from $2 to $70, and three consoles.
@@ -154,5 +154,57 @@ describe('one-group and no-chase packs are exactly as before two groups', () => 
     const two = oddsRevisionContent({ ...pack, chaseOneInSteady: 1000, chaseOneInClassic: 500, chaseOneInWild: 250, chaseRetroOneInSteady: 400, chaseRetroOneInClassic: 200, chaseRetroOneInWild: 100 }, [0, 1, 2, 3].map((i) => row(i, i === 2 ? 'new' : i === 3 ? 'retro' : null)));
     expect(two.terms).toMatchObject({ chaseOneIn: { steady: 1000, classic: 500, wild: 250 }, chaseOneInRetro: { steady: 400, classic: 200, wild: 100 } });
     expect(two.entries.map((e) => [e.chase ?? false, e.chaseGroup ?? null])).toEqual([[false, null], [false, null], [true, null], [true, 'retro']]);
+  });
+});
+
+describe('the solve tolerance is measured exactly', () => {
+  it('no solved level pays more than 10 bps off its target, to the last fraction', () => {
+    // Small pools at many targets land all over the tolerance; flooring the payout to whole bps first
+    // would let one 10.9 bps over the target through.
+    let solved = 0;
+    for (let target = 7000; target <= 9400; target += 1) {
+      const values = [c(5), c(9), c(14), c(500)];
+      const flags = [false, false, false, true];
+      const band = { priceCents: 1000n, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
+      const r = solveLevel(values, flags, band, 'classic', 'standard', 2_000);
+      if (!r.ok) continue;
+      solved++;
+      const total = r.weights.reduce((n, w) => n + BigInt(w), 0n);
+      const paid = r.weights.reduce((n, w, i) => n + BigInt(w) * values[i]!, 0n);
+      const off = paid * 10_000n - BigInt(target) * 1000n * total;
+      expect(off <= 10n * 1000n * total && off >= -10n * 1000n * total, `target ${target}`).toBe(true);
+    }
+    expect(solved).toBeGreaterThan(100);
+    expect(withinSolveTolerance(1000n, 9000, [{ weight: 1, fmvCents: 901n }])).toBe(true);
+    // 90.1099...%: 10.99 bps over, 9010 floored.
+    expect(withinSolveTolerance(100_000n, 9000, [{ weight: 1, fmvCents: 90_109n }])).toBe(false);
+    expect(withinSolveTolerance(100_000n, 9000, [{ weight: 1, fmvCents: 89_899n }])).toBe(false);
+  });
+});
+
+describe('a catalog\u2019s chase settings', () => {
+  const manifest = categoryManifest({ id: 'widgets', displayName: 'Widgets', manifest: undefined, rippable: true });
+  const catalog = (spec: object, chase: unknown[] = [undefined, 'new']): CategoryCatalog => ({
+    categoryId: 'widgets',
+    packs: [{ slug: 'w', name: 'W', tier: 'core', shelf: '', priceCents: 1000n, pool: 'p', description: '', ...spec }],
+    pools: { p: chase.map((g, i) => ({ key: `k${i}`, title: `T${i}`, valueCents: 500n, units: 1, ...(g === undefined ? {} : { chase: g as 'new' }), unitAttributes: () => ({}) })) },
+  });
+  const odds = (n: number | null) => ({ steady: n, classic: n, wild: n });
+  const problems = (spec: object, chase?: unknown[]) => catalogProblems(catalog(spec, chase), manifest);
+
+  it('passes good ones', () => {
+    expect(problems({})).toEqual([]);
+    expect(problems({ chaseOneIn: { new: odds(500) } })).toEqual([]);
+    expect(problems({ offerWild: false, chaseOneIn: { new: { steady: 1000, classic: 500, wild: 250 } } })).toEqual([]);
+  });
+  it('refuses odds out of range or not whole', () => {
+    for (const n of [1_000_001, 1, 0, -5, 2.5, NaN]) expect(problems({ chaseOneIn: { new: odds(n) } }).length, String(n)).toBeGreaterThan(0);
+    expect(problems({ chaseOneIn: { new: { classic: 500 } } }).length).toBeGreaterThan(0);
+  });
+  it('refuses a published group with no product, no everyday product, or an unknown group', () => {
+    expect(problems({ chaseOneIn: { new: odds(500), retro: odds(200) } })).toEqual([expect.stringContaining('retro')]);
+    expect(problems({ chaseOneIn: { new: odds(500) } }, ['new', 'new'])).toEqual([expect.stringContaining('everyday')]);
+    expect(problems({ chaseOneIn: { gold: odds(500) } }).join()).toContain('gold');
+    expect(problems({}, [undefined, 'gold']).join()).toContain('gold');
   });
 });

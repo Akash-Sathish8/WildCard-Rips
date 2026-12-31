@@ -606,6 +606,16 @@ describe('Public collections', () => {
     // A shared link works signed out once it's public.
     expect((await app.inject({ method: 'GET', url: `/users/${name}/collection`, headers: REGION })).json()).toMatchObject({ username: name.toLowerCase() });
 
+    // A category the viewer can't see stays out of it, its value too.
+    const flag = `category:${pull.item.categoryId}`;
+    await handle.db.insert(schema.featureFlags).values({ flag, region: '*', enabled: false });
+    for (const headers of [auth(viewer), REGION]) {
+      const hidden = await app.inject({ method: 'GET', url: `/users/${name}/collection`, headers });
+      expect(hidden.json()).toMatchObject({ username: name.toLowerCase(), items: [], totalValueCents: '0' });
+      expect(hidden.body).not.toContain('API Test Pack');
+    }
+    await handle.db.delete(schema.featureFlags).where(eq(schema.featureFlags.flag, flag));
+
     // What we paid for a bottle stays on the server, everywhere the app reads items.
     const detail = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(viewer) });
     for (const body of [seen.body, detail.body, buy.body]) expect(body.toLowerCase()).not.toMatch(/cost/);

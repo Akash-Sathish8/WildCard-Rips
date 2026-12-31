@@ -492,12 +492,14 @@ async function rebalancePack(
   let afterRatio: number | null = beforeCheck.ratioBps;
   let finalPool = pool;
   const levelsBps: Record<Volatility, number | null> = { steady: null, classic: null, wild: null };
-  if (solved?.ok) {
-    // Steady and Wild ride along with Classic. A level that can't reach its own target is
-    // withdrawn (null weights: not offered) rather than pausing the whole pack.
-    const values = pool.map((p) => p.fmvCents!);
-    const steady = solveLevel(values, chaseFlags, pack, 'steady', pack.classicShape, levelChaseOdds(chaseOdds, 'steady'));
-    const wild = pack.wildOffered ? solveLevel(values, chaseFlags, pack, 'wild', 'standard', levelChaseOdds(chaseOdds, 'wild')) : null;
+  // Steady and Wild ride along with Classic. A level that can't reach its own target is
+  // withdrawn (null weights: not offered) rather than pausing the whole pack; one whose published
+  // chase group has nothing left to win pauses it, as on Classic.
+  const values = solved?.ok ? pool.map((p) => p.fmvCents!) : [];
+  const steady = solved?.ok ? solveLevel(values, chaseFlags, pack, 'steady', pack.classicShape, levelChaseOdds(chaseOdds, 'steady')) : null;
+  const wild = solved?.ok && pack.wildOffered ? solveLevel(values, chaseFlags, pack, 'wild', 'standard', levelChaseOdds(chaseOdds, 'wild')) : null;
+  const chaseGone = [solved, steady, wild].some((l) => l && !l.ok && l.reason === 'chase_unavailable');
+  if (solved?.ok && steady && !chaseGone) {
     const next = pool.map((p, i) => ({
       entryId: p.entryId,
       weight: solved.weights[i]!,
@@ -522,7 +524,7 @@ async function rebalancePack(
       statusAfter = 'active';
     }
   } else {
-    const reason = `rebalance:${!priced ? 'unpriced_item' : solved?.reason ?? 'empty_pool'}`;
+    const reason = `rebalance:${!priced ? 'unpriced_item' : chaseGone ? 'chase_unavailable' : solved && !solved.ok ? solved.reason : 'empty_pool'}`;
     afterRatio = solved?.check?.ratioBps ?? null;
     if (pack.status === 'active') {
       await tx.update(schema.packs).set({ status: 'paused', pausedReason: reason, pausedBy: 'rebalance', pausedAt: now, updatedAt: now }).where(eq(schema.packs.id, packId));
@@ -538,7 +540,7 @@ async function rebalancePack(
       packAlerts.push({
         severity: 'critical',
         code: 'pack_auto_paused',
-        message: `Pack "${pack.name}" (${pack.slug}) paused: its odds can't reach the ${pack.evBandLowBps / 100}–${pack.evBandHighBps / 100}% band (${reason}, ${pool.length} bottles left).`,
+        message: `Pack "${pack.name}" (${pack.slug}) paused: ${chaseGone ? 'a chase group it publishes odds for has nothing left to win' : `its odds can't reach the ${pack.evBandLowBps / 100}–${pack.evBandHighBps / 100}% band`} (${reason}, ${pool.length} bottles left).`,
         data: { packId, reason },
       });
     }

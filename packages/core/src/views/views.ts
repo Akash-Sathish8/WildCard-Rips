@@ -17,7 +17,7 @@ import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
 import type { Cents } from '../money';
 import { chanceAtLeastPpm, expectedValue, oddsFor, type EvEntry } from '../packs/ev';
 import { CHASE_GROUPS, levelChaseOdds, type ChaseGroup } from '../packs/chase';
-import { packChaseGroups, type PoolRow } from '../packs/pool';
+import { chaseOddsHold, packChaseGroups, type PoolRow } from '../packs/pool';
 import { poolAt, VOLATILITIES, VOLATILITY_LABEL, type Volatility } from '../packs/volatility';
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
@@ -275,8 +275,13 @@ function chaseGroupsAt(pack: PackRow, pool: readonly PoolRow[], level: Volatilit
   });
 }
 
-function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatility): VolatilityDto {
-  const odds = poolAt(pool, level);
+/** A level's pool as shown: null when not offered, or when its weights don't give the chase odds it publishes (it can't be bought either). */
+function shownPoolAt(pack: PackRow, pool: PoolRow[], level: Volatility): PoolRow[] | null {
+  return chaseOddsHold(pack, pool, level) ? poolAt(pool, level) : null;
+}
+
+function volatilityDto(pack: PackRow, pool: PoolRow[], level: Volatility): VolatilityDto {
+  const odds = shownPoolAt(pack, pool, level);
   const entries: EvEntry[] = (odds ?? []).map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
   const ev = odds ? expectedValue(entries) : null;
   return {
@@ -366,7 +371,8 @@ function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[], elsewhere?:
     audience: pack.shelf === 'her' ? 'her' : 'him',
     priceCents: pack.priceCents.toString(),
     imageUrl: pack.imageUrl,
-    status: pack.status === 'active' ? 'active' : 'paused',
+    // Off its published chase odds at any level: every purchase of it is refused, so it isn't on sale.
+    status: pack.status === 'active' && VOLATILITIES.every((level) => chaseOddsHold(pack, pool, level)) ? 'active' : 'paused',
     evCents: (ev?.evCents ?? 0n).toString(),
     evRatioBps,
     poolSize: pool.length,
@@ -520,7 +526,7 @@ async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<
   const listed = (await allPackSummaries(ctx)).find((s) => s.summary.id === pack.id)?.summary;
   const summary = { ...summarize(ctx, pack, pool), ...(listed ? { topItems: listed.topItems } : {}) };
   const { totalWeight, rows } = oddsFor(pool);
-  const levelPools = Object.fromEntries(VOLATILITIES.map((level) => [level, poolAt(pool, level)])) as Record<Volatility, PoolRow[] | null>;
+  const levelPools = Object.fromEntries(VOLATILITIES.map((level) => [level, shownPoolAt(pack, pool, level)])) as Record<Volatility, PoolRow[] | null>;
   const levelRows = Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? oddsFor(levelPools[level]).rows : null])) as Record<Volatility, { probabilityPpm: number }[] | null>;
   const odds: OddsRowDto[] = pool
     .map((p, idx) => ({
@@ -642,9 +648,11 @@ export function listPulls(ctx: CoreContext, userId: string, limit = 50, opts: { 
 export async function getVault(
   ctx: CoreContext,
   userId: string,
-  opts: { includePool?: boolean } = {},
+  opts: { includePool?: boolean; categoryIds?: readonly string[] } = {},
 ): Promise<{ items: PullViewDto[]; totalValueCents: string }> {
-  const items = await pullViews(ctx, and(eq(schema.pulls.userId, userId), inArray(schema.pulls.status, LIVE_STATUSES)), 1000, opts.includePool ?? false);
+  if (opts.categoryIds?.length === 0) return { items: [], totalValueCents: '0' };
+  const only = opts.categoryIds ? inArray(schema.packs.categoryId, [...opts.categoryIds]) : undefined;
+  const items = await pullViews(ctx, and(eq(schema.pulls.userId, userId), inArray(schema.pulls.status, LIVE_STATUSES), only), 1000, opts.includePool ?? false);
   const total = items.reduce((s, v) => s + BigInt(v.item.fmvCents), 0n);
   return { items, totalValueCents: total.toString() };
 }

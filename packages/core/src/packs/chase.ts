@@ -11,7 +11,7 @@
  * proofs are unchanged: the result is ordinary integer weights.
  */
 import type { Cents } from '../money';
-import { checkEvBand, MAX_EV_BPS, type EvBand } from './ev';
+import { checkEvBand, expectedValue, MAX_EV_BPS, type EvBand } from './ev';
 import { bandFor, EV_OFFSET_BPS, SOLVE_TOLERANCE_BPS, solveVolatility, type ClassicShape, type SolveResult, type Volatility } from './volatility';
 
 /** "1 in N" for any chase item, per level. Null on a level: no fixed chase there. */
@@ -117,9 +117,31 @@ export function solveLevel(
   for (const m of members) m.idx.forEach((i) => (weights[i] = (k * l) / (m.oneIn * m.idx.length)));
   restIdx.forEach((i, j) => (weights[i] = scaled[j]!));
   if (weights.some((w) => !Number.isSafeInteger(w) || w <= 0 || w > 2_147_483_647)) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check: null };
-  const check = checkEvBand(band, weights.map((weight, i) => ({ itemId: String(i), weight, fmvCents: values[i]! })));
-  if (!check.ok || Math.abs(check.ratioBps - band.targetEvBps) > SOLVE_TOLERANCE_BPS) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check };
+  const entries = weights.map((weight, i) => ({ itemId: String(i), weight, fmvCents: values[i]! }));
+  const check = checkEvBand(band, entries);
+  if (!check.ok || !withinSolveTolerance(band.priceCents, band.targetEvBps, entries)) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check };
   return { ok: true, weights, alpha: rest.alpha, kappa: rest.kappa, check };
+}
+
+/** Whether these weights pay within SOLVE_TOLERANCE_BPS of the target, compared exactly (a payout floored to whole bps hides up to 1 bp). */
+export function withinSolveTolerance(priceCents: Cents, targetEvBps: number, entries: readonly { weight: number; fmvCents: Cents }[]): boolean {
+  const ev = expectedValue(entries.map((e) => ({ itemId: '', ...e })));
+  if (!ev) return false;
+  const whole = priceCents * ev.totalWeight;
+  const off = ev.weightedSum * 10_000n - BigInt(targetEvBps) * whole;
+  return (off < 0n ? -off : off) <= BigInt(SOLVE_TOLERANCE_BPS) * whole;
+}
+
+/**
+ * Whether one level's stored weights give exactly what it publishes: every published group's total
+ * chance is its 1 in N, split equally between the group's items. True when it publishes nothing.
+ */
+export function chaseOddsMatch(weights: readonly number[], chase: readonly ChaseMark[], odds: LevelChaseOdds): boolean {
+  return levelOdds(odds).every(([group, oneIn]) => {
+    const { num, den } = chaseChance(weights, chase, group);
+    const inGroup = weights.filter((_, i) => chaseGroupOf(chase[i]) === group);
+    return num > 0n && num * BigInt(oneIn) === den && inGroup.every((w) => w === inGroup[0]);
+  });
 }
 
 /** The exact chance of pulling from a chase group (default: any chase item) as a fraction, from integer weights. */

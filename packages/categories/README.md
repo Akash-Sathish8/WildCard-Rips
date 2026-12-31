@@ -61,7 +61,10 @@ Fixed chase odds: a catalog pack may set `chaseOneIn: { new: { steady, classic, 
 `chase: 'new'` or `chase: 'retro'`. Each group's products share its chance equally; the rest of the
 pool is solved to the pack's payout target as usual (`packages/core/src/packs/chase.ts`). If a chase
 product is repriced or removed its group's chance stays the same; with a published group empty the
-price job pauses the pack (`rebalance:chase_unavailable`). `offerWild: false` leaves a pack without
+price job pauses the pack (`rebalance:chase_unavailable`), whichever level publishes it. Bad odds or
+an empty group stop the catalog tools before anything is booked, in a dry run too. A pack whose
+stored weights don't give exactly its published chances can't be bought or activated: the change that
+did it pauses the pack (`ev_guard:chase_odds`) until the odds are re-solved. `offerWild: false` leaves a pack without
 Wild (its Wild weights stay null).
 Switch it off per region without a deploy with the `category:<id>` feature flag. In production,
 stock its packs with `ops catalog:stock --images https://img.ripwildcard.com/bottles` (it runs in

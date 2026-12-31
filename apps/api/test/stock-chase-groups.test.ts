@@ -71,3 +71,18 @@ it('catalog:stock publishes both groups, and catalog:restock brings each console
   const [again] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, pack!.id));
   expect(again!.status).toBe('active');
 });
+
+it('bad chase settings are refused before anything is booked, in a dry run too', async () => {
+  const items = async () => (await handle.db.select({ id: schema.items.id }).from(schema.items)).length;
+  const before = await items();
+  const good = NEW.classic;
+  NEW.classic = 1_000_001;
+  try {
+    for (const cmd of ['catalog:stock', 'catalog:restock']) {
+      for (const dry of [['--dry-run'], []]) await expect(ops[cmd]!([...dry, '--images', 'https://img.example.com/items']), `${cmd} ${dry.join()}`).rejects.toThrow(/chase odds/);
+    }
+  } finally {
+    NEW.classic = good;
+  }
+  expect(await items()).toBe(before);
+});

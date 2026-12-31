@@ -1,4 +1,4 @@
-import type { ChaseGroup, ChaseGroupOdds } from '../packs/chase';
+import { CHASE_GROUPS, chaseOddsProblems, type ChaseGroup, type ChaseGroupOdds } from '../packs/chase';
 import type { ClassicShape } from '../packs/volatility';
 import type { Cents } from '../money';
 import { SHELF_ID_RE } from './manifest';
@@ -55,6 +55,29 @@ export interface CatalogProduct<TAttrs = unknown> {
   unitAttributes(unit: number): TAttrs;
 }
 
+/**
+ * What is wrong with a pack's fixed chase odds: odds out of range, an unknown group, or a published
+ * group its pool can't fill. Checked with the catalog, so before anything is booked (a dry run too).
+ */
+function chaseProblems(spec: CatalogPackSpec, pool: readonly CatalogProduct[]): string[] {
+  const problems: string[] = [];
+  const published = new Set<ChaseGroup>();
+  for (const [name, odds] of Object.entries(spec.chaseOneIn ?? {})) {
+    const group = CHASE_GROUPS.find((g) => g === name);
+    if (!group) {
+      problems.push(`unknown chase group "${name}" (${CHASE_GROUPS.join(', ')})`);
+      continue;
+    }
+    // A level left out is a mistake: "no fixed chase here" is written null.
+    problems.push(...chaseOddsProblems({ steady: odds.steady, classic: odds.classic, wild: odds.wild }).map((m) => `${group} ${m}`));
+    if (odds.steady === null && odds.classic === null && (odds.wild === null || spec.offerWild === false)) continue;
+    published.add(group);
+    if (!pool.some((c) => c.chase === group)) problems.push(`it publishes "${group}" chase odds but its pool has no "${group}" product`);
+  }
+  if (published.size && pool.every((c) => c.chase && published.has(c.chase))) problems.push('fixed chase odds need at least one everyday product in the pool');
+  return problems;
+}
+
 /** Problems with a catalog (empty when fine). */
 export function catalogProblems(catalog: CategoryCatalog, manifest: CategoryManifest): string[] {
   const problems: string[] = [];
@@ -70,6 +93,7 @@ export function catalogProblems(catalog: CategoryCatalog, manifest: CategoryMani
       problems.push(`pack "${p.slug}" is on shelf "${p.shelf}", which the manifest doesn't list${shelves.size ? ` (${[...shelves].join(', ')})` : ' (one-shelf category: use "")'}`);
     }
     if (p.shelf !== '' && !SHELF_ID_RE.test(p.shelf)) problems.push(`pack "${p.slug}": bad shelf id "${p.shelf}"`);
+    problems.push(...chaseProblems(p, catalog.pools[p.pool] ?? []).map((m) => `pack "${p.slug}": ${m}`));
   }
   const titles = new Map<string, string>();
   for (const products of Object.values(catalog.pools)) {
@@ -77,6 +101,7 @@ export function catalogProblems(catalog: CategoryCatalog, manifest: CategoryMani
       if (!c.key) problems.push(`a product titled "${c.title}" has no key`);
       if (!Number.isInteger(c.units) || c.units < 1) problems.push(`product "${c.key}" needs at least one unit`);
       if (c.valueCents <= 0n) problems.push(`product "${c.key}" needs a positive value`);
+      if (c.chase !== undefined && !CHASE_GROUPS.includes(c.chase)) problems.push(`product "${c.key}" is in an unknown chase group "${String(c.chase)}"`);
       const other = titles.get(c.title);
       if (other && other !== c.key) problems.push(`products "${other}" and "${c.key}" share the title "${c.title}"`);
       titles.set(c.title, c.key);

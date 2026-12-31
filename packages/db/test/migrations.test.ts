@@ -173,6 +173,32 @@ describe('Migrations', () => {
     expect((await history(h)).map((r) => r.name)).toContain('next');
   });
 
+  it('step back from a table in use so its queue moves, then apply', async () => {
+    const h = connect();
+    await migrate(h.runtime);
+    const busy = connect().runtime.sql;
+    let done = () => {};
+    const until = new Promise<void>((r) => (done = r));
+    let reading = () => {};
+    const started = new Promise<void>((r) => (reading = r));
+    // A long read holds the table; the ALTER queues behind it, and a buyer behind the ALTER.
+    const long = busy.begin(async (tx) => {
+      await tx`SELECT count(*) FROM packs`;
+      reading();
+      await until;
+    });
+    await started;
+    const next = migrate(h.runtime, [...all, { name: 'next', statements: ['ALTER TABLE packs ADD COLUMN later int'] }]);
+    await new Promise((r) => setTimeout(r, 300));
+    const from = Date.now();
+    await busy`SELECT count(*) FROM packs`;
+    const waited = Date.now() - from;
+    done();
+    await long;
+    expect(waited).toBeLessThan(3_000);
+    expect(await next).toEqual(['next']);
+  }, 20_000);
+
   it('still take the inserts of the releases before them', async () => {
     const h = connect();
     const older: Statement[][] = [];

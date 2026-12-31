@@ -132,6 +132,34 @@ describe('the want list', () => {
     expect((await change(me, { remove: [full[0]], add: [made(9999)] })).json().keys).toContain(made(9999));
   });
 
+  it('leaves out packs of a category this player can\u2019t see, from both answers, and counts them for one who can', async () => {
+    const me = await signIn();
+    const insider = await signIn();
+    const key = webKey((await detail(packA)).odds[0]!.item);
+    expect(Object.keys((await change(me, { add: [key] })).json().packs)).toContain(packA);
+    await change(insider, { add: [key] });
+    const { user } = (await app.inject({ method: 'GET', url: '/me', headers: insider })).json();
+    const flag = 'category:fragrances';
+    await handle.db.insert(schema.featureFlags).values({ flag, region: '*', enabled: false });
+    await handle.db.insert(schema.featureFlagUsers).values({ flag, userId: user.id, enabled: true });
+    try {
+      expect(await wants(me)).toEqual({ keys: [key], packs: {} });
+      expect((await change(me, { add: [key] })).json()).toEqual({ keys: [key], packs: {} });
+      expect(Object.keys((await wants(insider)).packs)).toContain(packA);
+    } finally {
+      await handle.db.delete(schema.featureFlagUsers).where(eq(schema.featureFlagUsers.flag, flag));
+      await handle.db.delete(schema.featureFlags).where(eq(schema.featureFlags.flag, flag));
+    }
+    // Off in one region only: gone there, still counted elsewhere.
+    await handle.db.insert(schema.featureFlags).values({ flag, region: 'US-NC', enabled: false });
+    try {
+      expect((await wants(me)).packs).toEqual({});
+      expect(Object.keys((await wants({ ...me, 'x-dev-region': 'US-VA' })).packs)).toContain(packA);
+    } finally {
+      await handle.db.delete(schema.featureFlags).where(eq(schema.featureFlags.flag, flag));
+    }
+  });
+
   it('goes with the account when it is deleted', async () => {
     const me = await signIn();
     const { user } = (await app.inject({ method: 'GET', url: '/me', headers: me })).json();

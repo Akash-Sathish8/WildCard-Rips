@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -105,6 +106,21 @@ final class ItemStills {
     @ObservationIgnored private var checkedAt = Date.distantPast
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var retryAt = Date.distantPast
+    /// The list being kept on the phone: one write after the other, so the newest is the one left.
+    @ObservationIgnored private var keeping: Task<Void, Never>?
+    /// The stills that didn't come and are on screen as something else, by address.
+    @ObservationIgnored private var missing: [URL: Missing] = [:]
+    @ObservationIgnored private let retries: [Duration]
+    @ObservationIgnored private var returning: AnyCancellable?
+
+    /// One still that didn't come: everyone showing something else for it, and the one task trying again.
+    private final class Missing {
+        var waiting: [UUID: CheckedContinuation<UIImage?, Never>] = [:]
+        var retry: Task<Void, Never>?
+    }
+
+    /// How long a missing still on screen is left alone each time; the last one repeats.
+    nonisolated static let retries: [Duration] = [.seconds(5), .seconds(15), .seconds(60), .seconds(300)]
 
     /// How old the list gets before the site is asked again, and before an item that isn't in it
     /// (or whose still is gone) asks early: a deploy replaces both.
@@ -127,13 +143,20 @@ final class ItemStills {
          fetch: @escaping @Sendable (URL) async -> Data? = { await ImagePipeline.fetch($0, revalidate: true) },
          load: @escaping @Sendable (URL) async -> UIImage? = { await ImagePipeline.shared.image(for: $0) },
          write: @escaping @Sendable (Data, URL) -> Void = { try? $0.write(to: $1, options: .atomic) },
+         retries: [Duration] = ItemStills.retries,
+         center: NotificationCenter = .default,
          now: @escaping () -> Date = { .now }) {
         self.site = site
         self.file = file
         self.fetch = fetch
         self.load = load
         self.write = write
+        self.retries = retries
         self.now = now
+        // Back from the background: what is missing on screen is tried at once.
+        returning = center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.returned() }
+        }
         if let file {
             reading = Task {
                 let kept = await Self.read(file)
@@ -147,12 +170,9 @@ final class ItemStills {
         (try? Data(contentsOf: file)).flatMap(StillList.init)
     }
 
-    /// Decodes what the site sent, and keeps it when it is the list.
-    @concurrent nonisolated private static func open(_ data: Data, file: URL?, write: @Sendable (Data, URL) -> Void) async -> StillList? {
-        guard let list = StillList(data) else { return nil }
-        if let file { write(data, file) }
-        return list
-    }
+    @concurrent nonisolated private static func decode(_ data: Data) async -> StillList? { StillList(data) }
+
+    @concurrent nonisolated private static func keep(_ data: Data, _ file: URL, _ write: @Sendable (Data, URL) -> Void) async { write(data, file) }
 
     /// Where the item's own still is; nil when it has none (or the list isn't in yet).
     func url(_ item: some Pictured, _ size: StillList.Size = .large) -> URL? {
@@ -175,9 +195,103 @@ final class ItemStills {
         await listed()
         // Nobody is waiting for it any more: don't start a download.
         guard !Task.isCancelled else { return .gift }
-        if let url = url(item, size), let image = await load(url) { return ItemPicture(image: image, url: url) }
-        askAgain(after: Self.early)
-        return .gift
+        guard let url = url(item, size) else {
+            askAgain(after: Self.early)
+            return .gift
+        }
+        return await still(url).map { ItemPicture(image: $0, url: url) } ?? .gift
+    }
+
+    /// The one place a still is loaded: whoever is waiting for the same one gets it too.
+    private func still(_ url: URL) async -> UIImage? {
+        if let image = await load(url) {
+            arrived(image, at: url)
+            return image
+        }
+        // A deploy may have replaced it.
+        if !Task.isCancelled { askAgain(after: Self.early) }
+        return nil
+    }
+
+    /// For as long as something is on screen: the item's picture, then its still when that arrives
+    /// after a gift box had to stand in. Returns once what was shown is final for this list.
+    func follow(_ item: some Pictured, _ size: StillList.Size = .large, show: (ItemPicture) -> Void) async {
+        while !Task.isCancelled {
+            let picture = await picture(of: item, size)
+            guard !Task.isCancelled else { return }
+            show(picture)
+            guard picture.isGift, item.modelId != nil else { return }
+            if let url = url(item, size) {
+                if let image = await arrival(of: url) { show(ItemPicture(image: image, url: url)) }
+                return
+            }
+            // Not in the list: final. No list yet: it is asked for again when the site has been left alone long enough.
+            guard list == nil else { return }
+            repeat { try? await Task.sleep(for: .seconds(min(5, max(1, retryAt.timeIntervalSince(now()))))) }
+            while !Task.isCancelled && now() < retryAt
+        }
+    }
+
+    /// Follows several at once (a pack's window), giving only the stills.
+    func follow(_ items: [ModelNamed], show: @escaping (ModelNamed, UIImage) -> Void) async {
+        let all = items.map { item in
+            Task { await follow(item) { if !$0.isGift { show(item, $0.image) } } }
+        }
+        await withTaskCancellationHandler {
+            for one in all { await one.value }
+        } onCancel: {
+            for one in all { one.cancel() }
+        }
+    }
+
+    /// Waits for a still that didn't come, while it is tried again. Nil when the caller is gone.
+    private func arrival(of url: URL) async -> UIImage? {
+        if let image = ImagePipeline.shared.cached(url) { return image }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { caller in
+                guard !Task.isCancelled else { return caller.resume(returning: nil) }
+                let entry = missing[url] ?? Missing()
+                missing[url] = entry
+                entry.waiting[id] = caller
+                if entry.retry == nil { entry.retry = retrying(url, after: retries) }
+            }
+        } onCancel: {
+            Task { @MainActor in self.leave(url, id) }
+        }
+    }
+
+    private func leave(_ url: URL, _ id: UUID) {
+        guard let entry = missing[url], let caller = entry.waiting.removeValue(forKey: id) else { return }
+        caller.resume(returning: nil)
+        guard entry.waiting.isEmpty else { return }
+        entry.retry?.cancel()
+        missing[url] = nil
+    }
+
+    private func arrived(_ image: UIImage, at url: URL) {
+        guard let entry = missing.removeValue(forKey: url) else { return }
+        entry.retry?.cancel()
+        for caller in entry.waiting.values { caller.resume(returning: image) }
+    }
+
+    private func retrying(_ url: URL, after waits: [Duration]) -> Task<Void, Never> {
+        Task {
+            var tries = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: waits[min(tries, waits.count - 1)])
+                guard !Task.isCancelled else { return }
+                tries += 1
+                if await still(url) != nil { return }
+            }
+        }
+    }
+
+    private func retryMissing() {
+        for (url, entry) in missing {
+            entry.retry?.cancel()
+            entry.retry = retrying(url, after: [.zero] + retries)
+        }
     }
 
     /// Fetches the still ahead of its view: the won item's, while the vault is still shut.
@@ -186,76 +300,64 @@ final class ItemStills {
     }
 
     /// The item on a pack's box: its best one with a model. Nil (the box shows its seal) when none
-    /// has one or the still can't be fetched: a gift box is never what a pack promises.
-    func front(of best: [ModelNamed]) async -> ItemPicture? {
+    /// has one: a gift box is never what a pack promises. With no list yet, the best one, to wait for.
+    func front(of best: [ModelNamed]) async -> ModelNamed? {
         guard let top = best.first else { return nil }
         await listed()
+        guard !Task.isCancelled else { return nil }
         // The best one missing: it may be newer than the list.
         if !has(top) { askAgain(after: Self.early) }
-        guard !Task.isCancelled, let first = best.first(where: { has($0) }) else { return nil }
-        let picture = await picture(of: first)
-        return picture.isGift ? nil : picture
-    }
-
-    /// The stills a pack's window turns through; nil when the caller is gone by the time they are in.
-    func turning(_ items: [ModelNamed]) async -> [UIImage]? {
-        var images: [UIImage] = []
-        for item in items {
-            let picture = await picture(of: item)
-            guard !Task.isCancelled else { return nil }
-            if !picture.isGift { images.append(picture.image) }
-        }
-        return images
-    }
-
-    /// For something made once from the picture (the share card): the gift box when the still can't
-    /// be fetched, then the still when it can. Returns once what was shown is final.
-    func settle(_ item: some Pictured, retry: Duration = .seconds(5), show: (ItemPicture) -> Void) async {
-        var wait = retry
-        while !Task.isCancelled {
-            let picture = await picture(of: item)
-            guard !Task.isCancelled else { return }
-            show(picture)
-            let hasNone = item.modelId == nil || (list != nil && !has(item))
-            if !picture.isGift || hasNone { return }
-            try? await Task.sleep(for: wait)
-            wait = min(wait * 2, .seconds(60))
-        }
+        return list == nil ? top : best.first(where: { has($0) })
     }
 
     /// The connection is back: ask now, whatever the backoff, and don't wait for a request stuck
     /// from before. A list that comes in redraws what is on screen (`StillView`).
     func reconnected() {
+        retryMissing()
         guard list == nil || failures > 0 || asking != nil else { return }
         asking?.cancel()
         asking = nil
+        askNow()
+    }
+
+    /// The app is on screen again. A request already on its way is left to finish.
+    private func returned() {
+        retryMissing()
+        if asking == nil, list == nil || failures > 0 { askNow() }
+    }
+
+    private func askNow() {
         failures = 0
         retryAt = .distantPast
-        Task { await ask() }
+        startAsking()
     }
 
     /// Waits for a list when there is none; one that is there is used as it is, and renewed behind.
     private func listed() async {
         await reading?.value
-        if list == nil { await ask() } else { askAgain(after: Self.fresh) }
+        // Nobody is waiting for it any more: don't ask.
+        guard !Task.isCancelled else { return }
+        guard list == nil else { return askAgain(after: Self.fresh) }
+        startAsking()
+        // One overtaken by a reconnection ends early: wait for the one that took its place.
+        while list == nil, let asking { await asking.value }
     }
 
     private func askAgain(after age: TimeInterval) {
-        guard list != nil, asking == nil, now().timeIntervalSince(checkedAt) > age else { return }
-        Task { await ask() }
+        guard list != nil, now().timeIntervalSince(checkedAt) > age else { return }
+        startAsking()
     }
 
-    private func ask() async {
-        if let asking { return await asking.value }
-        guard now() >= retryAt else { return }
+    private func startAsking() {
+        guard asking == nil, now() >= retryAt else { return }
         turn += 1
         let mine = turn
-        let task = Task {
+        asking = Task {
             let data = await fetch(site.appending(path: "three-items/_stills.json"))
-            let new: StillList? = if let data { await Self.open(data, file: file, write: write) } else { nil }
+            let new: StillList? = if let data { await Self.decode(data) } else { nil }
             guard mine == turn else { return }
             asking = nil
-            guard let new else {
+            guard let data, let new else {
                 failures += 1
                 retryAt = now().addingTimeInterval(Self.backoff(failures: failures))
                 return
@@ -263,15 +365,19 @@ final class ItemStills {
             failures = 0
             checkedAt = now()
             if new != list { list = new }
+            if let file {
+                keeping = Task { [before = keeping] in
+                    await before?.value
+                    await Self.keep(data, file, write)
+                }
+            }
         }
-        asking = task
-        await task.value
     }
 }
 
 /// Gives `content` the item's picture: at once when it is in memory; the gift box when the still
-/// isn't in after `patience`; the still when it arrives. Nil only before that. Loads again when
-/// the site's list changes and when the connection is back.
+/// isn't in after `patience`; the still when it arrives, whoever fetched it. Nil only before that.
+/// Loads again when the site's list changes; a still that failed is tried again while on screen.
 struct StillView<Item: Pictured, Content: View>: View {
     let item: Item
     var size: StillList.Size = .large
@@ -300,18 +406,13 @@ private struct LoadedStill<Item: Pictured, Content: View>: View {
     let content: (ItemPicture?) -> Content
     @State private var shown: ItemPicture?
 
-    private struct Key: Equatable {
-        let url: URL?
-        let offline: Bool
-    }
-
     var body: some View {
         content(shown ?? stills.ready(item, size))
-            .task(id: Key(url: stills.url(item, size), offline: Connectivity.shared.offline)) {
-                let found = await stills.picture(of: item, size)
-                guard !Task.isCancelled else { return }
-                // A still already on screen isn't swapped for a gift box because the connection went.
-                if !found.isGift || shown?.isGift != false { shown = found }
+            .task(id: stills.url(item, size)) {
+                await stills.follow(item, size) { found in
+                    // A still already on screen isn't swapped for a gift box because the connection went.
+                    if !found.isGift || shown?.isGift != false { shown = found }
+                }
             }
             .task {
                 try? await Task.sleep(for: patience)

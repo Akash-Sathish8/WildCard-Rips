@@ -363,9 +363,9 @@ struct PackArt: View {
         .aspectRatio(Self.aspect, contentMode: .fit)
         .animation(Motion.fade, value: hero != nil)
         .animation(Motion.fade, value: cycling)
-        .task(id: FrontKey(best: best, still: shown.first.flatMap { ItemStills.shared.url($0) }, offline: Connectivity.shared.offline)) {
-            let found = await ItemStills.shared.front(of: best)
-            if !Task.isCancelled, let found, let item = shown.first, found.url == ItemStills.shared.url(item) { front = Front(item: item, image: found.image) }
+        .task(id: FrontKey(best: best, still: shown.first.flatMap { ItemStills.shared.url($0) })) {
+            guard let item = await ItemStills.shared.front(of: best) else { return }
+            await ItemStills.shared.follow(item) { if !$0.isGift { front = Front(item: item, image: $0.image) } }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) pack")
@@ -376,7 +376,6 @@ private struct FrontKey: Equatable {
     let best: [ModelNamed]
     /// The front's address: changes when the site's list is in, or has a new still of it.
     let still: URL?
-    let offline: Bool
 }
 
 /// Everything about the box that stays still: its three faces, the lid, the band, the
@@ -616,20 +615,20 @@ private struct HeroPlate: View {
 /// switching between the two never jumps.
 private struct RotatingHero: View {
     let items: [ModelNamed]
-    /// Shown until they are all in.
+    /// Shown until the others are in.
     let first: UIImage
     let front: CGRect
     let lid: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var images: [UIImage] = []
-    @State private var index = 0
+    @State private var images: [ModelNamed: UIImage] = [:]
+    @State private var current: ModelNamed?
 
     var body: some View {
         let plate = HeroPlate.plate(front: front, lid: lid)
         let w = plate.rect.width
         let h = plate.rect.height
         ZStack {
-            let image = images.indices.contains(index) ? images[index] : first
+            let image = current.flatMap { images[$0] } ?? first
             Group {
                 Image(uiImage: image)
                     .resizable()
@@ -637,7 +636,7 @@ private struct RotatingHero: View {
                     .scaledToFit()
                     .frame(maxWidth: w * 0.72, maxHeight: h * 0.80, alignment: .bottom)
                     .frame(width: w, height: h * 0.92, alignment: .bottom)
-                    .id(index)
+                    .id(current ?? items.first)
                     .transition(reduceMotion
                         ? .opacity
                         : .asymmetric(
@@ -652,16 +651,21 @@ private struct RotatingHero: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task(id: items.map { ItemStills.shared.url($0) }) {
-            guard let loaded = await ItemStills.shared.turning(items), !loaded.isEmpty else { return }
-            images = loaded
-            index = 0
-            guard loaded.count > 1 else { return }
+            await ItemStills.shared.follow(items) { images[$0] = $1 }
+        }
+        .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2.4))
-                guard !Task.isCancelled else { return }
-                withAnimation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.6).paced) { index = (index + 1) % loaded.count }
+                guard !Task.isCancelled, let next = Self.next(after: current ?? items.first, of: items, in: images) else { continue }
+                withAnimation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.6).paced) { current = next }
             }
         }
+    }
+
+    /// The next one round whose still is in.
+    private static func next(after current: ModelNamed?, of items: [ModelNamed], in images: [ModelNamed: UIImage]) -> ModelNamed? {
+        let at = current.flatMap(items.firstIndex(of:)) ?? 0
+        return (items[(at + 1)...] + items[...at]).first { images[$0] != nil }
     }
 }
 

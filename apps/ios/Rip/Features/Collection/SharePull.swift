@@ -23,7 +23,7 @@ struct SharePullButton: View {
             }
         }
         .modifier(SharePullStyle(style: style))
-        .task(id: Key(pull: pull.id, still: ItemStills.shared.url(pull.item), offline: Connectivity.shared.offline)) {
+        .task(id: Key(pull: pull.id, still: ItemStills.shared.url(pull.item))) {
             await maker.make(pull, link: SharePullLink.url(for: app.user))
         }
         .accessibilityLabel("Share this pull")
@@ -32,7 +32,6 @@ struct SharePullButton: View {
     private struct Key: Equatable {
         let pull: String
         let still: URL?
-        let offline: Bool
     }
 
     private var label: some View {
@@ -58,8 +57,8 @@ final class ShareCardMaker {
     func card(for pull: PullView) -> Card? { card?.pullId == pull.id ? card : nil }
 
     /// Returns when the card is final: the item's still, or the gift box for an item with no model.
-    func make(_ pull: PullView, link: URL, stills: ItemStills = .shared, retry: Duration = .seconds(5)) async {
-        await stills.settle(pull.item, retry: retry) { picture in
+    func make(_ pull: PullView, link: URL, stills: ItemStills = .shared) async {
+        await stills.follow(pull.item) { picture in
             // Nothing new to draw, and never back from the still to the gift box.
             if card(for: pull) != nil, picture.isGift { return }
             let renderer = ImageRenderer(content: SharePullCard(pull: pull, picture: picture, link: link))

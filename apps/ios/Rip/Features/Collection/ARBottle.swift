@@ -197,10 +197,9 @@ nonisolated enum ARBottle {
     }
 }
 
-/// What AR needs for an item: its photo and real height.
-struct ARSource: Sendable {
-    let imageUrl: URL
-    let heightCm: Double?
+/// What AR needs for an item: the item itself (its still, its real height).
+struct ARSource {
+    let item: ItemCard
 }
 
 extension ARBottle {
@@ -209,9 +208,9 @@ extension ARBottle {
     static func file(for sources: [ARSource], shelf: Bool) async -> URL? {
         var loaded: [(UIImage, SurfaceMaps, Double?)] = []
         for s in sources.prefix(24) {
-            guard let image = await ImagePipeline.shared.image(for: s.imageUrl),
-                  let maps = await ImagePipeline.shared.surfaceMaps(for: s.imageUrl) else { continue }
-            loaded.append((image, maps, s.heightCm))
+            let picture = await ItemStills.shared.picture(of: s.item)
+            guard let url = picture.url, let maps = await ImagePipeline.shared.surfaceMaps(for: url) else { continue }
+            loaded.append((picture.image, maps, s.item.display.heightCm))
         }
         guard !loaded.isEmpty else { return nil }
         let items = loaded

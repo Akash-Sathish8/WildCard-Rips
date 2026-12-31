@@ -7,7 +7,7 @@ import SwiftUI
 /// 240 box at stroke 30. Here it is cropped to the stroke's own extent (x 33...207, y 61.8...181.8,
 /// so 174 wide), so the round caps reach the frame's edges. Stroke it at `stroke` times the
 /// frame's width and size the frame at `aspect`. Every code-drawn W uses this shape.
-struct WildMark: Shape {
+nonisolated struct WildMark: Shape {
     /// Stroke width as a fraction of the mark's width (30 / 174).
     static let stroke: CGFloat = 30.0 / 174.0
     /// Height over width, caps included (120 / 174).
@@ -421,7 +421,7 @@ private struct Dial: View {
     }
 }
 
-private struct DialTicks: Shape {
+private nonisolated struct DialTicks: Shape {
     var count = 60
 
     func path(in rect: CGRect) -> Path {
@@ -438,7 +438,7 @@ private struct DialTicks: Shape {
     }
 }
 
-private struct Triangle: Shape {
+private nonisolated struct Triangle: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
@@ -558,7 +558,7 @@ struct LandMine: View {
 }
 
 /// The tell's seams: a short line between each pair of bolts, from the dial out to the rim.
-struct VaultTellSeams: Shape {
+nonisolated struct VaultTellSeams: Shape {
     let d: CGFloat
 
     func path(in rect: CGRect) -> Path {

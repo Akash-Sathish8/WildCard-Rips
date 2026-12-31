@@ -311,11 +311,8 @@ struct VaultOpeningView: View {
     @ViewBuilder
     private func bottle(d: CGFloat, tint: RGB) -> some View {
         if let item = pulled {
-            // As glass, lit by the vault's light; the top tiers split it into colour.
             // A legendary's glints twinkle around the bottle, so they go when it leaves.
-            ItemVisual(item: item, glint: reduceMotion || exit != nil ? nil : glint,
-                       glass: GlassStyle(env: tint.color, envStrength: (revealed ? 1 : 0.35) * (0.8 + 0.12 * Double(rank)),
-                                         dispersion: rank == 4 ? 1 : rank == 3 ? 0.6 : 0))
+            ItemVisual(item: item, size: .boxed, glint: reduceMotion || exit != nil ? nil : glint)
                 .frame(width: d * VaultMetrics.revealBox(aspect: item.display.aspect).width,
                        height: d * VaultMetrics.revealBox(aspect: item.display.aspect).height)
                 .brightness(revealed ? 0 : -1)

@@ -310,8 +310,6 @@ import UIKit
         #expect(c.display.brand == "Creed")
         #expect(c.display.name == "Aventus")
         #expect(c.isBottle)
-        #expect(c.bottle.fill == 1)
-        #expect(card(size: 100, fill: 0.8).bottle.fill == 0.8)
     }
 
     @Test func itemsWithoutDisplayStillLayOut() {
@@ -328,12 +326,6 @@ import UIKit
         #expect(c.display.art.hints["n"]?.number == 2)
         #expect(c.display.art.hints["on"]?.flag == true)
         #expect(!c.isBottle)
-    }
-
-    @Test func sameLineSameBottleAcrossSizes() {
-        #expect(card(size: 100).bottle.silhouette == card(size: 250).bottle.silhouette)
-        #expect(card(size: 100).bottle.cap == card(size: 50).bottle.cap)
-        #expect(card(size: 10).bottle.silhouette == .travel)
     }
 
     @Test func mockCardsCarryEveryFactTheArtNeeds() {

@@ -174,12 +174,12 @@ struct VaultView: View {
 
     /// A category that isn't open yet: a few of its items, its name, "Coming soon". Opens its packs.
     private func soonTile(_ s: Section) -> some View {
-        let urls = Array(s.packs.compactMap { $0.topItems.first?.imageUrl }.uniqued().prefix(4))
+        let items = Array(s.packs.compactMap(\.topItems.first).uniqued().prefix(4))
         return Button { category = s.category.id } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    ForEach(urls, id: \.self) { url in
-                        AsyncImage(url: url) { img in img.resizable().scaledToFit() } placeholder: { Color.clear }
+                    ForEach(items) { item in
+                        ItemVisual(item: item)
                             .padding(4)
                             .frame(maxWidth: .infinity)
                             .aspectRatio(1, contentMode: .fit)
@@ -206,7 +206,7 @@ struct VaultView: View {
         return Button { open(p) } label: {
             VStack(spacing: 4) {
                 // One look in the Vault: every box in the brand's dark, For Her too.
-                PackArt(name: p.name, tier: p.tier, palette: nil, heroURL: p.topItems.first?.imageUrl)
+                PackArt(name: p.name, tier: p.tier, palette: nil, best: p.topItems)
                     .aspectRatio(PackArt.aspect, contentMode: .fit)
                     .opacity(soon ? 0.55 : 1).grayscale(soon ? 0.4 : 0)
                 Text(p.name).brandDisplay(15, relativeTo: .subheadline).foregroundStyle(Theme.textPrimary)

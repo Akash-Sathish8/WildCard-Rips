@@ -83,7 +83,8 @@ function threeItems(): Plugin {
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'three-items/_passes.json', source: JSON.stringify(shippedItems(production)) });
       const drawn = index();
-      // For previews: what each still is called here (scripts/three-borrow.mjs).
+      // What each still is called here: the iPhone app shows every item by it (ItemStills.swift), so its
+      // address and shape must not change; previews read it too (scripts/three-borrow.mjs).
       this.emitFile({ type: 'asset', fileName: 'three-items/_stills.json', source: JSON.stringify(Object.fromEntries(shippedItems(production).flatMap(({ id }) => (drawn[id] ? [[id, { hash: drawn[id].hash, box: drawn[id].box }]] : [])))) });
       for (const { id } of shippedItems(production)) {
         this.emitFile({ type: 'asset', fileName: `three-items/${id}.json`, source: readFileSync(itemFile(`${id}.json`)!, 'utf8') });

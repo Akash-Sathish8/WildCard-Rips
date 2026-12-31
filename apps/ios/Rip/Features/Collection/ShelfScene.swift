@@ -118,7 +118,7 @@ private struct ShelfBottle<Entry: ShelfEntry>: View {
 
     var body: some View {
         Button(action: action) {
-            ItemVisual(item: pull.item, reflection: palette.reflection, drawnWhileLoading: false)
+            ItemVisual(item: pull.item, reflection: palette.reflection)
                 .background {
                     // A soft light behind each item, so dark glass and black leather don't sink
                     // into the wall (web: .shelf-bottle::before).

@@ -167,7 +167,6 @@ enum MockCatalog {
         if let year = f.year { facts.append(ItemFact(label: "Produced", value: String(year))) }
         if let launched = f.launched { facts.append(ItemFact(label: "Launched", value: String(launched))) }
         if let gender = f.gender { facts.append(ItemFact(label: "For", value: gender == "unisex" ? "Everyone" : gender.capitalized)) }
-        let photo = photo(for: f.key)
         let subtitle = "\(f.conc.label) · \(f.ml) ml"
         let highlight: String? = f.discontinued ? (f.year.map { "\($0) batch" } ?? "Discontinued") : (f.condition == .sealed ? nil : f.condition.label)
         let display = ItemDisplay(
@@ -185,9 +184,9 @@ enum MockCatalog {
             subtitle: subtitle,
             badges: badges,
             facts: facts,
-            imageUrl: photo?.url,
+            // As the API sends it: the item's name is what the app reads (ItemStills).
+            imageUrl: URL(string: "https://img.ripwildcard.com/bottles/dev/\(f.key).webp"),
             fmvCents: Cents(f.fmv),
-            imageCredit: photo?.credit,
             displayInfo: display
         )
     }
@@ -221,35 +220,6 @@ enum MockCatalog {
         default: 16
         }
     }
-
-    // MARK: Photos
-
-    /// Best available photo: a development placeholder (never in Beta or
-    /// Release) when present, else a licensed fixture, else nil and the app draws the bottle.
-    static func photo(for key: String) -> (url: URL, credit: String)? {
-        if let dev = devPhotos[key], Demo.value("DEMO_NO_DEV_PHOTOS") != "1" {
-            return (dev, "Placeholder image, not licensed. Replace before launch.")
-        }
-        if let licensed = photos[key], let url = Bundle.main.url(forResource: licensed.file, withExtension: "png") {
-            return (url, licensed.credit)
-        }
-        return nil
-    }
-
-    /// Every bundled dev placeholder, indexed once by file name (key) instead of a disk
-    /// lookup per bottle per request.
-    private static let devPhotos: [String: URL] = {
-        let urls = (Bundle.main.urls(forResourcesWithExtension: "webp", subdirectory: "BottlesDev") ?? [])
-            + (Bundle.main.urls(forResourcesWithExtension: "png", subdirectory: "BottlesDev") ?? [])
-        return Dictionary(urls.map { ($0.deletingPathExtension().lastPathComponent, $0) }, uniquingKeysWith: { webp, _ in webp })
-    }()
-
-    /// Licensed product cutouts, keyed by fragrance key. Only exact matches (same line,
-    /// concentration and bottle design). Sources and licenses: docs/image-credits.md.
-    static let photos: [String: (file: String, credit: String)] = [
-        "versace-eros-edt-100": ("versace-eros-edt", "Photo: Benny191, Wikimedia Commons, CC BY-SA 4.0"),
-        "jean-paul-gaultier-le-male-edt-75": ("jpg-le-male-edt", "Photo: Bruce The Deus, Wikimedia Commons, CC BY-SA 3.0"),
-    ]
 
     /// Mirrors the server's thresholds (docs/api-contract.md).
     static func rarity(fmv: Cents, price: Cents) -> Rarity {

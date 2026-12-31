@@ -1,7 +1,7 @@
 /**
- * BottleSpec and the ItemCard fact readers from BottleArt.swift. Derived from the item's facts,
- * so the same line (brand + name) always gets the same bottle on every device, and the same
- * bottle the iOS app draws.
+ * BottleSpec and the ItemCard fact readers. Derived from the item's facts, so the same line
+ * (brand + name) always gets the same bottle on every device. The juice colours are mirrored in
+ * the iOS app's ItemTint.swift.
  */
 import type { ItemCard } from '../api/types';
 import { hex, type RGBA } from './color';

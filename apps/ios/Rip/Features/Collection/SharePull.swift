@@ -36,9 +36,9 @@ struct SharePullButton: View {
         guard card == nil, !making else { return }
         making = true
         defer { making = false }
-        let photo: UIImage? = if let url = pull.item.imageUrl { await ImagePipeline.shared.image(for: url) } else { nil }
+        let picture = await ItemStills.shared.picture(of: pull.item)
         let link = SharePullLink.url(for: app.user)
-        let view = SharePullCard(pull: pull, photo: photo, link: link)
+        let view = SharePullCard(pull: pull, picture: picture, link: link)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 3
         guard let ui = renderer.uiImage else { return }
@@ -84,7 +84,7 @@ enum SharePullLink {
 /// The card itself: 1080 x 1350 at 3x (a 4:5 post). Always the dark stage, whatever the look.
 struct SharePullCard: View {
     let pull: PullView
-    let photo: UIImage?
+    let picture: ItemPicture
     let link: URL
 
     var body: some View {
@@ -106,18 +106,13 @@ struct SharePullCard: View {
             .padding(.horizontal, 24)
             .padding(.top, 24)
 
-            ZStack {
-                if let photo {
-                    Image(uiImage: photo)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(.vertical, 18)
-                        .shadow(color: tint.opacity(0.5), radius: 24)
-                } else {
-                    Image(systemName: "sparkles").font(.system(size: 64)).foregroundStyle(tint)
-                }
-            }
-            .frame(maxHeight: .infinity)
+            Image(uiImage: picture.image)
+                .resizable()
+                .scaledToFit()
+                .padding(.vertical, 18)
+                .padding(.horizontal, 24)
+                .shadow(color: tint.opacity(0.5), radius: 24)
+                .frame(maxHeight: .infinity)
 
             VStack(spacing: 6) {
                 if let brand = pull.item.display.brand {

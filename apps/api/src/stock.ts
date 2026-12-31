@@ -403,9 +403,19 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
         continue;
       }
       const { done } = await wholePackOnFeedPrices(ctx, spec.slug, first, prepare, opts.log, async ({ units }, within, tx, alerts) => {
-        // The pack first: purchases take it before the ledger too.
+        // Everything slow comes before the pack is locked, so buyers wait only while the odds are solved. No
+        // other run can be stocking it (wholePack), and booking units locks nothing a purchase needs.
+        const have = await productsOf(tx, pack.id); // another run may have added some meanwhile
+        const adding = units.filter((u) => !have.has(u.product.key));
+        const entries: Array<Parameters<typeof addToPool>[3][number]> = [];
+        for (const { product, intake } of adding) {
+          const { item } = await bookIntake(within, actor, intake);
+          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1, chaseGroup: product.chase ?? null });
+        }
         const now = await lockPack(tx, pack.id);
-        if (now.status === 'archived') return null;
+        // A person can have changed the pack by hand until now.
+        const has = await productsOf(tx, pack.id);
+        if (now.status === 'archived' || adding.some((u) => has.has(u.product.key))) throw new Error(`${spec.slug}: it was changed by hand while it was being restocked. Nothing was saved for this pack: run it again.`);
         if (now.description !== spec.description) {
           await tx.update(schema.packs).set({ description: spec.description }).where(eq(schema.packs.id, pack.id));
           await writeAudit(tx, {
@@ -417,14 +427,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
             after: { description: spec.description },
           });
         }
-        const have = await productsOf(tx, pack.id); // another run may have added some meanwhile
-        const adding = units.filter((u) => !have.has(u.product.key));
         if (!adding.length) return null;
-        const entries = [];
-        for (const { product, intake } of adding) {
-          const { item } = await bookIntake(within, actor, intake);
-          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1, chaseGroup: product.chase ?? null });
-        }
         await addToPool(within, actor, pack.id, entries);
         const { packReport, packAlerts } = await rebalanceWithin(tx, within, actor, pack.id);
         if (now.status === 'active' && packReport.statusAfter !== 'active') throw new Error(`${spec.slug}: its odds can't be solved with these products (${packReport.note ?? packReport.statusAfter}). Nothing was added.`);

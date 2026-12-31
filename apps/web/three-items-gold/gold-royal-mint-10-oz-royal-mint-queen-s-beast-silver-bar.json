@@ -1,0 +1,14 @@
+{
+  "id": "gold-royal-mint-10-oz-royal-mint-queen-s-beast-silver-bar",
+  "title": "10 oz Royal Mint Queen's Beast Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-royal-mint-10-oz-royal-mint-queen-s-beast-silver-bar.skin.webp",
+  "depth": 0.14,
+  "bar": {
+    "width": 1,
+    "height": 1,
+    "radius": 0.135,
+    "diamond": true
+  }
+}

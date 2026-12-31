@@ -290,7 +290,7 @@ describe('where ops buy a won item', () => {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
         expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
-        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.|shop\.|stores\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|powera|stoneagegamer|gloriousgaming|8bitdo|keychron|steelseries|retrofighters|centralcomputer|colamco|videogamesnewyork|horiusa|estarland|ultrapro|miniaturemarket|microcenter|antonline|asmodee)\.com\//);
+        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.|shop\.|stores\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|powera|stoneagegamer|gloriousgaming|8bitdo|keychron|steelseries|retrofighters|centralcomputer|colamco|videogamesnewyork|horiusa|estarland|ultrapro|miniaturemarket|microcenter|antonline|asmodee|hyte|electronicexpress)\.com\//);
         seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
       }
     }
@@ -311,6 +311,8 @@ describe('where ops buy a won item', () => {
     expect(STORES.estarland!.url('made-up-product-name-123456')).toBe('https://www.estarland.com/made-up-product-name-123456');
     expect(STORES.retrofighters!.url('our-collection/made-up-pad/?attribute_pa_color=orange')).toBe('https://retrofighters.com/our-collection/made-up-pad/?attribute_pa_color=orange');
     expect(STORES.hori!.url('split-pad-compact-light-gray-yellow-for-nintendo-switch/')).toBe('https://stores.horiusa.com/split-pad-compact-light-gray-yellow-for-nintendo-switch/');
+    expect(STORES.hyte!.url('store/hg10/hs-hyte-001')).toBe('https://hyte.com/store/hg10/hs-hyte-001');
+    expect(STORES.electronicexpress!.url('catalog/568490/switch-2-pro-controller-black')).toBe('https://www.electronicexpress.com/catalog/568490/switch-2-pro-controller-black');
     expect(STORES.steelseries!.url('gaming-mice/rival-3')).toBe('https://steelseries.com/gaming-mice/rival-3');
   });
 

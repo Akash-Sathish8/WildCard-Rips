@@ -10,10 +10,10 @@ import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, nameSays, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 
 /** Where a unit is bought new. Only these count as authorized. */
-export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'powera', 'stoneagegamer', 'glorious', '8bitdo', 'keychron', 'steelseries', 'retrofighters', 'centralcomputer', 'colamco', 'videogamesnewyork', 'hori', 'estarland', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee'] as const;
+export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'powera', 'stoneagegamer', 'glorious', '8bitdo', 'keychron', 'steelseries', 'retrofighters', 'centralcomputer', 'colamco', 'videogamesnewyork', 'hori', 'estarland', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee', 'hyte', 'electronicexpress'] as const;
 
 /** What a player reads beside the platform: "Accessory" only for what has no plainer word. */
-export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Headset', 'Speakers', 'Keyboard', 'Mouse', 'Mouse pad', 'Memory card', 'Charger', 'Stand', 'Case', 'Dice', 'Deck box', 'Accessory', 'Collectible', 'Merch', 'Tabletop'] as const;
+export const GAMING_TYPES = ['Console', 'Handheld', 'Game', 'Controller', 'Headset', 'Speakers', 'Keyboard', 'Mouse', 'Mouse pad', 'Memory card', 'Charger', 'Stand', 'Case', 'Dice', 'Deck box', 'Accessory', 'Collectible', 'Merch', 'Tabletop'] as const;
 
 export const gamingAttributesSchema = z
   .object({
@@ -117,7 +117,8 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
           highlight: null,
           scale: a.type === 'Console' ? 0.8 : 0.6,
           heightCm: null,
-          art: { kind: 'object', hints: { seed: a.retailerSku } },
+          // No seed: players would see the store's key for it, and the art falls back to brand and name.
+          art: { kind: 'object', hints: {} },
         },
       };
     },

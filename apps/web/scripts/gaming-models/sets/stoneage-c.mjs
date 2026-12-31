@@ -203,18 +203,18 @@ const sum = (l) => l.reduce((a, b) => a + b, 0);
 /** Keys in a row from `x`; a negative width is a gap. */
 const row = (list, x, z) => list.flatMap((w, i) => (w < 0 ? [] : [[x + sum(list.slice(0, i).map(Math.abs)) + w / 2, z + 0.5, w]]));
 const ones = (n) => range(n, () => 1);
-function famicom() {
-  const cream = 'e9e1d1', white = 'f1ebdd', red = '762029', deepRed = '5c1820', black = '2f3035', gold = 'd9b476', T = 0.17, y = T + 0.01;
+export function famicom({ cream = 'e9e1d1', white = 'f1ebdd', red = '762029', deepRed = '5c1820', gold = 'd9b476', welled = 'd3ccbe', hot = red, pair = '2f3035', band = red } = {}) {
+  const black = '2f3035', T = 0.17, y = T + 0.01;
   const W = 19.8 * U, D = 8.87 * U, x0 = -W / 2 + 0.75 * U, z0 = -D / 2, X = (k) => x0 + k * U, Z = (k) => z0 + k * U;
   const F = 1.8, M = 3.12, dark = (k) => (k ? red : white);
   const keys = [
-    ...row([1, -1, ...ones(4), -0.5, ...ones(4), -0.5, ...ones(4)], 0, F).map((k, i) => [...k, dark(!i)]), ...row(ones(3), 15.3, F).map((k) => [...k, red]),
+    ...row([1, -1, ...ones(4), -0.5, ...ones(4), -0.5, ...ones(4)], 0, F).map((k, i) => [...k, i ? white : hot]), ...row(ones(3), 15.3, F).map((k) => [...k, red]),
     ...[[...ones(13), 2], [1.5, ...ones(12), 1.5], [1.75, ...ones(11), 2.25], [2.25, ...ones(10), 2.75]].flatMap((l, r) => row(l, 0, M + r).map((k, i) => [...k, dark((i === 0 && r) || (i === l.length - 1 && r !== 1))])),
-    ...row([1.25, 1.25, 1.25, 6.25, 1.25, 1.25, 1.25, 1.25], 0, M + 4).map((k, i) => [...k, i === 3 ? white : i === 5 || i === 6 ? black : red]),
+    ...row([1.25, 1.25, 1.25, 6.25, 1.25, 1.25, 1.25, 1.25], 0, M + 4).map((k, i) => [...k, i === 3 ? white : i === 5 || i === 6 ? pair : red]),
     ...[0, 1].flatMap((r) => row(ones(3), 15.3, M + r).map((k) => [...k, red])), ...row([1], 16.3, M + 3).map((k) => [...k, black]), ...row(ones(3), 15.3, M + 4).map((k) => [...k, black]),
   ];
   const cap = ([k, z, w, c]) => box([r4(w * U - 0.018), 0.125, U - 0.018, 0.03], c, [r4(X(k)), y + 0.075, r4(Z(z))], { f: 'satin' });
-  const well = (a, b, p, q) => plan(oblong((b - a) * U + 0.05, (q - p) * U + 0.05, 0.03), 0.012, 'd3ccbe', [X((a + b) / 2), y - 0.003, Z((p + q) / 2)], { e: 0.004, f: 'matte' });
+  const well = (a, b, p, q) => plan(oblong((b - a) * U + 0.05, (q - p) * U + 0.05, 0.03), 0.012, welled, [X((a + b) / 2), y - 0.003, Z((p + q) / 2)], { e: 0.004, f: 'matte' });
   const knob = (k, a) => [cyl([0.083, 0.088, 0.1, 0.014], black, [X(k), y + 0.05, Z(1.08)], { f: 'satin' }), box([0.022, 0.016, 0.12, 0.005], white, [X(k) - 0.02 * sin(a / deg), y + 0.1, Z(1.08) - 0.02 * cos(a / deg)], { r: [0, a, 0] })];
   const deck = [
     plan(oblong(W - 0.02, D - 0.02, 0.11), 0.12, deepRed, [0, 0.06, 0], { e: 0.03, f: 'satin' }), plan(oblong(W, D, 0.12), T - 0.04, cream, [0, 0.045 + (T - 0.04) / 2, 0], { e: 0.035, f: 'satin' }),
@@ -222,7 +222,7 @@ function famicom() {
     ...keys.map(cap),
     // Above the keys: two dials, three round buttons, the dark red band with its gold line, the lamp.
     ...knob(0.35, 0), ...knob(1.42, 0), ...[2.5, 3.56, 4.62].map((k) => cyl([0.066, 0.07, 0.05, 0.012], black, [X(k), y + 0.024, Z(1.08)], { f: 'satin' })),
-    plan(oblong(13.3 * U, 0.98 * U, 0.01), 0.014, red, [X(11.85), y, Z(1.1)], { e: 0.004, f: 'satin' }), box([6.6 * U, 0.008, 0.012, 0.003], gold, [X(8.6), y + 0.008, Z(1.42)], { f: 'metal' }),
+    plan(oblong(13.3 * U, 0.98 * U, 0.01), 0.014, band, [X(11.85), y, Z(1.1)], { e: 0.004, f: 'satin' }), box([6.6 * U, 0.008, 0.012, 0.003], gold, [X(8.6), y + 0.008, Z(1.42)], { f: 'metal' }),
     plan(oblong(0.98 * U, 0.088, 0.043), 0.02, black, [X(17.8), y + 0.012, Z(1.08)], { e: 0.006 }), cyl([0.031, 0.031, 0.02, 0.008], 'ff3b30', [X(18.08), y + 0.028, Z(1.08)], { f: 'glow' }),
     // Behind: the socket.
     box([0.12, 0.045, 0.02, 0.02], '17181b', [0.3, 0.055, -D / 2 + 0.008]), ...[-1, 1].map((s) => box([0.42, 0.026, 0.07, 0.01], black, [s * 1.4, -0.006, D / 2 - 0.14], { f: 'rubber' })),
@@ -231,7 +231,7 @@ function famicom() {
   // The two great buttons on their own small block, a dark band between them; its lead and plug.
   const twins = [
     plan(oblong(1.5, 0.7, 0.03), 0.16, cream, [0, 0.09, 0], { e: 0.022, f: 'satin' }), plan(oblong(1.46, 0.66, 0.03), 0.03, black, [0, 0.012, 0], { e: 0.006 }), box([0.1, 0.17, 0.706, 0.012], black, [0, 0.092, 0], { f: 'satin' }),
-    ...[-1, 1].flatMap((s, i) => [ring([0.292, 0.012], black, [s * 0.4, 0.172, 0], { r: FACE, f: 'satin' }), { ...turn([[0, 0], [0.283, 0], [0.283, 0.06], [0.27, 0.082], [0.24, 0.09], [0, 0.082]], red, [s * 0.4, 0.17, 0], { f: 'satin' }), j: i }, cyl([0.034, 0.034, 0.01, 0.003], black, [s * 0.4 + 0.29, 0.171, 0.285])]),
+    ...[-1, 1].flatMap((s, i) => [ring([0.292, 0.012], black, [s * 0.4, 0.172, 0], { r: FACE, f: 'satin' }), { ...turn([[0, 0], [0.283, 0], [0.283, 0.06], [0.27, 0.082], [0.24, 0.09], [0, 0.082]], hot, [s * 0.4, 0.17, 0], { f: 'satin' }), j: i }, cyl([0.034, 0.034, 0.01, 0.003], black, [s * 0.4 + 0.29, 0.171, 0.285])]),
     ...range(3, (i) => cyl([0.03 - i * 0.003, 0.032 - i * 0.003, 0.03, 0.008], '43464d', [0, 0.09, -0.365 - i * 0.034], facing)),
   ];
   const zPad = D / 2 + 0.62;
@@ -260,7 +260,7 @@ const cartIntv = (at, turnBy) => pose([
   ...[1, -1].flatMap((z) => range(5, (i) => box([0.17, 0.024, 0.018, 0.006], '5b5f69', [0.215, 0.18 + i * 0.043, z * 0.076], { m: 1 }))), ...[1, -1].map((z) => box([0.56, 0.01, 0.01, 0.003], '5b5f69', [0, 0.785, z * 0.072])), box([0.5, 0.016, 0.06, 0.004], '08090b', [0, 0.798, 0]), ...range(10, (i) => box([0.028, 0.012, 0.03, 0.002], 'd9b257', [-0.2 + i * 0.0445, 0.804, 0], { f: 'metal' })),
 ], [0, turnBy, 0], at);
 /** The other console's: shoulders with fine teeth at the top, a step above the smooth foot. */
-const cartColeco = (at, turnBy) => pose([
+export const cartColeco = (at, turnBy) => pose([
   cut(rounded([[-0.31, 0, 0.012], [0.31, 0, 0.012], [0.31, 0.6], [0.345, 0.64], [0.345, 0.84, 0.03], [-0.345, 0.84, 0.03], [-0.345, 0.64], [-0.31, 0.6]]), 0.17, '3f4148', [0, 0, 0], { e: 0.014, f: 'satin' }),
   ...range(5, (i) => box([0.022, 0.022, 0.15, 0.006], '5b5f69', [0.35, 0.665 + i * 0.036, 0], { m: 1 })), ...[1, -1].flatMap((z) => [box([0.62, 0.014, 0.014, 0.004], '6a6e78', [0, 0.2, z * 0.085]), flat(oblong(0.58, 0.56, 0.01, [0, 0.5]), '3f4148', z * 0.0845), ...range(3, (i) => box([0.3, 0.012, 0.012, 0.004], '5b5f69', [0, 0.06 + i * 0.04, z * 0.085]))]),
 ], [0, turnBy, 0], at);

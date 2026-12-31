@@ -22,6 +22,12 @@ const MOST = 300;
 const DEVICES = ['mobile', 'tablet', 'desktop'];
 const clean = (text: string | null, most: number): string | null => (text && /^[\w.\-/]+$/.test(text) ? text.slice(0, most).toLowerCase() : null);
 
+/** One name for a site however its links are wrapped: l.instagram.com and m.facebook.com are the apps' own. */
+export function siteName(host: string): string {
+  const name = host.toLowerCase().replace(/^(www|m|l|lm|out|old|amp)\.(?=[^.]+\.)/, '');
+  return name === 't.co' || name === 'twitter.com' ? 'x.com' : name === 'youtu.be' ? 'youtube.com' : name;
+}
+
 async function codeFor(secret: string, day: string, v: Visit): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', enc.encode(`visits:${day}:${secret}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -36,7 +42,8 @@ export async function countVisit(db: ServingDb, secret: string, v: Visit, now: n
   const [seen] = await db.all<{ views: number }>(`INSERT INTO visit_seen (day, code, views) VALUES (?, ?, 1) ON CONFLICT (day, code) DO UPDATE SET views = views + 1 RETURNING views`, [day, await codeFor(secret, day, v)]);
   if (seen!.views > MOST) return;
   const creator = clean(v.creator, 64);
-  const source = creator ? `creator:${creator}` : (clean(v.referrer, 100)?.replace(/^www\./, '') ?? 'direct');
+  const referrer = clean(v.referrer, 100);
+  const source = creator ? `creator:${creator}` : referrer ? siteName(referrer) : 'direct';
   await db.batch([
     { sql: `INSERT INTO visit_pages (day, path, views) VALUES (?, ?, 1) ON CONFLICT (day, path) DO UPDATE SET views = views + 1`, params: [day, path] },
     ...(seen!.views === 1

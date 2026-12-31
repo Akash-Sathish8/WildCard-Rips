@@ -720,6 +720,12 @@ fails when its numbers are over 35 minutes old.
 - **Deploy:** `tools/deploy/data.sh`, from main. **Undo:** `cd apps/data/deploy && pnpm exec wrangler rollback`.
 - **Who gets in:** the Cloudflare Access policy and `DATA_ALLOWED_EMAILS` in `prod.env`, then deploy. Both must have the person.
 - Never change `PLAYER_KEY_SECRET`: every player would get a new key.
+- **Order:** a version that reads a new table or column needs the API deployed first (its migration makes them); the
+  deploy stops at the role otherwise. The site's visit count needs this Worker's `Visits` entrypoint, so the site goes last.
+- **Entered costs and visits** exist only in the D1 database `wildcard-data`; a refresh never touches them. Lost or wrong:
+  `wrangler d1 time-travel restore wildcard-data --timestamp=<before>` (30 days back), then press Refresh. A removed cost
+  stays in the table `costs` with who removed it.
+- **Profit** counts what is recorded: Whop's fees (`deposit_costs`, 5.8) and the costs entered on the page. What has none yet is listed there.
 
 ---
 

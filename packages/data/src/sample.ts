@@ -2,7 +2,8 @@
  * Made-up history in exactly the shape of the real input, for working on the dashboard and testing
  * it. The dashboard says "Sample data" on every page built from it. Same seed, same history.
  */
-import { recycled } from './model';
+import { easternDay, recycled } from './model';
+import type { Statement } from './serving';
 import type { Raw } from './source';
 
 function rng(seed: number) {
@@ -165,4 +166,22 @@ export function sample(opts: { now: number; seed?: number; days?: number }): Raw
   for (const p of raw.players) p.unplayed_cents = unplayed.get(p.player_key!) ?? 0;
   raw.jobs = ['lane:tick', 'lane:payouts', 'reprice', 'db_verify', 'maintenance'].map((job) => ({ id: job, status: 'succeeded', finished_at: opts.now - 2 * MIN }));
   return raw;
+}
+
+/** Made-up visits for the sample database: our own count over the last 20 days, an estimate before that. */
+export function sampleVisits(now: number): Statement[] {
+  const sources = [['direct', 14], ['instagram.com', 9], ['creator:sample_scents', 8], ['creator:sample_unboxes', 5], ['tiktok.com', 4], ['google.com', 3], ['creator:sample_new', 2]] as const;
+  const pages = [['/', 40], ['/packs', 28], ['/packs/sample-fragrance', 17], ['/packs/sample-gaming', 12], ['/how-it-works', 5]] as const;
+  const out: Statement[] = [];
+  for (let back = 0; back < 60; back++) {
+    const day = easternDay(now - back * 86_400_000);
+    const busy = 1 + ((back * 7) % 5) / 5 - back / 100;
+    for (const [source, n] of sources) {
+      for (const [device, country, share] of [['mobile', 'US', 0.7], ['desktop', 'US', 0.22], ['mobile', 'other', 0.08]] as const) {
+        out.push({ sql: `INSERT INTO visits (day, origin, source, device, country, people) VALUES (?, ?, ?, ?, ?, ?)`, params: [day, back < 20 ? 'site' : 'cloudflare', source, device, country, Math.ceil(n * busy * share)] });
+      }
+    }
+    for (const [path, n] of pages) out.push({ sql: `INSERT INTO visit_pages (day, path, views) VALUES (?, ?, ?)`, params: [day, path, Math.ceil(n * busy)] });
+  }
+  return out;
 }

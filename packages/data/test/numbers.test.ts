@@ -6,7 +6,7 @@ import { attention, csvOf, grainFor, growth, money, operations, overview, packs,
 import { COST_KINDS, addCosts, removeCost } from '../src/costs';
 import { refresh } from '../src/refresh';
 import { sample } from '../src/sample';
-import { countVisit, type Visit } from '../src/visits';
+import { countVisit, siteName, type Visit } from '../src/visits';
 import { KEY, NOW, fixture } from './fixture';
 
 const NOV = { from: '2026-11-01', to: '2026-11-30' };
@@ -265,7 +265,7 @@ describe('visits', () => {
   const DEC = { from: '2026-12-01', to: '2026-12-03' };
 
   it('count a person once a day, where they first came from', async () => {
-    await countVisit(db, SECRET, visit({ referrer: 'www.instagram.com' }), NOW);
+    await countVisit(db, SECRET, visit({ referrer: 'l.instagram.com' }), NOW);
     await countVisit(db, SECRET, visit({ path: '/packs/minis' }), NOW + 1000);
     await countVisit(db, SECRET, visit({ ip: '203.0.113.10', creator: 'ScentGuy' }), NOW);
     await countVisit(db, SECRET, visit({ ip: '203.0.113.11', creator: 'newface', country: 'CA', device: 'fridge' }), NOW);
@@ -286,6 +286,10 @@ describe('visits', () => {
     expect(JSON.stringify([codes, await db.all(`SELECT * FROM visits`)])).not.toMatch(/203\.0|Safari/);
     await refresh(db, async () => fixture(), { now: () => NOW + 2 * 86_400_000 });
     expect((await db.all<{ day: string }>(`SELECT day FROM visit_seen`)).map((x) => x.day)).toEqual(['2026-12-04']);
+  });
+
+  it('name a site once, however its links are wrapped', () => {
+    expect(['L.Instagram.com', 'www.instagram.com', 'lm.facebook.com', 't.co', 'youtu.be', 'm.co', 'news.google.com'].map(siteName)).toEqual(['instagram.com', 'instagram.com', 'facebook.com', 'x.com', 'youtube.com', 'm.co', 'news.google.com']);
   });
 
   it('ignore nonsense and a script that never stops', async () => {

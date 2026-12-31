@@ -165,6 +165,7 @@ th:last-child, td:last-child { padding-right: 0; }
 .entry label { display: grid; gap: 4px; font-size: 12px; color: var(--soft); }
 .entry .grow { flex: 1 1 160px; }
 .entry input, .entry select, .parcel input { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 14px; }
+.entry input, .entry select { height: 36px; }
 .entry label:nth-child(2) { width: 110px; }
 .solid { padding: 7px 14px; border-radius: 7px; background: var(--ink); color: var(--page); font-weight: 600; font-size: 13px; }
 .solid:disabled { opacity: 0.6; }
@@ -246,6 +247,9 @@ form p[role='alert'], .card > p[role='alert'] { flex-basis: 100%; color: var(--b
   .scroll { margin: 0 -16px; padding: 0 16px; }
   .more { width: calc(100% + 32px); margin: 0 -16px -6px; }
   .entry input, .entry select, .parcel input, .range input { font-size: 16px; }
+  .parcel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .parcel > span:first-child, .parcel p { grid-column: 1 / -1; }
+  .parcel input { width: 100%; }
   .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 14px; padding: 0 16px; scrollbar-width: none; }
   .clip, .clip.long { max-width: 210px; }
   .columns div, .meanings div { grid-template-columns: minmax(0, 1fr); gap: 2px; }

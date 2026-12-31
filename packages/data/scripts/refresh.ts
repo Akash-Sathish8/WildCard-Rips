@@ -15,7 +15,7 @@ import { openServing } from '../src/local';
 import { atOneMoment } from '../src/pg';
 import { status } from '../src/queries';
 import { refresh } from '../src/refresh';
-import { sample } from '../src/sample';
+import { sample, sampleVisits } from '../src/sample';
 import { exportAll } from '../src/source';
 
 const args = process.argv.slice(2);
@@ -35,6 +35,7 @@ const read = async () => {
   return atOneMoment(url, (source) => exportAll(source, secret));
 };
 await refresh(db, read, { now: () => now, source: live ? 'live' : 'sample' });
+if (!live) await db.batch(sampleVisits(now));
 for (const c of (await status(db))!.checks) process.stdout.write(`${c.ok ? 'ok  ' : 'BAD '} ${c.about}: ${c.detail}\n`);
 process.stdout.write(`${out}\n`);
 db.close();

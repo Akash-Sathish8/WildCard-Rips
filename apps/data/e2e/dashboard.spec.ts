@@ -189,6 +189,15 @@ test('a parcel stops being missing once both its costs are in', async ({ page },
   await expect(page.getByRole('region', { name: 'Costs entered' }).getByText(`$${shipping}`)).toBeVisible();
 });
 
+test('visits show where people come from, and creators whose link nobody has joined through', async ({ page }) => {
+  await page.goto('/growth');
+  await expect(tile(page, 'Visits')).toContainText(/\d/);
+  await expect(page.getByRole('region', { name: 'Visits', exact: true })).toContainText('Counted by us since Dec 1');
+  await expect(page.getByRole('region', { name: 'Where visits come from' })).toContainText('Creator: sample_scents');
+  await expect(page.getByRole('region', { name: 'From visit to sign-up' })).toContainText('% of visits');
+  await expect(page.getByRole('region', { name: 'Creators' }).getByRole('row', { name: /^sample_new/ })).toContainText('–');
+});
+
 test('before the first refresh it says so', async ({ page }) => {
   await status(page, () => null);
   await page.goto('/');

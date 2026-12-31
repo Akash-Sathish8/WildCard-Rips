@@ -52,18 +52,18 @@ export function Growth() {
               {!table && <Legend lines={lines} />}
               <TimeChart title="Sign-ups and first deposits" buckets={axis} grain={d.grain} kind="line" whole format={count} asOf={asOf} table={table} lines={lines} />
             </Card>
-            <Card title="Visits" about={v.since === null ? 'Our own count hasn’t started' : v.since > range.from ? `Counted by us since ${day(v.since)}. Earlier days are Cloudflare’s estimate.` : undefined} tools={<TableToggle on={seen} set={setSeen} />}>
+            <Card title="Visits" about={v.since === null ? 'Our own count hasn’t started' : v.since > range.from ? `Counted by us since ${day(v.since)}. Earlier days are Cloudflare’s estimate and may include our own tests.` : undefined} tools={<TableToggle on={seen} set={setSeen} />}>
               <TimeChart title="Visits" buckets={axis} grain={d.grain} whole format={count} asOf={asOf} table={seen} lines={[{ label: 'Visits', color: '--s1', values: axis.map((b) => people.get(b) ?? 0) }]} />
             </Card>
-            <div className="grid halves">
+            {visits > 0 && <div className="grid halves">
               <Card title="Where visits come from"><Bars rows={v.sources.slice(0, 8).map((x) => ({ id: x.source, label: from(x.source), value: x.people, text: count(x.people) }))} /></Card>
               <div className="stack">
                 <Card title="From visit to sign-up">
-                  <Bars rows={visits ? [{ id: 'v', label: 'Visited', value: visits, text: count(visits), note: v.abroad ? `${many(v.abroad, 'visit')} from outside the US, where nobody can play` : undefined }, { id: 's', label: 'Signed up', value: v.signups, text: count(v.signups), note: `${pct(v.signups / visits)} of visits` }] : []} />
+                  <Bars rows={[{ id: 'v', label: 'Visited', value: visits, text: count(visits), note: v.abroad ? `${many(v.abroad, 'visit')} from outside the US, where nobody can play` : undefined }, { id: 's', label: 'Signed up', value: v.signups, text: count(v.signups), note: `${pct(v.signups / visits)} of visits` }]} />
                 </Card>
                 <Card title="Most viewed pages"><Bars rows={v.pages.slice(0, 5).map((x) => ({ id: x.path, label: x.path, value: x.views, text: many(x.views, 'view') }))} /></Card>
               </div>
-            </div>
+            </div>}
             <Groups title="Creators" about="Accounts made in these dates, and everything they have done since" rows={d.creators} name={(v) => v ?? 'No creator link'} />
             <div className="grid halves">
               <Groups title="States" rows={d.states} name={(v) => v ?? 'Not given'} />

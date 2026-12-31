@@ -2,8 +2,8 @@ import { useContext, useState, type FormEvent } from 'react';
 import { DEFINITIONS } from '@rip/data/dictionary';
 import type { Profit as Answer, ProfitTotals } from '@rip/data/queries';
 import { Reload, ask, useApi, useRange, useStatus } from '../api';
-import { count, day, many, money } from '../format';
-import { Badge, Card, Ready, Table, Tile } from '../ui';
+import { day, many, money, pct } from '../format';
+import { Card, Ready, Table, Tile } from '../ui';
 
 const KINDS: Record<string, string> = { creator: 'Creator pay', shipping: 'Shipping', prize: 'Prize bought', other: 'Other' };
 
@@ -104,6 +104,7 @@ function Lines({ t }: { t: ProfitTotals }) {
 export function Profit() {
   const range = useRange();
   const remove = useSave();
+  const [all, setAll] = useState(false);
   return (
     <Ready of={useApi<Answer>('profit', { from: range.from, to: range.to })}>
       {(d) => {
@@ -116,13 +117,14 @@ export function Profit() {
               <Tile label="Payment costs" about={DEFINITIONS.paymentCosts} value={money(d.now.payment_cents)} note={d.missing.payments ? `${many(d.missing.payments, 'payment')} not read yet` : 'Every payment read from Whop'} />
               <Tile label="Costs entered" value={money(entered)} note={many(d.costs.length, 'cost')} />
             </div>
-            {gaps && <div className="banner warning"><span>The cost of {gaps} isn’t in yet, so real profit is lower or higher than shown.</span></div>}
+            {gaps && <div className="banner warning"><span>The cost of {gaps} isn’t in yet. {d.missing.parcels.length ? 'Until it is, prizes count at their listed value and shipping counts as nothing.' : 'Real profit is lower than this.'}</span></div>}
             <div className="grid halves">
               <Card title="How profit adds up"><Lines t={d.now} /></Card>
               <Card title="Add a cost" about="Creator pay and other costs only count once they’re entered here"><AddCost /></Card>
             </div>
             <Card title="Parcels with no cost yet" about="What we paid for the prize, and to ship it">
-              {d.missing.parcels.length ? d.missing.parcels.slice(0, 50).map((p) => <ParcelCost key={p.shipment_id + p.prize + p.shipping} parcel={p} />) : <div className="empty">None in this period</div>}
+              {d.missing.parcels.length ? d.missing.parcels.slice(0, all ? undefined : 8).map((p) => <ParcelCost key={p.shipment_id + p.prize + p.shipping} parcel={p} />) : <div className="empty">None in this period</div>}
+              {d.missing.parcels.length > 8 && <button type="button" className="more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${d.missing.parcels.length}`}</button>}
             </Card>
             <Card title="Costs entered" flush>
               {remove.error && <p role="alert">{remove.error}</p>}
@@ -135,7 +137,7 @@ export function Profit() {
                 ]}
               />
             </Card>
-            <p className="note">{count(d.now.sales_cents ? Math.round((d.now.profit_cents / d.now.sales_cents) * 100) : null)}% of pack sales. <Badge tone="plain">Refunded deposits aren’t included</Badge></p>
+            <p className="note">{d.now.sales_cents ? `Profit is ${pct(d.now.profit_cents / d.now.sales_cents)} of pack sales. ` : ''}The payment costs of refunded deposits aren’t included.</p>
           </>
         );
       }}

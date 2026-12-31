@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { WalletItem } from '../../../../scripts/three-fit/schema';
 import type { Item, StageHost } from '../stage';
-import { pictureOf, plateOf, printed, type Plate } from './leaves';
+import { picturesOf, plateOf, printed, type Plate } from './leaves';
 
 export interface Opened {
   /** Half the strip, and how far the photo's wallet was folded already (radians). */
@@ -20,7 +20,7 @@ export type OpenedItem = WalletItem & { opened: Opened; skin: { file: string; ba
 const SHUT = 3.08;
 
 export async function openedOf(item: OpenedItem): Promise<(host: StageHost) => Item> {
-  const [photo, cover] = await Promise.all([pictureOf(item.skin.file), pictureOf(item.skin.back)]);
+  const [photo, cover] = (await picturesOf(item.skin.file, item.skin.back)) as [THREE.Texture, THREE.Texture];
   return (host) => build(host, item, photo, cover);
 }
 

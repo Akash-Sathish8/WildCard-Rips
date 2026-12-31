@@ -2,7 +2,7 @@
  *  cords, rings, beads, studs, bent metal, and pieces that hang in front. Fitted units, y up, z to the viewer. */
 import * as THREE from 'three';
 import type { Item, StageHost } from '../stage';
-import { leavesOf, pictureOf, plateOf, printed, type Leaved, type Plate } from './leaves';
+import { leavesWith, picturesOf, plateOf, printed, type Leaved, type Plate } from './leaves';
 import { loopsOf } from './shape';
 
 type Dots = [x: number, y: number, z: number][];
@@ -107,8 +107,8 @@ function puffOf(p: NonNullable<Goods['puffs']>[number], frame: { left: number; w
 
 export async function goodsOf(item: GoodsItem): Promise<(host: StageHost) => Item> {
   const { goods } = item;
-  const pictures = Promise.all([pictureOf(item.skin.file), pictureOf(item.skin.back)]);
-  const [base, [skin, back], whole] = await Promise.all([leavesOf(item, pictures), pictures, goods.photo ? pictureOf(goods.photo) : null]);
+  const [skin, back, whole] = (await picturesOf(item.skin.file, item.skin.back, ...(goods.photo ? [goods.photo] : []))) as [THREE.Texture, THREE.Texture, THREE.Texture?];
+  const base = leavesWith(item, skin, back);
   return (host) => {
     const made = base(host);
     const k = THREE.MathUtils.clamp(item.heightCm ?? 10, 5, 13) / 10 / 4000;

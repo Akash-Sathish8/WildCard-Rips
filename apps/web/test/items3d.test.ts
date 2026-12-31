@@ -84,7 +84,7 @@ describe('items are seen as their 3D models only', () => {
     const files = passedItems().map(({ id }) => ({ id, json: readFileSync(itemFile(`${id}.json`)!, 'utf8') }));
     expect(files.filter(({ json }) => /NaN|Infinity/.test(json)).map((f) => f.id)).toEqual([]);
     const shipped = files.map(({ id, json }) => ({ id, json: forSite(json) }));
-    expect(shipped.filter(({ json }) => /https?:|"(guess|notes?|photo(Note|Fix)|references?|repairs|source)":|"guesses":["[]/.test(json)).map((f) => f.id)).toEqual([]);
+    expect(shipped.filter(({ json }) => /https?:|\w\.(com|net|org|co)\b|photos[\w-]*\/|"(guess|farGuess|notes?|photo(Note|Fix)|references?|repairs?|cutout|omissions|selection|source)":|"(from|by)":"[^"]* |"guesses":\{[^}]*"[^"]* [^"]*"/i.test(json)).map((f) => f.id)).toEqual([]);
     // Nothing that is drawn went with them.
     expect(shipped.filter(({ id, json }) => ownFiles(id, json).join() !== ownFiles(id).join()).map((f) => f.id)).toEqual([]);
   });

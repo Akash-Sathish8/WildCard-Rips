@@ -70,6 +70,7 @@ function threeItems(): Plugin {
         if (!path) return next();
         res.setHeader('content-type', file.endsWith('.webp') ? 'image/webp' : file.endsWith('.bin') ? 'application/octet-stream' : 'application/json');
         if (file === '_passes.json') res.end(JSON.stringify(shippedItems(production)));
+        else if (file.endsWith('.json')) res.end(forSite(readFileSync(path as string, 'utf8')));
         else createReadStream(path as string).pipe(res);
       });
       server.middlewares.use('/assets/stills/', (req, res) => {

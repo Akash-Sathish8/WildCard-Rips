@@ -5,7 +5,7 @@
  * A new model needs no code: its JSON and a line in _passes.json (vite.config.ts threeItems).
  */
 import models from 'virtual:models';
-import gift from './gift.webp?inline';
+import gift from './gift.webp?no-inline';
 import { readModels } from './modelIndex';
 
 type Pictured = { imageUrl?: string | null };
@@ -25,8 +25,16 @@ export function modelOf(item: Pictured | null | undefined): string | null {
 /** What is shown of an item: its own model, else the gift box. */
 export const shownModel = (item: Pictured | null | undefined): string | null => modelOf(item) ?? (item && drawn(GIFT) ? GIFT : null);
 
-/** The gift box, small, in the app itself: for an item whose still can't be fetched. */
+/** The gift box, small: for an item whose still can't be fetched. A file of its own, not in the first download. */
 export const giftHere: string = gift;
+
+/** Fetched while nothing else is, so it is here before a picture fails, even once the line is gone. */
+export function keepGift(): void {
+  const get = () => void (new Image().src = gift);
+  const quiet = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(get, { timeout: 5_000 }) : setTimeout(get, 2_000));
+  if (document.readyState === 'complete') quiet();
+  else window.addEventListener('load', quiet, { once: true });
+}
 
 /**
  * The still of what is shown of the item, cut out, standing on its foot. `small`: for tiles in lists.

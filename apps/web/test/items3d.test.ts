@@ -5,7 +5,7 @@ import { ownFiles, itemFile, passedItems } from '../scripts/three-items.mjs';
 
 vi.mock('virtual:models', async () => {
   const { packModels } = await import('../src/art/modelIndex');
-  return { default: packModels([{ id: 'a-perfume-100', hash: 'Ab12' }, { id: 'lego-a-set', hash: 'Cd34', box: true }, { id: 'wildcard-gift', hash: 'Ef56' }]) };
+  return { default: packModels([{ id: 'a-perfume-100', hash: 'Ab1' }, { id: 'lego-a-set', hash: 'Cd3', box: true }, { id: 'wildcard-gift', hash: 'Ef5' }]) };
 });
 const { packModels, readModels } = await import('../src/art/modelIndex');
 const { frontOf, modelOf, stillOf } = await import('../src/art/items3d');
@@ -32,13 +32,13 @@ describe('items are seen as their 3D models only', () => {
   it('an address names its model; an item without one is the gift box', () => {
     const item = { imageUrl: 'https://img.example/bottles/dev/a-perfume-100.0123456789.webp' };
     expect(modelOf(item)).toBe('a-perfume-100');
-    expect(stillOf(item)).toBe('/assets/stills/a-perfume-100.Ab12.webp');
-    expect(stillOf(item, 'small')).toBe('/assets/stills/a-perfume-100.Ab12.s.webp');
+    expect(stillOf(item)).toBe('/assets/stills/a-perfume-100.Ab1.webp');
+    expect(stillOf(item, 'small')).toBe('/assets/stills/a-perfume-100.Ab1.s.webp');
     expect(stillOf(item, 'boxed')).toBe(stillOf(item));
     for (const none of [null, undefined]) expect(stillOf(none)).toBeNull();
     for (const other of [{ imageUrl: null }, { imageUrl: 'https://img.example/dev/other.0123456789.webp' }]) {
       expect(modelOf(other)).toBeNull();
-      expect(stillOf(other)).toBe('/assets/stills/wildcard-gift.Ef56.webp');
+      expect(stillOf(other)).toBe('/assets/stills/wildcard-gift.Ef5.webp');
     }
     expect(passedItems().some(({ id }) => id === 'wildcard-gift')).toBe(true);
     expect(frontOf([{ imageUrl: null }, item])).toBe(item);
@@ -46,8 +46,8 @@ describe('items are seen as their 3D models only', () => {
 
   it('a LEGO set comes out of a rip in its box, and is out of it everywhere else', () => {
     const set = { imageUrl: 'https://img.example/dev/lego-a-set.0123456789.webp' };
-    expect(stillOf(set, 'boxed')).toBe('/assets/stills/lego-a-set.Cd34.b.webp');
-    expect(stillOf(set)).toBe('/assets/stills/lego-a-set.Cd34.webp');
+    expect(stillOf(set, 'boxed')).toBe('/assets/stills/lego-a-set.Cd3.b.webp');
+    expect(stillOf(set)).toBe('/assets/stills/lego-a-set.Cd3.webp');
   });
 
   it('the list in the first download finds every model, in a fraction of its names', () => {
@@ -62,7 +62,7 @@ describe('items are seen as their 3D models only', () => {
 
   it('a list with one model, or far between, is read the same', () => {
     for (const n of [1, 2, 3, 40]) {
-      const few = Array.from({ length: n }, (_, i) => ({ id: `model-${n}-${i}`, hash: i % 2 ? 'a' : 'Zz9000', box: i % 3 === 0 }));
+      const few = Array.from({ length: n }, (_, i) => ({ id: `model-${n}-${i}`, hash: i % 2 ? 'a' : 'Zz9', box: i % 3 === 0 }));
       const find = readModels(packModels(few));
       expect(few.map((m) => ({ id: m.id, ...find(m.id) }))).toEqual(few);
       expect(find('no-such-model')).toBeNull();

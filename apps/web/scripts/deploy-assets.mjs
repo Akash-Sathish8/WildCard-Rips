@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const MANIFEST = '/build-assets.json';
 const STILLS = '/three-items/_stills.json';
-const FILE = /^\/assets\/[\w-]+(?:\.[\w-]+)*-[\w-]{8}\.(js|css|png)$/;
+const FILE = /^\/assets\/[\w-]+(?:\.[\w-]+)*-[\w-]{8}\.(js|css|png|webp)$/;
 const STILL = /^\/assets\/stills\/[\w-]+\.[a-zA-Z0-9]{1,6}(?:\.[sb])?\.webp$/;
 const TYPES = {
   '.js': ['application/javascript', 'text/javascript'],
@@ -27,7 +27,7 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 // Before the first list: index.html (including early.js's data attributes), Vite's
 // dependency lists, relative imports, worker URLs and stylesheets.
 function references(text) {
-  return [...text.matchAll(/(?:^|["'`(\s])(?:\/?assets\/|\.\/)([\w.-]+\.(?:js|css|png))(?=["'`)\s])/g)]
+  return [...text.matchAll(/(?:^|["'`(\s])(?:\/?assets\/|\.\/)([\w.-]+\.(?:js|css|png|webp))(?=["'`)\s])/g)]
     .map((m) => '/assets/' + m[1]).filter((path) => FILE.test(path));
 }
 

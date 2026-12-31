@@ -13,7 +13,7 @@ import { DEFAULT_BUYBACK_POLICY, nameSays, type CategoryCatalog, type CategoryPl
 export const GAMING_SOURCES = ['nintendo', 'playstation', 'xbox', 'gamestop', 'logitech', 'funko', 'razer', 'powera', 'stoneagegamer', 'glorious', '8bitdo', 'keychron', 'steelseries', 'retrofighters', 'centralcomputer', 'colamco', 'videogamesnewyork', 'hori', 'estarland', 'ultrapro', 'miniaturemarket', 'microcenter', 'antonline', 'asmodee', 'hyte', 'electronicexpress'] as const;
 
 /** What a player reads beside the platform: "Accessory" only for what has no plainer word. */
-export const GAMING_TYPES = ['Console', 'Game', 'Controller', 'Headset', 'Speakers', 'Keyboard', 'Mouse', 'Mouse pad', 'Memory card', 'Charger', 'Stand', 'Case', 'Dice', 'Deck box', 'Accessory', 'Collectible', 'Merch', 'Tabletop'] as const;
+export const GAMING_TYPES = ['Console', 'Handheld', 'Game', 'Controller', 'Headset', 'Speakers', 'Keyboard', 'Mouse', 'Mouse pad', 'Memory card', 'Charger', 'Stand', 'Case', 'Dice', 'Deck box', 'Accessory', 'Collectible', 'Merch', 'Tabletop'] as const;
 
 export const gamingAttributesSchema = z
   .object({

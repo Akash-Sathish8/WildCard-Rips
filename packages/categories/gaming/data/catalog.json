@@ -4621,6 +4621,17 @@
    "costCents": 4999,
    "units": 1
   },
+  "g-hyper-mega-tech-super-pocket-taito-edition": {
+   "brand": "Hyper Mega Tech!",
+   "product": "Super Pocket Taito Edition",
+   "type": "Handheld",
+   "platform": "Evercade",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG00ECMTTSP",
+   "valueCents": 7500,
+   "costCents": 7499,
+   "units": 1
+  },
   "g-hyperkin-scout-wireless-controller-for-super-nes": {
    "brand": "Hyperkin",
    "product": "Scout Wireless Controller for Super NES",
@@ -4962,6 +4973,28 @@
    "costCents": 5999,
    "units": 1
   },
+  "g-collectorvision-bombn-blast-colecovision": {
+   "brand": "CollectorVision",
+   "product": "Bomb'n Blast - ColecoVision",
+   "type": "Game",
+   "platform": "ColecoVision",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG0COLBMBBLST",
+   "valueCents": 6500,
+   "costCents": 6499,
+   "units": 1
+  },
+  "g-collectorvision-hustle-colecovision": {
+   "brand": "CollectorVision",
+   "product": "Hustle - ColecoVision",
+   "type": "Game",
+   "platform": "ColecoVision",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG0COLECOHUSTLE",
+   "valueCents": 6500,
+   "costCents": 6499,
+   "units": 1
+  },
   "g-collectorvision-super-space-acer-colecovision": {
    "brand": "CollectorVision",
    "product": "Super Space Acer - ColecoVision",
@@ -5037,6 +5070,17 @@
    "retailerSku": "SAG0GUNHAWK",
    "valueCents": 5000,
    "costCents": 4999,
+   "units": 1
+  },
+  "g-hyperkin-joy-track-duo-mouse-grips-for-joy-con-2": {
+   "brand": "Hyperkin",
+   "product": "Joy-Track Duo Mouse Grips for Joy-Con 2",
+   "type": "Accessory",
+   "platform": "Nintendo Switch 2",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG0JTMOUSE[HB-H1]",
+   "valueCents": 1700,
+   "costCents": 1699,
    "units": 1
   },
   "g-hyperkin-megaretron-hd-gaming-console": {
@@ -5205,6 +5249,17 @@
    "costCents": 9999,
    "units": 1
   },
+  "g-8bitdo-retro-mechanical-keyboard-n-edition": {
+   "brand": "8BitDo",
+   "product": "Retro Mechanical Keyboard N Edition",
+   "type": "Keyboard",
+   "platform": "PC",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAG8BDKYBNES[HH-2D]",
+   "valueCents": 10000,
+   "costCents": 9999,
+   "units": 1
+  },
   "g-8bitdo-retro-mechanical-numpad-fami-edition": {
    "brand": "8BitDo",
    "product": "Retro Mechanical Numpad Fami Edition",
@@ -5282,6 +5337,28 @@
    "costCents": 3299,
    "units": 1
   },
+  "g-hyper-mega-tech-super-pocket-data-east-edition": {
+   "brand": "Hyper Mega Tech!",
+   "product": "Super Pocket Data East Edition",
+   "type": "Handheld",
+   "platform": "Evercade",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGEVERCDDATAEST",
+   "valueCents": 7500,
+   "costCents": 7499,
+   "units": 1
+  },
+  "g-hyper-mega-tech-super-pocket-technos-edition": {
+   "brand": "Hyper Mega Tech!",
+   "product": "Super Pocket Technos Edition",
+   "type": "Handheld",
+   "platform": "Evercade",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGEVERCDTECHNOS",
+   "valueCents": 7500,
+   "costCents": 7499,
+   "units": 1
+  },
   "g-old-skool-falcon-wireless-controller-for-gamecube-black": {
    "brand": "Old Skool",
    "product": "Falcon Wireless Controller for GameCube Black",
@@ -5335,6 +5412,39 @@
    "retailerSku": "SAGFRVRPK64 Atomic Purple",
    "valueCents": 4300,
    "costCents": 4299,
+   "units": 1
+  },
+  "g-fightbox-r3-arcade-stick-for-sega-genesis": {
+   "brand": "FightBox",
+   "product": "R3 Arcade Stick for Sega Genesis",
+   "type": "Controller",
+   "platform": "Sega Genesis",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGFTBXR23AM[SSS-1A]",
+   "valueCents": 10000,
+   "costCents": 9999,
+   "units": 1
+  },
+  "g-fightbox-r5-arcade-spinner-controller": {
+   "brand": "FightBox",
+   "product": "R5 Arcade Spinner Controller",
+   "type": "Controller",
+   "platform": "PC",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGFTBXR5RGHT[NNN-4B]",
+   "valueCents": 10000,
+   "costCents": 9999,
+   "units": 1
+  },
+  "g-fightbox-r6-arcade-trackball-controller": {
+   "brand": "FightBox",
+   "product": "R6 Arcade Trackball Controller",
+   "type": "Controller",
+   "platform": "PC",
+   "retailer": "stoneagegamer",
+   "retailerSku": "SAGFTBXR6RGHT[NNN-2A]",
+   "valueCents": 10000,
+   "costCents": 9999,
    "units": 1
   },
   "g-rage-xp14-stereo-gaming-headset": {
@@ -6385,6 +6495,7 @@
    "g-grand-gamers-guild-smores-galore-tabletop",
    "g-role-4-initiative-r4i-dice-tower-dark-castle-with-magnetic-turn-tracker",
    "g-powera-joy-con-2-comfort-grip-for-nintendo-switch-2",
+   "g-hyperkin-joy-track-duo-mouse-grips-for-joy-con-2",
    "g-xyab-nexus-wired-controller-for-playstation-1-and-2",
    "g-numskull-charging-matz-mega-drive-genesis-wireless-charging-device",
    "g-numskull-charging-matz-sega-saturn-wireless-charging-device",
@@ -6482,6 +6593,10 @@
    "g-powera-ops-v3-pro-wireless-controller-for-pc-and-cloud-gaming-with-lumectra",
    "g-steelseries-aerox-5",
    "g-8bitdo-retro-mechanical-keyboard-for-windows-and-android-famicom-edition",
+   "g-8bitdo-retro-mechanical-keyboard-n-edition",
+   "g-fightbox-r3-arcade-stick-for-sega-genesis",
+   "g-fightbox-r5-arcade-spinner-controller",
+   "g-fightbox-r6-arcade-trackball-controller",
    "g-hyperkin-retron-gx-hd-retro-gaming-console",
    "g-audio-technica-ath-m20xsts-streamset-headset-with-boom-microphone",
    "g-hyte-eclipse-hg10-wireless-gaming-headset-lunar-gray",
@@ -6522,6 +6637,9 @@
    "g-microsoft-xbox-wireless-controller-velocity-green",
    "g-artisan-ninja-fx-key-83-soft-gaming-mouse-pad-xxl-black",
    "g-logitech-g413-tkl-se-mechanical-gaming-keyboard-black",
+   "g-hyper-mega-tech-super-pocket-taito-edition",
+   "g-hyper-mega-tech-super-pocket-data-east-edition",
+   "g-hyper-mega-tech-super-pocket-technos-edition",
    "g-collectorvision-astro-invader-intellivision",
    "g-sony-dualsense-wireless-controller-white",
    "g-sony-dualsense-wireless-controller-galactic-purple",
@@ -6570,6 +6688,8 @@
    "g-artisan-ninja-fx-zero-soft-gaming-mouse-pad-xxl-daidai-orange",
    "g-powera-advantage-wireless-controller-for-nintendo-switch-2-with-lumectra-black",
    "g-powera-storage-case-for-playstationvr2",
+   "g-collectorvision-bombn-blast-colecovision",
+   "g-collectorvision-hustle-colecovision",
    "g-lenovo-legion-k500-rgb-mechanical-gaming-keyboard",
    "g-gamegenic-dungeon-1100-plus-convertible-midnight-gray",
    "g-creative-sound-blaster-gs3-compact-rgb-gaming-soundbar-black",
@@ -6913,6 +7033,7 @@
    "g-grand-gamers-guild-smores-galore-tabletop",
    "g-role-4-initiative-r4i-dice-tower-dark-castle-with-magnetic-turn-tracker",
    "g-powera-joy-con-2-comfort-grip-for-nintendo-switch-2",
+   "g-hyperkin-joy-track-duo-mouse-grips-for-joy-con-2",
    "g-xyab-nexus-wired-controller-for-playstation-1-and-2",
    "g-numskull-charging-matz-mega-drive-genesis-wireless-charging-device",
    "g-numskull-charging-matz-sega-saturn-wireless-charging-device",

@@ -36,6 +36,10 @@
   "title": "Retro Mechanical Keyboard for Windows & Android Famicom Edition"
  },
  {
+  "id": "g-8bitdo-retro-mechanical-keyboard-n-edition",
+  "title": "Retro Mechanical Keyboard N Edition"
+ },
+ {
   "id": "g-8bitdo-retro-mechanical-numpad-fami-edition",
   "title": "Retro Mechanical Numpad Fami Edition"
  },
@@ -236,6 +240,14 @@
   "title": "ASTRO INVADER - Intellivision"
  },
  {
+  "id": "g-collectorvision-bombn-blast-colecovision",
+  "title": "Bomb'n Blast - ColecoVision"
+ },
+ {
+  "id": "g-collectorvision-hustle-colecovision",
+  "title": "Hustle - ColecoVision"
+ },
+ {
   "id": "g-collectorvision-mancala-intellivision",
   "title": "Mancala - Intellivision"
  },
@@ -370,6 +382,18 @@
  {
   "id": "g-elephant-laboratories-sol-last-days-of-a-star-2nd-edition-tabletop",
   "title": "Sol: Last Days of a Star (2nd Edition)"
+ },
+ {
+  "id": "g-fightbox-r3-arcade-stick-for-sega-genesis",
+  "title": "R3 Arcade Stick for Sega Genesis"
+ },
+ {
+  "id": "g-fightbox-r5-arcade-spinner-controller",
+  "title": "R5 Arcade Spinner Controller"
+ },
+ {
+  "id": "g-fightbox-r6-arcade-trackball-controller",
+  "title": "R6 Arcade Trackball Controller"
  },
  {
   "id": "g-floodgate-games-3-laws-of-robotics-tabletop",
@@ -528,6 +552,18 @@
   "title": "Virtual Boy Cartridge Stand Yellow"
  },
  {
+  "id": "g-hyper-mega-tech-super-pocket-data-east-edition",
+  "title": "Super Pocket Data East Edition"
+ },
+ {
+  "id": "g-hyper-mega-tech-super-pocket-taito-edition",
+  "title": "Super Pocket Taito Edition"
+ },
+ {
+  "id": "g-hyper-mega-tech-super-pocket-technos-edition",
+  "title": "Super Pocket Technos Edition"
+ },
+ {
   "id": "g-hyperkin-10-game-storage-stand-for-nintendo-64-2-pack",
   "title": "10-Game Storage Stand for Nintendo 64 (2 Pack)"
  },
@@ -586,6 +622,10 @@
  {
   "id": "g-hyperkin-gn6-usb-controller",
   "title": "GN6 USB Controller"
+ },
+ {
+  "id": "g-hyperkin-joy-track-duo-mouse-grips-for-joy-con-2",
+  "title": "Joy-Track Duo Mouse Grips for Joy-Con 2"
  },
  {
   "id": "g-hyperkin-megaretron-hd-gaming-console",

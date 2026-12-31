@@ -415,10 +415,12 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   refund, and `ops wd:reject`, `wd:pay` and `wd:reclaim` refuse. A withdrawal waiting for a person now and then is right; paying twice isn't.
 - **`WITHDRAWAL_UNRESOLVED`** (critical after 30 minutes, then daily): look in Whop's dashboard for the payout or transfer the alert
   describes. If it's there, leave it: it settles by itself. If it isn't, 24 hours after the last send:
-  `ops wd:unresolved <id> --not-made --confirm "<amount>"`. It asks Whop once more, then the next tick sends a new one
+  the command in the alert, `ops wd:unresolved <id> --not-made --confirm 20.00` (the withdrawal's amount). It asks Whop once more, then the next tick sends a new one
   (or `ops wd:reject` returns the money). Never run it without looking: it is the only thing that allows a second payout.
+- **Whop answered with a code we don't list** (`upstream_timeout`, say): it isn't taken for a refusal, so the withdrawal waits as above. When
+  Whop's docs give the code as a refusal of a payout or transfer, add it to `REFUSAL_CODES` in `apps/api/src/whop.ts`.
 - `WHOP_REFUSED` with code `unreadable_list`: Whop answered 200 with something that isn't a whole list. If it goes on, ask Whop.
-- **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in
+- **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`; decided once, never sent again, and a linked bank's money comes back to us first): the withdrawal was already rejected and the money is back in
   the player's balance. Tell the player, and ask them to check their bank details. To tell whose problem it is, never
   go by the wording: use the HTTP status and Whop's `code` in the `WHOP_REFUSED` alert for the same call (one per kind
   every 6 hours, so it may be an earlier one). If the reason only names a payout or transfer and its status ("payout … is
@@ -454,7 +456,8 @@ isn't checked. Linked banks and the iPhone app never send it.
   withdrawal in one step (the money is in their Wildcard balance once). If it says the transfer back is
   processing, run it again in a few minutes. A paid one that bounced: the 5-minute tick brings it back by
   itself (`ops wd:check` to do it now). By hand, if Whop's API won't: transfer it back in Whop's dashboard,
-  `ops wd:returned <id> <ctt_…>`, then `ops wd:reject` or `ops wd:return`.
+  `ops wd:returned <id> <ctt_…>`, then `ops wd:reject` or `ops wd:return`. It takes only a finished transfer of the same amount from that
+  sub-account to ours, made after the withdrawal was asked for and not another withdrawal's.
 - `WITHDRAWAL_PAYOUT_MISMATCH` or `WITHDRAWAL_PAYOUT_STATUS_UNKNOWN`: nothing was changed. Look at Whop before
   you touch it. A mismatch is a payout that isn't the one on record, or one with another withdrawal,
   amount or account than ours. Critical: the withdrawal was already refunded, or paid by another payout. Find the payout at Whop, and if it's really that

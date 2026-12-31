@@ -1,9 +1,13 @@
 /**
  * Feature switches for the vault opening. Read at build time from Vite env:
  *
- *   VITE_VAULT_LIGHT=0    the vault opens by itself, as before First Light (by hand by default)
+ *   VITE_VAULT_LIGHT=1    First Light: the vault opened by hand, and all that came with it (off by default)
  *   VITE_VAULT_SECOND=0   turn off the legendary second vault (on by default)
  *   VITE_VAULT_TELL=1     turn on the tell (off by default)
+ *
+ * First Light is OFF (Akash, 2026-12-31): the opening is the one of 2026-12-23, and changes start from
+ * there. Everything First Light added to the moment (Skip on screen, the shelf and the box, a quicker
+ * third pack, a vibration per rarity) is off with it, except the balance running up after a sale, which stays.
  *
  * The second vault plays only after the tier light has already climbed to legendary, so it
  * celebrates an outcome the user can already see. It is on by default, but listed here so it
@@ -14,7 +18,7 @@
  * of the outcome before the reveal, so it stays OFF.
  */
 export const VaultFlags = {
-  firstLight: import.meta.env.VITE_VAULT_LIGHT !== '0',
+  firstLight: import.meta.env.VITE_VAULT_LIGHT === '1',
   secondVault: import.meta.env.VITE_VAULT_SECOND !== '0',
   tell: import.meta.env.VITE_VAULT_TELL === '1',
   /**

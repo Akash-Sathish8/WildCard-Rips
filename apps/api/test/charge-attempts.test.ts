@@ -196,7 +196,8 @@ describe('a wallet charge is written down before Whop is asked', () => {
       if (reason === 'busy') expect([told.statusCode, told.json().error.code]).toEqual([503, 'BUSY']);
       expect(await chargeOf(p)).toEqual({ id: first, status: 'declined', reason });
       const [row] = await handle.db.select().from(schema.depositCharges).where(eq(schema.depositCharges.depositId, p.id));
-      expect(JSON.stringify(row)).not.toMatch(/ctok_|4242/);
+      // Not in the ids: a random one can hold these digits.
+      expect(JSON.stringify(row).replace(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}/g, '')).not.toMatch(/ctok_|\b4242\b/);
       expect(await p.open()).toMatchObject({ checkoutId: 'ch_1' });
 
       answer = { status: 'paid' };

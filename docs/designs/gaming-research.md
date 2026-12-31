@@ -73,7 +73,11 @@ No logins, CAPTCHAs or blocks were bypassed.
 | TigerDirect | closed | no |
 | Incube8 Games | terms bar resellers and scraping | no |
 | Songbird Productions | robots.txt blocks Claude's crawler | no |
-| Physicality Games, Homebrew Factory | no terms page found where their shop software keeps it | not used |
+| Arcade Shock, Alpha Omega Hobby | terms bar resellers and scraping | no |
+| Focus Attack, Qanba USA, Level Up Video Games | robots.txt blocks Claude's crawler | no |
+| Paradise Arcade Shop | allowed, but sells arcade parts only | no |
+| Old Skool, Player One Start, Surge | refused our reader (403); not retried | no |
+| Pink Gorilla, Physicality Games, Homebrew Factory | no terms page found where their shop software keeps it | not used |
 
 **Small runs.** A game whose page gives a small fixed run (1,500 or 2,000 made), a copy number or a pre-order is out,
 whatever its Add to Cart button says. At Videogames New York that took Galactic Wars EX, Hyper-5, Overdriven Evolution,

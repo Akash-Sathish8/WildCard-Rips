@@ -398,6 +398,49 @@ describe('alerts about who a player is, or what a provider answered', () => {
     await expect(run('user:identity', randomUUID())).rejects.toThrow(/No user/);
   });
 
+  it('what ops can print: bank details and secrets in none of it, who the player is only where it is needed, and after closing nowhere', async () => {
+    const userId = await onboarded();
+    expect((await call('PUT', '/me/address', { line1: PERSON.line1, line2: PERSON.line2, city: PERSON.city, region: 'NC', postalCode: '27514', recipientName: `${PERSON.firstName} ${PERSON.lastName}` })).statusCode).toBe(200);
+    expect((await call('POST', '/wallet/deposit', { amountCents: '5000' })).statusCode).toBe(200);
+    const pull = await call('POST', `/packs/${packId}/purchase`, {});
+    const shipped = await call('POST', `/pulls/${pull.json().pull.id}/ship`, {});
+    const shipmentId: string = shipped.json().shipment.id;
+    await setKycStatus(ctx, userId, 'verified', 'test');
+    await handle.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, userId));
+    expect((await call('PUT', '/me/payout-account/bank', { routingNumber: PERSON.routingNumber, accountNumber: PERSON.accountNumber, accountType: 'checking' })).statusCode).toBe(200);
+    const asked = await call('POST', '/wallet/withdrawals', { amountCents: '1000' });
+    const withdrawalId: string = asked.json().withdrawal.id;
+
+    // Reports for the team name nobody.
+    for (const args of [['launch'], ['launch', '--json'], ['launch', '--pending-deposits'], ['stats'], ['reports']]) expectNothingPersonal(await run(args[0]!, ...args.slice(1)));
+    // Who to pay, where to send and who someone is: the person, never their bank, password, code or session.
+    const { accountNumber, routingNumber, password, code, session } = secrets;
+    const working = async () => [await run('wd:list', 'all'), await run('ship:list', 'all'), await run('user:identity', userId)];
+    const [paying, sending, identity] = await working();
+    expect(paying).toContain(PERSON.email);
+    expect(paying).toContain('••7193');
+    expect(sending).toContain(PERSON.line1);
+    expect(identity).toContain(PERSON.dateOfBirth);
+    for (const secret of [accountNumber, routingNumber, password, code, session]) expect([paying, sending, identity].join('\n')).not.toContain(secret!);
+
+    // Closed by the player, with the withdrawal arrived and the parcel still waiting.
+    await handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, withdrawalId)); // the send that failed is over
+    await run('wd:pay', withdrawalId, 'by-hand-1');
+    await handle.db.update(schema.withdrawals).set({ payoutArrivedAt: new Date() }).where(eq(schema.withdrawals.id, withdrawalId));
+    const { balanceCents, items } = (await call('GET', '/me/deletion')).json();
+    const closed = await app.inject({ method: 'DELETE', url: '/me', headers: { authorization: `Bearer ${token}`, ...REGION }, payload: { expectedBalanceCents: balanceCents, expectedItems: items } });
+    expect(closed.statusCode, closed.body).toBe(200);
+    await toldOf('SHIPMENT_CANCELLED_BY_DELETION');
+    expectNothingPersonal(everything());
+    // Its own rows, still there, with nobody's name on them (other tests' parcels are listed too).
+    const [paid, parcels] = [await run('wd:list', 'all'), (await run('ship:list', 'all')).split('\n')];
+    const at = parcels.findIndex((l) => l.startsWith(shipmentId));
+    const rows = [paid.split('\n').find((l) => l.startsWith(withdrawalId)), parcels[at], parcels[at + 1]].join('\n');
+    expect(rows).toContain(`deleted+${userId}@deleted.invalid`);
+    expectNothingPersonal(rows);
+    await expect(run('user:identity', userId)).rejects.toThrow(/No user/);
+  });
+
   it('wrong codes, a moved account, a report and a browser problem: no email in full', async () => {
     const userId = await onboarded();
     // Fifteen wrong guesses earlier today, then five more.

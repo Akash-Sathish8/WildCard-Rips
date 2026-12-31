@@ -173,6 +173,44 @@ describe('Migrations', () => {
     expect((await history(h)).map((r) => r.name)).toContain('next');
   });
 
+  it('two servers upgrade one database and the first is cut off halfway: the other does all of it, once', async () => {
+    const h = connect();
+    await migrate(h.runtime, all.slice(0, -NEWEST));
+    await run(h, await playerInserts(h));
+    const before = await contents(h);
+    // The newest migrations, then one that writes rows and is still at it when its server goes.
+    const release = [
+      ...all,
+      { name: 'writes', statements: ['CREATE TABLE written (id int)', 'INSERT INTO written VALUES (1)', "INSERT INTO stock_readings (product_key, source, in_stock, seq, read_at) SELECT 'k', 'test', true, nextval('stock_seq'), now()", 'SELECT pg_sleep(1)'] },
+    ];
+    const [first, second] = [connect(), connect()];
+    await Promise.all([first, second].map((c) => c.runtime.sql`SELECT 1`));
+    const until = async (query: string) => {
+      for (const from = Date.now(); ; await new Promise((r) => setTimeout(r, 20))) {
+        const [row] = await h.runtime.sql.unsafe<Array<{ pid: number }>>(query);
+        if (row) return row.pid;
+        if (Date.now() - from > 5_000) throw new Error(`never: ${query}`);
+      }
+    };
+    const here = 'datname = current_database() AND pid <> pg_backend_pid()';
+    const cut = migrate(first.runtime, release).then(() => null, (e: unknown) => e);
+    const pid = await until(`SELECT pid FROM pg_stat_activity WHERE ${here} AND state = 'active' AND query LIKE 'SELECT pg_sleep%'`);
+    const waiting = migrate(second.runtime, release);
+    await until(`SELECT pid FROM pg_stat_activity WHERE ${here} AND wait_event_type = 'Lock' AND wait_event = 'advisory'`);
+    await h.runtime.sql`SELECT pg_terminate_backend(${pid})`;
+    expect(await cut).toBeInstanceOf(Error);
+
+    expect(await waiting).toEqual([...names.slice(-NEWEST), 'writes']);
+    expect(await contents(h)).toMatchObject(before);
+    expect(await h.runtime.sql`SELECT id FROM written`).toHaveLength(1);
+    expect(await h.runtime.sql`SELECT product_key FROM stock_readings`).toHaveLength(1);
+    // The one that was cut off starts again, and has nothing to do.
+    const applied = await history(h);
+    expect(await migrate(first.runtime, release)).toEqual([]);
+    expect(await history(h)).toEqual(applied);
+    expect(await h.runtime.sql`SELECT id FROM written`).toHaveLength(1);
+  }, 20_000);
+
   it('step back from a table in use so its queue moves, then apply', async () => {
     const h = connect();
     await migrate(h.runtime);

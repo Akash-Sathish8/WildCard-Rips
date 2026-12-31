@@ -40,6 +40,12 @@ test('a reported name: another player reports it, ops clear it, and its link lea
   const shelves = page.getByRole('dialog', { name: `@${name}` });
   await expect(shelves.getByText('0 items')).toBeVisible();
 
+  // Private again: the link stops at once, for someone who had it open too.
+  await apiCall(owner, 'PUT', '/me/collection/visibility', { public: false });
+  await page.reload();
+  await expect(shelves.getByText('No public collection with that username.')).toBeVisible();
+  await apiCall(owner, 'PUT', '/me/collection/visibility', { public: true });
+
   await signIn(context, createUser({ tag: 'reporter' }));
   await page.reload();
   await shelves.getByRole('button', { name: 'More' }).click();

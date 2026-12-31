@@ -1027,6 +1027,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:send'(args) {
       need(args, 1, 'wd:send <id>');
+      await adminActor();
       const payouts = payoutsProvider();
       if (!payouts.auto) throw new Error(`Payouts are ${payouts.name}: send the transfer yourself, then wd:pay <id> <reference>`);
       if (await payoutsStopped(ctx)) throw new Error("Every payout is stopped (flag:set payouts '*' off): switch it back on first");
@@ -1320,6 +1321,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'wd:returned <id> <ctt_… transfer back>');
       const [id, transferId] = args as [string, string];
       if (!/^ctt_[A-Za-z0-9]+$/.test(transferId)) throw new Error('Give the transfer id Whop shows (ctt_…)');
+      await adminActor();
       await recordReturnedByHand(ctx, payoutsProvider(), id, transferId, whopConfigFromEnv(env)?.accountId ?? null);
       io.out(`Withdrawal ${id}: the money is recorded as back in our Whop balance (${transferId}). Nothing more is sent for it: wd:reject returns it to the player (wd:return if it was paid).`);
     },

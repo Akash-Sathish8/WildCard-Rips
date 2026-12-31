@@ -17,7 +17,7 @@ type Chain = {
 type Part = Chain | { style: 'shakers' | 'plate' };
 const pi = Math.PI;
 const silver = 0xbfc4ca,
-  gold = 0xf3b430,
+  gold = 0xffce6b,
   ink = 0x131316,
   white = 0xf7f6f3,
   blue = 0x0064c8,
@@ -29,6 +29,55 @@ const tube = (r: number, h: number) => new T.CylinderGeometry(r, r, h, 36);
 const ring = (r: number, t: number) => new T.TorusGeometry(r, t, 10, 48);
 const oval = (x: number, y: number, z: number) => new T.SphereGeometry(1, 32, 20).scale(x, y, z);
 
+// The print wraps the face. Keep the seam behind the head.
+function glasses() {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1024, height: 320 });
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#ffbd92';
+  g.fillRect(0, 0, 1024, 320);
+  g.translate(512, 174);
+  g.fillStyle = g.strokeStyle = '#191717';
+  g.lineWidth = 9;
+  g.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    g.save();
+    g.scale(side, 1);
+    g.beginPath();
+    g.arc(64, 0, 49, 0, 2 * pi);
+    g.moveTo(112, -6);
+    g.lineTo(241, -23);
+    g.moveTo(25, -59);
+    g.quadraticCurveTo(69, -95, 99, -73);
+    g.stroke();
+    g.beginPath();
+    g.ellipse(63, 0, 19, 24, 0, 0, 2 * pi);
+    g.fill();
+    g.fillStyle = 'white';
+    g.beginPath();
+    g.arc(59, -9, 7, 0, 2 * pi);
+    g.fill();
+    g.restore();
+  }
+  g.beginPath();
+  g.moveTo(-16, -6);
+  g.quadraticCurveTo(0, -19, 16, -6);
+  g.moveTo(-37, 79);
+  g.quadraticCurveTo(8, 96, 40, 73);
+  g.stroke();
+  g.strokeStyle = '#984631';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(-55, -126);
+  g.lineTo(-37, -101);
+  g.lineTo(-51, -104);
+  g.lineTo(-36, -83);
+  g.stroke();
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 function assembled(photo: HTMLImageElement, part: Part): Item {
   const group = new T.Group(),
     root = new T.Group();
@@ -37,6 +86,7 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
   map.needsUpdate = true;
   map.anisotropy = 4;
   let relief: T.CanvasTexture | undefined;
+  let face: T.CanvasTexture | undefined;
   function stud(color: number, r: number, depth: number) {
     const top = new T.Group();
     if (!relief) {
@@ -58,17 +108,20 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
       relief.colorSpace = T.SRGBColorSpace;
       relief.anisotropy = 4;
     }
-    const material = finish(color).clone();
+    const base = finish(color);
+    const material = base.clone();
+    material.onBeforeCompile = base.onBeforeCompile;
     material.map = relief;
     material.bumpMap = relief;
-    material.bumpScale = 0.4;
+    material.bumpScale = color === gold ? 0.7 : 0.4;
+    if (color === gold) material.color.setHex(0xffc848);
     const cap = new T.Mesh(new T.CircleGeometry(r * 0.953, 36), material);
     cap.position.z = depth + 0.001;
     const shell = new T.LatheGeometry(
       [
         [0, 0],
         [r, 0],
-        [r, 0.91 * depth],
+        [r, (color === gold ? 0.82 : 0.91) * depth],
         [r * 0.984, 0.97 * depth],
         [r * 0.952, depth],
         [0, depth],
@@ -76,6 +129,11 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
       36,
     );
     top.add(new T.Mesh(shell.rotateX(pi / 2), finish(color)), cap);
+    if (color === gold) {
+      const lip = new T.Mesh(ring(r * 0.932, r * 0.074), finish(color));
+      lip.position.z = depth - r * 0.043;
+      top.add(lip);
+    }
     return top;
   }
   const stock = new Map<string, T.MeshStandardMaterial>();
@@ -85,12 +143,28 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
     if (!stock.has(key)) {
       const m = new T.MeshStandardMaterial({
         color,
-        roughness: metal ? 0.21 : 0.36,
-        metalness: color === gold ? 0.53 : metal ? 0.83 : 0.025,
+        roughness: color === gold ? 0.085 : metal ? 0.21 : 0.36,
+        metalness: color === gold ? 0.98 : metal ? 0.83 : 0.025,
       });
       if (color === gold) {
-        m.emissive.setHex(0x8e6315);
-        m.emissiveIntensity = 0.34;
+        m.envMapIntensity = 1.6;
+        // Reflections of the bright vertical studio panels in the polished gold.
+        m.onBeforeCompile = (s) => {
+          s.fragmentShader = s.fragmentShader.replace(
+            '#include <opaque_fragment>',
+            `
+            vec3 ray = reflect(-normalize(vViewPosition), normal);
+            float strip = 1. - smoothstep(.15,.25,abs(ray.x + .07 + .17*ray.y));
+            float side = 1. - smoothstep(.025,.09,abs(abs(ray.x)-.87));
+            float gloss = (.87 - .36*smoothstep(.1,.36,abs(ray.y)))*strip + 3.7*side;
+            gloss *= 1. - .92*smoothstep(.09,.23,abs(ray.y))*(1.-smoothstep(.28,.36,abs(ray.y)));
+            gloss += 2.5*smoothstep(.35,.4,ray.y);
+            gloss += 2.8*smoothstep(.94,.998,abs(ray.y));
+            outgoingLight += diffuseColor.rgb*gloss*(.34 + .66*smoothstep(-.4,.4,ray.z));
+            outgoingLight += vec3(1.,.96,.87)*smoothstep(.42,.6,abs(ray.x))*side*.6;
+            #include <opaque_fragment>`,
+          );
+        };
       }
       if (print) {
         m.map = map;
@@ -113,6 +187,7 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
     return stock.get(key)!;
   };
   function add(g: T.BufferGeometry, color: number, x = 0, y = 0, z = 0, printed = false) {
+    if (color === gold) printed = false;
     if (printed && 'cx' in part) {
       const p = g.getAttribute('position'),
         uv = g.getAttribute('uv');
@@ -205,23 +280,23 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
           (j * crown) / 4,
         );
       }
-      root.rotation.set(0.09, style === 'redBrick' ? 0.27 : -0.09, 0);
+      root.rotation.set(style === 'redBrick' ? 0.09 : 0.2, style === 'redBrick' ? 0.27 : -0.066, 0);
     } else {
       const baby = style === 'child',
         sonic = style === 'spikes',
         hood = style === 'hood',
         trooper = style === 'helmet',
         wizard = style === 'wizard';
-      const body = { child: 0xa57b56, spikes: blue, hood: 0x88101a, helmet: white, wizard: 0x454449, gold, cape: ink }[style];
+      const body = { child: 0xa57b56, spikes: blue, hood: 0x88101a, helmet: white, wizard: 0x514e50, gold, cape: ink }[style];
       const hands = baby ? 0x64946b : sonic ? white : wizard ? flesh : style === 'gold' ? gold : ink;
       const leg = hood ? 0x323135 : wizard ? ink : body;
       const waist = belt * 0.88;
-      add(round(w, belt * 0.17, 0.58 * w, 1.5), body, 0, 0.94 * belt, 0, true);
+      add(round(w, belt * 0.17, 0.58 * w, 1.5), body, 0, 0.94 * belt, 0, !wizard);
       for (const s of [-1, 1]) {
         const x = s * 0.252 * w;
         add(round(w * 0.476, waist * 0.845, 0.51 * w, 2), leg, x, waist * 0.55, 0, !wizard);
-        add(tube(waist * 0.23, 0.473 * w).rotateZ(pi / 2), leg, x, waist * 0.79, 0, !wizard);
-        add(round(0.475 * w, waist * 0.211, 0.657 * w, 2), sonic ? red : leg, x, waist * 0.106, 0.073 * w, true);
+        add(tube(waist * (style === 'gold' ? 0.3 : 0.23), 0.473 * w).rotateZ(pi / 2), leg, x, waist * 0.79, 0, !wizard);
+        add(round(0.475 * w, waist * 0.211, 0.657 * w, 2), sonic ? red : leg, x, waist * 0.106, 0.073 * w, !wizard);
         if (!baby)
           for (const y of [0.31, 0.76])
             add(tube(0.115 * w, 0.018 * w).rotateX(pi / 2), style === 'gold' ? 0xb87819 : 0x363638, x, waist * y, -0.254 * w);
@@ -233,9 +308,9 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
           vector(0.684 * w, belt + 0.106 * w, 0.1 * w),
         ];
         const arm = new T.CatmullRomCurve3(bent.map((v) => v.multiply(vector(s, 1, 1))));
-        add(new T.TubeGeometry(arm, 16, 0.12 * w, 14), sonic ? flesh : body, 0, 0, 0, true);
+        add(new T.TubeGeometry(arm, 16, 0.12 * w, 14), sonic ? flesh : body, 0, 0, 0, !wizard);
         const end = arm.getPoint(1);
-        add(oval(0.12 * w, 0.055 * w, 0.12 * w), sonic ? flesh : body, end.x, end.y, end.z, true);
+        add(oval(0.12 * w, 0.055 * w, 0.12 * w), sonic ? flesh : body, end.x, end.y, end.z, !wizard);
         add(tube(0.076 * w, 0.16 * w), hands, s * 0.69 * w, belt + 0.06 * w, 0.1 * w);
         for (const angle of [-0.195 * pi, 1.195 * pi]) {
           add(
@@ -258,7 +333,75 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
       const p = torso.getAttribute('position');
       for (let j = 0; j < p.count; j++) p.setX(j, p.getX(j) * (0.89 - (0.19 * p.getY(j)) / (neck - belt)));
       torso.computeVertexNormals();
-      add(torso, body, 0, (neck + belt) / 2, 0, true);
+      add(torso, body, 0, (neck + belt) / 2, 0, !wizard);
+      if (wizard) {
+        // School jumper, shirt collar and striped tie.
+        const print = (color: number, points: [number, number][], layer: number) => {
+          const shape = new T.Shape(points.map(([x, y]) => new T.Vector2(x * w, neck - y * w)));
+          add(new T.ShapeGeometry(shape), color, 0, 0, (0.286 + layer * 0.001) * w);
+        };
+        print(
+          ink,
+          [
+            [-0.3, 0.038],
+            [0.3, 0.038],
+            [0, 0.34],
+          ],
+          1,
+        );
+        print(
+          white,
+          [
+            [-0.232, 0.04],
+            [0.232, 0.04],
+            [0, 0.264],
+          ],
+          2,
+        );
+        print(
+          0x931d25,
+          [
+            [-0.08, 0.041],
+            [0.08, 0.041],
+            [0.048, 0.115],
+            [0.075, 0.207],
+            [0, 0.28],
+            [-0.075, 0.207],
+            [-0.048, 0.115],
+          ],
+          3,
+        );
+        print(
+          0xf8b73d,
+          [
+            [-0.05, 0.123],
+            [0.057, 0.154],
+            [0.072, 0.2],
+            [-0.061, 0.163],
+          ],
+          4,
+        );
+        print(
+          0x931d25,
+          [
+            [-0.467, 0.648],
+            [0.467, 0.648],
+            [0.467, 0.71],
+            [-0.467, 0.71],
+          ],
+          1,
+        );
+        print(
+          0xf8b73d,
+          [
+            [-0.467, 0.667],
+            [0.467, 0.667],
+            [0.467, 0.69],
+            [-0.467, 0.69],
+          ],
+          2,
+        );
+      }
       add(tube(0.214 * w, 0.19 * w), body, 0, neck);
       const y = (neck + crown) / 2,
         h = crown - neck;
@@ -268,21 +411,46 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
           add(new T.ConeGeometry(h * 0.263, w * 1.15, 18).rotateZ(-s * 1.34), hands, s * w * 0.88, y);
           add(oval(w * 0.16, h * 0.129, w * 0.076), ink, s * w * 0.267, y + 0.055 * h, w * 0.505, true);
         }
-      } else if (style === 'gold') {
-        add(tube(0.34 * w, h * 0.72), gold, 0, y - 0.03 * h, 0, true);
-        add(tube(0.158 * w, h * 0.185), gold, 0, crown - 0.092 * h);
-      } else if (wizard) {
-        add(round(0.662 * w, h * 0.714, 0.66 * w, w * 0.21), flesh, 0, neck + 0.386 * h, 0, true);
-        add(oval(0.389 * w, 0.306 * h, w * 0.376), 0x251e1b, 0, neck + 0.721 * h, -0.035 * w, true);
-        for (let j = -2; j <= 2; j++)
-          add(
-            oval(w * 0.107, 0.19 * h, 0.09 * w).rotateZ(0.32 * j),
-            0x251e1b,
-            j * w * 0.123,
-            neck + (0.729 - 0.027 * j * j) * h,
-            0.248 * w,
-            true,
-          );
+      } else if (wizard || style === 'gold') {
+        const profile = [
+          [0, 0.036],
+          [0.26, 0.036],
+          [0.321, 0.069],
+          [0.342, 0.107],
+          [0.342, 0.612],
+          [0.328, 0.65],
+          [0.277, 0.683],
+          [0, 0.683],
+        ];
+        const head = new T.LatheGeometry(
+          profile.map(([r, t]) => new T.Vector2(r! * w, t! * w)),
+          64,
+          pi,
+        );
+        const uv = head.getAttribute('uv');
+        for (let i = 0; i < uv.count; i++) uv.setY(i, head.getAttribute('position').getY(i) / (0.7 * w));
+        const mould = add(head, wizard ? flesh : gold, 0, neck);
+        if (wizard) {
+          face = glasses();
+          mould.material = new T.MeshStandardMaterial({ map: face, roughness: 0.46 });
+          const hair = 0x1e1918;
+          add(oval(0.458 * w, 0.282 * h, 0.427 * w), hair, 0, neck + 0.728 * h, -0.023 * w);
+          add(oval(0.416 * w, 0.355 * h, 0.271 * w), hair, 0, neck + 0.524 * h, -0.193 * w);
+          for (const side of [-1, 1]) {
+            add(oval(0.095 * w, 0.269 * h, 0.181 * w).rotateZ(-0.25 * side), hair, side * 0.345 * w, neck + 0.508 * h, 0.046 * w);
+          }
+          // Sweep the fringe away from the parting above the left eye.
+          for (const [x, height, angle, z] of [
+            [-0.338, 0.61, -0.35, 0.198],
+            [-0.246, 0.727, -0.38, 0.312],
+            [-0.035, 0.744, 0.38, 0.353],
+            [0.105, 0.735, 0.71, 0.351],
+            [0.227, 0.704, 0.61, 0.285],
+            [0.34, 0.63, 0.4, 0.182],
+          ] as const) {
+            add(oval(0.096 * w, 0.215 * h, 0.099 * w).rotateZ(angle), hair, x * w, neck + height * h, z * w);
+          }
+        } else add(tube(0.162 * w, 0.153 * w), gold, 0, crown - 0.076 * w);
       } else {
         add(round((sonic ? 1.097 : trooper ? 0.953 : hood ? 0.877 : 0.773) * w, h, w * 0.9, w * 0.344), body, 0, y, 0, true);
         if (trooper) {
@@ -354,6 +522,7 @@ function assembled(photo: HTMLImageElement, part: Part): Item {
     dispose() {
       map.dispose();
       relief?.dispose();
+      face?.dispose();
     },
   };
 }

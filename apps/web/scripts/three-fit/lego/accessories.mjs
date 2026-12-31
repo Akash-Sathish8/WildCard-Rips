@@ -8,7 +8,7 @@ const models = {
   'batman-key-chain': ['batman-keyring-854235', 'cape', 123, 71, 94, 100, 178, 267],
   'green-baseplate': ['green-baseplate-11023', 'plate'],
   'grogu-key-chain': ['grogu-keyring-854187', 'child', 105, 96, 63, 36, 78, 137],
-  'harry-potter-key-chain': ['harry-potter-keyring-854114', 'wizard', 96, 49, 79, 46, 101, 161],
+  'harry-potter-key-chain': ['harry-potter-keyring-854114', 'wizard', 98, 49, 62, 55, 102, 160],
   'lego-gold-2x4-stud-key-chain': ['lego-gold-brick-keyring-850808', 'goldBrick', 92, 83, 110, 0, 0, 224],
   'lego-gold-minifigure-key-chain': ['lego-gold-minifigure-key-chain-850807', 'gold', 85, 76, 94, 103, 182, 259],
   'lego-red-brick-key-chain': ['lego-red-brick-keyring-850154', 'redBrick', 128, 80, 117, 0, 0, 233],

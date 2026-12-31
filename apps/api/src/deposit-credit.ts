@@ -7,7 +7,8 @@ import { forgetReminders, reminderDue, SENDING_MS, sendAlertSafely } from './rem
 /**
  * A processor reports `paymentId` paid `amountCents` (USD) for a deposit: credit it exactly once.
  * Safe to call again for the same payment (the synchronous answer and the webhook both land here).
- * - A different amount or currency is never credited (critical alert).
+ * - A different amount or currency is never credited (critical alert). One the processor hasn't given
+ *   yet is not a different one: nothing is credited, and the watch asks again (deposit-watch.ts).
  * - The first payment to claim the deposit is credited; any other payment for it is refunded.
  * - A payment refunded in full before its credit is not credited. One refunded in part is credited
  *   and each refund taken back off it at once (the player gets what is left), the same from the
@@ -17,6 +18,12 @@ import { forgetReminders, reminderDue, SENDING_MS, sendAlertSafely } from './rem
  * - A deposit made with another processor is never credited here (critical alert, never silent).
  * Returns the deposit as it stands, or null when there's no such deposit or it isn't this provider's.
  */
+/** How a payment's amount compares with its deposit's: `missing` when the processor hasn't given it, or its currency, which says neither. */
+export function paidAmount(p: { amountCents: bigint | null; currency: string }, dep: Pick<DepositRow, 'amountCents'>): 'same' | 'different' | 'missing' {
+  if ((p.currency !== '' && p.currency.toUpperCase() !== 'USD') || (p.amountCents !== null && p.amountCents !== dep.amountCents)) return 'different';
+  return p.amountCents === null || p.currency === '' ? 'missing' : 'same';
+}
+
 /** Why a deposit whose payment was refunded before it was credited is closed. */
 export const REFUNDED_BEFORE_CREDIT = 'Refunded at the processor before it was credited';
 
@@ -41,7 +48,12 @@ export async function creditDepositPayment(
   // Taken, whatever becomes of the deposit below.
   await settleCharge(ctx, { depositId: dep.id, chargeId: p.chargeId, status: 'paid' });
 
-  if (p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents) {
+  const amount = paidAmount(p, dep);
+  if (amount === 'missing') {
+    log.warn({ depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents?.toString() ?? null, currency: p.currency }, 'a payment came without its amount or currency; not credited, the deposit watch asks for it again');
+    return dep;
+  }
+  if (amount === 'different') {
     await ctx.alerts.send({
       severity: 'critical',
       code: 'DEPOSIT_AMOUNT_MISMATCH',

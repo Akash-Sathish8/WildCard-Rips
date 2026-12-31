@@ -18,7 +18,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, inArray, like, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Alert, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
-import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts, sendOwed } from './deposit-credit';
+import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, paidAmount, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts, sendOwed } from './deposit-credit';
 import type { DeliverableAlertSink } from './providers';
 import { ONCE_MS, SENDING_MS, forgetReminders, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
 import { recordedReason } from './provider-said';
@@ -246,9 +246,8 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
     if (dep.status === 'pending') {
       let credited = false;
       let threw = false;
-      const wrongAmount = (p.currency !== '' && p.currency.toUpperCase() !== 'USD') || (p.amountCents !== null && p.amountCents !== dep.amountCents);
-      // Not on the list yet is not a different one: nothing is decided until it is there.
-      const noAmount = !wrongAmount && (p.amountCents === null || p.currency === '');
+      const wrongAmount = paidAmount(p, dep) === 'different';
+      const noAmount = paidAmount(p, dep) === 'missing';
       let why = wrongAmount
         ? "the amount or currency isn't the deposit's, so it never will be"
         : noAmount
@@ -305,6 +304,26 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       // deposit and its webhook never came (it would have refunded it). The same path refunds it now
       // and tells ops (DEPOSIT_PAID_TWICE). Before 2026-12-13 this counted as "already credited".
       result.unresolved++;
+      if (paidAmount(p, dep) === 'missing') {
+        // Refunded by the path below once its amount is there: asked again next tick, told every six hours.
+        await forgetReminders(ctx.db, [missedKey(p.paymentId)], askedAt).catch(() => undefined);
+        const at = ctx.now();
+        if (!(await reminderDue(ctx.db, failedKey(p.paymentId), at, AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
+        await sendReminderAlert(
+          ctx.db,
+          ctx.alerts,
+          [failedKey(p.paymentId)],
+          at,
+          {
+            severity: 'critical',
+            code: 'DEPOSIT_PAID_TWICE',
+            message: `A player paid twice for one ${formatUsd(dep.amountCents)} deposit (${payments.name} payment ${p.paymentId}, ${minutes} minutes ago), and ${payments.name} gave no ${p.amountCents === null ? 'amount' : 'currency'} for the second yet. It is checked again every 5 minutes and refunded once that is there. If this alert comes again, look at the payment in the ${payments.name} dashboard.`,
+            data,
+          },
+          (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-paid-twice alert'),
+        );
+        continue;
+      }
       let alertFailed = false;
       const sendDelivered = async (alert: Alert) => {
         const ok = await sendAlertSafely(ctx.alerts, alert, (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-paid-twice alert'));
@@ -383,10 +402,11 @@ export async function creditPaymentByHand(
     if (dep.providerRef === paymentId) return { outcome: 'already', ...done };
     throw new Error(`Deposit ${dep.id} was credited with another payment (${dep.providerRef}): ${paymentId} is a second payment for it. Refund it in ${payments.name}.`);
   }
-  if (p.amountCents === null) throw new Error(`${payments.name} gives no amount for ${paymentId} yet: not credited. Run this again in a few minutes, and look at the payment in ${payments.name} if it stays that way.`);
+  const amount = paidAmount(p, dep);
+  if (amount === 'missing') throw new Error(`${payments.name} gives no ${p.amountCents === null ? 'amount' : 'currency'} for ${paymentId} yet: not credited. Run this again in a few minutes, and look at the payment in ${payments.name} if it stays that way.`);
   // Checked before a closed deposit is opened again: a wrong amount is never credited, and opening it would be for nothing.
-  if (p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents) {
-    throw new Error(`${paymentId} paid ${formatUsd(p.amountCents)} ${p.currency} for a ${formatUsd(dep.amountCents)} deposit: not credited. Refund it in ${payments.name}.`);
+  if (amount === 'different') {
+    throw new Error(`${paymentId} paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${p.currency} for a ${formatUsd(dep.amountCents)} deposit: not credited. Refund it in ${payments.name}.`);
   }
   // Refunded in full: nothing to credit. In part: what is left is credited (creditDepositPayment
   // takes each refund back off the deposit). Unclear: throws, before a closed deposit is opened.

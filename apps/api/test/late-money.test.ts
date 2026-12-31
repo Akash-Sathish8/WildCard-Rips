@@ -12,6 +12,7 @@ import { creditMissedDeposits, creditPaymentByHand } from '../src/deposit-watch'
 import { retryWithdrawalPayouts } from '../src/payouts';
 import { emailAlerts } from '../src/providers';
 import { buildRegistry } from '../src/registry';
+import { handleWhopEvent } from '../src/whop-webhook';
 import { whopClient, whopErrorAlerts, whopPayments, whopPayouts, type WhopConfig } from '../src/whop';
 import { withWhopContract, type WhopFault } from './whop-contract';
 
@@ -35,12 +36,20 @@ const ctx: CoreContext = { db: handle.db, registry: buildRegistry({}), seedKey: 
 let paid: Record<string, unknown>[] = [];
 let available = 1_000;
 const payouts: Record<string, unknown>[] = [];
+const refunds: string[] = [];
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
 const page = (data: unknown[]) => json({ data, page_info: { has_next_page: false, end_cursor: null } });
 const contract = withWhopContract(
   async (url, init) => {
     const path = new URL(url).pathname.replace('/api/v1', '');
     if (path === '/payments') return page(paid);
+    const refund = /^\/payments\/(\w+)\/refund$/.exec(path)?.[1];
+    if (refund) {
+      refunds.push(refund);
+      const p = paid.find((x) => x.id === refund)!;
+      p.refunded_amount = p.subtotal;
+      return json(p);
+    }
     if (path.startsWith('/payments/')) return json(paid.find((p) => path === `/payments/${String(p.id)}`) ?? {}, 200);
     if (path === `/accounts/${OURS}`) return json({ id: OURS, balances: [{ symbol: 'USD', breakdown: { available: available.toFixed(2) } }] });
     if (path === '/payouts/quotes') return json({ quote_token: randomBytes(317).toString('hex'), expires_at: new Date(Date.now() + 15 * MIN).toISOString(), server_time: new Date().toISOString() });
@@ -94,7 +103,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   contract.reset();
-  inbox.length = payouts.length = 0;
+  inbox.length = payouts.length = refunds.length = 0;
   paid = [];
   available = 1_000;
   emailDown = false;
@@ -181,6 +190,51 @@ describe('a payment Whop took and we have not credited', () => {
     email('DEPOSIT_CREDITED_WITHOUT_WEBHOOK', id);
     expect(told('DEPOSIT_AMOUNT_MISMATCH')).toEqual([]);
     for (const m of inbox) expect(m.text).not.toMatch(/never will be|Refund it/);
+  });
+
+  for (const missing of ['amount', 'currency'] as const) {
+    it(`a webhook with no ${missing}: no mismatch alert and nothing credited, but logged; the watch credits it once when it is there`, async () => {
+      const user = await player();
+      const depositId = await deposit(user);
+      const id = whopPaid(depositId, '20.00');
+      const whole = { ...paid[0]! };
+      Object.assign(paid[0]!, missing === 'amount' ? { subtotal: null } : { currency: null, subtotal: { amount: '20.00' } });
+      const warn = vi.fn();
+      const event = { id: 'evt_1', type: 'payment.succeeded', account_id: OURS, data: { ...paid[0]! } };
+      // It ends without a throw: Whop is answered 200, as before.
+      await handleWhopEvent(ctx, whopPayments(cfg), event as never, { ...(quiet as object), warn } as never, { accountId: OURS });
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ depositId, paymentId: id }), expect.stringContaining('without its amount or currency'));
+      expect(inbox).toEqual([]);
+      await expect(creditPaymentByHand(ctx, whopPayments(cfg), quiet, { type: 'system', name: 'test' }, id)).rejects.toThrow(`gives no ${missing} for ${id} yet: not credited. Run this again`);
+      expect(await getUserCashBalance(handle.db, user)).toBe(0n);
+      paid[0] = whole;
+      pass(11);
+      for (let tick = 0; tick < 3; tick++, pass(5)) await depositTick();
+      expect(await getUserCashBalance(handle.db, user)).toBe(2_000n);
+      email('DEPOSIT_CREDITED_WITHOUT_WEBHOOK', id);
+      expect(told('DEPOSIT_AMOUNT_MISMATCH')).toEqual([]);
+    });
+  }
+
+  it('a second payment with no amount yet: ops are told once, and it is refunded once when the amount is there', async () => {
+    const user = await player();
+    const depositId = await deposit(user);
+    whopPaid(depositId, '20.00');
+    pass(11);
+    await depositTick();
+    const second = whopPaid(depositId, '20.00');
+    const { subtotal } = paid[1]!;
+    paid[1]!.subtotal = null;
+    pass(11);
+    for (let tick = 0; tick < 3; tick++, pass(5)) await depositTick();
+    expect(email('DEPOSIT_PAID_TWICE', second)).toContain('gave no amount for the second yet. It is checked again every 5 minutes');
+    expect(refunds).toEqual([]);
+    paid[1]!.subtotal = subtotal;
+    for (let tick = 0; tick < 3; tick++, pass(5)) await depositTick();
+    expect(refunds).toEqual([second]);
+    expect(told('DEPOSIT_PAID_TWICE')).toHaveLength(2);
+    expect(told('DEPOSIT_AMOUNT_MISMATCH')).toEqual([]);
+    expect(await getUserCashBalance(handle.db, user)).toBe(2_000n);
   });
 
   it('when Whop fails as it is credited: ops get the payment and the command, and it is credited once Whop answers', async () => {

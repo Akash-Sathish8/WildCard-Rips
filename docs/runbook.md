@@ -390,7 +390,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   "REFUND FAILED" means refund it in Whop yourself.
 - `DEPOSIT_PAYMENT_UNMATCHED`, `REFUND_UNMATCHED`, `DEPOSIT_AMOUNT_MISMATCH`, `DEPOSIT_PROVIDER_MISMATCH`:
   nothing was credited and nothing refunded. Find the payment in Whop and refund it there
-  (`deposit:credit` refuses these on purpose), and tell the player.
+  (`deposit:credit` refuses these on purpose), and tell the player. An amount Whop hasn't given yet is not one of
+  these: don't refund it, the 10-minute watch credits it or says so (4.1).
 - `DEPOSIT_REFUNDED_BEFORE_CREDIT`: it was refunded before it could be credited. Nothing to do, unless that
   refund was a mistake.
 - `DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT`: part of the payment was refunded before its credit landed. The

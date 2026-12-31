@@ -176,7 +176,7 @@ interface PackSummary {
   categoryId: string;
   tier: string;                // "minis" | "starter" | "core" | "elite" (display label)
   shelf: string;               // the Packs-screen tab: a shelf id from its manifest ("her"), "" for a one-shelf category
-  shelfLabel: string;          // "For Her", or the category's displayName
+  shelfLabel: string;          // "Perfumes", or the category's displayName
   palette: string;             // pack box colours: "standard" | "rose" (unknown -> standard)
   audience: "him" | "her";     // DEPRECATED: for app builds from before shelves; "her" when shelf is "her", else "him"
   priceCents: string;

@@ -10,7 +10,7 @@ import { openTab } from './support/ui';
 import { formatUsd } from './support/money';
 
 /**
- * The $250 For Her pack ("Ace"). Not the $15 minis: their pools put a fifth of the weight on one
+ * The $250 Perfumes pack ("Ace"). Not the $15 minis: their pools put a fifth of the weight on one
  * cheap bottle, so the seeded pack leaves its EV band (and pauses itself) after a few pulls.
  */
 const PACK = { slug: 'her-niche-reserve', name: 'Ace', price: 25_000 };

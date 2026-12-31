@@ -7,7 +7,7 @@ import { packColors } from '../src/features/packs/theme';
 const hex = (c: number[] | { r: number; g: number; b: number }) =>
   '#' + (Array.isArray(c) ? c : [c.r, c.g, c.b]).slice(0, 3).map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
 
-describe('the For Her box', () => {
+describe('the Perfumes box', () => {
   it('is the same box in pearl: the tier numerals, graphite shading, the tier rose as an accent, rose gold on Ace', () => {
     const tiers = ['minis', 'starter', 'core', 'elite'];
     expect(tiers.map((t) => packTheme(t, 'rose').numeral)).toEqual(['2', 'J', 'K', 'A']);

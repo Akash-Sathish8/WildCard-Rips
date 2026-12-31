@@ -9,7 +9,7 @@ import { API_PORT } from './env';
 import { apiCall, createSession, createUser, deposit, revokeSession, ripPack, signIn, sql, type TestUser } from './support/backend';
 import { hear, skipOpening, taken } from './support/ui';
 
-/** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
+/** The $25 Jack (Colognes): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
 
 test.beforeEach(() => {

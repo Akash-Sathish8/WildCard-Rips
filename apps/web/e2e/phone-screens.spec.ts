@@ -5,7 +5,7 @@
  *  - first-timer-02: View pack sat under the tab bar at 390x660; at 375x548 the price did too.
  *  - new-player-02: Ship it with a balance under the fee showed its error behind the pinned button.
  *  - iphone-01: medium sheets (Provable Odds, Pull proof, Details) had no height in Safari.
- *  - speed-04: the For Him / For Her slide made the page wider than the screen, which on Android
+ *  - speed-04: the Colognes / Perfumes slide made the page wider than the screen, which on Android
  *    Chrome moved the tab bar and the account pill for a third of a second.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -174,7 +174,7 @@ test.describe('390x660', () => {
       requestAnimationFrame(tick);
     });
     const shelves = page.getByRole('radiogroup', { name: 'Shelf' });
-    for (const shelf of ['For Her', 'For Him', 'For Her']) {
+    for (const shelf of ['Perfumes', 'LEGO', 'Colognes']) {
       await shelves.getByRole('radio', { name: shelf }).click();
       await expect(shelves.getByRole('radio', { name: shelf })).toBeChecked();
       await page.waitForTimeout(700);
@@ -236,9 +236,10 @@ test('signed out, every control above the boxes takes a 44px tap', async ({ page
     await page.setViewportSize(size);
     await page.goto('/packs');
     await expect(page.getByRole('button', { name: /^View pack|^See pack/ }).or(page.locator('.pk-box-btn')).first()).toBeVisible();
-    const controls = [page.getByRole('button', { name: 'How It Works' }), ...(await page.locator('.pk-segmented button').all())];
+    const controls = [page.getByRole('button', { name: 'How It Works' }), ...(await page.locator('.pk-tabs button').all())];
     expect(controls.length).toBeGreaterThan(3);
     for (const c of controls) {
+      await c.scrollIntoViewIfNeeded();
       await settledBox(c);
       expect(await tapHeight(c), `${await c.textContent()} at ${size.width}x${size.height}`).toBeGreaterThanOrEqual(43.5);
     }

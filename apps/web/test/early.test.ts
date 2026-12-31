@@ -98,7 +98,7 @@ describe('the first box', () => {
   const pack = (id: string, shelf: string) => ({ id, slug: id, categoryId: 'fragrances', shelf }) as PackSummary;
   const catalog = {
     packs: [pack('h1', 'her'), pack('m1', 'him'), pack('m2', 'him')],
-    categories: [{ id: 'fragrances', displayName: 'Fragrances', shelves: [{ id: 'him', label: 'For Him' }, { id: 'her', label: 'For Her' }] }] as unknown as CategoryManifest[],
+    categories: [{ id: 'fragrances', displayName: 'Fragrances', shelves: [{ id: 'him', label: 'Colognes' }, { id: 'her', label: 'Perfumes' }] }] as unknown as CategoryManifest[],
   };
   const none = () => null;
   it('is the linked pack, or the first of the first shelf', () => {

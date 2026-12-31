@@ -13,7 +13,7 @@ test('interrupting a Vault switch reverses the displayed layer without a flash',
   const vault = page.getByRole('radio', { name: 'Vault' });
   await expect(vault).toBeVisible();
   const result = await vault.evaluate(async (button) => {
-    const shelf = document.querySelector<HTMLElement>('.pk-segmented [data-value="him"]')!;
+    const shelf = document.querySelector<HTMLElement>('.pk-tabs [data-value="fragrances:him"]')!;
     (button as HTMLElement).click();
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     while (!document.querySelector('.vv')) await frame();
@@ -43,7 +43,7 @@ test('tall screens keep the centered shelf stationary throughout a Vault switch'
   const start = (await row.boundingBox())!.y;
   await page.getByRole('radio', { name: 'Vault' }).click();
   await expect(row).toHaveCount(0);
-  const positions = await page.getByRole('radio', { name: 'For Him' }).evaluate(async (button) => {
+  const positions = await page.getByRole('radio', { name: 'Colognes' }).evaluate(async (button) => {
     (button as HTMLElement).click();
     const ys: number[] = [];
     for (let i = 0; i < 60; i++) {
@@ -56,29 +56,6 @@ test('tall screens keep the centered shelf stationary throughout a Vault switch'
   });
   expect(positions.length).toBeGreaterThan(1);
   expect(Math.max(...positions.map((y) => Math.abs(y - start)))).toBeLessThan(2);
-});
-
-test('Vault filters keep the drawn row and its horizontal scroll', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(packs);
-  await page.getByRole('radio', { name: 'Vault' }).click();
-  const chips = page.getByRole('radiogroup', { name: 'Category' });
-  const row = page.getByRole('region', { name: 'Fragrances' }).locator('.vv-row').first();
-  await expect(row).toBeVisible();
-  const x = await row.evaluate((el) => {
-    el.scrollLeft = el.scrollWidth;
-    return el.scrollLeft;
-  });
-  expect(x).toBeGreaterThan(0);
-  await chips.getByRole('radio', { name: 'All', exact: true }).press('ArrowRight');
-  await expect(chips.getByRole('radio', { name: 'Fragrances' })).toBeChecked();
-  await expect(page.locator('.vv-section')).toHaveCount(1);
-  expect(await row.evaluate((el) => el.scrollLeft)).toBe(x);
-  await chips.getByRole('radio', { name: 'Makeup' }).click();
-  await expect(row).toHaveCount(0);
-  await page.getByRole('radio', { name: 'Vault' }).click();
-  await expect(chips.getByRole('radio', { name: 'All', exact: true })).toBeChecked();
-  expect(await row.evaluate((el) => el.scrollLeft)).toBe(x);
 });
 
 test('each rapid arrow press advances one pack', async ({ page }) => {

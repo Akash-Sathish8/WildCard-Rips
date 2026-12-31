@@ -194,7 +194,7 @@ enum MockCatalog {
     /// The fragrance plug-in's manifest (packages/categories/fragrances), for the mock's /categories.
     static let manifest = Category(
         id: "fragrances", displayName: "Fragrances", noun: Noun(one: "bottle", many: "bottles"),
-        shelves: [Category.Shelf(id: "him", label: "For Him"), Category.Shelf(id: "her", label: "For Her", palette: "rose")],
+        shelves: [Category.Shelf(id: "him", label: "Colognes"), Category.Shelf(id: "her", label: "Perfumes", palette: "rose")],
         art: ItemArt.bottle
     )
 

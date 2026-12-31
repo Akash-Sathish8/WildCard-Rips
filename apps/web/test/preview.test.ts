@@ -8,7 +8,7 @@ import { PREVIEW_BOT, previewFor } from '../deploy/worker';
 
 const DEFAULT_IMAGE = 'https://ripwildcard.com/og-home.jpg';
 
-const packs = [{ slug: 'minis', name: 'Deuce', shelfLabel: 'For Him', priceCents: '1500', description: 'Minis from the houses everyone knows.' }];
+const packs = [{ slug: 'minis', name: 'Deuce', shelfLabel: 'Colognes', priceCents: '1500', description: 'Minis from the houses everyone knows.' }];
 const images = { minis: '/og/minis.abc123.jpg' };
 const WEB = join(__dirname, '..');
 
@@ -25,7 +25,7 @@ describe('the worker module', () => {
 describe('a page link previews as itself', () => {
   it('a pack: its name, shelf, price and line, at its own address, with its own picture', () => {
     expect(previewFor('/packs/minis', packs, images)).toEqual({
-      title: 'Deuce · For Him · $15 · Wildcard',
+      title: 'Deuce · Colognes · $15 · Wildcard',
       description: 'Minis from the houses everyone knows.',
       url: 'https://ripwildcard.com/packs/minis',
       image: 'https://ripwildcard.com/og/minis.abc123.jpg',

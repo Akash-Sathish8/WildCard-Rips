@@ -1,9 +1,9 @@
 /**
- * The Packs tab (PacksView.swift): one shelf (For Him or For Her) shown a pack at a time. The
+ * The Packs tab (PacksView.swift): one tab (Colognes, Perfumes, Makeup, …) shown a pack at a time. The
  * pack in the middle is large; its neighbours peek in at the edges, smaller and dimmer. Swipe, or
  * tap a neighbour, to bring it to the middle; tap the middle pack to open it.
  *
- * For Her is the vanity look (lib/look.ts): the page turns blush and the same boxes are drawn in
+ * Perfumes and Makeup are the vanity look (lib/look.ts): the page turns blush and the same boxes are drawn in
  * the vanity colours (art/packTheme.ts vanityTheme).
  */
 import {
@@ -28,12 +28,12 @@ import { modelOf, stillOf } from '../../art/items3d';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ItemCard, PackSummary } from '../../api/types';
-import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { fullItemLabel, itemLabel } from '../../lib/itemLabel';
 import { holdBackPrefetch } from '../../lib/network';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
-import { Segmented } from './Segmented';
-import { prewarmVault, useVaultCategory, VaultView } from './VaultView';
+import { ShelfTabs } from './ShelfTabs';
+import { prewarmVault, VaultView } from './VaultView';
 import { DeskCarousel } from './DeskCarousel';
 import { PackBox } from '../../art/PackBox';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
@@ -59,10 +59,8 @@ import './packs.css';
 const DepositSheet = lazyRetry(() => import('../wallet/DepositSheet').then((m) => ({ default: m.DepositSheet })));
 
 const SHELF_KEY = 'packs.shelf';
-/** The Vault tab's key in `packs.shelf`, and the unisex shelf id it folds in. */
+/** The Vault tab's key in `packs.shelf`. */
 const VAULT = 'vault';
-/** The category last picked on each shared shelf (packs.category.her = "makeup:her"). */
-const categoryKey = (group: string) => `packs.category.${group}`;
 /** Before shelves came from categories, the tab was "him" or "her" under this key (and ?audience=). */
 const LEGACY_KEY = 'packs.audience';
 
@@ -156,50 +154,18 @@ export default function PacksView() {
   const all = useMemo(() => packs.data?.packs ?? [], [packs.data]);
   const qc = useQueryClient();
   const tabs = useMemo(() => shelvesFor(packs.data?.categories ?? [], all), [packs.data, all]);
-  // The top switch is one tab per shelf (For Him, For Her); a shelf several categories share
-  // gets a category row under it (Fragrances, Makeup, Bags). The unisex Vault shelf folds into the
-  // Vault tab, which holds every pack (behind the `vault` flag).
-  const allGroups = useMemo(() => shelfGroups(tabs), [tabs]);
-  const groups = useMemo(() => allGroups.filter((g) => g.id !== VAULT), [allGroups]);
-  const vaultOn = !!packs.data?.features?.vault || allGroups.length > groups.length;
+  // The Vault, last, holds every pack of every tab (behind the `vault` flag).
+  const vaultOn = !!packs.data?.features?.vault;
   const inVault = vaultOn && picked === VAULT;
-  const tab = inVault ? null : (tabs.find((t) => t.key === picked && !t.key.endsWith(`:${VAULT}`)) ?? groups[0]?.tabs[0] ?? null);
-  const group = groups.find((g) => g.tabs.some((t) => t.key === tab?.key)) ?? null;
-  useEffect(() => {
-    if (!group || group.tabs.length < 2 || !tab) return;
-    try {
-      localStorage.setItem(categoryKey(group.id), tab.key);
-    } catch {
-      // Private mode: not remembered.
-    }
-  }, [group, tab]);
-  // The switch answers the tap at once (its capsule slides to the new tab) while the new shelf
+  const tab = inVault ? null : (tabs.find((t) => t.key === picked) ?? tabs[0] ?? null);
+  // The switch answers the tap at once (the new tab is underlined) while the new shelf
   // renders behind it as a transition: a shelf of boxes is the heaviest render on this screen, and
-  // it must never hold the capsule (or a second tap) back.
+  // it must never hold the underline (or a second tap) back.
   const [aiming, setAiming] = useState<string | null>(null);
-  const [vaultCategory, pickCategory] = useVaultCategory();
   if (aiming !== null && aiming === (inVault ? VAULT : tab?.key)) setAiming(null);
   const go = (key: string, update: () => void) => {
     setAiming(key);
     startTransition(update);
-  };
-  const pickGroup = (id: string) => {
-    if (id === VAULT) {
-      // The Vault tab opens on All, even when it's tapped again from a category.
-      pickCategory('all');
-      if (inVault && !aiming) return;
-      changeLook('dark', () => go(VAULT, () => setPicked(VAULT)));
-      return;
-    }
-    const g = groups.find((x) => x.id === id);
-    if (!g || (g === group && !aiming)) return;
-    let remembered: string | null = null;
-    try {
-      remembered = localStorage.getItem(categoryKey(g.id));
-    } catch {
-      remembered = null;
-    }
-    pickShelf((g.tabs.find((t) => t.key === remembered) ?? g.tabs[0]!).key);
   };
   const shelf = useMemo(() => (tab ? all.filter((p) => shelfKey(p) === tab.key) : []), [all, tab]);
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
@@ -211,13 +177,13 @@ export default function PacksView() {
   const aheadKey = ahead.map((p) => p.id).join();
   // Keyed by the ids: a new array of the same packs asks nothing again.
   useEffect(() => prefetchPackDetails(qc, ahead), [qc, aheadKey]);
-  // For Her turns the tab to the vanity look; For Him stays the brand's dark.
+  // Perfumes and Makeup turn the tab to the vanity look; the rest stay the brand's dark.
   usePackLook(inVault ? undefined : shelf[0]?.palette);
   // A fading carousel must not clear the new shelf's handle when it finally unmounts.
   const carousel = useMemo(() => createRef<CarouselApi>(), [tab?.key]);
 
-  const stageId = inVault ? VAULT : (group?.id ?? 'none');
-  const groupIndex = inVault ? groups.length : groups.findIndex((g) => g.id === stageId);
+  const stageId = inVault ? VAULT : (tab?.key ?? 'none');
+  const stageIndex = inVault ? tabs.length : tab ? tabs.indexOf(tab) : -1;
 
   // Every shelf's first boxes with their bottles ready before they're asked for: a switch then
   // shows the box as it will be, not an empty window that fills a moment later.
@@ -270,9 +236,13 @@ export default function PacksView() {
   }, [vaultOn, inVault, categories, all]);
 
   const pickShelf = (key: string) => {
-    if (key === tab?.key) {
+    if (key === (inVault ? VAULT : tab?.key)) {
       // A second tap can reverse the choice before the first transition has committed.
       if (aiming) go(key, () => setPicked(key));
+      return;
+    }
+    if (key === VAULT) {
+      changeLook('dark', () => go(VAULT, () => setPicked(VAULT)));
       return;
     }
     const next = all.find((p) => shelfKey(p) === key);
@@ -309,7 +279,7 @@ export default function PacksView() {
   const goHome = useRef<() => void>(() => {});
   goHome.current = () => {
     window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    const first = groups[0]?.tabs[0];
+    const first = tabs[0];
     if (!first) return;
     if (inVault || tab?.key !== first.key) pickShelf(first.key);
     else carousel.current?.go(0);
@@ -343,31 +313,19 @@ export default function PacksView() {
         </div>
       )}
 
-      {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (
-        <Segmented
-          tabs={[...groups.map((g) => ({ key: g.id, label: g.label })), ...(vaultOn ? [{ key: VAULT, label: 'Vault' }] : [])]}
-          value={aiming === VAULT ? VAULT : aiming !== null ? (groups.find((g) => g.tabs.some((t) => t.key === aiming))?.id ?? group?.id ?? VAULT) : inVault ? VAULT : group!.id}
-          onChange={pickGroup}
-          label="Shelf"
-        />
+      {(tab || inVault) && tabs.length + (vaultOn ? 1 : 0) > 1 ? (
+        <ShelfTabs tabs={tabs} pinned={vaultOn ? { key: VAULT, label: 'Vault' } : undefined} value={aiming ?? stageId} onChange={pickShelf} />
       ) : null}
-      <Stage id={stageId} index={groupIndex} top={inVault}>
+      <Stage id={stageId} index={stageIndex} top={inVault}>
         {inVault ? (
-          <VaultView category={vaultCategory} onCategoryChange={pickCategory} packs={all} categories={packs.data?.categories ?? []} />
+          <VaultView onPick={pickShelf} packs={all} categories={packs.data?.categories ?? []} />
         ) : packs.error && all.length === 0 ? (
           <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
-        ) : current && group && tab ? (
-          <>
-            {group.tabs.length > 1 ? (
-              <Segmented className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={aiming !== null && group.tabs.some((t) => t.key === aiming) ? aiming : tab.key} onChange={pickShelf} label="Category" />
-            ) : null}
-            <Stage id={tab.key} index={group.tabs.indexOf(tab)}>
-              <div className="pk-shelf-row">
-                <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} fitHeight={landscape} />
-                <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
-              </div>
-            </Stage>
-          </>
+        ) : current ? (
+          <div className="pk-shelf-row">
+            <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} fitHeight={landscape} />
+            <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
+          </div>
         ) : packs.isPending ? (
           <EarlyPage kind="shelf" titled />
         ) : packs.isSuccess && all.length === 0 ? (
@@ -402,7 +360,7 @@ function Stage({ id, index, top, children }: { id: string; index: number; top?: 
     setLayers(next);
     setActive(id);
   } else if (!layers.some((l) => l.id === id)) {
-    // Never an empty stage: the shelf on screen always has its layer (Vault → For Him → Vault on a
+    // Never an empty stage: the shelf on screen always has its layer (Vault → Colognes → Vault on a
     // slow phone: the Vault's fade-out ended as it came back and took it away, 16 Dec 2026 CI).
     setLayers([...layers, { id, index, top, node: children }]);
   }

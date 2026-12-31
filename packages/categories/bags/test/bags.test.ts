@@ -30,10 +30,10 @@ runCategoryPluginContract(() => createBagsPlugin({ blockedSkus: ['BLOCKED-1'] })
 });
 
 describe('bags', () => {
-  it('ships hidden, on the For Her shelf, not hazmat', () => {
+  it('ships hidden, in its own tab, not hazmat', () => {
     const plugin = createBagsPlugin();
     expect(plugin.rippable).toBe(false);
-    expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'For Her', palette: 'rose' }]);
+    expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'Bags', palette: 'rose' }]);
     expect(plugin.shippingRules).toMatchObject({ hazmat: false });
   });
 
@@ -49,7 +49,7 @@ describe('bags', () => {
     expect(present({ ...tote, size: 'large' }).display!.scale).toBe(1);
   });
 
-  it('has four For Her packs at $100 / $250 / $1,000 / $2,500 and a clean catalog', () => {
+  it('has four packs at $100 / $250 / $1,000 / $2,500 and a clean catalog', () => {
     expect(catalog.packs.map((p) => [p.name, p.shelf, p.priceCents])).toEqual([
       ['Deuce', 'her', 10000n],
       ['Jack', 'her', 25000n],
@@ -68,11 +68,11 @@ runCategoryPluginContract(() => createWalletsPlugin({ blockedSkus: ['BLOCKED-1']
 });
 
 describe("men's wallets", () => {
-  it('is its own open category on the For Him shelf', () => {
+  it('is its own open category in its own tab', () => {
     const plugin = createWalletsPlugin();
     expect(plugin.id).toBe('wallets');
     expect(plugin.rippable).toBe(true);
-    expect(categoryManifest(plugin)).toMatchObject({ displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }] });
+    expect(categoryManifest(plugin)).toMatchObject({ displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'Wallets' }] });
     const catalog = parseBagsCatalog(walletsJson);
     expect(catalog.categoryId).toBe('wallets');
     expect(catalog.packs.map((p) => [p.shelf, p.priceCents])).toEqual([['him', 7500n], ['him', 15000n], ['him', 30000n], ['him', 60000n]]);

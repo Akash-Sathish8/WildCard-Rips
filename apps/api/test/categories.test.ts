@@ -202,8 +202,8 @@ describe('plug-and-play categories', () => {
         displayName: 'Fragrances',
         noun: { one: 'bottle', many: 'bottles' },
         shelves: [
-          { id: 'him', label: 'For Him' },
-          { id: 'her', label: 'For Her', palette: 'rose' },
+          { id: 'him', label: 'Colognes' },
+          { id: 'her', label: 'Perfumes', palette: 'rose' },
         ],
         art: 'bottle',
         chaseNoun: { one: 'chase item', many: 'chase items' },
@@ -221,7 +221,7 @@ describe('plug-and-play categories', () => {
     expect(pack).toMatchObject({ categoryId: 'watches', shelf: '', audience: 'him' });
     expect(pack).toMatchObject({ shelfLabel: 'Watches', palette: 'standard' });
     const her = body.packs.find((p: { shelf: string }) => p.shelf === 'her');
-    if (her) expect(her).toMatchObject({ shelfLabel: 'For Her', palette: 'rose', audience: 'her' });
+    if (her) expect(her).toMatchObject({ shelfLabel: 'Perfumes', palette: 'rose', audience: 'her' });
     expect(pack.topItems[0].display).toEqual({
       brand: 'Test Co',
       name: 'Model 3',

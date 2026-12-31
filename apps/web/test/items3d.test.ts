@@ -79,7 +79,7 @@ describe('items are seen as their 3D models only', () => {
   });
 
   it('the Joker gallery contains all new models and only renderable items', () => {
-    expect(groups.map(g => [g.label, g.items.length])).toEqual([['For Him', 11], ['For Her', 13], ['Golf', 12]]);
+    expect(groups.map(g => [g.label, g.items.length])).toEqual([['Colognes', 11], ['Perfumes', 13], ['Golf', 12]]);
     const ids = groups.flatMap((group) => group.items.map((item) => item.id));
     const models = new Set(passedItems().map((item) => item.id));
     const additions = JSON.parse(readFileSync(new URL('../three-items-joker/_passes.json', import.meta.url), 'utf8')) as { id: string }[];

@@ -1,5 +1,5 @@
 /**
- * For Him / For Her ⇄ Vault (13 Dec 2026, Akash: "the switch to the Vault still renders slowly").
+ * Colognes / Perfumes ⇄ Vault (13 Dec 2026, Akash: "the switch to the Vault still renders slowly").
  * The Vault's boxes are drawn ahead while the shelf is idle, and any not drawn yet are drawn a frame
  * at a time after the switch, never all on the tap's frame. Every box ends up drawn either way.
  */
@@ -30,11 +30,11 @@ async function watchLongTasks(page: Page) {
   return () => page.evaluate(() => (window as unknown as { __long: number[] }).__long);
 }
 
-for (const from of ['For Him', 'For Her'] as const) {
+for (const from of ['Colognes', 'Perfumes'] as const) {
   test(`${from} → Vault: every box drawn, and the switch holds no long task`, async ({ page }, info) => {
     await page.goto('/packs');
     await expectPacks(page);
-    if (from === 'For Her') await shelf(page).getByRole('radio', { name: 'For Her' }).click();
+    if (from === 'Perfumes') await shelf(page).getByRole('radio', { name: 'Perfumes' }).click();
     await expect(page.getByRole('button', { name: /^View pack/ })).toBeVisible();
     // The shelf sits idle a moment: the Vault's boxes are drawn then.
     await page.waitForLoadState('networkidle');
@@ -46,7 +46,7 @@ for (const from of ['For Him', 'For Her'] as const) {
     // the switch took when every face was drawn on the tap's frame.
     if (info.project.name.startsWith('chromium')) expect(Math.max(0, ...(await longTasks()))).toBeLessThan(250);
 
-    await shelf(page).getByRole('radio', { name: 'For Him' }).click();
+    await shelf(page).getByRole('radio', { name: 'Colognes' }).click();
     await expect(page.getByRole('button', { name: /^View pack/ })).toBeVisible();
     await expect(page.locator('.pk-box-btn .art-box canvas:not([data-drawn])')).toHaveCount(0);
   });

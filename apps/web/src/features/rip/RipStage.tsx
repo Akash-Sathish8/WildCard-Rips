@@ -32,7 +32,7 @@ import { tierClass } from '../packs/theme';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
 import { useRipModel } from './useRipModel';
-import { packKindShort } from '../packs/choices';
+import { packKind } from '../packs/choices';
 import { useCategories } from '../../lib/categories';
 import { SLOW_AFTER_MS } from '../../design/SlowNote';
 import './rip.css';
@@ -107,7 +107,7 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
   const vanity = isVanity(pack.palette);
   /** The share sheet is over the stage: the panel's keys (S sells) wait. */
   const sharing = useRef(false);
-  const kind = packKindShort(pack, useCategories().data);
+  const kind = packKind(pack, useCategories().data);
   // The answer can come after someone else signed in: it is not their balance.
   const applyBalance = (b: Cents) => {
     if (userId === null || app.user?.id === userId) app.applyBalance(b);

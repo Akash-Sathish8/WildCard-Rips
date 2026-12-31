@@ -11,7 +11,7 @@ struct RipApp: App {
         // The system page dots (How it works) in the app's ink, in both themes.
         UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Theme.textPrimary)
         UIPageControl.appearance().pageIndicatorTintColor = UIColor(Theme.hairlineStrong)
-        // Segmented controls (For Him / For Her): a graphite track, the selected segment a step
+        // Segmented controls (Steady / Classic / Wild): a graphite track, the selected segment a step
         // lighter, white labels (web: .pk-segmented).
         let segments = UISegmentedControl.appearance()
         segments.backgroundColor = UIColor(hex: 0x1C1C1E)

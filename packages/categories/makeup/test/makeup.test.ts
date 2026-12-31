@@ -30,10 +30,10 @@ runCategoryPluginContract(() => createMakeupPlugin({ blockedSkus: ['BLOCKED-1'] 
 });
 
 describe('makeup', () => {
-  it('is openable, on the For Her shelf', () => {
+  it('is openable, in its own tab', () => {
     const plugin = createMakeupPlugin();
     expect(plugin.rippable).toBe(true);
-    expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'For Her', palette: 'rose' }]);
+    expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'Makeup', palette: 'rose' }]);
   });
 
   it('lays out a card with shade, type and the photo aspect', () => {
@@ -56,7 +56,7 @@ describe('makeup', () => {
     expect(present({ ...lipstick, kind: 'mini' }).display!.highlight).toBe('Mini');
   });
 
-  it('has four For Her packs at $15 / $25 / $50 / $100 and a clean catalog', () => {
+  it('has four packs at $15 / $25 / $50 / $100 and a clean catalog', () => {
     expect(catalog.packs.map((p) => [p.name, p.shelf, p.priceCents])).toEqual([
       ['Deuce', 'her', 1500n],
       ['Jack', 'her', 2500n],

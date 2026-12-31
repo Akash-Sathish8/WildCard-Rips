@@ -81,7 +81,7 @@ export interface CategoryManifest {
   /** What one item is called in app copy: { one: 'bottle', many: 'bottles' }. Lower case. */
   noun: { one: string; many: string };
   /**
-   * Tabs on the Packs screen (For Him / For Her). Every pack sits on one shelf (`packs.shelf`).
+   * Tabs on the Packs screen (Colognes / Perfumes). Every pack sits on one shelf (`packs.shelf`).
    * Empty: the category is one shelf, labelled with its displayName.
    */
   shelves: CategoryShelf[];
@@ -112,7 +112,7 @@ export type ItemArtKind = 'object' | 'bottle' | 'watch' | 'bag' | 'lipstick' | '
 export interface CategoryShelf {
   /** Stable slug stored on packs, e.g. "him". */
   id: string;
-  /** Tab label, e.g. "For Him". */
+  /** Tab label, e.g. "Colognes". */
   label: string;
   /** Pack box colours. 'standard' unless set; apps fall back to it for names they don't know. */
   palette?: 'standard' | 'rose';

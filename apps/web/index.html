@@ -57,13 +57,13 @@
          [data-in]: signed in, without the line under the title. e2e/instant-packs.spec.ts holds these to
          the page's own numbers. */
       .early-shelf {
-        --vh: 100vh; --top: env(safe-area-inset-top, 0px); --t: calc(var(--top) + 214px); --under: 213px;
+        --vh: 100vh; --top: env(safe-area-inset-top, 0px); --t: calc(var(--top) + 186px); --under: 213px;
         --h: min(76.923vw, max(150px, calc(var(--vh) - var(--t) - var(--under) - max(21px, env(safe-area-inset-bottom, 0px) - 13px))));
         --box: min(54vw, 250px, calc(var(--h) * 0.702)); --y: calc(var(--t) + (var(--h) - var(--box) / 0.8) / 2 - 0.8px); --name: calc(var(--t) + var(--h));
         --d1: 50vw; --s1: 0.62; --o1: 0.42; --r1: 4deg; --d2: 100vw; --s2: 0.62; --o2: 0; --r2: 4deg;
       }
       @supports (height: 100svh) { .early-shelf { --vh: 100svh; } }
-      [data-in] .early-shelf { --t: calc(var(--top) + 190px); }
+      [data-in] .early-shelf { --t: calc(var(--top) + 158px); }
       .early-shelf i { top: var(--y); left: calc(50% - var(--box) / 2); width: var(--box); aspect-ratio: 0.8; }
       .early-shelf i + i { transform: translateX(var(--d1)) scale(var(--s1)); opacity: 0.5; }
       .early-shelf h3, .early-shelf p { left: 0; right: 0; text-align: center; font: 500 44px/50.33px 'Inter Tight', system-ui, sans-serif; letter-spacing: -0.02em; white-space: nowrap; }
@@ -71,8 +71,8 @@
       .early-shelf p { top: calc(var(--name) + 54.3px); font-size: 22px; line-height: 28px; letter-spacing: normal; }
       [data-early-titled] .early-shelf h2 { display: none; }
       @media (max-width: 767px) and (max-height: 599.9px) {
-        .early-shelf { --t: calc(var(--top) + 161px); --under: 209px; }
-        [data-in] .early-shelf { --t: calc(var(--top) + 137px); }
+        .early-shelf { --t: calc(var(--top) + 133px); --under: 209px; }
+        [data-in] .early-shelf { --t: calc(var(--top) + 105px); }
         .early-shelf h2 { top: calc(var(--top) + 4px); }
       }
       @media (min-width: 768px) {
@@ -83,11 +83,11 @@
         .early-pack h2 { left: 24px; }
         .early-pack p, .early-pack .early-go, .early-shelf h2 { display: none; }
         .early-shelf {
-          --box: min(250px, calc((min(100vw, 1120px) - 48px) * 0.36)); --h: calc(var(--box) * 1.425); --t: 262.5px; --lift: 54.5px;
+          --box: min(250px, calc((min(100vw, 1120px) - 48px) * 0.36)); --h: calc(var(--box) * 1.425); --t: 234.5px; --lift: 72.5px;
           --y: calc(var(--t) + var(--box) * 0.0875 - 0.8px); --name: calc(var(--t) + var(--h) + 8px);
           --d1: calc(var(--box) * 0.93); --d2: calc(var(--box) * 1.67);
         }
-        [data-in] .early-shelf { --t: 238.5px; --lift: 68.5px; }
+        [data-in] .early-shelf { --t: 206.5px; --lift: 86.5px; }
       }
       @media (min-width: 1008px) {
         .early-shelf { --box: min(250px, calc((min(100vw, 1120px) - 48px) * 0.216)); --d1: calc(var(--box) * 1.025); --s1: 0.81; --o1: 0.71; --r1: 2deg; --d2: calc(var(--box) * 1.86); --o2: 0.42; }

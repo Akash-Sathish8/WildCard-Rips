@@ -103,8 +103,8 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
     manifest: {
       noun: { one: 'bottle', many: 'bottles' },
       shelves: [
-        { id: 'him', label: 'For Him' },
-        { id: 'her', label: 'For Her', palette: 'rose' },
+        { id: 'him', label: 'Colognes' },
+        { id: 'her', label: 'Perfumes', palette: 'rose' },
       ],
       art: 'bottle',
     },

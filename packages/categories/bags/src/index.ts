@@ -1,7 +1,7 @@
 /**
  * The Bags category: new designer handbags and small leather goods from authorized retailers
  * (Nordstrom, the brands' own stores), contemporary to high-end, dropshipped to the winner.
- * Shelved under For Her and hidden until launched (`ops flag:set category:bags '*' on`).
+ * Hidden until launched (`ops flag:set category:bags '*' on`).
  * See packages/categories/README.md.
  */
 import { z } from 'zod';
@@ -86,7 +86,7 @@ export interface BagsPluginDeps {
   blockedSkus?: readonly string[];
 }
 
-/** The same leather-goods plug-in under another category: Men's Wallets (`wallets`, For Him). */
+/** The same leather-goods plug-in under another category: Men's Wallets (`wallets`). */
 export interface LeatherGoodsCategory {
   id: string;
   displayName: string;
@@ -96,10 +96,10 @@ export interface LeatherGoodsCategory {
   rippable: boolean;
 }
 
-const BAGS: LeatherGoodsCategory = { id: 'bags', displayName: 'Bags', noun: { one: 'bag', many: 'bags' }, shelves: [{ id: 'her', label: 'For Her', palette: 'rose' }], rippable: false };
-export const WALLETS: LeatherGoodsCategory = { id: 'wallets', displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }], rippable: true };
+const BAGS: LeatherGoodsCategory = { id: 'bags', displayName: 'Bags', noun: { one: 'bag', many: 'bags' }, shelves: [{ id: 'her', label: 'Bags', palette: 'rose' }], rippable: false };
+export const WALLETS: LeatherGoodsCategory = { id: 'wallets', displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'Wallets' }], rippable: true };
 
-/** Men's wallets: the bags plug-in as its own category, flag and For Him shelf. */
+/** Men's wallets: the bags plug-in as its own category, flag and tab. */
 export function createWalletsPlugin(deps: BagsPluginDeps = {}): CategoryPlugin<BagAttributes> {
   return createBagsPlugin(deps, WALLETS);
 }

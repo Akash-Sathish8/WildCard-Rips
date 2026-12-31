@@ -51,9 +51,6 @@ export const TECH: RetailCategory = { id: 'tech', displayName: 'Tech', noun: { o
 export const GOLF: RetailCategory = { id: 'golf', displayName: 'Golf', noun: { one: 'piece', many: 'pieces' }, art: 'object', aspect: 0.8, scale: 0.8, rippable: true };
 export const LEGO: RetailCategory = { id: 'lego', displayName: 'LEGO', noun: { one: 'set', many: 'sets' }, art: 'object', aspect: 1.2, scale: 0.75, rippable: true };
 
-/** The unisex shelf: every new category that isn't For Him or For Her lives in the Vault tab. */
-export const VAULT_SHELF = { id: 'vault', label: 'Vault' } as const;
-
 export interface RetailPluginDeps {
   /** Retailer SKUs we won't take in (recalled, or a counterfeit wave reported for that listing). */
   blockedSkus?: readonly string[];
@@ -67,7 +64,7 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
     itemSchema: retailAttributesSchema,
     rippable: category.rippable,
 
-    manifest: { noun: category.noun, shelves: [VAULT_SHELF], art: category.art },
+    manifest: { noun: category.noun, shelves: [{ id: 'vault', label: category.displayName }], art: category.art },
 
     // Bought new from an authorized retailer; the order is the proof of authenticity.
     async authenticate({ attributes: a }) {

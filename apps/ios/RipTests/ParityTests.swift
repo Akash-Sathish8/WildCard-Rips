@@ -212,3 +212,29 @@ import Testing
         #expect(CollectionSort.filter(all, category: first).allSatisfy { $0.item.categoryId == first })
     }
 }
+
+/// The Packs screen's tabs (apps/web/test/shelves.test.ts).
+@Suite struct ShelfTests {
+    private func pack(_ category: String, _ shelf: String, _ price: Int64 = 1_500) -> PackSummary {
+        PackSummary(id: "\(category)-\(shelf)-\(price)", slug: "\(category)-\(shelf)", name: "Deuce", description: nil, categoryId: category, tier: "deuce",
+                    shelf: shelf, priceCents: Cents(price), imageUrl: nil, status: .active, evCents: Cents(400), evRatioBps: 8000, poolSize: 1,
+                    chanceAtLeastPricePpm: 100_000, topItems: [])
+    }
+
+    @Test func oneTabForEachKindOfItemAndTheVaultHasEverything() {
+        let categories = [
+            Category(id: "fragrances", displayName: "Fragrances", shelves: [.init(id: "him", label: "Colognes"), .init(id: "her", label: "Perfumes")]),
+            Category(id: "makeup", displayName: "Makeup", shelves: [.init(id: "her", label: "For Her")]),
+            Category(id: "bags", displayName: "Bags", shelves: [.init(id: "her", label: "Bags")], rippable: false),
+            Category(id: "tech", displayName: "Tech", shelves: [.init(id: "vault", label: "Tech")]),
+            Category(id: "lego", displayName: "LEGO", shelves: [.init(id: "vault", label: "LEGO")]),
+        ]
+        let packs = [pack("fragrances", "her"), pack("fragrances", "him", 10_000), pack("fragrances", "him", 2_500), pack("makeup", "her"), pack("bags", "her"), pack("tech", "vault")]
+        let tabs = ShelfTab.tabs(categories: categories, packs: packs)
+        #expect(tabs.map(\.label) == ["Colognes", "Perfumes", "Makeup", "Tech", "Bags"])
+        #expect(tabs.map(\.key) == ["fragrances:him", "fragrances:her", "makeup:her", "tech:vault", "bags:her"])
+        let sections = VaultView.sections(tabs: tabs, packs: packs)
+        #expect(sections.flatMap(\.packs).count == packs.count)
+        #expect(sections[0].packs.map(\.priceCents) == [Cents(2_500), Cents(10_000)])
+    }
+}

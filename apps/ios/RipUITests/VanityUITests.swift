@@ -1,7 +1,7 @@
 import XCTest
 
-/// For Her's vanity look: the shelf turns blush and shows the same Deuce/Jack/King/Ace boxes as
-/// For Him (their names open them), leaving and returning to the tab keeps the look, and a pack
+/// Perfumes' vanity look: the shelf turns blush and shows the same Deuce/Jack/King/Ace boxes as
+/// Colognes (their names open them), leaving and returning to the tab keeps the look, and a pack
 /// opens on its box.
 @MainActor
 final class VanityUITests: XCTestCase {
@@ -11,17 +11,17 @@ final class VanityUITests: XCTestCase {
         app.launchArguments += ["-packs.volatility", "classic"]
         app.launch()
 
-        let forHer = app.buttons["For Her"]
+        let forHer = app.buttons["Perfumes"]
         XCTAssertTrue(forHer.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5), "For Him: the boxes")
+        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5), "Colognes: the boxes")
 
         forHer.tap()
         // The same shelf: the box and its name under it (no vanity tiles).
-        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5), "For Her: the same boxes")
+        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5), "Perfumes: the same boxes")
         XCTAssertFalse(app.buttons["Ace, $250.00"].isHittable)
         pause()
 
-        // Away and back: the For Her shelf comes back with the tab.
+        // Away and back: the Perfumes tab comes back with the tab.
         app.tabBars.buttons["Wallet"].tap()
         pause()
         app.tabBars.buttons["Packs"].tap()
@@ -35,7 +35,7 @@ final class VanityUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         pause()
 
-        app.buttons["For Him"].tap()
+        app.buttons["Colognes"].tap()
         XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5))
     }
 

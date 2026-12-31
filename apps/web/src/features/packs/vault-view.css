@@ -1,13 +1,6 @@
-/* The Vault tab (VaultView.tsx): category chips, then rows of packs, then the categories coming
-   soon. One category is its section alone, the same rows. */
+/* The Vault tab (VaultView.tsx): a row of packs for each of the other tabs, then the ones coming soon. */
 .vv {
   margin-top: 12px;
-}
-.vv-chips {
-  /* The chips run to the screen edge, not the column's. */
-  margin-inline: calc(-1 * var(--margin, 16px)) 0;
-  padding-inline: var(--margin, 16px) 4px;
-  scroll-padding-inline: var(--margin, 16px);
 }
 .vv-section {
   margin-top: 28px;
@@ -17,16 +10,6 @@
   .vv-section {
     opacity: 0;
   }
-}
-.vv-shelf + .vv-shelf {
-  margin-top: 18px;
-}
-.vv-subheading {
-  margin: 0 0 8px;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
 }
 .vv-heading {
   font-size: 13px;
@@ -83,20 +66,6 @@
   }
 }
 
-/* Coming soon: one marker everywhere it shows (chip, tile, a category's page, its packs). */
-.vv-soon-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--text-secondary);
-  background: var(--surface-pressed);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
 .vv-soon {
   margin-top: 40px;
   padding-top: 24px;
@@ -151,25 +120,6 @@
   line-height: 18px;
   color: var(--text-tertiary);
 }
-.vv-soon-note {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 0 0 16px;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-secondary);
-}
-/* A coming-soon category's packs: dimmed, marked under the price. */
-.vv-card[data-soon] .vv-box {
-  opacity: 0.55;
-  filter: grayscale(0.4);
-}
-.vv-card .vv-soon-badge {
-  margin-top: 4px;
-}
-
 /* Presses: the cards and the coming-soon tiles answer a tap like the rest of the app. */
 .vv-card {
   transition: scale var(--dur-press) var(--ease-press);

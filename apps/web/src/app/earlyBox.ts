@@ -14,13 +14,13 @@ import { prepare } from '../art/paths';
 import { endIntro } from './intro';
 import { alpha, packColors } from '../features/packs/theme';
 import { cents, formatMoney } from '../lib/money';
-import { shelfGroups, shelfKey, shelvesFor } from '../lib/shelves';
+import { shelfKey, shelvesFor } from '../lib/shelves';
 
 type Catalog = { packs: PackSummary[]; categories: CategoryManifest[] };
 
 /** What the shelf opens on when nobody picked anything: the packs of its first tab, in order. */
 export function firstShelf({ packs, categories }: Catalog): PackSummary[] {
-  const tab = shelfGroups(shelvesFor(categories, packs)).filter((g) => g.id !== 'vault')[0]?.tabs[0];
+  const tab = shelvesFor(categories, packs)[0];
   return tab ? packs.filter((p) => shelfKey(p) === tab.key) : [];
 }
 
@@ -64,7 +64,7 @@ async function run(): Promise<void> {
   const catalog = (await window.__early?.packs) as Catalog | null | undefined;
   const pack = catalog && firstPack(catalog, location.pathname, location.search, stored);
   const drawn = !!catalog && document.documentElement.dataset.early !== 'pack' && boxesHold(catalog);
-  // For Her's page is blush, not this dark: left to the page.
+  // Perfumes' page is blush, not this dark: left to the page.
   if (!pack || pack.palette === 'rose') return;
   const kind = document.documentElement.dataset.early;
   const holder = document.querySelector<HTMLElement>(kind === 'pack' ? '.early-hero' : '.early-first');

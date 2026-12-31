@@ -1,7 +1,7 @@
 /**
- * The For Her shelf since the minimal pass (12/11): the page stays black (pink is only an accent on
- * the boxes), the shelf is the same Deuce/Jack/King/Ace boxes as For Him, and a box opens its pack.
- * Switching shelves never changes the page's look.
+ * The Perfumes tab since the minimal pass (12/11): the page stays black (pink is only an accent on
+ * the boxes), the shelf is the same Deuce/Jack/King/Ace boxes as Colognes, and a box opens its pack.
+ * Switching tabs never changes the page's look.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
@@ -17,15 +17,15 @@ async function start(page: Page, context: Parameters<typeof signIn>[0], tag: str
   await expectPacks(page);
 }
 
-test('For Her: one black page, the same boxes as For Him', async ({ page, context }) => {
+test('Perfumes: one black page, the same boxes as Colognes', async ({ page, context }) => {
   await start(page, context, 'vanity');
   expect(await look(page)).toBe('dark');
 
-  await page.getByRole('radio', { name: 'For Her' }).click();
+  await page.getByRole('radio', { name: 'Perfumes' }).click();
   await expect(page.locator('.pk-box-btn')).toHaveCount(4);
   expect(await look(page)).toBe('dark');
 
-  // The same boxes as For Him, Deuce in the middle.
+  // The same boxes as Colognes, Deuce in the middle.
   await expect(page.getByRole('img', { name: 'Deuce pack' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Ace pack' })).toBeAttached();
   // No average return or payout anywhere on the shelf.

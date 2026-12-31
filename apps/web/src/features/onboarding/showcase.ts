@@ -4,6 +4,7 @@
  * the web finds the same bottles in the live catalog: GET /packs, then the pools of the packs.
  * Public endpoints, so it works signed out.
  */
+import { offerKey } from '../../lib/volatility';
 import { useQuery } from '@tanstack/react-query';
 import { modelOf } from '../../art/items3d';
 import { api } from '../../api/client';
@@ -42,7 +43,7 @@ async function loadShowcase(): Promise<Showcase> {
   }
   // The fragrance For Him shelf holds the bottles the onboarding art uses; its pools are read in parallel.
   const shelf = packs.filter((p) => p.categoryId === 'fragrances' && p.shelf === 'him' && p.status === 'active');
-  const details = await Promise.all(shelf.map((p) => api.packWithAllOdds(p.id).catch(() => null)));
+  const details = await Promise.all(shelf.map((p) => api.packWithAllOdds(p.id, offerKey(p)).catch(() => null)));
   for (const d of details) for (const row of d?.odds ?? []) add(row.item);
   return { byKey, fallback };
 }

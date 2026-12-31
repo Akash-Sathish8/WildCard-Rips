@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { API_PORT } from './env';
 
 test('browse the real pool, save a find and revisit it without paying', async ({ page }) => {
@@ -99,7 +99,7 @@ test('the list opens before all of it is in: counted right, never "no match" too
   let refused = 0;
   // The pack's page asks for its first items (?odds=first), then for all of them.
   await page.route(
-    (url) => url.port === String(API_PORT) && /\/packs\/[^/]+$/.test(url.pathname) && !url.search,
+    (url) => url.port === String(API_PORT) && /\/packs\/[^/]+$/.test(url.pathname) && url.searchParams.has('offer'),
     (route) => (refuse ? (refused++, route.abort()) : route.continue()),
   );
   await page.goto('/packs/daily-wear');
@@ -118,4 +118,101 @@ test('the list opens before all of it is in: counted right, never "no match" too
   await expect(pool.getByRole('status')).toHaveText(`${products} products · 100.0% of all pulls`);
   await pool.getByRole('button', { name: 'Show all' }).click();
   await expect(pool.locator('.pk-row')).toHaveCount(Number(products));
+});
+
+/**
+ * The edge keeps the pack's first items and its full list as two copies, each up to 10 minutes old, so
+ * after a reprice one can be the old offer and the other the new. `old` turns a real answer into the
+ * offer before it: another version and price, its dearest item at $99,999 and far likelier.
+ */
+type Ask = 'first' | 'all' | 'fresh';
+interface Detail { priceCents: string; odds: { item: { fmvCents: string }; weight: number }[]; volatilities: { offerVersion: string | null }[] }
+async function answers(page: Page, isOld: (ask: Ask) => boolean, before?: (ask: Ask) => Promise<void>) {
+  const asks: Ask[] = [];
+  await page.route(
+    (url) => url.port === String(API_PORT) && /\/packs\/[^/]+$/.test(url.pathname),
+    async (route) => {
+      const q = new URL(route.request().url()).searchParams;
+      const ask: Ask = q.has('odds') ? 'first' : q.has('at') ? 'fresh' : 'all';
+      asks.push(ask);
+      await before?.(ask);
+      const response = await route.fetch();
+      const detail = (await response.json()) as Detail;
+      if (isOld(ask)) {
+        for (const v of detail.volatilities) if (v.offerVersion) v.offerVersion = 'a'.repeat(64);
+        detail.priceCents = '12345';
+        detail.odds[0]!.item.fmvCents = '9999900';
+        detail.odds[0]!.weight *= 1000;
+      }
+      await route.fulfill({ response, json: detail });
+    },
+  );
+  return asks;
+}
+/** A search needs every item, so it settles only once the full list is in. */
+const settled = async (page: Page) => {
+  const pool = page.getByRole('region', { name: 'Every item' });
+  await pool.getByRole('searchbox').fill('a');
+  await expect(pool.getByRole('status')).toContainText(/^\d+ products? · /);
+  await pool.getByRole('searchbox').clear();
+  return pool;
+};
+
+test('an old copy of the full list never shows under a new offer', async ({ page }) => {
+  const asks = await answers(page, (ask) => ask === 'all');
+  await page.goto('/packs/daily-wear');
+  const pool = await settled(page);
+  await expect(pool.locator('.pk-row-value').first()).not.toContainText('$99,999');
+  expect(asks).toEqual(['first', 'all', 'fresh']);
+});
+
+test('when the page itself is the old copy, all of it moves to the new offer', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await answers(page, (ask) => ask === 'first', (ask) => (ask === 'first' ? Promise.resolve() : held));
+  await page.goto('/packs/daily-wear');
+  const value = page.getByRole('region', { name: 'Every item' }).locator('.pk-row-value').first();
+  await expect(value).toContainText('$99,999');
+  await expect(page.getByText('$123.45').first()).toBeVisible();
+  release();
+  await settled(page);
+  await expect(value).not.toContainText('$99,999');
+  // The price a rip would be bought at too, not only the list.
+  await expect(page.getByText('$123.45')).toHaveCount(0);
+});
+
+test('a list of the old offer goes as soon as the page has the new one, however slow the new list', async ({ page }) => {
+  let repriced = false;
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await answers(page, () => !repriced, (ask) => (repriced && ask !== 'first' ? held : Promise.resolve()));
+  await page.clock.install();
+  await page.goto('/packs/daily-wear');
+  const pool = await settled(page);
+  const value = pool.locator('.pk-row-value').first();
+  await expect(value).toContainText('$99,999');
+  repriced = true;
+  // Back on the tab a minute later: the page asks again.
+  await page.clock.fastForward(60_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await expect(value).not.toContainText('$99,999');
+  await pool.getByRole('button', { name: 'Near price' }).click();
+  await expect(pool.getByRole('status')).toHaveText('Loading…');
+  release();
+  await expect(pool.getByRole('status')).toContainText(/\d+ products? · /);
+});
+
+test('the want list has no count until every item is in', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.goto('/packs/daily-wear');
+  const pool = await settled(page);
+  await pool.locator('.pk-row').first().click();
+  await pool.getByRole('button', { name: 'Add to want list' }).click();
+  await answers(page, () => false, (ask) => (ask === 'first' ? Promise.resolve() : held));
+  await page.reload();
+  await expect(pool.locator('.pk-row')).toHaveCount(6);
+  await expect(pool.getByRole('button', { name: /^Want list/ })).toHaveText('Want list');
+  release();
+  await expect(pool.getByRole('button', { name: /^Want list/ })).toHaveText('Want list (1)');
 });

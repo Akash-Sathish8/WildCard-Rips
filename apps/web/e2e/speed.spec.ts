@@ -55,7 +55,7 @@ test("a link straight to a pack asks for its page before the screen's script is 
   await expect(page.locator('.pk-pool-list')).toBeVisible();
   // The items it opens on first, then all of them: each asked for once.
   await expect.poll(() => asked.length).toBe(2);
-  expect(asked).toEqual(['?odds=first', '']);
+  expect(asked).toEqual(['?odds=first', expect.stringMatching(/^\?offer=[\w-]+$/)]);
 });
 
 for (const signedIn of [false, true]) {

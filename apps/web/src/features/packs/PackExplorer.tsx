@@ -1,5 +1,5 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { api } from '../../api/client';
 import type { OddsRow, PackDetail } from '../../api/types';
@@ -10,7 +10,7 @@ import { fullItemLabel, itemLabel, keepUnits } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact, percentFromPpm } from '../../lib/money';
 import { holdBackPrefetch } from '../../lib/network';
 import { rarityColor } from '../../lib/rarity';
-import { offerOf } from '../../lib/volatility';
+import { offerKey } from '../../lib/volatility';
 import { groupOdds, productKey } from './pool';
 import { BottleThumb } from './shared';
 import { stillOf } from '../../art/items3d';
@@ -31,9 +31,24 @@ export function PackExplorer({ detail: first }: { detail: PackDetail }) {
     seen.observe(section.current!);
     return () => seen.disconnect();
   }, [cut, near]);
-  // Asked again when the offer on the page changes; the list on screen stays until the new one is in.
-  const rest = useQuery({ queryKey: ['pack', first.id, 'all', offerOf(first)], queryFn: () => api.packWithAllOdds(first.id), enabled: cut && near, placeholderData: keepPreviousData });
-  const detail = (cut && rest.data) || first;
+  // Only a list of the offer on the page is shown: a rip buys at the page's price and odds, so the
+  // chances and values listed must be those. If the pack has moved on, the whole page moves with it.
+  const qc = useQueryClient();
+  const offer = offerKey(first);
+  const rest = useQuery({
+    queryKey: ['pack', first.id, 'all', offer],
+    queryFn: async () => {
+      const all = await api.packWithAllOdds(first.id, offer);
+      if (offerKey(all) === offer) return all;
+      const now = await api.packWithAllOdds(first.id, offer, true);
+      if (offerKey(now) !== offer) qc.setQueryData<PackDetail>(['pack', first.id], (page) => (page && offerKey(page) === offer ? now : page));
+      return now;
+    },
+    enabled: cut && near,
+    // An answer that was another offer's is asked for again if the page ever comes back to this one.
+    staleTime: (q) => (q.state.data && offerKey(q.state.data) !== offer ? 0 : Infinity),
+  });
+  const detail = cut && rest.data && offerKey(rest.data) === offer ? rest.data : first;
   const partial = detail.oddsPartial === true;
   const [filter, setFilter] = useState<Filter>('All');
   const [search, setSearch] = useState('');
@@ -89,7 +104,8 @@ export function PackExplorer({ detail: first }: { detail: PackDetail }) {
         if (filter === 'Want list' && !wants.has(productKey(row))) return false;
         return !query || [fullItemLabel(row.item), ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(query);
       });
-  const wanted = new Set(groups.map(({ row }) => productKey(row)).filter(wants.has)).size;
+  // Not counted until every item is in: it would come up short.
+  const wanted = partial ? 0 : new Set(groups.map(({ row }) => productKey(row)).filter(wants.has)).size;
   // Past its first rows, a list cut short has gaps.
   const rows = matching.slice(0, !showAll ? POOL_PREVIEW : partial ? POOL_PREVIEW + POOL_AHEAD : undefined);
   const waiting = partial && (!browsing || showAll);

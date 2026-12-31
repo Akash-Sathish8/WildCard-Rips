@@ -2,9 +2,9 @@
  * Gaming: consoles, games, controllers, accessories, official merch and licensed collectibles,
  * bought new (sealed) at the regular price from the platform's own store or an authorized
  * retailer, and shipped to the winner. Consoles are the chase in every pack, in two groups ("new"
- * and "retro") with their own fixed published odds per level (CatalogPackSpec.chaseOneIn). Off by default and not rippable: hidden from
- * players until the category:gaming flag is turned on for them, and unopenable until `rippable`
- * changes in code. See packages/categories/README.md.
+ * and "retro") with their own fixed published odds per level (CatalogPackSpec.chaseOneIn). Off by default: hidden from
+ * players until the category:gaming flag is turned on for them, and unopenable unless every console
+ * is confirmed (GAMING_CONSOLES). See packages/categories/README.md.
  */
 import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, nameSays, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
@@ -57,8 +57,18 @@ export function gamingPackSellable(p: { stockModel?: StockModel; consoles?: read
   return p.pool.length > 0 && p.pool.every((x) => (p.inHand.get(x.key) ?? 0) >= x.units);
 }
 
-/** Even with a confirmed supplier, opening stays off until this changes in code. */
-const OPEN_WITH_SUPPLIER: boolean = false;
+/**
+ * The chase consoles in the packs, each seen in stock at this price on its store's own page on 2026-12-31.
+ * Only what we can buy for a winner: one that sells out or goes up leaves the packs. The same list as
+ * data/catalog.json's (tested), here so the API doesn't load the whole catalog to know it may sell.
+ */
+export const GAMING_CONSOLES: readonly ConsoleSupplier[] = [
+  { product: 'MegaRetroN HD Gaming Console', store: 'stoneagegamer', priceCents: 5999, confirmed: true },
+  { product: 'RetroN 77 HD Gaming Console Retro Amber', store: 'stoneagegamer', priceCents: 7999, confirmed: true },
+  { product: 'RetroN 2 HD 2-in-1 Gaming Console Space Black', store: 'stoneagegamer', priceCents: 7999, confirmed: true },
+  { product: 'RetroN GX HD Retro Gaming Console', store: 'stoneagegamer', priceCents: 9999, confirmed: true },
+  { product: 'SupaBoy Portable Super NES Console Crimson', store: 'stoneagegamer', priceCents: 12999, confirmed: true },
+];
 
 export interface GamingPluginDeps {
   /** Retailer SKUs we won't take in (recalled, or a counterfeit wave reported for that listing). */
@@ -73,9 +83,9 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
     id: 'gaming',
     displayName: 'Gaming',
     itemSchema: gamingAttributesSchema,
-    // Hidden until category:gaming is on for a player, and unopenable even then.
+    // Hidden until category:gaming is on for a player, and unopenable without a confirmed console list.
     defaultEnabled: false,
-    rippable: OPEN_WITH_SUPPLIER && gamingSellable(deps.consoles),
+    rippable: gamingSellable(deps.consoles),
 
     manifest: { noun: { one: 'prize', many: 'prizes' }, chaseNoun: { one: 'console', many: 'consoles' }, shelves: [], art: 'object' },
 
@@ -165,7 +175,7 @@ const catalogFileSchema = z.object({
   ),
   products: z.record(z.string(), productSchema),
   pools: z.record(z.string(), z.array(z.string())),
-  /** The chase consoles as named inputs ; each unconfirmed until hand-checked before launch. */
+  /** The chase consoles as named inputs ; each confirmed only once checked in stock at its price. */
   consoles: z.array(z.object({ key: z.string(), name: z.string(), store: z.string(), sku: z.string().nullable(), platform: z.string(), priceCents: z.number().int().positive(), group: z.enum(['new', 'retro']), confirmed: z.boolean() })).optional(),
   stockModel: z.enum(['buy_on_win', 'owned']).optional(),
 });

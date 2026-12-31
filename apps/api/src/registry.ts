@@ -5,7 +5,7 @@ import { createMakeupPlugin, parseMakeupCatalog } from '@rip/category-makeup';
 import { createBagsPlugin, createWalletsPlugin, parseBagsCatalog } from '@rip/category-bags';
 import { createRetailPlugin, GOLF, LEGO, parseRetailCatalog, TECH } from '@rip/category-retail';
 import { createGoldPlugin, goldApiSpotProvider, parseGoldCatalog } from '@rip/category-gold';
-import { createGamingPlugin, parseGamingCatalog } from '@rip/category-gaming';
+import { createGamingPlugin, GAMING_CONSOLES, parseGamingCatalog } from '@rip/category-gaming';
 // new:category adds imports above this line
 
 /** What the registry needs from the environment. Add a category's own settings here. */
@@ -68,7 +68,7 @@ export const INSTALLED_CATEGORIES: InstalledCategory[] = [
   },
   {
     id: 'gaming',
-    plugin: () => createGamingPlugin() as CategoryPlugin,
+    plugin: () => createGamingPlugin({ consoles: GAMING_CONSOLES }) as CategoryPlugin,
     catalog: async () => parseGamingCatalog((await import('@rip/category-gaming/catalog.json', { with: { type: 'json' } })).default),
   },
   // new:category adds entries above this line

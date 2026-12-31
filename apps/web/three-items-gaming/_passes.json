@@ -216,8 +216,8 @@
   "title": "Change My Mind: For the Family"
  },
  {
-  "id": "g-chessex-12mm-d6-set-opaque-black-w-red-36",
-  "title": "Chessex 12mm d6 Set: Opaque - Black w/Red (36)"
+  "id": "g-chessex-12mm-d6-dice-set-opaque-pastel-green-black-36",
+  "title": "Chessex 12mm d6 Dice Set: Opaque - Pastel Green/Black (36)"
  },
  {
   "id": "g-chessex-12mm-d6-set-opaque-light-blue-w-white-36",
@@ -228,8 +228,12 @@
   "title": "Chessex 16mm d6 Set: Speckled - Birthday (12)"
  },
  {
-  "id": "g-chessex-16mm-d6-set-speckled-water-12",
-  "title": "Chessex 16mm d6 Set: Speckled - Water (12)"
+  "id": "g-chessex-16mm-d6-set-speckled-pink-12",
+  "title": "Chessex 16mm d6 Set: Speckled - Pink (12)"
+ },
+ {
+  "id": "g-chessex-dice-set-speckled-purple-passion-7",
+  "title": "Chessex Dice Set: Speckled - Purple Passion (7)"
  },
  {
   "id": "g-chessex-dice-set-speckled-rust-7",
@@ -346,6 +350,10 @@
  {
   "id": "g-devir-games-deep-dreams-tabletop",
   "title": "Deep Dreams"
+ },
+ {
+  "id": "g-devir-games-flash-10-tabletop",
+  "title": "Flash 10"
  },
  {
   "id": "g-devir-games-go-cuckoo-tabletop",
@@ -636,14 +644,6 @@
   "title": "RetroN 2 HD 2-in-1 Gaming Console Space Black"
  },
  {
-  "id": "g-hyperkin-retron-3-av-gaming-console-hyper-beach",
-  "title": "RetroN 3 AV Gaming Console Hyper Beach"
- },
- {
-  "id": "g-hyperkin-retron-5-gaming-console-hyper-beach",
-  "title": "RetroN 5 Gaming Console Hyper Beach"
- },
- {
   "id": "g-hyperkin-retron-77-hd-gaming-console-retro-amber",
   "title": "RetroN 77 HD Gaming Console Retro Amber"
  },
@@ -658,10 +658,6 @@
  {
   "id": "g-hyperkin-supaboy-portable-super-nes-console-crimson",
   "title": "SupaBoy Portable Super NES Console Crimson"
- },
- {
-  "id": "g-hyperkin-suparetron-hd-gaming-console-space-black",
-  "title": "SupaRetroN HD Gaming Console Space Black"
  },
  {
   "id": "g-hyperkin-trooper-joystick-controller-for-atari-2600",
@@ -1072,10 +1068,6 @@
   "title": "Joy-Con 2 Wheel Set of 2"
  },
  {
-  "id": "g-nintendo-switch-2",
-  "title": "Nintendo Switch 2"
- },
- {
   "id": "g-nintendo-switch-2-pro-controller",
   "title": "Nintendo Switch 2 Pro Controller"
  },
@@ -1208,6 +1200,10 @@
   "title": "Undo: Cherry Blossom Festival"
  },
  {
+  "id": "g-pegasus-spiele-undo-curse-from-the-past-tabletop",
+  "title": "Undo: Curse from the Past"
+ },
+ {
   "id": "g-piko-interactive-pyramids-of-ra-nes",
   "title": "Pyramids of Ra - NES"
  },
@@ -1222,10 +1218,6 @@
  {
   "id": "g-playpunk-captain-flip-tabletop",
   "title": "Captain Flip"
- },
- {
-  "id": "g-playstation-5-slim",
-  "title": "PlayStation 5 Slim"
  },
  {
   "id": "g-portal-games-a-i-space-puzzle-tabletop",
@@ -1980,10 +1972,6 @@
   "title": "Classic SATIN® Tower DECK BOX® - Smoke Grey"
  },
  {
-  "id": "g-ultra-pro-eclipse-2-pocket-pro-binder-lemon-yellow",
-  "title": "ECLIPSE® 2-Pocket PRO-BINDER® - Lemon Yellow"
- },
- {
   "id": "g-ultra-pro-entertainment-food-fight-frenzy-a-silly-fast-action-game-for-family-fun-tabletop",
   "title": "Food Fight Frenzy – A Silly, Fast Action Game for Family Fun"
  },
@@ -2090,10 +2078,6 @@
  {
   "id": "g-wyrd-bayou-bash-tabletop",
   "title": "Bayou Bash"
- },
- {
-  "id": "g-xbox-series-s-512gb",
-  "title": "Xbox Series S 512GB"
  },
  {
   "id": "g-xyab-128mb-memory-card-for-nintendo-gamecube-and-wii",

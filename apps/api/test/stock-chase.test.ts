@@ -28,9 +28,11 @@ afterAll(() => handle.close());
 it('catalog:restock brings each console back in its own group, each group at exactly its published chance', async () => {
   await ops['catalog:stock']!(['--category', 'gaming', '--images', 'https://img.example.com/items']);
   const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'gaming')).limit(1);
-  const oneIn = { new: BigInt(pack!.chaseOneInClassic!), retro: BigInt(pack!.chaseRetroOneInClassic!) };
+  const published = { new: pack!.chaseOneInClassic, retro: pack!.chaseRetroOneInClassic };
+  const groups = (['new', 'retro'] as const).filter((g) => published[g] !== null);
+  expect(groups.length).toBeGreaterThan(0);
   const consoles = (await loadActivePool(handle.db, pack!.id)).filter((p) => p.chaseGroup);
-  expect(new Set(consoles.map((c) => c.chaseGroup))).toEqual(new Set(['new', 'retro']));
+  expect(new Set(consoles.map((c) => c.chaseGroup))).toEqual(new Set(groups));
   expect(consoles.length).toBeGreaterThan(0);
 
   // As if the catalog had just gained the consoles: the pack has never had them.
@@ -39,10 +41,10 @@ it('catalog:restock brings each console back in its own group, each group at exa
 
   const pool = await loadActivePool(handle.db, pack!.id);
   expect(pool.filter((p) => p.chaseGroup).map((p) => `${p.itemId}:${p.chaseGroup}`).length).toBe(consoles.length);
-  expect(pool.filter((p) => p.chaseGroup === 'retro')).toHaveLength(consoles.filter((c) => c.chaseGroup === 'retro').length);
-  for (const group of ['new', 'retro'] as const) {
+  for (const g of groups) expect(pool.filter((p) => p.chaseGroup === g)).toHaveLength(consoles.filter((c) => c.chaseGroup === g).length);
+  for (const group of groups) {
     const { num, den } = chaseChance(pool.map((p) => p.weight), pool.map((p) => p.chaseGroup), group);
-    expect(den).toBe(num * oneIn[group]);
+    expect(den).toBe(num * BigInt(published[group]!));
   }
   const [after] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, pack!.id));
   expect(after!.status).toBe('active');

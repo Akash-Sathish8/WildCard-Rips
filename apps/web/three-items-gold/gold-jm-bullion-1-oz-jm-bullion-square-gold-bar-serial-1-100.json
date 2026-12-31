@@ -1,0 +1,13 @@
+{
+  "id": "gold-jm-bullion-1-oz-jm-bullion-square-gold-bar-serial-1-100",
+  "title": "1 oz JM Bullion Square Gold Bar (Serial 1-100)",
+  "category": "gold",
+  "metal": "gold",
+  "skin": "gold-jm-bullion-1-oz-jm-bullion-square-gold-bar-serial-1-100.skin.webp",
+  "depth": 0.068,
+  "bar": {
+    "width": 1,
+    "height": 1,
+    "radius": 0.166
+  }
+}

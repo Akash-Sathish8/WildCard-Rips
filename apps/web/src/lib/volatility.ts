@@ -27,6 +27,11 @@ export function offerOf(pack: Pick<PackSummary, 'priceCents' | 'volatilities'>, 
   return [pack.priceCents, v?.oddsVersion ?? '', v?.offerVersion ?? ''].join(' ');
 }
 
+/** The same at every level, short enough for a URL. A pack's list may only be shown with the price and odds of the same offer. */
+export function offerKey(pack: Pick<PackSummary, 'priceCents' | 'volatilities'>): string {
+  return [pack.priceCents, ...(pack.volatilities ?? []).map((o) => (o.offerVersion ?? '').slice(0, 16))].join('-');
+}
+
 /** Tier odds at a level (Classic's when the level isn't there). */
 export function rarityOddsAt(detail: PackDetail, level: Volatility): PackDetail['rarityOdds'] {
   return detail.rarityOddsBy?.[level] ?? detail.rarityOdds;

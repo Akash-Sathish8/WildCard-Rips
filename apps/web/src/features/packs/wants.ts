@@ -1,5 +1,5 @@
 /**
- * The want list: products marked to find again. Signed in, it's kept with the account (GET and PUT
+ * Favorites ("wants" in code and the API): products marked to find again. Signed in, it's kept with the account (GET and PUT
  * /me/wants), so it's the same on every device. Signed out, in this browser; those saves join the
  * account at sign-in and leave the browser, so the next person to use it doesn't see them.
  * A bookmark only: nothing about the odds reads it.
@@ -78,7 +78,7 @@ export function useWants(): Wants {
       }).then(
         (list) => {
           if (!list) return;
-          if (want && !list.keys.includes(key)) setProblem({ key, text: 'Your want list is full.' });
+          if (want && !list.keys.includes(key)) setProblem({ key, text: 'Your favorites are full.' });
           if (waiting === 0) qc.setQueryData<WantList>(queryKey, (l) => l && list);
         },
         () => {

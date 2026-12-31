@@ -251,7 +251,14 @@ export interface RarityOdds {
 export interface PackDetail extends PackSummary {
   totalWeight: string;
   evBand: { targetBps: number; lowBps: number; highBps: number };
+  /** Every unit, dearest first; with `oddsPartial`, only the ones the page opens on. */
   odds: OddsRow[];
+  /** `odds` is cut short: api.packWithAllOdds has the rest. */
+  oddsPartial?: true;
+  /** Products in the whole pool (pool.ts groupOdds). Absent from older servers. */
+  products?: number;
+  /** Each tier's cheapest and dearest item in the whole pool. Absent from older servers. */
+  tierValues?: { rarity: Rarity; lowCents: CentsString; highCents: CentsString }[];
   rarityOdds: RarityOdds[];
   /** Tier odds at each level (null where the level isn't offered). */
   rarityOddsBy?: Record<Volatility, RarityOdds[] | null>;

@@ -204,7 +204,7 @@ export function shareScene(pull: Pick<PullView, 'item' | 'rarity' | 'packName'>,
       if (d.brand) {
         ctx.font = '600 11.5px Inter, system-ui, sans-serif';
         ctx.fillStyle = 'rgb(255 255 255 / 0.62)';
-        ctx.fillText(d.brand.toUpperCase(), 0, y, SHARE_W - 48);
+        ctx.fillText(d.brand, 0, y, SHARE_W - 48);
         y += 31;
       }
       ctx.font = '600 28px "Inter Tight", Inter, system-ui, sans-serif';

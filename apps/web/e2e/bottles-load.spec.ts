@@ -115,15 +115,15 @@ test('pool rows: a plain tile while the photo loads, then the photo; never a dra
   await expect.poll(() => paintedTiles(page), 'tiles showing the photo').toBe(6);
 });
 
-test('pool rows: a photo that never comes leaves the tile plain', async ({ page }) => {
+test('pool rows: a photo that never comes is the gift box', async ({ page }) => {
   await giveModels(page);
   const photos = await holdPhotos(page, { fail: true });
   await page.goto('/packs/minis', HELD);
   await expect(page.locator('.pk-pool-list > li')).toHaveCount(6);
   await expect.poll(() => photos.asked.size).toBeGreaterThanOrEqual(6);
   await photos.release();
-  await page.waitForTimeout(500);
-  expect(await page.locator('.pk-pool-list .pk-thumb .art-layer').count()).toBe(0);
+  await expect(page.locator('.pk-pool-list .pk-thumb [data-gift] .art-layer')).toHaveCount(6);
+  await expect.poll(() => paintedTiles(page), 'tiles showing the gift box').toBe(6);
 });
 
 test('Show all opens on photos: the next rows are fetched before the tap', async ({ page }) => {

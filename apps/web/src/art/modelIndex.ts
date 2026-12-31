@@ -31,7 +31,7 @@ export interface ModelEntry {
   box?: boolean;
 }
 
-/** Every model whose name starts with `prefix`, all with the same hash. */
+/** Every model whose name starts with `prefix`, all with the same hash; no hash: this build has none of them. */
 export interface ModelFamily {
   prefix: string;
   hash: string;
@@ -77,7 +77,7 @@ export function readModels(packed: string): (id: string) => { hash: string; box:
   };
   return (id) => {
     const family = families.find(([prefix]) => id.startsWith(prefix));
-    if (family) return { hash: family[1], box: false };
+    if (family) return family[1] ? { hash: family[1], box: false } : null;
     const row = (found ??= read()).get(modelKey(id, Number(seed)));
     return row ? { hash: lists[row.box ? 1 : 0]!.slice(row.at, row.at + HASH).replace(/-+$/, ''), box: row.box } : null;
   };

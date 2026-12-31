@@ -4,7 +4,7 @@
  * only opens its share sheet straight from a tap. Nothing leaves until then.
  */
 import { useEffect, useRef, useState } from 'react';
-import { stillOf } from '../../art/items3d';
+import { modelOf, stillOf } from '../../art/items3d';
 import type { PullView } from '../../api/types';
 import { useReducedMotion } from '../../art/images';
 import { GlassButton, PrimaryButton, SecondaryButton, SheetBar } from '../../design/components';
@@ -61,7 +61,7 @@ export default function ShareSheet({ pull, link, onClose }: { pull: PullView; li
     let live = true;
     let url: string | null = null;
     void (async () => {
-      const still = stillOf(pull.item);
+      const still = modelOf(pull.item) && stillOf(pull.item);
       const [photo, mark] = await Promise.all([still ? load(still) : null, load(MARK), document.fonts?.load('600 28px "Inter Tight"').catch(() => undefined)]);
       if (!live) return;
       if (!photo) return setFailed(true);

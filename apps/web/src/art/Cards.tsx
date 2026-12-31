@@ -164,14 +164,13 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, className, 
                     borderRadius: 999,
                     // Scales with the card, but never below a legible 9px on a grid-sized card.
                     font: `600 ${Math.max(w * 0.036, 9)}px/normal var(--font-sans)`,
-                    letterSpacing: Math.max(w * 0.004, 0.6),
                     color: rh,
                     background: css(alpha(rc, 0.16)),
                     boxShadow: `inset 0 0 0 0.75px ${css(alpha(rc, 0.35))}`,
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {badge.toUpperCase()}
+                  {badge}
                 </span>
               ) : null}
             </div>
@@ -191,8 +190,8 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, className, 
               }}
             >
               <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: Math.max(h * 0.006, 2), background: css(rc) }} />
-              <FitText size={w * 0.04} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, letterSpacing: w * 0.008, color: '#A1A1AA', lineHeight: 'normal' }}>
-                {(brand ?? '').toUpperCase()}
+              <FitText size={w * 0.04} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, color: '#A1A1AA', lineHeight: 'normal' }}>
+                {brand ?? ''}
               </FitText>
               <FitText size={w * 0.088} minScale={0.55} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, lineHeight: 'normal' }}>
                 {item.display.name}

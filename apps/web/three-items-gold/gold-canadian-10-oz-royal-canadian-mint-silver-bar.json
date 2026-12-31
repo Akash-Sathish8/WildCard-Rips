@@ -1,0 +1,14 @@
+{
+  "id": "gold-canadian-10-oz-royal-canadian-mint-silver-bar",
+  "title": "10 oz Royal Canadian Mint Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-canadian-10-oz-royal-canadian-mint-silver-bar.skin.webp",
+  "depth": 0.085,
+  "bar": {
+    "width": 0.574,
+    "height": 1,
+    "radius": 0.066
+  },
+  "rear": "gold-canadian-10-oz-royal-canadian-mint-silver-bar.rear.skin.webp"
+}

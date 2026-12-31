@@ -1,6 +1,6 @@
 WILDCARD BADGES
 Status/    item life in the app: Vaulted, vault timers, Pulled, Sold Back, Shipped
-Hits/      big pull moments: BIG W (holo + volt), KING PULL
+Hits/      big pull moments: Big W (holo + volt), King pull
 W_Glyph/   flat W icons + coin (backup app icon, stickers, watermarks)
 Monogram/  WC card (merch, social)
 Actions/   RIP button icon

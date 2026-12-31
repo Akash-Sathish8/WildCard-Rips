@@ -136,7 +136,7 @@ in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances F
 | Control | Rule | Where |
 |---|---|---|
 | Age | 18+ attested at sign-up; Whop's ID check before the first withdrawal | account gate, `apps/api/src/kyc.ts` |
-| Location | From Cloudflare's headers. `US-WA` blocked (`blocked_regions`). `packs` and `deposits` flags on for `US` only, so abroad gets "Wildcard is only available in the US." Withdrawals stay open everywhere | `packages/core/src/compliance/regions.ts` |
+| Location | From Cloudflare's headers. `US-WA` blocked (`blocked_regions`). `packs` and `deposits` flags on for `US` only, so abroad gets "Wildcard is only available in the US." Withdrawals require a known IP region. Both that region and any verified address region must be unblocked and allow withdrawals | `packages/core/src/compliance/regions.ts` |
 | Switches | Any feature or category can be turned off per state or for everyone, without a deploy (`ops flag:set`) | `feature_flags` |
 | Per deposit | $10 to $2,500 | `MIN_DEPOSIT_CENTS`, `MAX_DEPOSIT_CENTS` in `packages/core/src/payments/deposits.ts` |
 | Play-through | Deposited money must be spent on packs before it can be withdrawn (`users.unplayed_deposit_cents`) | `packages/core/src/payments/withdrawals.ts` |

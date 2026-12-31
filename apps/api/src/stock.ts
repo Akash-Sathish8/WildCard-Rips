@@ -36,7 +36,7 @@ import {
   type Volatility,
 } from '@rip/core';
 import { and, eq, inArray } from 'drizzle-orm';
-import { schema, type DbOrTx, type Tx } from '@rip/db';
+import { DbUnavailable, schema, type DbOrTx, type Tx } from '@rip/db';
 import { loadCatalogs } from './catalog';
 
 export interface StockOptions {
@@ -189,7 +189,7 @@ async function wholePackOnFeedPrices<P extends { units: Units }, T>(
   for (let attempt = 1; ; attempt++) {
     const p = prepared;
     try {
-      const done = await wholePack(ctx, async (within, tx, alerts) => {
+      const done = await wholePack(ctx, slug, async (within, tx, alerts) => {
         const out = await work(p, within, tx, alerts);
         const moved = await feedPricesMoved(tx, p.units.map((u) => ({ productKey: u.product.key, fedCents: u.intake.quote!.fedCents })));
         if (moved.length) throw new PricesMoved(slug, moved);
@@ -207,14 +207,22 @@ async function wholePackOnFeedPrices<P extends { units: Units }, T>(
 /**
  * One pack's stocking or restocking: all of it is saved, or none of it, and no price moves meanwhile (withPriceLock;
  * then the pack, then product_prices: the order every price command takes them in). Alerts wait until it is saved.
+ * A connection that drops during the COMMIT leaves it unknown whether it was: then the error says so.
  */
-async function wholePack<T>(ctx: CoreContext, work: (within: CoreContext, tx: Tx, alerts: Alert[]) => Promise<T>): Promise<T> {
+async function wholePack<T>(ctx: CoreContext, slug: string, work: (within: CoreContext, tx: Tx, alerts: Alert[]) => Promise<T>): Promise<T> {
   let alerts: Alert[] = [];
+  let saving = false;
   const done = await withPriceLock(ctx, () => inTransaction(ctx.db, async (tx) => {
     const kept: Alert[] = [];
     alerts = kept; // a retried transaction starts over
-    return work({ ...ctx, alerts: { send: (a) => void kept.push(a) } }, tx, kept);
-  }));
+    saving = false;
+    const out = await work({ ...ctx, alerts: { send: (a) => void kept.push(a) } }, tx, kept);
+    saving = true;
+    return out;
+  })).catch((err: unknown) => {
+    if (saving && err instanceof DbUnavailable) throw new Error(`${slug}: the database connection dropped while this pack was being saved, so it may or may not be saved. Run it again: it adds only what is missing.`, { cause: err });
+    throw err;
+  });
   for (const a of alerts) await ctx.alerts.send(a);
   return done;
 }
@@ -382,6 +390,15 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
     if (unknown.length) throw new Error(`No pack's catalog lists ${unknown.join(', ')}`);
   }
   const report: RestockReport = { packs: [] };
+  const ours = new Set((await ctx.db.select({ slug: schema.packs.slug, status: schema.packs.status }).from(schema.packs)).filter((p) => p.status !== 'archived' && p.status !== 'draft').map((p) => p.slug));
+  const queue = catalogs.flatMap((c) => c.packs.map((p) => p.slug)).filter((s) => ours.has(s) && (!opts.slugs?.length || opts.slugs.includes(s)));
+  const saved: string[] = [];
+  /** What stopped the run, with where that leaves the other packs. */
+  const stopped = (err: unknown, slug: string) => {
+    const left = queue.slice(queue.indexOf(slug) + 1);
+    if (err instanceof Error && queue.length > 1) err.message += ` Changed before it: ${saved.join(', ') || 'none'}. Not tried: ${left.join(', ') || 'none'}.`;
+    return err;
+  };
   for (const catalog of catalogs) {
     for (const spec of catalog.packs) {
       if (opts.slugs?.length && !opts.slugs.includes(spec.slug)) continue;
@@ -401,7 +418,9 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       if (missing.length) opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (!missing.length && !newText) continue;
       const prepare = async () => ({ units: await prepareUnits(ctx, catalog.categoryId, missing, costs, (key) => pictureOf(photos, catalog.categoryId, key, opts.imageBaseUrl), (n) => `VAULT-A/${spec.slug.toUpperCase()}/R${String(n).padStart(3, '0')}`) });
-      const first = await prepare();
+      const first = await prepare().catch((err: unknown) => {
+        throw stopped(err, spec.slug);
+      });
       if (opts.dryRun) {
         if (missing.length) report.packs.push({ slug: spec.slug, added: first.units.length, products: missing.map((c) => c.key) });
         continue;
@@ -419,7 +438,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
         const now = await lockPack(tx, pack.id);
         // A person can have changed the pack by hand until now.
         const has = await productsOf(tx, pack.id);
-        if (now.status === 'archived' || adding.some((u) => has.has(u.product.key))) throw new Error(`${spec.slug}: it was changed by hand while it was being restocked. Nothing was saved for this pack: run it again.`);
+        if (now.status !== pack.status || adding.some((u) => has.has(u.product.key))) throw new Error(`${spec.slug}: it was changed by hand while it was being restocked. Nothing was saved for this pack: run it again.`);
         if (now.description !== spec.description) {
           await tx.update(schema.packs).set({ description: spec.description }).where(eq(schema.packs.id, pack.id));
           await writeAudit(tx, {
@@ -439,10 +458,17 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
         if (packReport.statusAfter === 'active') alerts.length = 0;
         alerts.push(...packAlerts);
         return { adding, packReport };
+      }).catch((err: unknown) => {
+        throw stopped(err, spec.slug);
       });
+      saved.push(spec.slug);
       if (!done) continue;
       const p = done.packReport;
       report.packs.push({ slug: spec.slug, added: done.adding.length, products: [...new Set(done.adding.map((u) => u.product.key))] });
+      if (p.outcome === 'skipped') {
+        opts.log(`${p.slug.padEnd(24)} ${p.note ?? p.statusAfter}. ${done.adding.length} units added, with no odds yet: they are solved when it goes back on sale`);
+        continue;
+      }
       opts.log(`${p.slug.padEnd(24)} ${p.statusAfter}, payout ${p.ratioBpsAfter !== null ? (p.ratioBpsAfter / 100).toFixed(2) : '?'}%, ${p.poolSizeAfter} in pool`);
     }
   }

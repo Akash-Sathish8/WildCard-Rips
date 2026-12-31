@@ -61,4 +61,4 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [ ] The ops commands `deposit:credit`, `deposit:restore`, `dispute:round-back`, `wd:reclaim`, `pull:buyout`, and the payouts switch
 - [ ] `ship:credit`: the balance, the two wallet rows, the email and `ops db:verify`; then a withdrawal of that money
 - [ ] `user:close` and `user:move-email` on a real account
-- [ ] The want list, signed in
+- [ ] Favorites, signed in

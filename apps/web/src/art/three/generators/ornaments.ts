@@ -12,7 +12,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { creased } from '../crease';
 import { FEW, thin } from './thin';
 import { loopsOf, spanAt } from './shape';
-import { pictureOf, plateOf, printed } from './leaves';
+import { picturesOf, plateOf, printed } from './leaves';
 
 type V = [number, number, number];
 interface Base { color: string; rough?: number; metal?: number; clear?: number; on?: 'cap'; glow?: number;
@@ -59,7 +59,7 @@ export async function withOrnaments(item: Ornamented, make: Make | null): Promis
   if (!make || (!item.ornaments && !item.drop)) return make;
   let print: HTMLImageElement | undefined;
   const pieces = (item as { pieces?: string }).pieces;
-  const cut = pieces ? await pictureOf(pieces) : undefined;
+  const cut = pieces ? (await picturesOf(pieces))[0] : undefined;
   if ((item as { skin?: { file: string; box: number[] } }).skin && (item.wear || item.ornaments?.some((p) => p.type === 'decal'))) {
     const url = new URL((item as unknown as { skin: { file: string } }).skin.file, new URL('/three-items/', location.href));
     if (url.origin !== location.origin) throw new Error('Invalid item skin');

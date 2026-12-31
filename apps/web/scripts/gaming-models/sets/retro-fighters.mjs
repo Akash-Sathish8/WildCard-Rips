@@ -194,7 +194,7 @@ function brawler(c, { wired, alone }) {
 }
 
 /* ---------- BrawlerGen: round fields for the pad and for six buttons, the stick low by the pad, blue shoulders, two plugs on one cable. ---------- */
-function brawlerGen() {
+function brawlerGen({ usb, pills } = {}) {
   const P = front(565), c = '9aa28a', back = '8a927b', edge = 'bcc4ac', line = '646b56', BL = '3f4ff2', z = F, D = P(190, 270), S = P(250, 370), R = P(503, 303), dark = '15161a';
   const o = even([[350, 175], [430, 175], [482, 178], [528, 186], [556, 203], [574, 222], [590, 251], [605, 290], [618, 330], [629, 370], [636, 410], [639, 450], [640, 480], [638, 510], [631, 532], [614, 551], [592, 562], [568, 565], [549, 559], [534, 543], [522, 516], [511, 482], [500, 458], [480, 441], [455, 436], [410, 438], [350, 439]].map(([x, y]) => P(x, y)));
   const grip = handle(o, P(0, 212)[1], { D: 0.34 }), L = dense(o);
@@ -210,13 +210,13 @@ function brawlerGen() {
       disc(D, z + 0.03, 0.158, 0.012, dark, { f: 'matte' }), disc(D, z + 0.045, 0.145, 0.04, '3f4148'), cut(plus(0.276, 0.1), 0.036, '565961', [...D, z + 0.072], { e: 0.014 }), disc(D, z + 0.09, 0.024, 0.008, dark, { f: 'matte' }), ring([0.026, 0.005], '7b7f88', [...D, z + 0.091]), ...[45, 135, 225, 315].map((a) => cut([[-0.012, -0.009], [0.012, -0.009], [0, 0.013]], 0.006, '9ba0a8', [r4(D[0] + 0.098 * cos(a / deg)), r4(D[1] + 0.098 * sin(a / deg)), z + 0.067], { e: 0.002, r: [0, 0, a - 90] })),
       disc(S, z + 0.028, 0.106, 0.012, dark, { f: 'matte' }), ...stick(S, z + 0.02, 0.094, { post: '2b2d32', c: '484b53', dish: '3d4047', rim: '6d717b' }, 0, 0.12),
       ...[[443, 287], [492, 269], [543, 254]].flatMap(([x, y]) => gem(P(x, y), 0.049, '93a4cc', '55586a', { z: z + 0.026, h: 0.05 })), ...[[459, 340], [513, 320], [567, 304]].flatMap(([x, y]) => [...gem(P(x, y), 0.067, '44464d', '1b1c20', { z: z + 0.026, h: 0.056 }), ring([0.056, 0.004], '62656e', [...P(x, y), z + 0.083])]),
-      ...[317, 384].flatMap((x) => [...pill(P(x, 224), 0.114, 0.046, BL, '23265c'), cut(oblong(0.074, 0.013, 0.006), 0.006, '8b95ff', [...P(x, 221), z + 0.0275], { e: 0.002 })]),
+      ...[317, 384].flatMap((x) => [...pill(P(x, 224), 0.114, 0.046, pills ?? BL, '23265c'), cut(oblong(0.074, 0.013, 0.006), 0.006, '8b95ff', [...P(x, 221), z + 0.0275], { e: 0.002 })]),
       // Blue shoulders, deep as the pad is; a flat top between them.
       wing(P, [[434, 166], [500, 167], [545, 174], [568, 200], [578, 222], [566, 216], [544, 196], [500, 187], [434, 186]], 0.2, BL, -0.05), tube([[438, 167], [500, 168], [543, 175], [565, 200]].map(([x, y]) => [...P(x, y), 0.044]), [0.008, 0.008], '8b95ff', { m: 1 }),
       ...screw(grip.back(2), dark, edge), ...screw([0.3, P(0, 228)[1], -0.189], dark, edge), ...screw([0.3, P(0, 412)[1], -0.189], dark, edge),
-      // One cable that parts in two: the older console's plug, and the wider one of the later.
-      ...lead(P(0, 175)[1], '43464d', 0.023, [[0.36, 0.5, -0.45], [0.4, 0.33, -0.43]]), blob([0.034, 0.06, 0.034, 2.6], '43464d', [0.402, 0.31, -0.43]), tube([[0.4, 0.29, -0.43], [0.4, 0.24, -0.4], [0.32, 0.235, -0.32], [0.2, 0.24, -0.26]], [0.017, 0.017], '43464d', { f: 'rubber' }), tube([[0.405, 0.29, -0.43], [0.44, 0.16, -0.38], [0.38, 0.09, -0.22], [0.26, 0.095, -0.1]], [0.017, 0.017], '43464d', { f: 'rubber' }),
-      ...pose(sega, [0, 6, 0], [0.0, 0.25, -0.24]), ...pose(saturn, [0, 12, 0], [-0.02, 0.096, -0.02]),
+      // One cable that parts in two: the older console's plug, and the wider one of the later. Or a single USB plug.
+      ...(usb ? [...lead(P(0, 175)[1], '26282d', 0.021, [[0.34, 0.3, -0.42], [0.3, 0.08, -0.3], [0.16, 0.05, -0.12], [0.03, 0.05, 0.0]]), ...USB([0, -62, 0], [-0.1, 0.012, 0.06], '26282d', '4a4d55')] : [...lead(P(0, 175)[1], '43464d', 0.023, [[0.36, 0.5, -0.45], [0.4, 0.33, -0.43]]), blob([0.034, 0.06, 0.034, 2.6], '43464d', [0.402, 0.31, -0.43]), tube([[0.4, 0.29, -0.43], [0.4, 0.24, -0.4], [0.32, 0.235, -0.32], [0.2, 0.24, -0.26]], [0.017, 0.017], '43464d', { f: 'rubber' }), tube([[0.405, 0.29, -0.43], [0.44, 0.16, -0.38], [0.38, 0.09, -0.22], [0.26, 0.095, -0.1]], [0.017, 0.017], '43464d', { f: 'rubber' }),
+      ...pose(sega, [0, 6, 0], [0.0, 0.25, -0.24]), ...pose(saturn, [0, 12, 0], [-0.02, 0.096, -0.02])]),
     ],
     joints: leans([S, z + 0.02]), view: [-0.35, 0.16],
   };
@@ -322,11 +322,14 @@ const WHITE = { rim: '9ba0a8', shell: 'f1f2f4', back: 'dfe1e5', skin: 'b9bbbf', 
 
 /** The same model in another colour: `to` maps old colours to new ones. */
 const recolour = (m, to) => ({ ...m, parts: m.parts.map((q) => (to[q.c] ? { ...q, c: to[q.c] } : q)) });
-export { brawler, circle, clipped, cross, dense, disc, even, facing, flat, F, gem, GRAY, handle, height, hill, inset, lead, leans, lighter, oblong, pose, plug64, range, recolour, screw, seam, shells, stick, trigger, USB, wing };
+export { brawler, circle, clipped, cross, dense, disc, even, facing, flat, F, gem, GRAY, handle, height, hill, inset, lead, leans, lighter, oblong, pill, pose, plug64, range, recolour, screw, seam, shells, stick, trigger, USB, wing };
+
+/** The USB BrawlerGen, all black: glossy fields, grey caps. */
+const COAL = { '9aa28a': '303238', '8a927b': '2a2c31', bcc4ac: '5d6068', '646b56': '121316', '3f4ff2': '24262b', '23265c': '121316', '8b95ff': '4a4d55', '93a4cc': '6d717b', '55586a': '1b1c20', '44464d': '4a4d55' };
 
 const R = (id) => `g-retrofighters-${id}`;
 const MODELS = {
-  [R('brawlergensegr')]: brawlerGen(),
+  [R('brawlergensegr')]: brawlerGen(), 'g-videogamesnewyork-a-bgen-bpms': recolour(brawlerGen({ usb: true, pills: '5d6068' }), COAL),
   [R('brawler64clregv2')]: brawler(GREEN, { wired: true }), [R('brawler64wxg')]: brawler(GREEN, { wired: false }), [R('brawler64wsm')]: brawler(SMOKE, { wired: false }), [R('brawler64wgr')]: brawler(GRAY, { wired: false }),
   [R('bladegcor')]: blade(), [R('d6dreawrlsbk')]: six(BLACK), [R('d6dreawrlswt')]: six(WHITE), [R('huntr360wlwt')]: hunter(),
 };

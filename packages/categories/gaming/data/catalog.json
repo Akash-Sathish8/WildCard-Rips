@@ -1264,6 +1264,17 @@
    "costCents": 599,
    "units": 1
   },
+  "g-miniaturemarket-cmm200": {
+   "brand": "Change My Mind",
+   "product": "Change My Mind: For the Family",
+   "type": "Game",
+   "platform": "Tabletop",
+   "retailer": "miniaturemarket",
+   "retailerSku": "CMM200",
+   "valueCents": 1200,
+   "costCents": 1199,
+   "units": 1
+  },
   "g-miniaturemarket-cmntad001": {
    "brand": "Cool Mini or Not",
    "product": "Ta-Da!",
@@ -1968,15 +1979,15 @@
    "costCents": 1199,
    "units": 1
   },
-  "g-miniaturemarket-peg18172e": {
+  "g-miniaturemarket-peg51247e": {
    "brand": "Pegasus Spiele",
-   "product": "Undo: Curse from the Past",
+   "product": "Port Royal: The Dice Game",
    "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
-   "retailerSku": "PEG18172E",
-   "valueCents": 1200,
-   "costCents": 1199,
+   "retailerSku": "PEG51247E",
+   "valueCents": 2800,
+   "costCents": 2799,
    "units": 1
   },
   "g-miniaturemarket-peg57821": {
@@ -5471,6 +5482,28 @@
    "costCents": 3999,
    "units": 1
   },
+  "g-videogamesnewyork-double-shock-4-wired": {
+   "brand": "Old Skool",
+   "product": "Double-Shock 4 Wired Controller for PS4 Black",
+   "type": "Controller",
+   "platform": "PlayStation 4",
+   "retailer": "videogamesnewyork",
+   "retailerSku": "double-shock-4-wired-controller-black-playstation-4/",
+   "valueCents": 3000,
+   "costCents": 2999,
+   "units": 1
+  },
+  "g-videogamesnewyork-double-shock-4-wireless": {
+   "brand": "Old Skool",
+   "product": "Double-Shock 4 Wireless Controller for PS4 Black",
+   "type": "Controller",
+   "platform": "PlayStation 4",
+   "retailer": "videogamesnewyork",
+   "retailerSku": "double-shock-4-wireless-controller-black-playstation-4/",
+   "valueCents": 4000,
+   "costCents": 3999,
+   "units": 1
+  },
   "g-videogamesnewyork-g-darius-hd-switch": {
    "brand": "ININ Games",
    "product": "G-Darius HD - Nintendo Switch",
@@ -5493,6 +5526,17 @@
    "costCents": 3499,
    "units": 1
   },
+  "g-videogamesnewyork-need-for-speed-hot-pursuit-xbox-one": {
+   "brand": "Electronic Arts",
+   "product": "Need for Speed: Hot Pursuit Remastered - Xbox One",
+   "type": "Game",
+   "platform": "Xbox One",
+   "retailer": "videogamesnewyork",
+   "retailerSku": "need-for-speed-hot-pursuit-remastered-xbox-one-xbox-series-x/",
+   "valueCents": 4000,
+   "costCents": 3999,
+   "units": 1
+  },
   "g-videogamesnewyork-ng-sys-conb": {
    "brand": "SNK",
    "product": "Neo Geo Mini Controller - Black",
@@ -5502,6 +5546,28 @@
    "retailerSku": "neogeo-mini-controller-black/",
    "valueCents": 3000,
    "costCents": 2999,
+   "units": 1
+  },
+  "g-videogamesnewyork-os-7128": {
+   "brand": "Old Skool",
+   "product": "Controller for Sega Saturn Black",
+   "type": "Controller",
+   "platform": "Sega Saturn",
+   "retailer": "videogamesnewyork",
+   "retailerSku": "sega-saturn-old-skool-controller-black-saturn/",
+   "valueCents": 1500,
+   "costCents": 1499,
+   "units": 1
+  },
+  "g-videogamesnewyork-osn64ctr": {
+   "brand": "Old Skool",
+   "product": "Controller for Nintendo 64 Grey",
+   "type": "Controller",
+   "platform": "Nintendo 64",
+   "retailer": "videogamesnewyork",
+   "retailerSku": "n64-controller-grey-old-skool-nintendo-64/",
+   "valueCents": 1500,
+   "costCents": 1499,
    "units": 1
   },
   "g-videogamesnewyork-risk-system-switch": {
@@ -5670,6 +5736,8 @@
    "g-videogamesnewyork-andro-dunos-2-3ds",
    "g-videogamesnewyork-andro-dunos-2-switch",
    "g-videogamesnewyork-dariusburst-ex-switch",
+   "g-videogamesnewyork-double-shock-4-wireless",
+   "g-videogamesnewyork-need-for-speed-hot-pursuit-xbox-one",
    "g-powera-pspw0358-01",
    "g-powera-xbgp0519-01",
    "g-miniaturemarket-baes01001",
@@ -5737,6 +5805,7 @@
    "g-ultrapro-074427159283",
    "g-ultrapro-074427164935",
    "g-ultrapro-074427166403",
+   "g-videogamesnewyork-double-shock-4-wired",
    "g-videogamesnewyork-g-darius-hd-switch",
    "g-videogamesnewyork-ng-sys-conb",
    "g-miniaturemarket-usopa206964",
@@ -5864,6 +5933,8 @@
    "g-stoneagegamer-sagnescntrlr-zz-1b",
    "g-stoneagegamer-sagospgsgen-ll-4h",
    "g-ultrapro-074427112363",
+   "g-videogamesnewyork-os-7128",
+   "g-videogamesnewyork-osn64ctr",
    "g-miniaturemarket-fgg3lr01",
    "g-miniaturemarket-scrvl0101en",
    "g-ultrapro-074427155933",
@@ -6129,6 +6200,8 @@
    "g-videogamesnewyork-andro-dunos-2-3ds",
    "g-videogamesnewyork-andro-dunos-2-switch",
    "g-videogamesnewyork-dariusburst-ex-switch",
+   "g-videogamesnewyork-double-shock-4-wireless",
+   "g-videogamesnewyork-need-for-speed-hot-pursuit-xbox-one",
    "g-miniaturemarket-st2800",
    "g-powera-pspw0358-01",
    "g-powera-xbgp0519-01",
@@ -6203,12 +6276,14 @@
    "g-ultrapro-074427164935",
    "g-ultrapro-074427166014",
    "g-ultrapro-074427166403",
+   "g-videogamesnewyork-double-shock-4-wired",
    "g-videogamesnewyork-g-darius-hd-switch",
    "g-videogamesnewyork-ng-sys-conb",
    "g-miniaturemarket-usopa206964",
    "g-centralcomputer-51mf1725aa000",
    "g-miniaturemarket-csgmw01",
    "g-miniaturemarket-lkybae-r01-en",
+   "g-miniaturemarket-peg51247e",
    "g-miniaturemarket-rebsf01",
    "g-ultrapro-074427153373",
    "g-miniaturemarket-rgs2035",
@@ -6351,6 +6426,8 @@
    "g-stoneagegamer-sagospgsgen-ll-4h",
    "g-ultrapro-074427112349",
    "g-ultrapro-074427112363",
+   "g-videogamesnewyork-os-7128",
+   "g-videogamesnewyork-osn64ctr",
    "g-miniaturemarket-fgg3lr01",
    "g-miniaturemarket-ggs60054ml",
    "g-miniaturemarket-scrvl0101en",
@@ -6363,11 +6440,11 @@
    "g-stoneagegamer-sagnesdogbg-ggg-2b",
    "g-stoneagegamer-sagsggn6",
    "g-stoneagegamer-sagsggn6-space",
-   "g-miniaturemarket-devtinco",
+   "g-miniaturemarket-cmm200",
+   "g-miniaturemarket-devdeepdreams",
+   "g-miniaturemarket-devmatch",
    "g-miniaturemarket-fxm00188",
    "g-miniaturemarket-grl-ele-006-603",
-   "g-miniaturemarket-peg18170e",
-   "g-miniaturemarket-peg18172e",
    "g-steelseries-5707119001779",
    "g-steelseries-5707119066341",
    "g-stoneagegamer-sag0wrmltgba",

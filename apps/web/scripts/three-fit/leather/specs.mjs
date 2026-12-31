@@ -195,7 +195,7 @@ export const SPECS = {
   // Folding wallets.
   'balenciaga-cash-logo-leather-wallet-black-multi': { wide: 11, fold: { thick: 1.6, color: '#151516' }, patch: [130, 208, 440, 250], thread: '#070707', inset: 12 },
   'brunello-cucinelli-brushed-leather-zip-wallet-black': {
-    wide: 9.8, outline: { quad: [[3, 14], [285, 20], [286, 446], [3, 446]], r: [5, 7, 8, 8] }, fold: { thick: 1.8, color: '#19191a' }, patch: [30, 50, 260, 180], thread: '#070707', inset: 9,
+    wide: 9.8, outline: { quad: [[3, 14], [285, 20], [286, 446], [3, 446]], r: [10, 10, 10, 10] }, fold: { thick: 1.8, color: '#19191a' }, patch: [30, 50, 260, 180], thread: '#070707', inset: 9,
     plates: [{ on: true, under: true, line: [[152, 218], [200, 210], [245, 203], [287, 187], [296, 184], [299, 188], [299, 276], [296, 280], [240, 280], [195, 278], [156, 274], [148, 268], [146, 224]], deep: 0.12 }, { z: 0.72, deep: 1.6, bevel: 10, line: [[287, 188], [297, 185], [300, 190], [300, 274], [297, 280], [287, 281]] }], metal: [{ box: [196, 220, 252, 280], is: 'silver', close: 5 }],
   },
   'brunello-cucinelli-nubuck-wallet-cognac': { wide: 11, body: [0, 13, 398, 321], fold: { thick: 1.6, color: '#a8662f' }, patch: [30, 40, 270, 200], thread: '#8a4f1f', inset: 8 },

@@ -27,7 +27,7 @@ import { STORES, buyFrom } from '../src/buy-from';
 import { loadCatalogs, lookupCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
-import { OFF_BY_DEFAULT } from '../../web/scripts/three-items.mjs';
+import { HELD_BACK } from '../../web/scripts/three-items.mjs';
 import { testIdentity } from './identity-keys';
 
 const watchSchema = z.object({ brand: z.string(), model: z.string(), caseMm: z.number().int(), serial: z.string(), valueCents: z.string() });
@@ -265,8 +265,9 @@ describe('plug-and-play categories', () => {
   });
 });
 
-it('the web build leaves out exactly the categories that are off by default', () => {
-  expect(OFF_BY_DEFAULT).toEqual(buildRegistry({}).list().filter((c) => c.defaultEnabled === false).map((c) => c.id));
+it('the web build leaves out no category that is on by default', () => {
+  const off = buildRegistry({}).list().filter((c) => c.defaultEnabled === false).map((c) => c.id);
+  expect(HELD_BACK.filter((id) => !off.includes(id))).toEqual([]);
 });
 
 describe('where ops buy a won item', () => {

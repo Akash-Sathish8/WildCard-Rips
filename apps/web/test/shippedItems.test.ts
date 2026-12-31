@@ -1,16 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { packModels, readModels } from '../src/art/modelIndex';
-import { comesBoxed, FAMILIES, itemFile, namedStills, OFF_BY_DEFAULT, passedItems, shippedItems } from '../scripts/three-items.mjs';
+import { comesBoxed, FAMILIES, itemFile, HELD_BACK, namedStills, passedItems, shippedItems } from '../scripts/three-items.mjs';
 
 const categoryOf = (id: string) => (JSON.parse(readFileSync(itemFile(`${id}.json`)!, 'utf8')) as { category?: string }).category;
 
-it('a production build has no 3D item of a category that is off by default; every other build has them all', () => {
+it('a production build has no 3D item of a category held back; every other build has them all', () => {
   const all = passedItems();
-  const hidden = all.filter((i) => OFF_BY_DEFAULT.includes(categoryOf(i.id) ?? ''));
-  for (const category of OFF_BY_DEFAULT) expect(hidden.some((i) => categoryOf(i.id) === category), category).toBe(true);
-  expect(shippedItems(true)).toEqual(all.filter((i) => !hidden.includes(i)));
-  expect(shippedItems(false)).toEqual(all);
+  const hidden = all.filter((i) => categoryOf(i.id) === 'gaming');
+  expect(hidden.length).toBeGreaterThan(0);
+  expect(shippedItems(true, ['gaming'])).toEqual(all.filter((i) => !hidden.includes(i)));
+  expect(shippedItems(false, ['gaming'])).toEqual(all);
+});
+
+it('the live site knows the model of every Gaming prize, all with one hash for their stills', () => {
+  expect(HELD_BACK).not.toContain('gaming');
+  const shipped = shippedItems(true);
+  const drawn = Object.fromEntries(shipped.map(({ id }) => [id, { hash: 'aB3' }]));
+  const { families } = namedStills(drawn, shipped);
+  const modelOf = readModels(packModels(shipped.filter(({ id }) => !id.startsWith(FAMILIES.gaming!)).map(({ id }) => ({ id, hash: 'aB3' })), families));
+  const { products } = JSON.parse(readFileSync(new URL('../../../packages/categories/gaming/data/catalog.json', import.meta.url), 'utf8')) as { products: Record<string, unknown> };
+  const ids = new Set(shipped.map(({ id }) => id));
+  expect(Object.keys(products).filter((key) => !ids.has(key) || modelOf(key)?.hash !== families[0]!.hash)).toEqual([]);
 });
 
 it("a family's names are its category's alone, none in a box of its own", () => {
@@ -32,8 +43,8 @@ it("a family's stills share one hash, a new one when any of them changes", () =>
   expect(namedStills(drawn, [{ id: 'cup' }])).toEqual({ named: drawn, families: [{ prefix: 'g-', hash: '' }] });
 });
 
-it('a production build knows no model of a category that is off, even one whose short key is another item\'s', () => {
-  const shipped = shippedItems(true);
+it('a production build knows no model of a category held back, even one whose short key is another item\'s', () => {
+  const shipped = shippedItems(true, ['gaming']);
   const { families } = namedStills({}, shipped);
   const modelOf = readModels(packModels(shipped.map(({ id }) => ({ id, hash: 'aB3' })), families));
   const off = passedItems().filter((i) => !shipped.includes(i) && !shipped.some((s) => s.id === i.id));

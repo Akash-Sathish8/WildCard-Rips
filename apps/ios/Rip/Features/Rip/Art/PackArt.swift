@@ -329,7 +329,7 @@ struct PackArt: View {
         self.rotatesHero = rotatesHero
         // A still already in memory is on the box from the first frame.
         _front = State(initialValue: Self.drawn(self.best).first.flatMap { item in
-            ItemStills.shared.ready(item).map { Front(item: item, image: $0.image) }
+            ItemStills.shared.ready(item).flatMap { $0.isGift ? nil : Front(item: item, image: $0.image) }
         })
     }
 

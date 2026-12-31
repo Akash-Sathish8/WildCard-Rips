@@ -270,11 +270,11 @@ private struct ShipmentThumb: View {
                 ZStack {
                     if let picture {
                         Image(uiImage: picture.image).resizable().interpolation(.high).scaledToFit().padding(4)
-                            .id(picture.url)
+                            .id(picture.look)
                             .transition(.opacity)
                     }
                 }
-                .animation(Motion.fade, value: picture)
+                .animation(picture?.isGift == true ? nil : Motion.fade, value: picture?.look)
             }
         }
         .clipShape(.rect(cornerRadius: 8, style: .continuous))

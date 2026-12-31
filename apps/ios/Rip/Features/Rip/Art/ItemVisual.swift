@@ -65,8 +65,8 @@ nonisolated final class StillCache: @unchecked Sendable {
 }
 
 /// An item, as its own 3D model shows it: the model's still, or the gift box when it has no model
-/// or the still is slow or can't be fetched (StillView). One arrives, or takes the other's place,
-/// with a short blur. Bottom-aligned in its frame.
+/// or the still is slow or can't be fetched (StillView). A still that arrives, or takes the gift
+/// box's place, does so with a short blur. Bottom-aligned in its frame.
 struct ItemVisual: View {
     let item: ItemCard
     var tilt: CGSize = .zero
@@ -78,17 +78,20 @@ struct ItemVisual: View {
     /// 0...1: a band of light crossing the glass, left to right, once. nil = none. Animate it
     /// for the moment a light finds the bottle.
     var glint: Double? = nil
+    /// Something from the first frame, a gift box if need be: for a view that is hidden at first.
+    var always = false
 
     var body: some View {
-        StillView(item: item, size: size) { picture in
+        StillView(item: item, size: size, patience: always ? .zero : .milliseconds(120)) { picture in
             ZStack(alignment: .bottom) {
                 if let picture {
                     StandingStill(image: picture.image, tilt: tilt, reflection: reflection, glint: glint)
-                        .id(picture.url)
+                        .id(picture.look)
                         .transition(.blurReplace)
                 }
             }
-            .animation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.28).paced, value: picture)
+            // The gift box is simply there; what takes its place blurs in.
+            .animation(picture?.isGift == true ? nil : Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.28).paced, value: picture?.look)
         }
     }
 }

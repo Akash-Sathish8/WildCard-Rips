@@ -13,6 +13,9 @@ nonisolated private final class FakeSite: @unchecked Sendable {
     private var _asked: [URL] = []
     private var _listAsks = 0
     private var _held = false
+    private var _failing: Set<String> = []
+    private var _loading = 0
+    private var _peak = 0
 
     init(list: String?, broken: Bool = false) { _list = list; _broken = broken }
 
@@ -30,6 +33,14 @@ nonisolated private final class FakeSite: @unchecked Sendable {
         get { lock.withLock { _held } }
         set { lock.withLock { _held = newValue } }
     }
+    /// Items whose stills alone don't come.
+    var failing: Set<String> {
+        get { lock.withLock { _failing } }
+        set { lock.withLock { _failing = newValue } }
+    }
+    /// The most stills on their way at once.
+    var peak: Int { lock.withLock { _peak } }
+    func asks(_ name: String) -> Int { asked.count { $0.lastPathComponent.hasPrefix(name + ".") } }
     var asked: [URL] { lock.withLock { _asked } }
     var listAsks: Int { lock.withLock { _listAsks } }
 
@@ -39,9 +50,10 @@ nonisolated private final class FakeSite: @unchecked Sendable {
     }
 
     func picture(_ url: URL) async -> UIImage? {
-        lock.withLock { _asked.append(url) }
+        lock.withLock { _asked.append(url); _loading += 1; _peak = max(_peak, _loading) }
+        defer { lock.withLock { _loading -= 1 } }
         while held { try? await Task.sleep(for: .milliseconds(5)) }
-        return broken ? nil : UIImage()
+        return broken || failing.contains(where: { url.lastPathComponent.hasPrefix($0 + ".") }) ? nil : UIImage()
     }
 }
 
@@ -61,8 +73,8 @@ private func item(_ name: String?) -> ItemCard {
 }
 
 @MainActor
-private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = ItemStills.retries, center: NotificationCenter = NotificationCenter(), now: @escaping () -> Date = { .now }) -> ItemStills {
-    ItemStills(site: site, file: file, fetch: { _ in fake.getList() }, load: { await fake.picture($0) }, retries: retries, center: center, now: now)
+private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = ItemStills.retries, center: NotificationCenter = NotificationCenter(), cached: @escaping (URL) -> UIImage? = { _ in nil }, now: @escaping () -> Date = { .now }) -> ItemStills {
+    ItemStills(site: site, file: file, fetch: { _ in fake.getList() }, load: { await fake.picture($0) }, cached: cached, retries: retries, center: center, now: now)
 }
 
 @MainActor
@@ -131,7 +143,7 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
     @Test func aFailedListIsNotAskedForAgainAtOnce() async {
         var time = Date(timeIntervalSince1970: 0)
         let fake = FakeSite(list: nil)
-        let s = stills(fake) { time }
+        let s = stills(fake, now: { time })
         for _ in 0..<5 { #expect(await s.picture(of: item("a-perfume-100")).isGift) }
         #expect(fake.listAsks == 1)
         time += 31
@@ -146,7 +158,7 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
     @Test func aStaleListIsUsedWhileTheSiteIsLeftAlone() async {
         var time = Date(timeIntervalSince1970: 0)
         let fake = FakeSite(list: some)
-        let s = stills(fake) { time }
+        let s = stills(fake, now: { time })
         _ = await s.picture(of: item("a-perfume-100"))
         fake.list = nil
         time += 7200
@@ -174,7 +186,7 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
     @Test func aPacksNewFrontIsLookedFor() async {
         var time = Date(timeIntervalSince1970: 0)
         let fake = FakeSite(list: some)
-        let s = stills(fake) { time }
+        let s = stills(fake, now: { time })
         #expect(await s.front(of: [ModelNamed("lego-a-set")]) == ModelNamed("lego-a-set"))
         fake.list = #"{"something-new":{"hash":"Ef56"}}"#
         time += 301
@@ -310,6 +322,99 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
         #expect((1...3).contains(urls.filter { cache[$0] != nil }.count))
     }
 
+    // MARK: Traffic
+
+    private func many(_ n: Int) -> (list: String, items: [ItemCard]) {
+        let names = (0..<n).map { "item-\($0)-x" }
+        return ("{" + names.map { "\"\($0)\":{\"hash\":\"a1\"}" }.joined(separator: ",") + "}", names.map { item($0) })
+    }
+
+    /// 96 items scrolled past, back and past again, 53 of them failing: each is asked for once.
+    @Test func scrollingBackDoesNotAskAgain() async {
+        let (list, items) = many(96)
+        let fake = FakeSite(list: list)
+        fake.failing = Set((0..<53).map { "item-\($0)-x" })
+        var memory: [URL: UIImage] = [:]
+        let s = stills(fake, cached: { memory[$0] })
+        for page in [0, 1, 2, 3, 2, 1, 0, 1, 2, 3] {
+            // The pipeline has what came in memory: only the others can be asked for.
+            let onScreen = items[(page * 24)..<(page * 24 + 24)].filter { s.ready($0)?.isGift != false }
+            var seen = 0
+            let views = onScreen.map { item in Task { await s.follow(item) { picture in
+                seen += 1
+                if let url = picture.url { memory[url] = picture.image }
+            } } }
+            await until { seen == onScreen.count }
+            for view in views { view.cancel() }
+            for view in views { await view.value }
+        }
+        #expect(fake.asked.count == 96)
+        #expect(Set(fake.asked).count == 96)
+        #expect(fake.peak <= ItemStills.atOnce)
+    }
+
+    @Test func aViewThatComesBackWaitsItsTurn() async {
+        let fake = FakeSite(list: some, broken: true)
+        let s = stills(fake, retries: [.milliseconds(500), .seconds(600)])
+        let start = ContinuousClock.now
+        for _ in 0..<5 {
+            var shown: ItemPicture?
+            let view = Task { await s.follow(item("a-perfume-100")) { shown = $0 } }
+            await until { shown != nil }
+            #expect(shown == .gift)
+            view.cancel()
+            await view.value
+        }
+        if ContinuousClock.now - start < .milliseconds(450) { #expect(fake.asked.count == 1) }
+        // Its turn, not a fresh wait from when it came back; the next one is the longer.
+        let view = Task { await s.follow(item("a-perfume-100")) { _ in } }
+        await until { fake.asked.count == 2 }
+        #expect(fake.asked.count == 2)
+        #expect(ContinuousClock.now - start < .milliseconds(1000))
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(fake.asked.count == 2)
+        view.cancel()
+    }
+
+    @Test func reconnectionTriesAllAtOnceButAFewAtATime() async {
+        let (list, items) = many(40)
+        let fake = FakeSite(list: list, broken: true)
+        let s = stills(fake, retries: [.seconds(600)])
+        var came = 0
+        let views = items.map { item in Task { await s.follow(item) { if !$0.isGift { came += 1 } } } }
+        await until { fake.asked.count == 40 }
+        try? await Task.sleep(for: .milliseconds(50))
+        fake.broken = false
+        fake.held = true
+        s.reconnected()
+        await until { fake.asked.count == 46 }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(fake.asked.count == 40 + ItemStills.atOnce)
+        fake.held = false
+        await until { came == 40 }
+        #expect(came == 40)
+        #expect(fake.asked.count == 80)
+        #expect(fake.peak == ItemStills.atOnce)
+        for view in views { await view.value }
+    }
+
+    @Test func loadsNobodyWaitsForLoseTheirTurn() async {
+        let (list, items) = many(36)
+        let fake = FakeSite(list: list)
+        let s = stills(fake)
+        fake.held = true
+        let views = items.map { item in Task { await s.follow(item) { _ in } } }
+        await until { fake.asked.count == ItemStills.atOnce }
+        try? await Task.sleep(for: .milliseconds(50))
+        for view in views { view.cancel() }
+        for view in views { await view.value }
+        fake.held = false
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(fake.asked.count == ItemStills.atOnce)
+        // And the turns are free again.
+        #expect(await !s.picture(of: items[20]).isGift)
+    }
+
     // MARK: AR and the share card
 
     @Test func inARAnItemWithoutAStillIsTheGiftBox() async {
@@ -357,7 +462,7 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
             window.isHidden = false
         }
 
-        func show(_ item: ItemCard, _ size: StillList.Size = .large, patience: Duration = .milliseconds(400)) {
+        func show(_ item: ItemCard, _ size: StillList.Size = .large, patience: Duration = .milliseconds(120)) {
             host.rootView = AnyView(StillView(item: item, size: size, stills: stills, patience: patience) { picture in
                 let _ = self.seen.append(picture)
                 Color.clear
@@ -374,21 +479,28 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
     @Test func aSlowStillIsTheGiftBoxAndThenItself() async throws {
         let fake = FakeSite(list: some)
         fake.held = true
-        let screen = try Screen(stills(fake))
-        defer { screen.close() }
+        let s = stills(fake)
+        _ = await s.front(of: [ModelNamed("a-perfume-100")]) // the list is in
+        let screen = try Screen(s), next = try Screen(s)
+        defer { screen.close(); next.close() }
         let start = ContinuousClock.now
         screen.show(item("a-perfume-100"))
         #expect(screen.now == nil)
         await until { screen.now != nil }
         #expect(screen.now == .gift)
-        #expect((.milliseconds(350)...Duration.seconds(1.5)).contains(ContinuousClock.now - start))
+        #expect((.milliseconds(100)...Duration.milliseconds(300)).contains(ContinuousClock.now - start))
+        // A card opened from this tile has the gift too, from the first frame.
+        next.show(item("a-perfume-100"), .small)
+        #expect(next.seen.first == .gift)
         fake.held = false
         await until { screen.now?.isGift == false }
         #expect(screen.now?.url?.lastPathComponent == "a-perfume-100.Ab12.webp")
     }
 
     @Test func aQuickStillHasNoGiftFlash() async throws {
-        let screen = try Screen(stills(FakeSite(list: some)))
+        let s = stills(FakeSite(list: some))
+        _ = await s.front(of: [ModelNamed("a-perfume-100")])
+        let screen = try Screen(s)
         defer { screen.close() }
         screen.show(item("a-perfume-100"))
         await until { screen.now != nil }
@@ -399,7 +511,9 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
 
     @Test func aReusedViewNeverShowsTheLastItem() async throws {
         let fake = FakeSite(list: some)
-        let screen = try Screen(stills(fake))
+        let s = stills(fake)
+        _ = await s.front(of: [ModelNamed("a-perfume-100")])
+        let screen = try Screen(s)
         defer { screen.close() }
         screen.show(item("a-perfume-100"), patience: .seconds(60))
         await until { screen.now != nil }
@@ -418,23 +532,105 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
 
     // MARK: A still that failed
 
-    /// The reviewer's case: a tile's still fails, the site comes back, and Share fetches the same one.
+    /// One view's try is every view's: and another item's tile isn't drawn again for it.
     @Test func aStillThatArrivesAnywhereIsSeenByTheViewsWaitingForIt() async throws {
         let fake = FakeSite(list: some, broken: true)
-        let s = stills(fake)
-        let tile = try Screen(s), other = try Screen(s)
-        defer { tile.close(); other.close() }
+        let s = stills(fake, retries: [.milliseconds(600)])
+        let tile = try Screen(s), card = try Screen(s), other = try Screen(s)
+        defer { tile.close(); card.close(); other.close() }
         tile.show(item("a-perfume-100"))
+        card.show(item("a-perfume-100"))
         other.show(item("lego-a-set"))
         await until { tile.now == .gift && other.now == .gift && fake.asked.count == 2 }
-        try await Task.sleep(for: .milliseconds(500)) // past the patience
+        try await Task.sleep(for: .milliseconds(200)) // past the patience
+        fake.failing = ["lego-a-set"]
         fake.broken = false
         let drawn = other.seen.count
-        _ = await s.picture(of: item("a-perfume-100"))
-        await until { tile.now?.isGift == false }
+        await until { tile.now?.isGift == false && card.now?.isGift == false }
         #expect(tile.now?.url?.lastPathComponent == "a-perfume-100.Ab12.webp")
-        #expect(fake.asked.count == 3, "the tile didn't fetch it again")
+        #expect(card.now?.url == tile.now?.url)
+        #expect(fake.asks("a-perfume-100") == 2, "each view fetched it")
         #expect(other.seen.count == drawn, "another item's tile was drawn again")
+    }
+
+    // MARK: The first frame
+
+    @Test func aCardForAStillThatFailedIsTheGiftFromTheFirstFrame() async throws {
+        let fake = FakeSite(list: some, broken: true)
+        let s = stills(fake)
+        let tile = try Screen(s), card = try Screen(s)
+        defer { tile.close(); card.close() }
+        tile.show(item("a-perfume-100"))
+        await until { fake.asked.count == 1 && tile.now == .gift }
+        card.show(item("a-perfume-100"))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!card.seen.isEmpty && card.seen.allSatisfy { $0 == .gift })
+        #expect(fake.asked.count == 1, "it waits its turn")
+    }
+
+    @Test func withNoListOrNoModelItIsTheGiftFromTheFirstFrame() async throws {
+        let screen = try Screen(stills(FakeSite(list: nil)))
+        defer { screen.close() }
+        screen.show(item("a-perfume-100"))
+        #expect(screen.seen.first == .gift)
+        let s = stills(FakeSite(list: some))
+        _ = await s.front(of: [ModelNamed("a-perfume-100")])
+        for name in [nil, "something-new"] {
+            let other = try Screen(s)
+            defer { other.close() }
+            other.show(item(name))
+            #expect(other.seen.first == .gift)
+        }
+    }
+
+    @Test func anotherSizeInMemoryStandsInUntilTheRightOneIsIn() async throws {
+        let small = UIImage()
+        for (has, wants) in [("lego-a-set.Cd34.s.webp", StillList.Size.large), ("lego-a-set.Cd34.b.webp", .large), ("lego-a-set.Cd34.webp", .small), ("lego-a-set.Cd34.s.webp", .boxed)] {
+            let fake = FakeSite(list: some)
+            let s = stills(fake, cached: { $0.lastPathComponent == has ? small : nil })
+            _ = await s.front(of: [ModelNamed("lego-a-set")])
+            let screen = try Screen(s)
+            defer { screen.close() }
+            screen.show(item("lego-a-set"), wants)
+            #expect(screen.seen.first??.url?.lastPathComponent == has)
+            let right = s.url(item("lego-a-set"), wants)
+            await until { screen.now?.url == right }
+            #expect(screen.now?.url == right)
+            #expect(screen.seen.allSatisfy { $0?.isGift == false })
+        }
+        // Small and large are one picture to the eye: nothing moves when one replaces the other.
+        func look(_ name: String) -> String? { ItemPicture(image: small, url: site.appending(path: name)).look }
+        #expect(look("a.1.s.webp") == look("a.1.webp"))
+        #expect(look("a.1.b.webp") != look("a.1.webp"))
+    }
+
+    /// The other size stays when the right one fails.
+    @Test func anotherSizeIsNotSwappedForAGift() async throws {
+        let small = UIImage()
+        let fake = FakeSite(list: some, broken: true)
+        let s = stills(fake, cached: { $0.lastPathComponent.hasSuffix(".s.webp") ? small : nil })
+        _ = await s.front(of: [ModelNamed("a-perfume-100")])
+        let screen = try Screen(s)
+        defer { screen.close() }
+        screen.show(item("a-perfume-100"))
+        await until { fake.asked.count == 1 }
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(!screen.seen.isEmpty && screen.seen.allSatisfy { $0?.isGift == false })
+    }
+
+    /// The reveal's picture is in place, still or gift, before its light and its name.
+    @Test func theRevealIsNeverEmpty() async throws {
+        let fake = FakeSite(list: some)
+        fake.held = true
+        let s = stills(fake)
+        _ = await s.front(of: [ModelNamed("a-perfume-100")])
+        let screen = try Screen(s)
+        defer { screen.close(); fake.held = false }
+        screen.show(item("a-perfume-100"), .boxed, patience: .zero)
+        #expect(screen.seen.first == .gift)
+        let vault = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Rip/Features/Vault/VaultOpening.swift")
+        let shown = try String(contentsOf: vault, encoding: .utf8).split(separator: "\n").filter { $0.contains("ItemVisual(") }
+        #expect(!shown.isEmpty && shown.allSatisfy { $0.contains("always: true") })
     }
 
     @Test func aFailedStillOnScreenIsTriedAgainByItself() async throws {
@@ -495,7 +691,7 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
     @Test func aFailedListIsAskedForAgainWhileSomethingIsOnScreen() async throws {
         var ahead: TimeInterval = 0
         let fake = FakeSite(list: nil)
-        let screen = try Screen(stills(fake) { .now + ahead })
+        let screen = try Screen(stills(fake, now: { .now + ahead }))
         defer { screen.close() }
         screen.show(item("a-perfume-100"))
         await until { screen.now == .gift && fake.listAsks == 1 }

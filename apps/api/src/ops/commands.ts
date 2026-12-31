@@ -1257,6 +1257,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const categories = ci >= 0 ? (args[ci + 1] ?? '').split(',').filter(Boolean) : undefined;
       if (categories && (!categories.length || categories[0]!.startsWith('--'))) throw new Error('Usage: catalog:stock --category <id>[,<id>]');
       const dryRun = args.includes('--dry-run');
+      if (!imageBaseUrl && env.NODE_ENV === 'production' && !dryRun) {
+        throw new Error('Pass --images <base URL> (e.g. https://img.ripwildcard.com/bottles): without it new items show as gift boxes, not their 3D models');
+      }
       const report = await stockCatalogPacks(ctx, await adminActor(), {
         categories,
         imageBaseUrl,

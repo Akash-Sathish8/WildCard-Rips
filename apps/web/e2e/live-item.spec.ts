@@ -100,9 +100,10 @@ test('a bottle just ripped goes round once, sets its cap down beside it and spra
   // Every press of the nozzle, and how far round it went, seen from inside.
   const seen = await page.evaluate(
     () =>
-      new Promise<{ far: number; presses: number; drops: number }>((done) => {
-        const s = (window as unknown as { __three: Hook & { item: { act(id: string, down: boolean): void } } }).__three;
-        const out = { far: 0, presses: 0, drops: 0 };
+      new Promise<{ far: number; presses: number; drops: number; twice: number }>((done) => {
+        const s = (window as unknown as { __three: Hook & { frames: number; item: { act(id: string, down: boolean): void } } }).__three;
+        const out = { far: 0, presses: 0, drops: 0, twice: 0 };
+        let drawn = s.frames;
         const act = s.item.act.bind(s.item);
         s.item.act = (id, down) => {
           if (id === 'spray' && down) out.presses++;
@@ -112,6 +113,8 @@ test('a bottle just ripped goes round once, sets its cap down beside it and spra
         const look = () => {
           const now = s.state() as { showing: boolean; yaw: number; droplets: number };
           began ||= now.showing;
+          if (s.frames > drawn + 1) out.twice++;
+          drawn = s.frames;
           out.far = Math.max(out.far, now.yaw);
           out.drops = Math.max(out.drops, now.droplets);
           if (began && !now.showing) done(out);
@@ -123,6 +126,8 @@ test('a bottle just ripped goes round once, sets its cap down beside it and spra
   expect(seen.far).toBeGreaterThan(5.5);
   expect(seen.presses).toBe(2);
   expect(seen.drops).toBeGreaterThan(100);
+  // Each picture is drawn once, also when a part moves in the middle of it.
+  expect(seen.twice).toBeLessThan(3);
   await atRest(page);
   const end = await three(page, (s) => s.state());
   expect(end.cap).toBe('free');
@@ -134,6 +139,33 @@ test('a bottle just ripped goes round once, sets its cap down beside it and spra
   expect(x).toBeLessThan(page.viewportSize()!.width);
   await shot(page, 'pull-shown');
   await expect(stage.getByRole('button', { name: /^Keep/ })).toBeEnabled();
+});
+
+test('Rip another in the middle of it: the bottle stops there, and the next pack opens', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-again' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await skipOpening(stage);
+  await expect.poll(() => page.evaluate('window.__three?.state().showing'), { timeout: 30_000 }).toBe(true);
+  const after = page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        const s = (window as unknown as { __three: Hook & { frames: number } }).__three;
+        document.addEventListener('click', () => setTimeout(() => {
+          const drawn = s.frames;
+          setTimeout(() => done(s.frames - drawn), 150);
+        }, 1_000), { once: true, capture: true });
+      }),
+  );
+  await stage.getByRole('button', { name: /^Rip another, keep this/ }).click();
+  expect(await after).toBe(0);
+  await skipOpening(stage);
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeEnabled();
 });
 
 test('the pull turns under a finger; the vault behind it does not take the drag', async ({ page, context }) => {

@@ -565,6 +565,8 @@ export class Stage implements StageHost {
       this.slowFrames = 0;
       this.resize();
     }
+    // A part that moved during the step has asked for the next picture already: a second would draw every one twice.
+    if (this.raf !== 0) return;
     if (settling || this.busy()) this.raf = requestAnimationFrame(this.tick);
     else this.owed = 0;
   };
@@ -674,6 +676,13 @@ export class Stage implements StageHost {
       this.yaw -= Math.PI * 2;
       this.was.yaw -= Math.PI * 2;
     }
+  }
+
+  /** Stops where it is, mid-turn too, and draws nothing more: it is about to go. */
+  rest(): void {
+    this.endShow();
+    cancelAnimationFrame(this.raf);
+    this.raf = -1;
   }
 
   // What the player does ---------------------------------------------------------------------------

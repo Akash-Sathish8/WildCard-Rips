@@ -525,6 +525,52 @@ test.describe('someone else signs in meanwhile', () => {
     expect([await balance(a), await balance(b)]).toEqual([500, 1_000]);
   });
 
+  for (const also of ['', '&resume=open']) {
+    test(`a payment link is read once: on a busy phone the switch does not open it again for them${also && `, nor ${also}`}`, async ({ page }) => {
+      const [a, b] = [await ready('swap-link-a', 15, page), await ready('swap-link-b', 10, page)];
+      // The moment the link leaves the address, the other account is heard, and React's next turn waits
+      // for that answer. The router's own update is the less urgent of the two, so it comes second.
+      await page.addInitScript(() => {
+        const w = window as unknown as { swap(): Promise<void>; turns(): void };
+        const post = MessagePort.prototype.postMessage;
+        const replace = history.replaceState;
+        let held: (() => void)[] | null = null;
+        w.turns = () => {
+          held?.forEach((go) => go());
+          held = null;
+        };
+        MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+          const go = () => Reflect.apply(post, this, args);
+          if (held) held.push(go);
+          else go();
+        };
+        history.replaceState = function (...args) {
+          const linked = location.search.includes('sheet=pay');
+          replace.apply(history, args);
+          if (!linked || location.search.includes('sheet=pay')) return;
+          history.replaceState = replace;
+          held = [];
+          void w.swap().then(() => setTimeout(w.turns, 300));
+        };
+      });
+      await page.exposeFunction('swap', async () => {
+        await signIn(page.context(), a);
+        const me = page.waitForResponse((r) => new URL(r.url()).port === String(API_PORT) && new URL(r.url()).pathname === '/me');
+        await hear(page);
+        await (await me).finished();
+      });
+      await page.goto(`/packs/${PACK.slug}?sheet=pay${also}`);
+      await taken(page);
+      await expect(page.getByRole('button', { name: /^Balance \$15\.00/ })).toBeVisible();
+      // The pack is in and nothing is still loading: a payment that was going to open has.
+      await expect(page.getByRole('button', { name: 'Add funds and rip' })).toBeEnabled();
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1_000);
+      await expect(page.getByRole('dialog', { name: PACK.name, exact: true })).toHaveCount(0);
+      expect([await balance(a), await balance(b)]).toEqual([1_500, 1_000]);
+    });
+  }
+
   test('an answer that comes after the switch opens nothing and leaves their balance alone', async ({ page }) => {
     const [b, a] = [await ready('swap-late-b', 40, page), await ready('swap-late-a', 100, page)];
     await openPack(page);
@@ -564,8 +610,10 @@ test.describe('someone else signs in meanwhile', () => {
 
   for (const choice of ['Sell back', 'Ship it'] as const) {
     test(`${choice} from the first one's collection: the same`, async ({ page }) => {
-      const [b, a] = [await ready('swap-shelf-b', 40, page), await ready('swap-shelf-a', 100, page)];
+      const [b, a] = [await ready('swap-shelf-b', 65, page), await ready('swap-shelf-a', 100, page)];
       await ripPack(a, PACK.slug);
+      // They have a bottle too, which the link must not open.
+      await ripPack(b, PACK.slug);
       const id = sql(`select id from pulls where user_id = '${a.id}'`);
       await page.goto(`/collection?pull=${id}${choice === 'Ship it' ? '&sheet=ship' : ''}`);
       const button = page.getByRole('dialog').last().getByRole('button', { name: new RegExp(`^${choice}`) });
@@ -574,6 +622,10 @@ test.describe('someone else signs in meanwhile', () => {
       await signIn(page.context(), b);
       await button.click();
       await taken(page);
+      await expect(page.getByRole('button', { name: /^Balance \$40\.00/ })).toBeVisible();
+      // Their shelf loads, and a linked shipping form opens half a second after its bottle.
+      await expect(page.locator('.shelf-bottle')).toBeVisible();
+      await page.waitForTimeout(1_000);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(sql(`select status from pulls where user_id = '${a.id}'`)).toBe('revealed');
       expect([await balance(a), await balance(b)]).toEqual([7_500, 4_000]);

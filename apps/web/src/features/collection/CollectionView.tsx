@@ -13,6 +13,7 @@ import { ChipRow, GlassButton, SecondaryButton, Sheet } from '../../design/compo
 import { ChevronRight } from '../../design/icons';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { CollectorSearch } from '../collectors/CollectorSearch';
+import { linkedSheet } from '../../lib/linkedSheet';
 import { ErrorState } from '../packs/shared';
 import { UsernameEditorInSheet } from '../collectors/UsernameEditor';
 import { DepositSheet } from '../wallet/DepositSheet';
@@ -39,8 +40,16 @@ export default function CollectionView() {
   const app = useApp();
   const palette = SHELF_DARK;
   const [params, setParams] = useSearchParams();
-  const deepSheet = useRef(params.get('sheet'));
+  const deepSheet = useRef(linkedSheet());
   const deepPull = useRef(params.get('pull'));
+  // Read once: left there, it would open the next account's first bottle, ready to ship.
+  useLayoutEffect(() => {
+    const now = new URLSearchParams(window.location.search);
+    if (!now.has('sheet')) return;
+    now.delete('sheet');
+    setParams(now, { replace: true });
+    // Mount only: the link has been read.
+  }, []);
 
   const [holdings, setHoldings] = useState<Holdings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,14 +92,13 @@ export default function CollectionView() {
       const items = fresh.items;
       setHoldings({ items, total: cents(fresh.totalValueCents) });
       setError(null);
-      // ?sheet=item / ?sheet=ship open the first bottle (iOS DEMO_SHEET).
-      const deep = deepSheet.current;
-      if ((deep === 'item' || deep === 'ship') && items[0]) {
-        setSelected((s) => s ?? items[0]!);
-      }
       // ?pull=<id>: that bottle's sheet (the pack page's "Your bottle is waiting").
-      const wanted = deepPull.current ? items.find((i) => i.id === deepPull.current) : undefined;
+      // ?sheet=item / ?sheet=ship alone open the first one (iOS DEMO_SHEET).
+      const deep = deepSheet.current;
+      const wanted = deepPull.current ? items.find((i) => i.id === deepPull.current) : deep === 'item' || deep === 'ship' ? items[0] : undefined;
       if (wanted) setSelected((s) => s ?? wanted);
+      // Not theirs, or gone: the link is spent, and never ships the bottle they pick instead.
+      else deepSheet.current = null;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
     }
@@ -101,7 +109,7 @@ export default function CollectionView() {
   }, [load, app.holdingsVersion]);
   useRetryWhenOnline(error !== null, () => void load());
 
-  /** Drops `?sheet=` and `?pull=` once their sheet closes, so a reload doesn't reopen it. */
+  /** Drops `?pull=` once its sheet closes, so a reload doesn't reopen it. */
   const clearDeepLink = useCallback(() => {
     if (!deepSheet.current && !deepPull.current) return;
     deepSheet.current = null;

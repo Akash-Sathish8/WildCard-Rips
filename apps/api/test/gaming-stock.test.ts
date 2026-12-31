@@ -14,7 +14,7 @@ import { createJobStepRunner, findSoldOutWins, pricingSteps } from '../src/jobs'
 import { makeOps } from '../src/ops/commands';
 import { INSTALLED_CATEGORIES, buildRegistry } from '../src/registry';
 import { seedMayAssumeStock } from '../src/stock';
-import { claimStore, uploadStore } from '../src/stock-check';
+import { claimStore, sendOwedAlerts, uploadStore } from '../src/stock-check';
 import definition from '../src/store-check.json' with { type: 'json' };
 
 const handle = createTestDb();
@@ -357,6 +357,129 @@ describe('a Gaming pack sells only what its stores have', () => {
     expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
   });
 
+  /** "Sold out", sent by hand for all five. */
+  const soldOutByHand = async () => {
+    csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...products.filter((p) => p.console).map((p) => `${p.key},${p.cents},,false,manual,${clock.now.toISOString()}`)].join('\n');
+    await run('reprice', '--category', 'gaming', '--only-listed', '--feed', 'day.csv');
+  };
+  const stayOut = async () => {
+    expect(await said(...consoles())).toEqual(Array(5).fill(false));
+    expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
+    later(5 * 60_000);
+    await tick();
+    expect((await inPack('gaming-25')).filter((k) => consoles().includes(k))).toEqual([]);
+    expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
+  };
+  /** While `fn` runs, nothing can be written to this table. */
+  const unwritable = async (table: string, fn: () => Promise<unknown>) => {
+    await handle.db.execute(sql.raw(`alter table ${table} add constraint broken check (false) not valid`));
+    await fn().finally(() => handle.db.execute(sql.raw(`alter table ${table} drop constraint broken`)));
+  };
+
+  it.each([['dated ahead', 72], ['on time', 30]])('the same file sent again after a failure doesn’t undo a "sold out" from in between (%s)', async (_, after) => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'stoneagegamer');
+    later(60_000);
+    const upload = () => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv: consoleRows(claim!, true, after) });
+    const readAt = async () => (await handle.db.select().from(stock).where(inArray(stock.productKey, consoles()))).map((x) => x.readAt.toISOString());
+    const taken = Array(5).fill(new Date(clock.now.getTime() - (after === 30 ? 30_000 : 0)).toISOString());
+    await unwritable('product_prices', () => expect(upload()).rejects.toThrow(/preview failed/));
+    expect(await said(...consoles())).toEqual(Array(5).fill(true));
+    expect(await readAt()).toEqual(taken);
+    later(5000);
+    // With nothing in between, it says the same again, at the same time.
+    await unwritable('product_prices', () => expect(upload()).rejects.toThrow(/preview failed/));
+    expect(await readAt()).toEqual(taken);
+    later(5000);
+    await soldOutByHand();
+    later(15_000);
+    expect(await upload()).toMatchObject({ done: true });
+    await stayOut();
+  });
+
+  it('nor does one refused at first for its time, once it is taken', async () => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'stoneagegamer');
+    later(60_000);
+    // One other prize "sold out" at a time that can't be right: the file is refused.
+    const other = at('stoneagegamer').find((p) => !p.console)!;
+    const file = consoleRows(claim!, true, 420).replace(`${other.key},${other.cents},,true,store-check:stoneagegamer,${claim}+0`, `${other.key},${other.cents},,false,store-check:stoneagegamer,${claim}+420`);
+    const upload = (csv: string) => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv });
+    await expect(upload(file)).rejects.toThrow(/can't be right/);
+    later(10_000);
+    await soldOutByHand();
+    later(120_000);
+    expect(await upload(file)).toMatchObject({ done: true });
+    expect(await said(other.key)).toEqual([false]);
+    await stayOut();
+  });
+
+  it('one refused for its time can be sent again corrected', async () => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'stoneagegamer');
+    later(60_000);
+    const upload = (after: number) => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv: consoleRows(claim!, false, after) });
+    await expect(upload(600)).rejects.toThrow(/can't be right/);
+    expect(await said(...consoles())).toEqual(Array(5).fill(true));
+    later(10_000);
+    expect(await upload(30)).toMatchObject({ done: true });
+    await stayOut();
+  });
+
+  it('tells ops when what a store said before can’t be read', async () => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'stoneagegamer');
+    const upload = () => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv: consoleRows(claim!, false, 0) });
+    await handle.db.execute(sql.raw('alter table stock_readings rename to stock_away'));
+    try {
+      await expect(upload()).rejects.toThrow(/could not be saved.*still open/s);
+      await expect(upload()).rejects.toThrow(/could not be saved/);
+    } finally {
+      await handle.db.execute(sql.raw('alter table stock_away rename to stock_readings'));
+    }
+    expect(codes()).toEqual(['store_check_failed']);
+    expect(await upload()).toMatchObject({ done: true });
+    await stayOut();
+  });
+
+  it.each(['the next tick', 'the same upload sent again'])('an alert about most of a store that couldn’t be sent goes with %s, once', async (how) => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'retrofighters');
+    const rows = ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...at('retrofighters').map((p) => `${p.key},${p.cents},,false,store-check:retrofighters,${claim}+0`)].join('\n');
+    const upload = (c = ctx) => uploadStore(c, actor, { store: 'retrofighters', claim: claim!, csv: rows });
+    const down: CoreContext = { ...ctx, alerts: { send: (a) => { if (a.code === 'store_check_sold_out') throw new Error('mail is down'); alerts.push(a); } } };
+    const told = () => alerts.filter((a) => a.code === 'store_check_sold_out').map((a) => a.message);
+    // The rest of that upload fails too, so what it changed is saved and a second try finds nothing new.
+    await unwritable('product_prices', () => expect(upload(down)).rejects.toThrow(/preview failed/));
+    expect(await upload(down)).toMatchObject({ done: true });
+    expect(told()).toEqual([]);
+    later(5 * 60_000);
+    if (how === 'the next tick') await tick();
+    else await upload();
+    expect(told()).toEqual([expect.stringContaining(`${at('retrofighters').length} of the ${at('retrofighters').length} products we read at retrofighters were in stock`)]);
+    later(HOUR);
+    await tick();
+    await upload();
+    await tick();
+    expect(told()).toHaveLength(1);
+  });
+
+  it('an alert whose sender died is sent by a later tick, not by two at once', async () => {
+    const alert = { severity: 'critical', code: 'store_check_gone', message: 'm' };
+    await handle.db.insert(schema.jobRuns).values({ job: 'store_alert:x', runDate: '2026-12-31', status: 'running', startedAt: clock.now, report: alert });
+    later(5 * 60_000);
+    await tick();
+    expect(codes()).not.toContain('store_check_gone');
+    later(5 * 60_000);
+    await Promise.all([sendOwedAlerts(ctx), sendOwedAlerts(ctx)]);
+    expect(alerts.filter((a) => a.code === 'store_check_gone')).toEqual([alert]);
+  });
+
   it('a clock set back in the middle of an upload loses no "sold out"', async () => {
     await open();
     later(HOUR);
@@ -441,7 +564,7 @@ describe('a Gaming pack sells only what its stores have', () => {
     expect(alerts.find((a) => a.code === 'JOBS_FAILING')?.message).toMatch(/stock has failed 3 times/);
     const ran: string[] = [];
     await pricingSteps(async (name) => void ran.push(name), ctx, { priceFeed: undefined, repriceHourUtc: 24 }, null);
-    expect(ran).toEqual(['stock', 'pricing']);
+    expect(ran).toEqual(['stock', 'pricing', 'store alerts']);
   });
 
   it('has a pool whose every entry can be won', async () => {

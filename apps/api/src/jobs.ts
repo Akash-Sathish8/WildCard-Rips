@@ -40,7 +40,7 @@ import {
   type RebalanceReport,
   withPriceLock,
 } from '@rip/core';
-import { STORE_CHECK_CATEGORIES } from './stock-check';
+import { sendOwedAlerts, STORE_CHECK_CATEGORIES } from './stock-check';
 import { UNAVAILABLE_ITEM } from './shipment-watch';
 import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertDelivered, sendAlertSafely, sendReminderAlert } from './reminders';
 
@@ -211,12 +211,14 @@ const unlessBusy = <T>(run: Promise<T>) => run.catch((err) => {
 });
 
 /**
- * The tick's price work, in two steps so that neither's failure stops the other, or goes unheard (createJobStepRunner). First, prizes
+ * The tick's price work, in steps so that no failure stops another, or goes unheard (createJobStepRunner). First, prizes
  * no recent reading says are in stock leave, where that is the category's rule (soldOutLeaves). Purchases are refused until then.
+ * Last, what ops are still owed about a store check.
  */
 export async function pricingSteps(step: ReturnType<typeof createJobStepRunner>, ctx: CoreContext, config: JobsConfig, feed?: PriceFeed | null): Promise<void> {
   await step('stock', () => unlessBusy(dropUnprovenStock(ctx, ACTOR)));
   await step('pricing', () => runTick(ctx, config, feed));
+  await step('store alerts', () => sendOwedAlerts(ctx));
 }
 
 export async function runTick(

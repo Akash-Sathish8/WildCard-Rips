@@ -178,7 +178,9 @@ jobs:
             exit 0
           fi
 
-          # Run the pinned v6 entry point with a private output file. Mask credentials before any runner output.
+          # This v6 pin sets both URLs and the password without masking them. With a uses: step,
+          # runner debug logs can print each output before the next step can mask it.
+          # Keep GITHUB_OUTPUT private until the action masks credentials itself.
           out=$(mktemp)
           trap 'rm -f "$out"' EXIT
           expiry=$(date -u -d '+7 days' +%FT%TZ)
@@ -263,11 +265,16 @@ jobs:
           export API WEB
           API=$(jq -er --arg url "$expected" '.preview | select(.name == env.PREVIEW_NAME) | .urls[] | select(. == $url)' "$RUNNER_TEMP/api.json")
           WEB="https://$PREVIEW_NAME-wildcard-app.$WORKERS_SUBDOMAIN.workers.dev"
-          # Swapping an open preview's container took over 80 seconds on #115.
+          # The Worker's /health probe only checks that Node is listening. A healthy old
+          # image can still answer during replacement (over 80 seconds on #115).
           deadline=$((SECONDS + 180))
-          until curl -fs --max-time 20 "$API/health/ready" | jq -es 'length == 1 and .[0].ok and .[0].previewBuild == env.IMAGE' >/dev/null; do
-            if ((SECONDS >= deadline)); then echo "::error::Preview image did not become ready."; exit 1; fi
-            sleep 5
+          while true; do
+            remaining=$((deadline - SECONDS))
+            if ((remaining <= 0)); then echo "::error::Preview image did not become ready."; exit 1; fi
+            if curl -fs --max-time "$((remaining < 20 ? remaining : 20))" "$API/health/ready" |
+              jq -es 'length == 1 and .[0].ok and .[0].previewBuild == env.IMAGE' >/dev/null; then break; fi
+            remaining=$((deadline - SECONDS))
+            if ((remaining > 0)); then sleep "$((remaining < 5 ? remaining : 5))"; fi
           done
           node --input-type=module <<'JS'
           import { createHash } from 'node:crypto';

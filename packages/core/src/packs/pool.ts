@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
 import { categoryManifest, defaultShelf } from '../categories/manifest';
-import { alertInBackground, inTransaction, type Actor, type Alert, type CoreContext } from '../context';
+import { alertInBackground, inTransaction, joinTransaction, type Actor, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { oddsVersionOf } from '../fairness/fairness';
 import { formatUsd, type Cents } from '../money';
@@ -393,7 +393,7 @@ export async function createPack(ctx: CoreContext, actor: Actor, input: CreatePa
     const problems = chaseOddsProblems(odds);
     if (problems.length) throw new DomainError('VALIDATION', `${group} ${problems.join('; ')}`);
   }
-  return inTransaction(ctx.db, async (tx) => {
+  return joinTransaction(ctx.db, async (tx) => {
     const [pack] = await tx
       .insert(schema.packs)
       .values({ ...input, shelf, description: input.description ?? null, imageUrl: input.imageUrl ?? null, status: 'draft' })
@@ -414,7 +414,7 @@ async function mutatePool(
   action: string,
   mutate: (tx: Tx, pack: PackRow) => Promise<void>,
 ): Promise<EvCheck> {
-  const { check, alert } = await inTransaction(ctx.db, async (tx) => {
+  const { check, alert } = await joinTransaction(ctx.db, async (tx) => {
     const pack = await lockPack(tx, packId);
     if (pack.status === 'archived') throw new DomainError('INVALID_STATE', 'Archived packs cannot be changed');
     const before = await loadActivePool(tx, packId);
@@ -489,7 +489,7 @@ export function setPoolWeights(
 
 /** Put a pack on sale. Refuses unless the pool is non-empty, fully priced, in its EV band and at its published chase odds. */
 export async function activatePack(ctx: CoreContext, actor: Actor, packId: string): Promise<PackRow> {
-  return inTransaction(ctx.db, async (tx) => {
+  return joinTransaction(ctx.db, async (tx) => {
     const pack = await lockPack(tx, packId);
     return activateLocked(tx, actor, pack, await loadActivePool(tx, packId), ctx.now());
   });

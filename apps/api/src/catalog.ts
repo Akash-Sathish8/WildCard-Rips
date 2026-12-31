@@ -5,11 +5,11 @@
 import { catalogProblems, categoryManifest, type CategoryCatalog, type CategoryRegistry } from '@rip/core';
 import { INSTALLED_CATEGORIES, type InstalledCategory } from './registry';
 
-/** Catalogs of the installed categories the registry runs, each checked against its manifest. */
-export async function loadCatalogs(registry: CategoryRegistry, installed: readonly InstalledCategory[] = INSTALLED_CATEGORIES): Promise<CategoryCatalog[]> {
+/** Catalogs of the installed categories the registry runs (and `want` asks for), each checked against its manifest. */
+export async function loadCatalogs(registry: CategoryRegistry, installed: readonly InstalledCategory[] = INSTALLED_CATEGORIES, want: (categoryId: string) => boolean = () => true): Promise<CategoryCatalog[]> {
   const catalogs: CategoryCatalog[] = [];
   for (const c of installed) {
-    if (!c.catalog || !registry.has(c.id)) continue;
+    if (!c.catalog || !registry.has(c.id) || !want(c.id)) continue;
     const catalog = await c.catalog();
     const problems = catalogProblems(catalog, categoryManifest(registry.get(c.id)));
     if (problems.length) throw new Error(`The ${c.id} catalog has problems:\n  - ${problems.join('\n  - ')}`);

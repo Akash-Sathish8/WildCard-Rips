@@ -259,6 +259,11 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
   return finish();
 }
 
+/** One pack re-solved on its current prices, as part of the caller's transaction: what it throws undoes the caller's work too. */
+export function rebalanceWithin(tx: Tx, ctx: CoreContext, actor: Actor, packId: string): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
+  return rebalancePack(tx, ctx.now(), actor, packId, null, { feed: null }, new Map());
+}
+
 /**
  * Put a paused pack back on sale with its odds re-solved on today's prices, in one step: the pause is
  * handed to the rebalance, which re-solves and reactivates under the pack lock, so nobody rips the odds

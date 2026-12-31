@@ -1,13 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import type { ProductFields } from '../fairness/fairness';
 import { eq, sql } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
-import type { Item } from '../categories/plugin';
-import { inTransaction, type Actor, type CoreContext } from '../context';
+import type { AuthResult, Item } from '../categories/plugin';
+import { joinTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { postInventoryIntake } from '../ledger/operations';
 import type { Cents } from '../money';
-import { refreshItemPrice } from '../pricing/pricing';
+import { quoteItem, saveQuote, type ItemQuote } from '../pricing/pricing';
 
 export type ItemRow = typeof schema.items.$inferSelect;
 
@@ -44,12 +45,27 @@ export interface IntakeResult {
   reasons: string[];
 }
 
+/** A unit checked and priced, ready to be booked. Nothing is saved yet. */
+export interface PreparedIntake {
+  id: string;
+  input: IntakeInput;
+  attributes: Record<string, unknown>;
+  auth: AuthResult;
+  /** Its value, or null when it failed authentication. */
+  quote: ItemQuote | null;
+}
+
 /**
- * Receive an item into inventory: validate category fields, authenticate it
- * (outside any DB transaction, since it may call an external service), record
- * it with its cost basis on the ledger, then fetch an initial price.
+ * Receive an item into inventory: validate category fields, authenticate and price it
+ * (outside any DB transaction, since both may call an external service), then record it with its
+ * price, and its cost basis on the ledger.
  */
 export async function intakeItem(ctx: CoreContext, actor: Actor, input: IntakeInput): Promise<IntakeResult> {
+  return bookIntake(ctx, actor, await prepareIntake(ctx, input));
+}
+
+/** The part of intakeItem before anything is saved. */
+export async function prepareIntake(ctx: CoreContext, input: IntakeInput): Promise<PreparedIntake> {
   const plugin = ctx.registry.get(input.categoryId);
   const parsed = plugin.itemSchema.safeParse(input.attributes);
   if (!parsed.success) {
@@ -61,14 +77,22 @@ export async function intakeItem(ctx: CoreContext, actor: Actor, input: IntakeIn
   if (input.costBasisCents < 0n) throw new DomainError('VALIDATION', 'Cost basis cannot be negative');
 
   const auth = await plugin.authenticate({ categoryId: input.categoryId, title: input.title, attributes: parsed.data });
+  const id = randomUUID();
+  const attributes = parsed.data as Record<string, unknown>;
+  const quote = auth.ok ? await quoteItem(ctx, { id, categoryId: input.categoryId, title: input.title.trim(), attributes, costBasisCents: input.costBasisCents }, input.productKey?.trim() || null) : null;
+  return { id, input, attributes, auth, quote };
+}
 
-  const item = await inTransaction(ctx.db, async (tx) => {
+/** The part of intakeItem that saves: in the caller's transaction when there is one. */
+export async function bookIntake(ctx: CoreContext, actor: Actor, { id, input, attributes, auth, quote }: PreparedIntake): Promise<IntakeResult> {
+  const item = await joinTransaction(ctx.db, async (tx) => {
     const [row] = await tx
       .insert(schema.items)
       .values({
+        id,
         categoryId: input.categoryId,
         title: input.title.trim(),
-        attributes: parsed.data as Record<string, unknown>,
+        attributes,
         status: auth.ok ? 'available' : 'auth_failed',
         costBasisCents: input.costBasisCents,
         authResult: { ...auth, checkedAt: auth.checkedAt.toISOString() },
@@ -87,11 +111,10 @@ export async function intakeItem(ctx: CoreContext, actor: Actor, input: IntakeIn
       entityId: row!.id,
       after: { categoryId: row!.categoryId, title: row!.title, status: row!.status, costBasisCents: row!.costBasisCents, auth: { ok: auth.ok, method: auth.method, reasons: auth.reasons } },
     });
-    return row!;
+    if (quote) await saveQuote(tx, id, quote, ctx.now());
+    return getItem(tx, id);
   });
-
-  if (auth.ok) await refreshItemPrice(ctx, item.id);
-  return { item: await getItem(ctx.db, item.id), authenticated: auth.ok, reasons: auth.reasons };
+  return { item, authenticated: auth.ok, reasons: auth.reasons };
 }
 
 /**

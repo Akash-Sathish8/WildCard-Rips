@@ -1,0 +1,13 @@
+{
+  "id": "gold-scottsdale-10-oz-scottsdale-vortex-silver-bar",
+  "title": "10 oz Scottsdale Vortex Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-scottsdale-10-oz-scottsdale-vortex-silver-bar.skin.webp",
+  "depth": 0.078,
+  "bar": {
+    "width": 0.53,
+    "height": 1,
+    "radius": 0.031
+  }
+}

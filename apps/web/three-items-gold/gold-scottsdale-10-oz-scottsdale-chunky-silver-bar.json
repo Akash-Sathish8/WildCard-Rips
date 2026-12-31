@@ -1,0 +1,14 @@
+{
+  "id": "gold-scottsdale-10-oz-scottsdale-chunky-silver-bar",
+  "title": "10 oz Scottsdale Chunky Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-scottsdale-10-oz-scottsdale-chunky-silver-bar.skin.webp",
+  "depth": 0.205,
+  "bar": {
+    "width": 0.427,
+    "height": 1,
+    "radius": 0.094,
+    "cast": true
+  }
+}

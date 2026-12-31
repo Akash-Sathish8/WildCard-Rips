@@ -24,6 +24,52 @@ function disc(title, { fineOzMilli, metal }) {
   return { depth, reeds: fineOzMilli >= 500 ? 176 : 120 };
 }
 
+// Front crop in the source, dimensions in units of the long edge.
+const bars = [
+  ['Freedom', [6, 5, 628, 320], 1, .517, .07, .077],
+  ['Canadian Mint', [306, 6, 326, 577], .574, 1, .066, .085],
+  ['JM Bullion', [159, 159, 321, 322], 1, 1, .166, .068],
+  ['Monarch', [18, 16, 601, 401], 1, .68, .13, .178, { cast: true }],
+  ['Loki', [6, 0, 353, 632], .576, 1, .054, .08],
+  ['Beast', [319, 314, 407, 407], 1, 1, .135, .14, { diamond: true }],
+  ['Chunky', [12, 18, 250, 603], .427, 1, .094, .205, { cast: true }],
+  ['Vortex', [8, 6, 326, 617], .53, 1, .031, .078],
+  ['1 oz SilverTowne', [8, 7, 355, 625], .58, 1, .12, .058],
+  ['10 oz SilverTowne', [7, 7, 310, 626], .506, 1, .066, .078],
+];
+
+async function fitBar({ src, crop, diamond, reverse, title }) {
+  const photo = new Image();
+  photo.src = src;
+  await photo.decode();
+  const [x, y, w, h] = crop;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#bebebe';
+  ctx.fillRect(0, 0, w, h);
+  if (reverse) {
+    // Only the first four columns of the repeating maple pattern are clear.
+    for (let i = 0; i < 5; i++) ctx.drawImage(photo, 70, 27, 65, 567, i * w / 5, 0, w / 5 + 1, h);
+  } else if (diamond) {
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate(Math.PI / 4);
+    ctx.drawImage(photo, -x, -y);
+  } else {
+    if (title.includes('Loki')) {
+      // Continue the branches through the missing upper corner.
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(photo, 8, 6, 89, 328, 0, 0, 89, 328);
+      ctx.restore();
+    }
+    ctx.drawImage(photo, x, y, w, h, 0, 0, w, h);
+  }
+  return canvas.toDataURL('image/webp', .91).split(',')[1];
+}
+
 async function fit({ src, title, metal, ounce }) {
   const photo = new Image();
   photo.src = src;
@@ -168,9 +214,21 @@ try {
     const source = ounce && title.includes('Britannia') ? id.replace('-1-oz-', '-1-10-oz-') : id;
     const src = 'data:image/webp;base64,' + readFileSync(join(photos, source + '.webp')).toString('base64');
     const skin = id + '.skin.webp';
-    const bytes = await page.evaluate(fit, { src, title, metal, ounce });
-    const item = { id, title, category, metal, skin, ...disc(title, product) };
-    writeFileSync(join(dir, skin), Buffer.from(bytes, 'base64'));
+    const write = (file, bytes) => writeFileSync(join(dir, file), Buffer.from(bytes, 'base64'));
+    const item = { id, title, category, metal, skin };
+    if (product.form === 'bar') {
+      const [, crop, width, height, radius, depth, options] = bars.find(([name]) => title.includes(name));
+      item.depth = depth;
+      item.bar = { width, height, radius, ...options };
+      write(skin, await page.evaluate(fitBar, { src, crop, title, diamond: options?.diamond }));
+      if (title.includes('Canadian Mint')) {
+        item.rear = id + '.rear.skin.webp';
+        write(item.rear, await page.evaluate(fitBar, { src, crop, reverse: true }));
+      }
+    } else {
+      Object.assign(item, disc(title, product));
+      write(skin, await page.evaluate(fit, { src, title, metal, ounce }));
+    }
     writeFileSync(join(dir, id + '.json'), JSON.stringify(item, null, 2) + '\n');
   }
 } finally {

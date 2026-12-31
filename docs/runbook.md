@@ -415,8 +415,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   refund, and `ops wd:reject`, `wd:pay` and `wd:reclaim` refuse. A 401 or 403 to a payout or transfer is such an answer too: the alert
   says it looks like our key's access, so check the key and its permissions in Whop. A withdrawal waiting for a person now and then is right; paying twice isn't.
 - **`WITHDRAWAL_UNRESOLVED`** (critical after 30 minutes, then daily): look in Whop's dashboard for the payout or transfer the alert
-  describes. If it's there, leave it: it settles by itself. If it isn't, 24 hours after the last send:
-  the command in the alert, `ops wd:unresolved <id> --not-made --confirm 20.00` (the withdrawal's amount). It asks Whop once more, then the next tick sends a new one
+  describes. If it's there, leave it: it settles by itself. If it isn't, 24 hours after the last send (the alert gives the
+  time; the same request is repeated for up to 23 hours first): the command in the alert, `ops wd:unresolved <id> --not-made --confirm 20.00` (the withdrawal's amount). It asks Whop once more, then the next tick sends a new one
   (or `ops wd:reject` returns the money). Never run it without looking: it is the only thing that allows a second payout.
 - **Whop answered with a code we don't list** (`upstream_timeout`, say): it isn't taken for a refusal, so the withdrawal waits as above. When
   Whop's docs give the code as a refusal of a payout or transfer, add it to `REFUSAL_CODES` in `apps/api/src/whop.ts`.
@@ -475,6 +475,10 @@ isn't checked. Linked banks and the iPhone app never send it.
   paid by hand, see the money back from the bank first, then
   `ops wd:return <id> --bank-sent-back --confirm 20.00 <reason>` (the withdrawal's amount; it is written to the audit log). From a
   player's own Whop account, move the money back to ours and record it with `ops wd:returned` before either.
+- **A payout made in Whop's dashboard:** record it with `ops wd:pay <id> <wdrl_…>`. It is refused if it names another withdrawal, is for
+  another amount or currency, came back, is recorded already, or can't be read. Put `Wildcard withdrawal <id>` in its note if you can; without
+  one it is taken on your word, and only you refund it: `WITHDRAWAL_PAID_BY_HAND_CAME_BACK` (critical, daily) says it came back. See the
+  money at Whop, then run the command in the alert.
 
 ### 4.7 Stolen cards, cash-out attempts
 - Card money can be ripped at once but not withdrawn until Whop settles it (5 days if Whop gives no date, never over 14). A changed payout destination waits

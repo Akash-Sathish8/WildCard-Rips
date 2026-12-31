@@ -605,7 +605,8 @@
    "tint": "#3c3c3b",
    "product": "Chrome Tour X 360 Triple Track 2026 White Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://www.callawaygolf.com/press/callaway-golf-announces-new-chrome-tour-golf-balls"
   },
   "golf-callaway-csi-pro-laser-rangefinder": {
    "brand": "Callaway",
@@ -1816,7 +1817,8 @@
    "tint": "#0b0b0a",
    "product": "Z-Star 9 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://sports.dunlop.co.jp/golf/products/ball/snzs9.html"
   },
   "golf-srixon-z-star-diamond-3-2025-golf-balls": {
    "brand": "Srixon",
@@ -1843,7 +1845,8 @@
    "tint": "#cccbcb",
    "product": "Z-Star XV9 2025 Golf Balls",
    "type": "Golf balls",
-   "spec": null
+   "spec": "12 balls",
+   "specSource": "https://sports.dunlop.co.jp/golf/products/ball/snzsxv9.html"
   },
   "golf-srixon-zxi-max-driver": {
    "brand": "Srixon",

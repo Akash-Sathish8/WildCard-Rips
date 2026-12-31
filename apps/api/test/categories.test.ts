@@ -144,8 +144,7 @@ describe('plug-and-play categories', () => {
         expect(fullLabel).not.toMatch(/· Other\b|Single shade|Full size|Apple I(Phone|Mac|Pad)\b/);
         if (label.includes('KIT Launch Monitor')) expect(label).toBe('Full Swing KIT Launch Monitor + Full Swing Software');
         if (label.includes("Charlotte's Palette")) expect(fullLabel).toContain('Denim Dimension');
-        if (label.includes('Z-Star Diamond 3')) expect(fullLabel).toContain('12 balls');
-        else if (label.includes('Z-Star')) expect(fullLabel).not.toContain('12 balls');
+        if (label.includes('Z-Star') || label.includes('Chrome Tour X 360 Triple Track')) expect(fullLabel).toContain('12 balls');
         if (attributes.brand === 'BOBBI BROWN') expect(fullLabel).toContain('0.2 oz');
         if (attributes.model && !/\bmedium\b/i.test(String(attributes.model))) {
           expect(card.display.detail).not.toMatch(/\bmedium\b/i);

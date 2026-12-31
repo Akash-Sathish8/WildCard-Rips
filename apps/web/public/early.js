@@ -112,7 +112,7 @@
               fill('name', it.name);
               fill('price', '$' + String(Math.floor(it.priceCents / 100)).replace(/\B(?=(\d{3})+$)/g, ',') + '.' + ('0' + (it.priceCents % 100)).slice(-2));
             }
-            return ask('/packs/' + it.id);
+            return ask('/packs/' + it.id + '?odds=first');
           })
           .catch(nothing),
   };

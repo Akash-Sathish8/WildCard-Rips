@@ -16,6 +16,7 @@
  * the bottle come from the API's catalog (read-only); the purchase, sale and keep are answered
  * here, the way MockAPIClient answers them, with the mock's $1,000 balance.
  */
+import { offerKey } from '../../../lib/volatility';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { modelOf, pictured } from '../../../art/items3d';
 import { createRoot } from 'react-dom/client';
@@ -63,22 +64,24 @@ interface Pick {
   rarity: Rarity;
 }
 
+const allOdds = (p: PackSummary) => api.packWithAllOdds(p.id, offerKey(p));
+
 async function resolve(): Promise<Pick> {
   const { packs } = await api.packs();
   // The named pack when it has the bottle (MockAPIClient draws from DEMO_PACK), else the first that does.
   const named = packs.find((p) => p.slug === slug) ?? packs[0]!;
-  let detail: PackDetail | null = await api.pack(named.id);
+  let detail: PackDetail | null = await allOdds(named);
   if (itemKey && !detail.odds.some((o) => keyOf(o.item) === itemKey)) {
     detail = null;
     for (const p of packs) {
-      const d = await api.pack(p.id);
+      const d = await allOdds(p);
       if (d.odds.some((o) => keyOf(o.item) === itemKey)) {
         detail = d;
         break;
       }
     }
   }
-  if (!detail) detail = await api.pack((packs.find((p) => p.slug === slug) ?? packs[0]!).id);
+  if (!detail) detail = await allOdds(named);
   const pool = [...detail.odds].sort((a, b) => Number(BigInt(b.item.fmvCents) - BigInt(a.item.fmvCents)));
   const row = (itemKey && pool.find((o) => keyOf(o.item) === itemKey)) || pool[0]!;
   const rarity = forcedRarity ?? rarityOf(BigInt(row.item.fmvCents), BigInt(detail.priceCents));

@@ -20,8 +20,9 @@ interface TierRange {
 
 /** Tiers this pool actually holds, top tier first. */
 function tierRanges(detail: PackDetail): TierRange[] {
-  const spans = new Map<Rarity, [Cents, Cents]>();
-  for (const row of detail.odds) {
+  const spans = new Map<Rarity, [Cents, Cents]>(detail.tierValues?.map((t) => [t.rarity, [cents(t.lowCents), cents(t.highCents)]]));
+  // An older server: worked out from every item.
+  if (!detail.tierValues) for (const row of detail.odds) {
     const v = cents(row.item.fmvCents);
     const s = spans.get(row.rarity);
     spans.set(row.rarity, s ? [v < s[0] ? v : s[0], v > s[1] ? v : s[1]] : [v, v]);

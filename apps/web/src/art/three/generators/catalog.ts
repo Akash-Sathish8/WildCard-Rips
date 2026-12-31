@@ -11,8 +11,7 @@ import type { GamingItem } from './gaming';
 import type { JokerItem } from './joker';
 import type { MakeupItem } from './makeup';
 
-export type CatalogItem = GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem | import('./coin').CoinItem;
-export type CatalogItem = BagItem | GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem;
+export type CatalogItem = GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem | import('./coin').CoinItem | BagItem;
 type Make = (host: StageHost) => Item;
 
 /** A picture skin looks right from where the picture was taken: that is how it is first shown. */

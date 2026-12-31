@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { eq, lte, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { schema, type Tx } from '@rip/db';
 import { isDemoAccount } from '../accounts/demo';
 import { assertRegionAllows, enabledCategoriesFor, type GeoContext } from '../compliance/regions';
 import { alertInBackground, inTransaction, type Alert, type CoreContext } from '../context';
@@ -12,7 +12,7 @@ import { lockUserCash } from '../ledger/ledger';
 import { copyItem } from '../inventory/items';
 import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
-import { unprovenStock } from '../pricing/stock';
+import { holdStock, unprovenStock } from '../pricing/stock';
 import type { EvCheck } from './ev';
 import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack, recordOddsRevision } from './pool';
 import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
@@ -55,6 +55,12 @@ class StockUnproven extends Error {
   }
 }
 
+/** On the readings as they are now: one may have come in before its pack was re-solved. */
+async function requireStock(tx: Tx, packId: string, now: Date) {
+  const unproven = await unprovenStock(tx, [packId], now);
+  if (unproven.length) throw new StockUnproven(unproven.map((x) => x.productKey ?? 'a prize with no product'));
+}
+
 /** Ops hear of it once a day for each pack, however many players try. */
 async function alertStockUnproven(ctx: CoreContext, packId: string, keys: string[]) {
   const { alertReminders: r } = schema;
@@ -80,7 +86,8 @@ async function alertStockUnproven(ctx: CoreContext, packId: string, keys: string
  * EV. Either all of it happens or none of it does.
  *
  * Lock order: pack row -> user cash row -> fairness seed row -> pool entry/item rows
- * -> system ledger rows (in account-code order).
+ * -> system ledger rows (in account-code order). Where only what stores have may be won (soldOutLeaves), the stock's turn (holdStock)
+ * comes after the seed row.
  */
 export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Promise<PurchaseResult> {
   const [[packMeta], demo] = await Promise.all([
@@ -131,9 +138,8 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             });
           }
           if (plugin?.soldOutLeaves) {
-            // Under the pack's lock, on the readings as they are now: one may have come in before its pack was re-solved.
-            const unproven = await unprovenStock(tx, [pack.id], now);
-            if (unproven.length) throw new StockUnproven(unproven.map((x) => x.productKey ?? 'a prize with no product'));
+            // Refused early if it can be. What decides is asked again before the draw.
+            await requireStock(tx, pack.id, now);
           }
           const pool = await loadActivePool(tx, pack.id);
           const pre = firstLevelFailure(pack, pool);
@@ -176,6 +182,11 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           }
 
           const { seed, serverSeed, nonce } = await claimNonce(tx, ctx.seedKey, input.userId);
+          if (plugin?.soldOutLeaves) {
+            // After the last wait and before the draw, so the answer can't depend on it. What stores say from here on waits for this purchase.
+            await holdStock(tx);
+            await requireStock(tx, pack.id, ctx.now());
+          }
           const result = draw({
             serverSeed,
             clientSeed: seed.clientSeed,

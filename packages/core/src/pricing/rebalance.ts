@@ -14,7 +14,7 @@ import type { Volatility } from '../packs/volatility';
 import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
 import type { FeedRow } from './feed';
 import { withPriceLock } from './lock';
-import { recordStock, STOCK_PROOF_MS, stockProven, stockReadings } from './stock';
+import { recordStockWithin, STOCK_PROOF_MS, stockProven, stockReadings } from './stock';
 
 /** A feed must quote at least this share of the products in the packs, or the run aborts. */
 export const MIN_FEED_COVERAGE_BPS = 8_000;
@@ -247,12 +247,11 @@ async function runReprice(ctx: CoreContext, actor: Actor, opts: RebalanceOptions
       return;
     }
   }
+  // On its own, before the prices: purchases wait for it (recordStock).
+  if (opts.feed) await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => noteSoldOut(tx, ctx, feedRows, opts));
   // What each product is worth is decided here, once: the packs only take it.
   const decided = opts.feed
-    ? await inTransactionOrDryRun(ctx.db, !!opts.dryRun, async (tx) => {
-        await noteSoldOut(tx, ctx, feedRows, opts);
-        return storePrices(tx, ctx.now(), feedRows, opts);
-      })
+    ? await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => storePrices(tx, ctx.now(), feedRows, opts))
     : { prices: await acceptedPrices(ctx.db), listed: new Set<string>(), held: new Map<string, Held>(), older: [] };
   if (opts.feed) report.older = decided.older;
   report.held = await reviewHeld(ctx, decided, !!opts.dryRun);
@@ -388,7 +387,7 @@ async function noteSoldOut(tx: Tx, ctx: CoreContext, rows: readonly FeedRow[], o
   const now = ctx.now();
   // A price set by hand is dated now (storePrices), and so is what it says of the stock.
   const readAt = (r: FeedRow) => (opts.onlyListed && !isStoreReading(r.source) ? now : r.asOf);
-  await recordStock(tx, out.filter((r) => keys.has(r.productKey)).map((r) => ({ productKey: r.productKey, source: r.source, inStock: false, readAt: readAt(r) })), now);
+  await recordStockWithin(tx, out.filter((r) => keys.has(r.productKey)).map((r) => ({ productKey: r.productKey, source: r.source, inStock: false, readAt: readAt(r) })), now);
 }
 
 /**

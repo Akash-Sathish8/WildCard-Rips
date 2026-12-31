@@ -193,6 +193,7 @@ export function readPowerA(html) {
 /**
  * Electronic Express: a page lists every colour, each under its own SKU id, the number in our address. Ours only, and only
  * one it ships: "shipStatusZone2" is its answer for a customer outside its own states, where a colour may be for pickup alone.
+ * A page that also calls the product a pre-order contradicts itself: not in stock (every page read on 2026-12-31 said false).
  */
 export function readElectronicExpress(html, id) {
   const from = html.indexOf(`"skuId":"${id}"`);
@@ -203,7 +204,7 @@ export function readElectronicExpress(html, id) {
   const cents = dollarsToCents(m?.[3]);
   if (!cents) return failed('no price on the page');
   const ships = /"shipStatusZone2":"([^"]*)"/.exec(ours)?.[1] ?? '';
-  return ok(Math.max(dollarsToCents(m[4]) ?? cents, cents), cents, m[1] === 'true' && m[2] === 'In Stock' && /^In Stock\b.*\bReady to Ship$/.test(ships) && !ours.includes('"preOrderEnabled":true'));
+  return ok(Math.max(dollarsToCents(m[4]) ?? cents, cents), cents, m[1] === 'true' && m[2] === 'In Stock' && /^In Stock\b.*\bReady to Ship$/.test(ships) && !ours.includes('"preOrderEnabled":true') && !/"preOrderable"\s*:\s*true/.test(html));
 }
 
 /**

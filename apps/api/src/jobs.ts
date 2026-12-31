@@ -27,6 +27,7 @@ import {
   repriceAndRebalance,
   RepriceFailed,
   skuFeed,
+  stockProven,
   STORE_CHECK_STALE_MS,
   isStoreReading,
   type Actor,
@@ -378,9 +379,11 @@ export async function findSoldOutWins(
     .orderBy(asc(schema.pulls.createdAt), asc(schema.items.productKey), asc(schema.pulls.id));
 
   const flags: SoldOutWinRecord[] = [];
+  const onlyInStock = new Set(ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id));
   for (const { stock, ...price } of rows) {
-    // Where the stock is noted on its own (stock_readings), that is what counts.
-    const r = stock ? { ...price, inStock: stock.inStock, source: stock.source, asOf: stock.readAt } : price;
+    // Where only what stores have may be won, only what they said of the stock counts (stock_readings), for as long as it does for a purchase.
+    const strict = onlyInStock.has(price.item.categoryId);
+    const r = strict ? { ...price, inStock: stock?.inStock ?? null, source: stock?.source ?? null, asOf: stock?.readAt ?? null } : price;
     if (!r.item.productKey) continue;
     // No price row at all: normal for a category without a store check, unverified for one with.
     const neverRead = r.source === null || r.asOf === null || r.source === CATALOG_PRICE;
@@ -390,7 +393,7 @@ export async function findSoldOutWins(
     let reason: SoldOutWinReason | null = null;
     if (neverRead) reason = 'unverified_stock';
     else if (r.inStock === false) reason = 'sold_out';
-    else if (isStoreCheck && now.getTime() - asOfDate.getTime() >= STORE_CHECK_STALE_MS) reason = 'stale_stock';
+    else if (strict ? !stockProven(stock ?? undefined, now) : isStoreCheck && now.getTime() - asOfDate.getTime() >= STORE_CHECK_STALE_MS) reason = 'stale_stock';
     // A price set by hand on a product no store check has read says nothing of its stock.
     else if ((isStoreCheck || (r.source === 'manual' && STORE_CHECK_CATEGORIES.includes(r.item.categoryId))) && r.inStock === null) reason = 'unverified_stock';
     if (!reason) continue;

@@ -1,5 +1,6 @@
 import { and, eq, inArray, not, sql } from 'drizzle-orm';
-import { schema, type DbOrTx } from '@rip/db';
+import { schema, type Db, type DbOrTx, type Tx } from '@rip/db';
+import { inTransaction } from '../context';
 
 /**
  * What stores last said of their stock, for the categories that only have what their stores have (soldOutLeaves). Kept apart
@@ -20,8 +21,20 @@ const iso = (now: Date, ms: number) => sql`${new Date(now.getTime() + ms).toISOS
 export const stockProven = (r: Pick<StockReading, 'inStock' | 'readAt'> | undefined, now: Date) =>
   r?.inStock === true && r.readAt.getTime() > now.getTime() - STOCK_PROOF_MS && r.readAt.getTime() <= now.getTime() + STOCK_AHEAD_MS;
 
+/**
+ * Purchases and new readings take turns: a purchase holds this (shared, so buyers don't wait for each other) from its last
+ * look at the stock until it commits, and what a store says is written holding it alone. So a "no" comes before that look, or
+ * after the sale. Whoever writes must lock no pack, cash or ledger row after it: a purchase already has its own.
+ */
+const TURN = sql`hashtextextended('stock_readings', 0)`;
+/** Before a purchase's last look at the stock (unprovenStock, in a statement of its own after this). */
+export const holdStock = async (tx: Tx): Promise<void> => void (await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${TURN})`));
+
 /** Note what was read. The newest reading wins, by when it was read; of two as new, the "no". */
-export async function recordStock(db: DbOrTx, readings: readonly NewStockReading[], now: Date): Promise<void> {
+export const recordStock = (db: Db, readings: readonly NewStockReading[], now: Date): Promise<void> => inTransaction(db, (tx) => recordStockWithin(tx, readings, now));
+
+/** The same in the caller's transaction, which must do nothing else after it. */
+export async function recordStockWithin(tx: Tx, readings: readonly NewStockReading[], now: Date): Promise<void> {
   const s = schema.stockReadings;
   const newest = new Map<string, NewStockReading>();
   for (const r of readings) {
@@ -29,10 +42,11 @@ export async function recordStock(db: DbOrTx, readings: readonly NewStockReading
     const other = newest.get(r.productKey);
     if (!other || r.readAt > other.readAt || (r.readAt.getTime() === other.readAt.getTime() && !r.inStock)) newest.set(r.productKey, r);
   }
-  // In one order, so two writers can't deadlock.
-  const rows = [...newest.values()].sort((a, b) => (a.productKey < b.productKey ? -1 : 1)).map(({ productKey, source, inStock, readAt }) => ({ productKey, source, inStock, readAt, updatedAt: now }));
+  if (!newest.size) return;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${TURN})`);
+  const rows = [...newest.values()].map(({ productKey, source, inStock, readAt }) => ({ productKey, source, inStock, readAt, updatedAt: now }));
   for (let i = 0; i < rows.length; i += 500) {
-    await db
+    await tx
       .insert(s)
       .values(rows.slice(i, i + 500))
       .onConflictDoUpdate({

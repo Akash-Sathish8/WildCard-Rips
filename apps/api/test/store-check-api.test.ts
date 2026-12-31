@@ -224,6 +224,19 @@ describe('claiming a store', () => {
 });
 
 describe('what an upload may change', () => {
+  it('refuses a file with a row that has no price, sold out or gone too, and leaves nothing behind', async () => {
+    const id = await open();
+    const state = async () => JSON.stringify([await handle.db.select().from(schema.jobRuns).where(sql`${schema.jobRuns.job} LIKE 'store_check:%'`), await handle.db.select().from(schema.productPrices), await handle.db.select().from(schema.stockReadings), await handle.db.select().from(schema.items), await handle.db.select().from(schema.poolEntries)], (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v));
+    const before = await state();
+    const rows = VALUES.map((v, i): Row => [`k${i}`, Number(v)]);
+    for (const [price, says, why] of [['', 'false', 'retail_cents'], ['', 'gone', 'retail_cents'], ['400', 'gone', 'in_stock']] as const) {
+      file(rows, opened.get(id)!, id);
+      csv = csv.replace(/^k0,.*$/m, `k0,${price},,${says},store-check:lego,${id}+0,`);
+      await expect(run('stock:upload', 'lego', id, '--feed', 'day.csv')).rejects.toThrow(`line 2: ${why}`);
+      expect(await state()).toBe(before);
+    }
+  });
+
   it("refuses another store's product or reading, changing nothing", async () => {
     await pack(VALUES, { k0: 'target' });
     const id = await open();

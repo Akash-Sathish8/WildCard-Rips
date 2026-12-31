@@ -297,6 +297,47 @@ describe('a Gaming pack sells only what its stores have', () => {
     expect(out.join('\n')).toContain(`Not in stock, would leave their packs: ${a!.key}`);
   });
 
+  it('a clock a second ahead loses no "sold out"; one far ahead refuses the upload, which can be sent again', async () => {
+    await open();
+    const [a, b] = at('hyte');
+    later(HOUR);
+    await send('hyte', [{ ...a!, says: 'false', price: null, after: 1 }]);
+    await isOut(a!.key);
+    later(2 * HOUR);
+    const { claim } = JSON.parse(await run('stock:claim', 'hyte')) as { claim: string };
+    csv = `product_key,retail_cents,cost_cents,in_stock,source,as_of\n${b!.key},,,false,store-check:hyte,${claim}+600`;
+    const again = () => run('stock:upload', 'hyte', claim, '--feed', 'day.csv');
+    alerts.length = 0;
+    await expect(again()).rejects.toThrow(/sold out or gone, at a time that can't be right/);
+    await expect(again()).rejects.toThrow(/Nothing was changed/);
+    expect(codes()).toEqual(['store_check_failed']);
+    later(600_000);
+    await again();
+    await isOut(a!.key, b!.key);
+  });
+
+  it('doesn’t take "in stock" from a run that read too little of the store, nor call it done', async () => {
+    await open();
+    const [a] = at('hyte');
+    later(HOUR);
+    await send('hyte', [{ ...a!, says: 'false', price: null }]);
+    later(2 * HOUR);
+    expect(await send('hyte', [{ ...a!, says: 'true', price: a!.cents }])).toMatchObject({ done: false, why: 'only 1 of the 3 products we read there got a price' });
+    await isOut(a!.key);
+    later(2 * HOUR);
+    expect(await check('hyte')).toMatchObject({ done: true });
+    expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).toContain(a!.key);
+  });
+
+  it('flags a win once its reading is too old to sell on', async () => {
+    await open();
+    await buy('gaming-25');
+    const flagged = async () => [...new Set((await findSoldOutWins(ctx, clock.now)).map((w) => w.reason))];
+    expect(await flagged()).toEqual([]);
+    later(STOCK_PROOF_MS);
+    expect(await flagged()).toEqual(['stale_stock']);
+  });
+
   it('flags a win of a prize whose last word was "sold out", whatever its price says since', async () => {
     await open();
     await buy('gaming-25');
@@ -308,9 +349,17 @@ describe('a Gaming pack sells only what its stores have', () => {
 
   it('a failure to drop them stops nothing else of the tick, and ops hear of it', async () => {
     await open();
-    // Only that step asks which categories it is for.
-    const broken = { ...ctx, registry: Object.assign(Object.create(ctx.registry) as typeof ctx.registry, { list: () => { throw new Error('broken'); } }) };
-    for (let i = 0; i < 3; i++) await pricingSteps(step, broken, { priceFeed: undefined, repriceHourUtc: 24 }, null);
+    // The first thing a tick asks is which categories this step is for.
+    const broken = () => {
+      let asked = false;
+      const list = () => {
+        if (asked) return ctx.registry.list();
+        asked = true;
+        throw new Error('broken');
+      };
+      return { ...ctx, registry: Object.assign(Object.create(ctx.registry) as typeof ctx.registry, { list }) };
+    };
+    for (let i = 0; i < 3; i++) await pricingSteps(step, broken(), { priceFeed: undefined, repriceHourUtc: 24 }, null);
     expect(failed).toEqual(['stock', 'stock', 'stock']);
     expect(alerts.find((a) => a.code === 'JOBS_FAILING')?.message).toMatch(/stock has failed 3 times/);
     const ran: string[] = [];

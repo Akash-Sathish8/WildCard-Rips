@@ -68,13 +68,13 @@ const INT = /^\d+$/;
  *   product_key,retail_cents,cost_cents,in_stock,source,as_of
  *   creed-aventus-edp-100,70999,,true,fragrancenet,2026-11-09
  *
- * cost_cents and in_stock may be empty. Under a claim, a row that only says the stock (in_stock "false", or "gone": no
- * page for it any more) may leave out its price: it is then 0, which is no quote anywhere. An optional regular_cents column has the store's regular price. With
+ * cost_cents and in_stock may be empty. Under a claim, a row of a `stockOnly` product may only say the
+ * stock (in_stock "false", or "gone": no page for it any more) and leave out its price: it is then 0, which is no quote anywhere. An optional regular_cents column has the store's regular price. With
  * `claim` (a store's readings), as_of is seconds after that claim, "<claim id>+90": the machine that read them
  * needs no right clock, and a file read under another claim is refused. Throws FeedError naming the line on anything malformed,
  * so a bad file never reaches prices.
  */
-export function parseFeedCsv(text: string, claim?: { id: string; at: Date }): FeedRow[] {
+export function parseFeedCsv(text: string, claim?: { id: string; at: Date; stockOnly?: (productKey: string) => boolean }): FeedRow[] {
   const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lines.length === 0) throw new FeedError('Price feed is empty');
   const header = splitCsvLine(lines[0]!).map((h) => h.toLowerCase());
@@ -94,8 +94,9 @@ export function parseFeedCsv(text: string, claim?: { id: string; at: Date }): Fe
 
     const retail = cells[col('retail_cents')] ?? '';
     const stock = (cells[col('in_stock')] ?? '').toLowerCase();
-    const gone = !!claim && stock === 'gone';
-    const stockOnly = retail === '' && !!claim && (gone || stock === 'false');
+    const mayLackPrice = !!claim?.stockOnly?.(key);
+    const gone = mayLackPrice && stock === 'gone';
+    const stockOnly = retail === '' && mayLackPrice && (gone || stock === 'false');
     if (!stockOnly && (!INT.test(retail) || BigInt(retail) <= 0n)) throw new FeedError(`${at}: retail_cents "${retail}" is not a positive whole number of cents`);
     const cost = cells[col('cost_cents')] ?? '';
     if (cost !== '' && !INT.test(cost)) throw new FeedError(`${at}: cost_cents "${cost}" is not a whole number of cents`);

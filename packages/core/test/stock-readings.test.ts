@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { inTransaction, lockPack, parseFeedCsv, purchasePack, recordStock, repriceAndRebalance, solveWeights, STOCK_PROOF_MS, stockProven, stockReadings, unprovenStock } from '../src/index';
+import { checkLedgerInvariants, holdStock, inTransaction, lockPack, lockUserCash, parseFeedCsv, purchasePack, recordStock, recordStockWithin, repriceAndRebalance, solveWeights, STOCK_PROOF_MS, stockProven, stockReadings, unprovenStock } from '../src/index';
 import { createActivePack, createItems, createUser, GEO_NC, idem, makeEnv, resetData, widgetsPlugin } from './helpers';
 
 const env = makeEnv();
@@ -96,6 +96,114 @@ describe('a purchase', () => {
   });
 });
 
+describe('a sellout while a buyer waits', () => {
+  /** A strict pack of five, all in stock, and a buyer. */
+  async function onSale() {
+    widgetsPlugin.soldOutLeaves = true;
+    const values = [400n, 600n, 900n, 1500n, 3000n];
+    const ids = await createItems(env, values);
+    for (const [i, id] of ids.entries()) await env.ctx.db.update(schema.items).set({ productKey: `k${i}` }).where(eq(schema.items.id, id));
+    const solved = solveWeights(values, { priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 });
+    if (!solved.ok) throw new Error('not solvable');
+    const packId = await createActivePack(env, ids.map((itemId, i) => ({ itemId, weight: solved.weights[i]! })), { priceCents: 1000n, target: 9000, low: 8500, high: 9500 });
+    const say = (inStock: boolean, readAt = env.clock.now, now = env.clock.now) => recordStock(env.ctx.db, values.map((_, i) => ({ productKey: `k${i}`, source: 'store-check:x', inStock, readAt })), now);
+    await say(true);
+    const user = await createUser(env, 50_000n);
+    const buy = (userId = user) => purchasePack(env.ctx, { userId, packId, idempotencyKey: idem(), geo: GEO_NC }).then(() => 'bought', (e: Error & { code?: string }) => e.code ?? e.message);
+    return { packId, user, buy, say };
+  }
+  const waiters = async () => (await env.ctx.db.execute<{ n: number }>('select count(*)::int as n from pg_locks where not granted'))[0]!.n;
+  const untilWaiting = async (n = 1) => {
+    for (let i = 0; i < 100 && (await waiters()) < n; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(await waiters()).toBeGreaterThanOrEqual(n);
+  };
+  /** Run `meanwhile` with a lock held by someone else. */
+  async function holding(lock: (tx: Parameters<Parameters<typeof inTransaction>[1]>[0]) => Promise<unknown>, meanwhile: () => Promise<void>) {
+    let isHeld = () => {};
+    const held = new Promise<void>((r) => (isHeld = r));
+    let letGo = () => {};
+    const released = new Promise<void>((r) => (letGo = r));
+    const holder = inTransaction(env.ctx.db, async (tx) => {
+      await lock(tx);
+      isHeld();
+      await released;
+    });
+    await held;
+    try {
+      await meanwhile();
+    } finally {
+      letGo();
+      await holder;
+    }
+  }
+  const pulls = async () => (await env.ctx.db.select().from(schema.pulls)).length;
+
+  it('refuses the purchase that waited for its cash, and takes no money', async () => {
+    const { user, buy, say } = await onSale();
+    let waiting!: Promise<string>;
+    await holding((tx) => lockUserCash(tx, user), async () => {
+      waiting = buy();
+      await untilWaiting();
+      await say(false);
+    });
+    expect(await waiting).toBe('PACK_UNAVAILABLE');
+    expect(await pulls()).toBe(0);
+    expect(await inTransaction(env.ctx.db, (tx) => lockUserCash(tx, user))).toMatchObject({ available: 50_000n });
+  });
+
+  it('refuses it too when the readings ran out meanwhile', async () => {
+    const { user, buy } = await onSale();
+    const start = env.clock.now;
+    let waiting!: Promise<string>;
+    try {
+      await holding((tx) => lockUserCash(tx, user), async () => {
+        waiting = buy();
+        await untilWaiting();
+        env.clock.now = new Date(start.getTime() + STOCK_PROOF_MS + 1000);
+      });
+      expect(await waiting).toBe('PACK_UNAVAILABLE');
+      expect(await pulls()).toBe(0);
+    } finally {
+      env.clock.now = start;
+    }
+  });
+
+  it('a "no" waits for a purchase past its last look, and a purchase for a "no" being written', async () => {
+    const { buy, say } = await onSale();
+    let writing!: Promise<void>;
+    let written = false;
+    await holding(holdStock, async () => {
+      writing = say(false).then(() => void (written = true));
+      await untilWaiting();
+      expect(written).toBe(false);
+    });
+    await writing;
+    await say(true, new Date(env.clock.now.getTime() + 1000));
+    expect(await buy()).toBe('bought');
+    // The other way round: the "no" is written and not yet committed when the buyer gets there.
+    let waiting!: Promise<string>;
+    await holding((tx) => recordStockWithin(tx, [{ productKey: 'k4', source: 'store-check:x', inStock: false, readAt: new Date(env.clock.now.getTime() + 2000) }], env.clock.now), async () => {
+      waiting = buy();
+      await untilWaiting();
+    });
+    expect(await waiting).toBe('PACK_UNAVAILABLE');
+  });
+
+  it('many buyers, readings and re-solves at once: none deadlocks', async () => {
+    const { buy, say, packId } = await onSale();
+    const buyers = await Promise.all(Array.from({ length: 6 }, () => createUser(env, 50_000n)));
+    const results = await Promise.all([
+      ...buyers.flatMap((u) => [buy(u), buy(u), buy(u)]),
+      ...Array.from({ length: 10 }, (_, i) => say(true, new Date(env.clock.now.getTime() + i)).then(() => 'said', (e: Error) => e.message)),
+      repriceAndRebalance(env.ctx, env.admin, { feed: { name: 'hand', rows: [{ productKey: 'k0', retailCents: 500n, costCents: null, inStock: null, source: 'manual', asOf: new Date(0) }] }, onlyListed: true }).then(() => 'solved', (e: Error) => e.message),
+    ]);
+    expect(new Set(results)).toEqual(new Set(['bought', 'said', 'solved']));
+    expect(await pulls()).toBe(18);
+    expect((await env.ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId)))[0]!.status).toBe('active');
+    expect(await checkLedgerInvariants(env.ctx.db)).toEqual({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+});
+
 describe('a price set by hand', () => {
   it('says "sold out" too, and never "in stock"', async () => {
     widgetsPlugin.soldOutLeaves = true;
@@ -127,14 +235,16 @@ describe('a price set by hand', () => {
 
 describe('parseFeedCsv', () => {
   const header = 'product_key,retail_cents,cost_cents,in_stock,source,as_of';
-  it('takes a row without a price under a claim only, and only one that says sold out or gone', () => {
-    const claim = { id: 'c1', at: new Date('2026-12-31T00:00:00Z') };
+  it('takes a row without a price only of a product that may say its stock alone, under a claim, and only as sold out or gone', () => {
+    const claim = { id: 'c1', at: new Date('2026-12-31T00:00:00Z'), stockOnly: (k: string) => k !== 'lego' };
     const [soldOut, gone] = parseFeedCsv(`${header}\nk,,,false,fx,c1+5\nj,,,gone,fx,c1+6`, claim);
     expect(soldOut).toMatchObject({ retailCents: 0n, inStock: false, asOf: new Date('2026-12-31T00:00:05Z') });
     expect(soldOut!.gone).toBeUndefined();
     expect(gone).toMatchObject({ retailCents: 0n, inStock: false, gone: true });
     for (const stock of ['true', '']) expect(() => parseFeedCsv(`${header}\nk,,,${stock},fx,c1+5`, claim)).toThrow(/positive/);
     expect(() => parseFeedCsv(`${header}\nk,0,,false,fx,c1+5`, claim)).toThrow(/positive/);
+    expect(() => parseFeedCsv(`${header}\nlego,,,false,fx,c1+5`, claim)).toThrow(/positive/);
+    expect(() => parseFeedCsv(`${header}\nlego,100,,gone,fx,c1+5`, claim)).toThrow(/in_stock/);
     expect(() => parseFeedCsv(`${header}\nk,,,false,fx,2026-11-20`)).toThrow(/positive/);
     expect(() => parseFeedCsv(`${header}\nk,100,,gone,fx,2026-11-20`)).toThrow(/in_stock/);
   });

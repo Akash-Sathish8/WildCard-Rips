@@ -200,7 +200,7 @@ describe('the iPhone page', () => {
 describe('the feed', () => {
   /** Seconds after the claim. */
   const readAfter = 90;
-  const claimed = { id: 'id1', at: new Date('2026-12-20T23:07:00Z') };
+  const claimed = { id: 'id1', at: new Date('2026-12-20T23:07:00Z'), stockOnly: () => true };
   const ok = (regularCents: number, inStock: boolean | null = true, currentCents = regularCents) => ({ status: 'ok' as const, regularCents, currentCents, inStock, readAfter });
   const lego = (n: number): Product[] => Array.from({ length: n }, (_, i) => ({ key: `p${i}`, retailer: 'lego', valueCents: 1000 }));
   const all = (list: Product[], read: Read) => Object.fromEntries(list.map((p) => [p.key, read]));
@@ -374,7 +374,7 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
     const r = run(`hyte) ${yes} *) ${done}`, '--upload', 'apply');
     const [upload, ...more] = uploads(r.ops);
     expect(more).toEqual([]);
-    const rows = parseFeedCsv(readFileSync(/--feed (\S+)/.exec(upload!)![1]!, 'utf8'), { id: 'id1', at: new Date(0) });
+    const rows = parseFeedCsv(readFileSync(/--feed (\S+)/.exec(upload!)![1]!, 'utf8'), { id: 'id1', at: new Date(0), stockOnly: () => true });
     expect(rows).toHaveLength(3);
     expect(rows.every((x) => x.gone && x.inStock === false && x.retailCents === 0n && x.source === 'store-check:hyte')).toBe(true);
     expect(r.out).toContain('LOOK AT hyte');

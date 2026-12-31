@@ -48,6 +48,8 @@ describe('the evening check reads Gaming’s stores', () => {
     expect(readElectronicExpress(page({ has: false }), '2')).toMatchObject({ inStock: false });
     expect(readElectronicExpress(page({ label: 'Backorder' }), '2')).toMatchObject({ inStock: false });
     expect(readElectronicExpress(page({ pre: true }), '2')).toMatchObject({ inStock: false });
+    expect(readElectronicExpress(page().replace('"productInventoryVo":{', '"productInventoryVo":{"preOrderable":true,'), '2')).toMatchObject({ inStock: false });
+    expect(readElectronicExpress(page().replace('"productInventoryVo":{', '"productInventoryVo":{"preOrderable":false,'), '2')).toMatchObject({ inStock: true });
     // For pickup alone, or later: not shipped to us now.
     for (const ships of ['Out of Stock', 'On Order, Coming Soon', 'In Store, More on Way', 'Ships in 3-5 days', 'NA', '']) expect(readElectronicExpress(page({ ships }), '2'), ships).toMatchObject({ inStock: false });
     expect(readElectronicExpress(page(), '4').status).toBe('notfound');

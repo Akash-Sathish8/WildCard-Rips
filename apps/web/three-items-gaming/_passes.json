@@ -156,6 +156,14 @@
   "title": "TUF Gaming M3 Gen II Gaming Mouse"
  },
  {
+  "id": "g-audio-technica-at2005usb-cardioid-dynamic-usb-xlr-microphone",
+  "title": "AT2005USB Cardioid Dynamic USB/XLR Microphone"
+ },
+ {
+  "id": "g-audio-technica-ath-m20xsts-streamset-headset-with-boom-microphone",
+  "title": "ATH-M20xSTS StreamSet Headset with Boom Microphone"
+ },
+ {
   "id": "g-b-a-games-cult-of-the-deep-tabletop",
   "title": "Cult of the Deep"
  },
@@ -632,6 +640,10 @@
   "title": "Almanac: The Crystal Peaks"
  },
  {
+  "id": "g-logitech-c270-hd-webcam",
+  "title": "C270 HD Webcam"
+ },
+ {
   "id": "g-logitech-g-blue-yeti-orb-rgb-gaming-microphone",
   "title": "Blue Yeti Orb RGB Gaming Microphone"
  },
@@ -738,6 +750,18 @@
  {
   "id": "g-logitech-g840-xl-gaming-mouse-pad-black",
   "title": "Logitech G840 XL Gaming Mouse Pad Black"
+ },
+ {
+  "id": "g-logitech-h390-usb-headset",
+  "title": "H390 USB Headset"
+ },
+ {
+  "id": "g-logitech-s150-usb-stereo-speakers",
+  "title": "S150 USB Stereo Speakers"
+ },
+ {
+  "id": "g-logitech-z313-speaker-system-with-subwoofer",
+  "title": "Z313 Speaker System with Subwoofer"
  },
  {
   "id": "g-lucidsound-ls10-wired-gaming-headset-midnight-surf",
@@ -914,6 +938,10 @@
  {
   "id": "g-msi-versa-300-wireless-gaming-mouse-black",
   "title": "MSI Versa 300 Wireless Gaming Mouse Black"
+ },
+ {
+  "id": "g-neat-widget-a-desktop-usb-microphone",
+  "title": "Widget A Desktop USB Microphone"
  },
  {
   "id": "g-next-move-games-azul-duel-tabletop",
@@ -1798,6 +1826,10 @@
  {
   "id": "g-the-op-games-tapple-tabletop",
   "title": "Tapple"
+ },
+ {
+  "id": "g-thrustmaster-th8s-shifter-add-on",
+  "title": "TH8S Shifter Add-On"
  },
  {
   "id": "g-tomee-dogbone-controller-for-nes",

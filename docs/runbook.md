@@ -250,9 +250,10 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Practised 2026-12-31, with the API on it:** a branch from exactly 24 hours earlier was made in under 2 seconds. Every
   past pull on it still proved fair. The API ran on it from a Mac with fake payments and payouts and none of the
   providers' keys: ready in 3 seconds with the eight newer migrations applied, the ledger right, the three switches above
-  off and a deposit refused, then a made-up player added funds and opened a pack. A restore loses everything after its
-  minute: compare each table's count and newest row with `production` before choosing it. Pass the branch's address
-  explicitly and check its host first. Not practised: restoring `production` itself, or `frozen` around it.
+  off and a deposit refused; with deposits back on, a made-up player added funds and opened a pack. A restore loses
+  everything after its minute: compare each table's count and newest row with `production` before choosing it. In 1.4's
+  command, put the branch's address in place of `prod.env`'s `DATABASE_URL` and check its host first: unchanged, it acts
+  on `production`. Not practised: restoring `production` itself, or `frozen` around it.
 
 - **Neon down entirely** (`/health/ready` 503, Postgres connection errors): nothing to switch; the switches
   live in the database too. The catalog is served from the edge for up to an hour, then "Busy right now".

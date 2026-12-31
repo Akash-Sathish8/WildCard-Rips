@@ -5,8 +5,9 @@ import { inTransaction, joinTransaction, type Actor, type CoreContext } from '..
 import type { Item } from '../categories/plugin';
 import { DomainError } from '../errors';
 import { getItem, toPluginItem } from '../inventory/items';
-import { ceilToDollar, maxCents, type Cents } from '../money';
+import { maxCents, type Cents } from '../money';
 import { packsContainingItems } from '../packs/pool';
+import { acceptedPrices, pricedBy } from './accepted';
 import { repriceAndRebalance } from './rebalance';
 
 export interface RefreshedPrice {
@@ -36,11 +37,10 @@ export async function quoteItem(ctx: CoreContext, item: Item, productKey: string
   const plugin = ctx.registry.get(item.categoryId);
   // A product the price feed has quoted is priced from the feed (rounded up, like the daily job),
   // so intake of a new unit never undercuts or overrides the feed with the category's guide price.
-  const fed = productKey
-    ? (await ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, productKey)))[0]
-    : undefined;
-  const quote = fed
-    ? { cents: ceilToDollar(fed.retailCents), source: `feed:${fed.source}`, asOf: fed.asOf, components: { retailCents: fed.retailCents.toString() } }
+  // One held for review is nobody's yet: a new unit is worth what the others are.
+  const fed = productKey ? (await acceptedPrices(ctx.db, [productKey])).get(productKey) : undefined;
+  const quote = fed?.row
+    ? { cents: fed.cents, source: `feed:${pricedBy(fed.row).source}`, asOf: pricedBy(fed.row).at, components: { retailCents: fed.row.retailCents.toString() } }
     : await plugin.priceOracle(item);
   const floor = plugin.valueFloor ? await plugin.valueFloor(item) : null;
   if (typeof quote.cents !== 'bigint' || quote.cents < 0n) throw new Error(`${plugin.id} oracle returned invalid cents`);
@@ -50,7 +50,7 @@ export async function quoteItem(ctx: CoreContext, item: Item, productKey: string
   return {
     cents: effective, source, floorCents: floor, storedFloorCents: floor ?? quote.floorCents ?? null, asOf: quote.asOf,
     components: { ...(quote.components ?? {}), oracleCents: quote.cents.toString() },
-    fedCents: fed?.retailCents ?? null,
+    fedCents: fed?.row?.retailCents ?? null,
   };
 }
 

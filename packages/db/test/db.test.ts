@@ -126,6 +126,61 @@ describe('Postgres runtime', () => {
     expect(runtimeOf(db).takeStats().retries).toBeGreaterThanOrEqual(1);
   });
 
+  describe('withLock', () => {
+    const other = createTestDb();
+    afterAll(() => other.close());
+    const rt = other.runtime;
+    const user = (email: string) => other.db.insert(schema.users).values({ email });
+    const count = async () => (await db.select().from(schema.users)).length;
+
+    it('one holder at a time, and the next waits', async () => {
+      const order: string[] = [];
+      const hold = () => rt.withLock('t', 5_000, async () => {
+        order.push('in');
+        await new Promise((r) => setTimeout(r, 150));
+        order.push('out');
+        return 1;
+      });
+      expect(await Promise.all([hold(), hold()])).toEqual([1, 1]);
+      expect(order).toEqual(['in', 'out', 'in', 'out']);
+      await rt.withLock('t', 0, async () => expect(await rt.withLock('t', 0, async () => 1)).toBeUndefined());
+    });
+
+    it('writes nothing more once the lock is lost, in a transaction or not, taken over or not', async () => {
+      const before = await count();
+      const late: string[] = [];
+      let work!: Promise<void>;
+      const ended = await rt.withLock('t', 0, async () => {
+        await user('one@synthetic.test');
+        work = (async () => {
+          await rt.route("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())", [], 'array');
+          for (const takenOver of [false, true]) {
+            if (takenOver) await createTestDbOnce((h) => h.runtime.withLock('t', 2_000, async () => undefined));
+            await user('two@synthetic.test').then(() => late.push('wrote'), (e: unknown) => late.push((e as Error).constructor.name));
+            await inTransaction(other.db, () => user('three@synthetic.test')).then(() => late.push('wrote'), (e: unknown) => late.push((e as Error).constructor.name));
+          }
+        })();
+        await work;
+      }).then(() => 'ended', () => 'failed');
+      await work;
+      expect([ended, late]).toEqual(['failed', ['LockLost', 'LockLost', 'LockLost', 'LockLost']]);
+      expect(await count()).toBe(before + 1);
+    });
+
+    it('the one before is shut out even if its connection still answers', async () => {
+      await rt.withLock('t', 0, async () => {
+        await db.execute(sql`UPDATE job_runs SET attempts = attempts + 1 WHERE job = 'lock:t'`);
+        await expect(user('four@synthetic.test')).rejects.toThrow('lock');
+      });
+    });
+
+    it('needs a second connection, and says so', async () => {
+      const one = createTestDb({ max: 1 });
+      await expect(one.runtime.withLock('t', 0, async () => 1)).rejects.toThrow('DB_POOL_MAX');
+      await one.close();
+    });
+  });
+
   it('answers DbBusy at once when too many transactions are waiting', async () => {
     const small = createTestDb({ max: 1 });
     (small.runtime as unknown as { maxWaiting: number }).maxWaiting = 2;
@@ -135,6 +190,15 @@ describe('Postgres runtime', () => {
     await small.close();
   });
 });
+
+async function createTestDbOnce<T>(fn: (h: ReturnType<typeof createTestDb>) => Promise<T>): Promise<T> {
+  const h = createTestDb();
+  try {
+    return await fn(h);
+  } finally {
+    await h.close();
+  }
+}
 
 describe('An error from the database says what failed, never the values', () => {
   const EMAIL = 'someone@synthetic.test';

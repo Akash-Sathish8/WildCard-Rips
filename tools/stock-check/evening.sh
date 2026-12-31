@@ -32,6 +32,6 @@ if [ "$before" != "$(git rev-parse HEAD)" ] && ! git diff --quiet "$before" HEAD
 
 code=0
 caffeinate -d -i node tools/stock-check/check.mjs --upload apply || code=$?
-# 2: uploaded, but a store needs a look. Any other failure can be retried.
+# 2: at least one store finished, but another needs a look. Any other failure can be retried today.
 if (( code == 0 || code == 2 )); then echo "$DAY" >"$STAMP"; else notify; fi
 exit "$code"

@@ -121,6 +121,9 @@ export function parseSkuFeed(text: string, opts: SkuFeedOptions): FeedRow[] {
 export function skuFeed(name: string, read: () => Promise<string>, keysBySku: () => Promise<ReadonlyMap<string, readonly string[]>>, now: () => Date): PriceFeed {
   return {
     name,
-    load: async () => parseSkuFeed(await read(), { keysBySku: await keysBySku(), source: name, asOf: now() }),
+    load: async () => {
+      const asOf = now();
+      return parseSkuFeed(await read(), { keysBySku: await keysBySku(), source: name, asOf });
+    },
   };
 }

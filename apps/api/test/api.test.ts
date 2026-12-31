@@ -896,6 +896,25 @@ describe('Database timeouts', () => {
 });
 
 describe('ops', () => {
+  it('pauses a pack while another command runs: a kill switch never waits', async () => {
+    const secret = 's'.repeat(32);
+    let finish!: () => void;
+    const long = new Promise<void>((r) => (finish = r));
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, actor: 'admin@rip.local', run: async (command) => (command === 'stock:upload' ? long : Promise.resolve()).then(() => ({ ok: true, output: command })) } });
+    const send = (command: string) => opsApp.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload: { command, args: [] } });
+    try {
+      const upload = send('stock:upload');
+      await new Promise((r) => setTimeout(r, 50));
+      expect((await send('pack:pause')).json()).toEqual({ ok: true, output: 'pack:pause' });
+      expect((await send('flag:set')).statusCode).toBe(200);
+      expect((await send('rebalance')).statusCode).toBe(409);
+      finish();
+      expect((await upload).statusCode).toBe(200);
+    } finally {
+      await opsApp.close();
+    }
+  });
+
   it('takes a price feed over the 64 KB the other routes allow', async () => {
     const secret = 's'.repeat(32);
     let got = 0;

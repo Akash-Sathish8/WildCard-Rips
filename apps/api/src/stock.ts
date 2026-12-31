@@ -9,7 +9,6 @@
  */
 import { readFileSync } from 'node:fs';
 import {
-  activatePack,
   addToPool,
   bookIntake,
   createPack,
@@ -25,6 +24,7 @@ import {
   repriceAndRebalance,
   setPriceOverrides,
   solveLevel,
+  withPriceLock,
   writeAudit,
   type Actor,
   type Alert,
@@ -35,7 +35,7 @@ import {
   type PreparedIntake,
   type Volatility,
 } from '@rip/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { loadCatalogs } from './catalog';
 
@@ -189,7 +189,7 @@ async function wholePackOnFeedPrices<P extends { units: Units }, T>(
   for (let attempt = 1; ; attempt++) {
     const p = prepared;
     try {
-      const done = await wholePack(ctx, slug, async (within, tx, alerts) => {
+      const done = await wholePack(ctx, async (within, tx, alerts) => {
         const out = await work(p, within, tx, alerts);
         const moved = await feedPricesMoved(tx, p.units.map((u) => ({ productKey: u.product.key, fedCents: u.intake.quote!.fedCents })));
         if (moved.length) throw new PricesMoved(slug, moved);
@@ -205,17 +205,16 @@ async function wholePackOnFeedPrices<P extends { units: Units }, T>(
 }
 
 /**
- * One pack's stocking or restocking: all of it is saved, or none of it, and only one run at a time works
- * on a pack. Alerts wait until it is saved.
+ * One pack's stocking or restocking: all of it is saved, or none of it, and no price moves meanwhile (withPriceLock;
+ * then the pack, then product_prices: the order every price command takes them in). Alerts wait until it is saved.
  */
-async function wholePack<T>(ctx: CoreContext, slug: string, work: (within: CoreContext, tx: Tx, alerts: Alert[]) => Promise<T>): Promise<T> {
+async function wholePack<T>(ctx: CoreContext, work: (within: CoreContext, tx: Tx, alerts: Alert[]) => Promise<T>): Promise<T> {
   let alerts: Alert[] = [];
-  const done = await inTransaction(ctx.db, async (tx) => {
+  const done = await withPriceLock(ctx, () => inTransaction(ctx.db, async (tx) => {
     const kept: Alert[] = [];
     alerts = kept; // a retried transaction starts over
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`stock:${slug}`}))`);
     return work({ ...ctx, alerts: { send: (a) => void kept.push(a) } }, tx, kept);
-  });
+  }));
   for (const a of alerts) await ctx.alerts.send(a);
   return done;
 }
@@ -280,7 +279,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       opts.log(`${catalog.categoryId.padEnd(12)} ${spec.slug.padEnd(24)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  ${missingPhotos ? `${missingPhotos} without a photo` : 'all photos'}  (dry run)`);
       continue;
     }
-    const { prepared, done: check } = await wholePackOnFeedPrices(ctx, spec.slug, first, prepare, opts.log, async ({ units, values, chase, solved }, within, tx) => {
+    const { done } = await wholePackOnFeedPrices(ctx, spec.slug, first, prepare, opts.log, async ({ units, values, chase, solved }, within, tx) => {
       const [taken] = await tx.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, spec.slug));
       if (taken) return null; // another run stocked it meanwhile
       const itemIds: string[] = [];
@@ -324,17 +323,22 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         pack.id,
         itemIds.map((itemId, i) => ({ itemId, weight: classic.weights![i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild?.ok ? wild.weights[i]! : null, chaseGroup: chase[i]! })),
       );
-      if (!draftOnly) await activatePack(within, actor, pack.id);
-      return added;
+      // On the prices we hold now: a product held for review, or too old, waits outside as in the other packs.
+      if (!draftOnly) {
+        const { packReport } = await rebalanceWithin(tx, within, actor, pack.id, true);
+        if (packReport.statusAfter !== 'active') throw new Error(`${spec.slug}: its odds can't be solved (${packReport.note ?? packReport.statusAfter}). Nothing was saved for this pack.`);
+        return { evBps: packReport.ratioBpsAfter, active: packReport.poolSizeAfter, out: packReport.pulled };
+      }
+      return { evBps: added.ok ? added.ratioBps : null, active: units.length, out: [] };
     });
-    if (!check) {
+    if (!done) {
       report.skipped += 1;
       continue;
     }
-    const { units } = prepared;
-    const evBps = check.ok ? check.ratioBps : null;
-    report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: units.length, evBps });
-    opts.log(`${catalog.categoryId.padEnd(12)} ${spec.name.padEnd(15)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  EV ${evBps !== null ? (evBps / 100).toFixed(2) : '?'}%`);
+    const { evBps, active, out } = done;
+    report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: active, evBps });
+    opts.log(`${catalog.categoryId.padEnd(12)} ${spec.name.padEnd(15)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(active).padStart(3)} items  EV ${evBps !== null ? (evBps / 100).toFixed(2) : '?'}%`);
+    if (out.length) opts.log(`${spec.slug.padEnd(24)} left out until priced or reviewed: ${[...new Set(out.map((o) => `${o.productKey} (${o.reason})`))].join(', ')}`);
   }
   return report;
 }

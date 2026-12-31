@@ -343,7 +343,7 @@ describe('repriceAndRebalance', () => {
       const r = await repriceAndRebalance(env.ctx, env.admin, { feed });
       expect(r.packs[0]!.pulled).toEqual([{ itemId: ids[3], productKey: 'k3', reason: 'unpriced' }]);
       expect((await itemOf(ids[3]!)).fmvCents).toBe(1500n);
-      expect(await env.ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, 'k3'))).toEqual([]);
+      expect(await env.ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, 'k3'))).toMatchObject([{ retailCents: 1500n, omittedAt: env.ctx.now() }]);
       expect(await env.ctx.db.select().from(schema.priceQuotes).where(and(eq(schema.priceQuotes.itemId, ids[3]!), eq(schema.priceQuotes.cents, 0n)))).toEqual([]);
       await expectOnTarget(packId);
     });
@@ -418,13 +418,13 @@ describe('repriceAndRebalance', () => {
       await expectOnTarget(packId);
     });
 
-    it('a store price that moved 50% or less does not stop it coming back on a run with no feed', async () => {
+    it('a store price that moved 50% or less does not stop it coming back on a run with no feed, at that price', async () => {
       const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
       await removeAsSoldOut(packId, ids[4]!);
       await env.ctx.db.insert(schema.productPrices).values({ productKey: 'k4', retailCents: 1500n, costCents: null, inStock: false, source: 'test', asOf });
       await repriceAndRebalance(env.ctx, env.admin, { feed: null });
       expect((await entryOf(packId, ids[4]!)).status).toBe('active');
-      expect((await itemOf(ids[4]!)).fmvCents).toBe(3000n);
+      expect((await itemOf(ids[4]!)).fmvCents).toBe(1500n);
       await expectOnTarget(packId);
     });
 
@@ -468,7 +468,7 @@ describe('repriceAndRebalance', () => {
     const loose = (await createItems(env, [3000n]))[0]!;
     await env.ctx.db.update(schema.items).set({ productKey: 'k4' }).where(eq(schema.items.id, loose));
     for (const cents of [1300n, 3000n]) {
-      const r = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: cents }, { k4: { saleMove: true } }) });
+      const r = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: cents }, { k4: { regularCents: 3000n, catalogCents: 3000n } }) });
       expect(r.held).toEqual([]);
       expect(r.packs[0]).toMatchObject({ statusAfter: 'active', pulled: [], poolSizeAfter: 5 });
       const items = await env.ctx.db.select().from(schema.items).where(inArray(schema.items.id, [ids[4]!, loose]));
@@ -514,6 +514,15 @@ describe('repriceAndRebalance', () => {
     // The same feed scoped to this category is held to the coverage rail.
     const scoped = await repriceAndRebalance(env.ctx, env.admin, { feed: { ...feed, categories: ['widgets'] } });
     expect(scoped.aborted).toMatch(/20\.0%/);
+  });
+
+  it('a product sold in two categories is priced by the feed of either', async () => {
+    const { ids } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const [elsewhere] = await createItems(env, [3000n]);
+    await env.ctx.db.update(schema.items).set({ productKey: 'k4', categoryId: 'elsewhere' }).where(eq(schema.items.id, elsewhere!));
+    await repriceAndRebalance(env.ctx, env.admin, { feed: { ...feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3100n }), categories: ['widgets'] } });
+    const [k4] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, ids[4]!));
+    expect(k4!.fmvCents).toBe(3100n);
   });
 
   it('aborts when a pooled bottle is not linked to a product', async () => {

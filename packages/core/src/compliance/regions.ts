@@ -139,8 +139,8 @@ export function categoryEnabled(
   viewer: ViewerFlags = NO_VIEWER,
 ): boolean {
   if (region && isRegionListed(plugin.restrictedRegions ?? [], region)) return false;
-  // A demo account (play money) sees every category, hidden ones included.
-  if (viewer.overrides.get(DEMO_ACCOUNT_FLAG) === true) return true;
+  // A demo account (play money) sees every category, flag-hidden ones included, but one off by default only by its own flag.
+  if (plugin.defaultEnabled !== false && viewer.overrides.get(DEMO_ACCOUNT_FLAG) === true) return true;
   return featureEnabled(categoryFlag(plugin.id), flags, region, viewer, plugin.defaultEnabled !== false);
 }
 

@@ -42,7 +42,7 @@ export interface CategoryPlugin<TAttrs = unknown> {
   /**
    * Whether the category is on when no `category:<id>` flag row says otherwise. Default true.
    * False: hidden from players (no shelves, packs or purchases) until a flag row turns it on;
-   * admins, per-user flag rows and demo accounts still see it.
+   * admins and per-user flag rows still see it (a demo account only by such a row).
    */
   defaultEnabled?: boolean;
 

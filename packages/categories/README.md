@@ -52,8 +52,9 @@ noun and art from `GET /packs`. A new category is live as soon as it's installed
 `rippable: false` on the plug-in to show its packs without selling them yet ("Not available yet").
 
 `defaultEnabled: false` on the plug-in keeps the whole category hidden (no shelves, packs or
-purchases) until a `category:<id>` flag row turns it on; admins, per-user flag rows and demo
-accounts still see it. Without it a new category is on as soon as it is deployed. A category
+purchases, not even by a direct link) until a `category:<id>` flag row turns it on; admins and
+per-user flag rows still see it, a demo account only by such a row. `ops catalog:stock` leaves it
+out unless named (`--category <id>`), and `catalog:restock` unless its pack is (`--packs <slug>`). Without it a new category is on as soon as it is deployed. A category
 that must not open yet sets both.
 
 Fixed chase odds: a catalog pack may set `chaseOneIn: { new: { steady, classic, wild }, retro: { … } }`

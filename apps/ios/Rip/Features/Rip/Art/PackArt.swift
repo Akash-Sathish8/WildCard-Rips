@@ -312,7 +312,12 @@ struct PackArt: View {
     /// Width over height of the whole box, depth included.
     static let aspect: CGFloat = 0.80
 
-    @State private var hero: UIImage?
+    /// The still on the front, and whose it is.
+    @State private var front: Front?
+    private struct Front {
+        let item: ModelNamed
+        let image: UIImage
+    }
 
     init(name: String, tier: String, palette: String? = nil, best: [any Pictured] = [], tilt: CGSize = .zero, sheen: Sheen = .still, rotatesHero: Bool = false) {
         self.name = name
@@ -323,7 +328,9 @@ struct PackArt: View {
         self.sheen = sheen
         self.rotatesHero = rotatesHero
         // A still already in memory is on the box from the first frame.
-        _hero = State(initialValue: Self.drawn(self.best).first.flatMap { ItemStills.shared.ready($0)?.image })
+        _front = State(initialValue: Self.drawn(self.best).first.flatMap { item in
+            ItemStills.shared.ready(item).map { Front(item: item, image: $0.image) }
+        })
     }
 
     /// Showing several bottles in turn: asked for, more than one to show, and the first one in.
@@ -332,6 +339,8 @@ struct PackArt: View {
     /// Those with a model of their own: a gift box is never what a pack promises.
     private static func drawn(_ best: [ModelNamed]) -> [ModelNamed] { best.filter { ItemStills.shared.has($0) } }
     private var shown: [ModelNamed] { Self.drawn(best) }
+    /// Only ever this pack's: a reused box doesn't keep the last one's item.
+    private var hero: UIImage? { front?.item == shown.first ? front?.image : nil }
 
     var body: some View {
         let theme = PackTheme.forTier(tier, palette: palette)
@@ -341,10 +350,11 @@ struct PackArt: View {
                 PackFace(theme: theme, name: name, hero: hero, drawsHero: !cycling, size: size)
                     // One flat layer, so leaning and scrolling the box never redraws it.
                     .drawingGroup()
-                if cycling {
+                if cycling, let hero {
                     // On its own layer, so changing bottles never redraws the box.
                     let box = BoxGeometry(size: size)
-                    RotatingHero(items: shown, front: box.front, lid: box.lid)
+                    RotatingHero(items: shown, first: hero, front: box.front, lid: box.lid)
+                        .id(shown)
                         .transition(.opacity)
                 }
                 PackSheen(theme: theme, tilt: tilt, sheen: sheen, size: size)
@@ -353,9 +363,9 @@ struct PackArt: View {
         .aspectRatio(Self.aspect, contentMode: .fit)
         .animation(Motion.fade, value: hero != nil)
         .animation(Motion.fade, value: cycling)
-        .task(id: FrontKey(best: best, front: shown.first, offline: Connectivity.shared.offline)) {
-            let front = await ItemStills.shared.front(of: best)
-            if !Task.isCancelled { hero = front?.image }
+        .task(id: FrontKey(best: best, still: shown.first.flatMap { ItemStills.shared.url($0) }, offline: Connectivity.shared.offline)) {
+            let found = await ItemStills.shared.front(of: best)
+            if !Task.isCancelled, let found, let item = shown.first, found.url == ItemStills.shared.url(item) { front = Front(item: item, image: found.image) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) pack")
@@ -364,8 +374,8 @@ struct PackArt: View {
 
 private struct FrontKey: Equatable {
     let best: [ModelNamed]
-    /// Changes when the site's list is in.
-    let front: ModelNamed?
+    /// The front's address: changes when the site's list is in, or has a new still of it.
+    let still: URL?
     let offline: Bool
 }
 
@@ -606,6 +616,8 @@ private struct HeroPlate: View {
 /// switching between the two never jumps.
 private struct RotatingHero: View {
     let items: [ModelNamed]
+    /// Shown until they are all in.
+    let first: UIImage
     let front: CGRect
     let lid: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -617,8 +629,9 @@ private struct RotatingHero: View {
         let w = plate.rect.width
         let h = plate.rect.height
         ZStack {
-            if images.indices.contains(index) {
-                Image(uiImage: images[index])
+            let image = images.indices.contains(index) ? images[index] : first
+            Group {
+                Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
@@ -638,12 +651,8 @@ private struct RotatingHero: View {
         .position(x: plate.rect.midX, y: plate.rect.midY)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: items) {
-            var loaded: [UIImage] = []
-            for item in items {
-                let picture = await ItemStills.shared.picture(of: item)
-                if !picture.isGift { loaded.append(picture.image) }
-            }
+        .task(id: items.map { ItemStills.shared.url($0) }) {
+            guard let loaded = await ItemStills.shared.turning(items), !loaded.isEmpty else { return }
             images = loaded
             index = 0
             guard loaded.count > 1 else { return }

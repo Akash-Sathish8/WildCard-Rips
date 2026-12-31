@@ -58,13 +58,12 @@ struct CollectionView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Find a collector", systemImage: "magnifyingglass") { findingCollector = true }
                 }
-                if VaultFlags.ar, let items = holdings?.items, items.contains(where: { ItemStills.shared.has($0.item) }) {
+                if VaultFlags.ar, let items = holdings?.items, !items.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Your shelves in AR", systemImage: "arkit") {
                             buildingShelf = true
                             Task {
-                                let sources = items.filter { ItemStills.shared.has($0.item) }.map { ARSource(item: $0.item) }
-                                if let url = await ARBottle.file(for: sources, shelf: true) { shelfAR = ARFile(url: url) }
+                                if let url = await ARBottle.file(for: items.map(\.item), shelf: true) { shelfAR = ARFile(url: url) }
                                 buildingShelf = false
                             }
                         }
@@ -215,12 +214,12 @@ struct CollectionItemSheet: View {
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
-                        if VaultFlags.ar, ItemStills.shared.has(pull.item) {
+                        if VaultFlags.ar {
                             // Life-size in AR Quick Look; the model is made on the phone from the still.
                             Button("View in AR") {
                                 buildingAR = true
                                 Task {
-                                    if let file = await ARBottle.file(for: [ARSource(item: pull.item)], shelf: false) {
+                                    if let file = await ARBottle.file(for: [pull.item], shelf: false) {
                                         bottleAR = ARFile(url: file)
                                     } else {
                                         error = "Couldn’t open AR for this \(app.noun(for: pull.item.categoryId).one)."

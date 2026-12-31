@@ -261,19 +261,24 @@ struct ShipmentsView: View {
 /// What's in a parcel, on the same dark plate as BottleThumb.
 private struct ShipmentThumb: View {
     let item: ShipmentItem
-    @State private var picture: ItemPicture?
 
     var body: some View {
         ZStack {
             Theme.surfacePressed
             RadialGradient(colors: [.white.opacity(0.14), .white.opacity(0)], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 30)
-            if let picture {
-                Image(uiImage: picture.image).resizable().interpolation(.high).scaledToFit().padding(4)
+            StillView(item: item, size: .small) { picture in
+                ZStack {
+                    if let picture {
+                        Image(uiImage: picture.image).resizable().interpolation(.high).scaledToFit().padding(4)
+                            .id(picture.url)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(Motion.fade, value: picture)
             }
         }
         .clipShape(.rect(cornerRadius: 8, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.08)) }
         .accessibilityHidden(true)
-        .picture(of: item, .small, into: $picture)
     }
 }

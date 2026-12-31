@@ -6,47 +6,9 @@ import UIKit
 actor ImagePipeline {
     static let shared = ImagePipeline()
 
-    /// NSCache is documented as thread-safe (it just isn't annotated Sendable), so a cache
-    /// hit can be read synchronously during render without hopping onto the actor.
-    nonisolated(unsafe) private static let memory: NSCache<NSURL, UIImage> = {
-        let cache = NSCache<NSURL, UIImage>()
-        cache.countLimit = 120
-        return cache
-    }()
-
-    /// Finished glass maps, bounded like the photos (each is two RGBA8 maps, up to ~512 KB).
-    nonisolated private final class MapsBox {
-        let maps: SurfaceMaps
-        init(_ maps: SurfaceMaps) { self.maps = maps }
-    }
-    private let finishedMaps: NSCache<NSURL, MapsBox> = {
-        let cache = NSCache<NSURL, MapsBox>()
-        cache.countLimit = 60
-        cache.totalCostLimit = 24 << 20
-        return cache
-    }()
+    nonisolated private static let memory = StillCache(bytes: 96 << 20)
 
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
-    /// Only maps being built; finished ones live in `finishedMaps`, and a failure isn't kept, so a
-    /// later request (back online) tries again.
-    private var mapsInFlight: [URL: Task<SurfaceMaps?, Never>] = [:]
-
-    /// The photo's glass maps (GlassMaps), built once per photo, off the main actor.
-    func surfaceMaps(for url: URL) async -> SurfaceMaps? {
-        if let hit = finishedMaps.object(forKey: url as NSURL) { return hit.maps }
-        if let running = mapsInFlight[url] { return await running.value }
-        let task = Task<SurfaceMaps?, Never> {
-            guard let image = await self.image(for: url) else { return nil }
-            return await Task.detached(priority: .userInitiated) { GlassMaps.maps(for: image) }.value
-        }
-        mapsInFlight[url] = task
-        let maps = await task.value
-        mapsInFlight[url] = nil
-        if let maps {
-            finishedMaps.setObject(MapsBox(maps), forKey: url as NSURL, cost: maps.normals.count + maps.regions.count)
-        }
-        return maps
-    }
 
     /// Its own session: a still that isn't coming is a gift box after 15 seconds, not a minute, and
     /// those seen before are there offline (a still's address never changes what it shows).
@@ -57,14 +19,16 @@ actor ImagePipeline {
         return URLSession(configuration: config)
     }()
 
-    /// Nil unless the site has it (an error page is not a picture).
-    nonisolated static func fetch(_ url: URL) async -> Data? {
-        guard let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+    /// Nil unless the site has it (an error page is not a picture). `revalidate`: the site is asked
+    /// whether it changed even when the copy here is young enough by its own headers (the list).
+    nonisolated static func fetch(_ url: URL, revalidate: Bool = false) async -> Data? {
+        let request = URLRequest(url: url, cachePolicy: revalidate ? .reloadRevalidatingCacheData : .useProtocolCachePolicy, timeoutInterval: 15)
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
     }
 
     nonisolated func cached(_ url: URL) -> UIImage? {
-        Self.memory.object(forKey: url as NSURL)
+        Self.memory[url]
     }
 
     func image(for url: URL) async -> UIImage? {
@@ -77,14 +41,32 @@ actor ImagePipeline {
         inFlight[url] = task
         let image = await task.value
         inFlight[url] = nil
-        if let image { Self.memory.setObject(image, forKey: url as NSURL) }
+        if let image { Self.memory[url] = image }
         return image
     }
 }
 
+/// Decoded stills, bounded by the memory they take: a large one is about 1.6 MB, a small one 0.1.
+nonisolated final class StillCache: @unchecked Sendable {
+    /// NSCache is documented as thread-safe (it just isn't annotated Sendable), so a hit can be
+    /// read synchronously during render.
+    private let images = NSCache<NSURL, UIImage>()
+
+    init(bytes: Int) { images.totalCostLimit = bytes }
+
+    static func cost(_ image: UIImage) -> Int { image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0 }
+
+    subscript(url: URL) -> UIImage? {
+        get { images.object(forKey: url as NSURL) }
+        set {
+            if let newValue { images.setObject(newValue, forKey: url as NSURL, cost: Self.cost(newValue)) } else { images.removeObject(forKey: url as NSURL) }
+        }
+    }
+}
+
 /// An item, as its own 3D model shows it: the model's still, or the gift box when it has no model
-/// or the still can't be fetched (ItemStills). Empty until it is in, then it arrives with a short
-/// blur. Bottom-aligned in its frame.
+/// or the still is slow or can't be fetched (StillView). One arrives, or takes the other's place,
+/// with a short blur. Bottom-aligned in its frame.
 struct ItemVisual: View {
     let item: ItemCard
     var tilt: CGSize = .zero
@@ -97,17 +79,17 @@ struct ItemVisual: View {
     /// for the moment a light finds the bottle.
     var glint: Double? = nil
 
-    @State private var picture: ItemPicture?
-
     var body: some View {
-        ZStack(alignment: .bottom) {
-            if let picture {
-                StandingStill(image: picture.image, tilt: tilt, reflection: reflection, glint: glint)
-                    .transition(.blurReplace)
+        StillView(item: item, size: size) { picture in
+            ZStack(alignment: .bottom) {
+                if let picture {
+                    StandingStill(image: picture.image, tilt: tilt, reflection: reflection, glint: glint)
+                        .id(picture.url)
+                        .transition(.blurReplace)
+                }
             }
+            .animation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.28).paced, value: picture)
         }
-        .animation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.28).paced, value: picture != nil)
-        .picture(of: item, size, into: $picture)
     }
 }
 

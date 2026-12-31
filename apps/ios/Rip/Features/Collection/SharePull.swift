@@ -7,54 +7,69 @@ struct SharePullButton: View {
     let pull: PullView
     var style: Style = .secondary
     @Environment(AppModel.self) private var app
-    @State private var card: SharedCard?
-    @State private var making = false
+    @State private var maker = ShareCardMaker()
 
     enum Style { case secondary, onStage }
 
     var body: some View {
         Group {
-            if let card {
+            if let card = maker.card(for: pull) {
                 ShareLink(item: card.image, subject: Text(card.title), message: Text(card.message), preview: SharePreview(card.title, image: card.image)) {
                     label
                 }
             } else {
-                Button { Task { await make() } } label: { label }
-                    .disabled(making)
+                Button {} label: { label }
+                    .disabled(true)
             }
         }
         .modifier(SharePullStyle(style: style))
-        .task(id: pull.id) { await make() }
+        .task(id: Key(pull: pull.id, still: ItemStills.shared.url(pull.item), offline: Connectivity.shared.offline)) {
+            await maker.make(pull, link: SharePullLink.url(for: app.user))
+        }
         .accessibilityLabel("Share this pull")
+    }
+
+    private struct Key: Equatable {
+        let pull: String
+        let still: URL?
+        let offline: Bool
     }
 
     private var label: some View {
         Label("Share", systemImage: "square.and.arrow.up")
     }
 
-    private func make() async {
-        guard card == nil, !making else { return }
-        making = true
-        defer { making = false }
-        let picture = await ItemStills.shared.picture(of: pull.item)
-        let link = SharePullLink.url(for: app.user)
-        let view = SharePullCard(pull: pull, picture: picture, link: link)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 3
-        guard let ui = renderer.uiImage else { return }
-        let name = [pull.item.display.brand, pull.item.display.name].compactMap { $0 }.joined(separator: " ")
-        card = SharedCard(
-            image: Image(uiImage: ui),
-            title: name,
-            message: "I pulled \(name) (\(pull.rarity.label)) on Wildcard. \(link.absoluteString)"
-        )
-    }
 }
 
-private struct SharedCard {
-    let image: Image
-    let title: String
-    let message: String
+/// Makes the card, and makes it again when the item's still arrives after a gift box had to stand in.
+@Observable @MainActor
+final class ShareCardMaker {
+    struct Card {
+        let pullId: String
+        let image: Image
+        let isGift: Bool
+        let title: String
+        let message: String
+    }
+
+    private var card: Card?
+
+    /// This pull's card, never the last one's.
+    func card(for pull: PullView) -> Card? { card?.pullId == pull.id ? card : nil }
+
+    /// Returns when the card is final: the item's still, or the gift box for an item with no model.
+    func make(_ pull: PullView, link: URL, stills: ItemStills = .shared, retry: Duration = .seconds(5)) async {
+        await stills.settle(pull.item, retry: retry) { picture in
+            // Nothing new to draw, and never back from the still to the gift box.
+            if card(for: pull) != nil, picture.isGift { return }
+            let renderer = ImageRenderer(content: SharePullCard(pull: pull, picture: picture, link: link))
+            renderer.scale = 3
+            guard let ui = renderer.uiImage else { return }
+            let name = [pull.item.display.brand, pull.item.display.name].compactMap { $0 }.joined(separator: " ")
+            card = Card(pullId: pull.id, image: Image(uiImage: ui), isGift: picture.isGift, title: name,
+                        message: "I pulled \(name) (\(pull.rarity.label)) on Wildcard. \(link.absoluteString)")
+        }
+    }
 }
 
 private struct SharePullStyle: ViewModifier {

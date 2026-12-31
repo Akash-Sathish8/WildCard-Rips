@@ -1,44 +1,72 @@
 import Foundation
+import Network
+import SwiftUI
 import Testing
 import UIKit
 @testable import Rip
 
-/// A site with models on it, and a record of every picture asked for.
+/// A site with models on it, and a record of every request.
 nonisolated private final class FakeSite: @unchecked Sendable {
     private let lock = NSLock()
     private var _list: String?
+    private var _broken: Bool
     private var _asked: [URL] = []
-    /// Stills that don't come.
-    let broken: Bool
+    private var _listAsks = 0
+    private var _held = false
 
-    init(list: String?, broken: Bool = false) { _list = list; self.broken = broken }
+    init(list: String?, broken: Bool = false) { _list = list; _broken = broken }
 
     var list: String? {
         get { lock.withLock { _list } }
         set { lock.withLock { _list = newValue } }
     }
+    /// Stills that don't come.
+    var broken: Bool {
+        get { lock.withLock { _broken } }
+        set { lock.withLock { _broken = newValue } }
+    }
+    /// Stills on their way: they come once this is false again.
+    var held: Bool {
+        get { lock.withLock { _held } }
+        set { lock.withLock { _held = newValue } }
+    }
     var asked: [URL] { lock.withLock { _asked } }
+    var listAsks: Int { lock.withLock { _listAsks } }
 
-    func picture(_ url: URL) -> UIImage? {
+    func getList() -> Data? {
+        lock.withLock { _listAsks += 1 }
+        return list.map { Data($0.utf8) }
+    }
+
+    func picture(_ url: URL) async -> UIImage? {
         lock.withLock { _asked.append(url) }
+        while held { try? await Task.sleep(for: .milliseconds(5)) }
         return broken ? nil : UIImage()
     }
 }
 
+/// Waits for something another task does.
+@MainActor
+private func until(_ what: () -> Bool) async {
+    for _ in 0..<400 where !what() { try? await Task.sleep(for: .milliseconds(5)) }
+}
+
+@MainActor private let site = URL(string: "https://site.test")!
+@MainActor private let some = #"{"a-perfume-100":{"hash":"Ab12"},"lego-a-set":{"hash":"Cd34","box":true}}"#
+
+@MainActor
+private func item(_ name: String?) -> ItemCard {
+    ItemCard(id: name ?? "1", categoryId: "tech", title: "A Name Nobody Should See On A Tile", subtitle: "", badges: [], facts: [],
+             imageUrl: name.flatMap { URL(string: "https://shop.test/bottles/\($0).0123abcd.webp") }, fmvCents: Cents(100))
+}
+
+@MainActor
+private func stills(_ fake: FakeSite, file: URL? = nil, now: @escaping () -> Date = { .now }) -> ItemStills {
+    ItemStills(site: site, file: file, fetch: { _ in fake.getList() }, load: { await fake.picture($0) }, now: now)
+}
+
 @MainActor
 @Suite struct ItemStillsTests {
-    private let site = URL(string: "https://site.test")!
-    private let some = #"{"a-perfume-100":{"hash":"Ab12"},"lego-a-set":{"hash":"Cd34","box":true}}"#
-
-    private func item(_ name: String?) -> ItemCard {
-        ItemCard(id: "1", categoryId: "tech", title: "A Name Nobody Should See On A Tile", subtitle: "", badges: [], facts: [],
-                 imageUrl: name.flatMap { URL(string: "https://shop.test/bottles/\($0).0123abcd.webp") }, fmvCents: Cents(100))
-    }
-
-    private func stills(_ fake: FakeSite, file: URL? = nil) -> ItemStills {
-        ItemStills(site: site, file: file, fetch: { _ in fake.list.map { Data($0.utf8) } }, load: { fake.picture($0) })
-    }
-
     @Test func anItemIsItsOwnModelsStill() async {
         let fake = FakeSite(list: some)
         let s = stills(fake)
@@ -78,6 +106,7 @@ nonisolated private final class FakeSite: @unchecked Sendable {
         fake.list = #"{"something-new":{"hash":"Ef56"}}"#
         // The next launch starts from the list kept on the phone, and asks the site again.
         let next = stills(fake, file: file)
+        await until { next.list != nil }
         #expect(next.has(item("a-perfume-100")))
         _ = await next.picture(of: item("something-new"))
         for _ in 0..<200 where !next.has(item("something-new")) { try await Task.sleep(for: .milliseconds(10)) }
@@ -94,6 +123,317 @@ nonisolated private final class FakeSite: @unchecked Sendable {
         let list = try #require(StillList(Data(#"{"../cup":{"hash":"a"},"cup":{"hash":"../a"},"ok":{"hash":"a1"}}"#.utf8)))
         #expect(list.stills.keys.sorted() == ["ok"])
         #expect(StillList(Data("{}".utf8)) == nil)
+    }
+
+    // MARK: When the site doesn't answer
+
+    @Test func aFailedListIsNotAskedForAgainAtOnce() async {
+        var time = Date(timeIntervalSince1970: 0)
+        let fake = FakeSite(list: nil)
+        let s = stills(fake) { time }
+        for _ in 0..<5 { #expect(await s.picture(of: item("a-perfume-100")).isGift) }
+        #expect(fake.listAsks == 1)
+        time += 31
+        for _ in 0..<5 { _ = await s.picture(of: item("a-perfume-100")) }
+        #expect(fake.listAsks == 2)
+        time += 31 // the second wait is a minute
+        _ = await s.picture(of: item("a-perfume-100"))
+        #expect(fake.listAsks == 2)
+        #expect((1...7).map(ItemStills.backoff) == [30, 60, 120, 240, 300, 300, 300])
+    }
+
+    @Test func aStaleListIsUsedWhileTheSiteIsLeftAlone() async {
+        var time = Date(timeIntervalSince1970: 0)
+        let fake = FakeSite(list: some)
+        let s = stills(fake) { time }
+        _ = await s.picture(of: item("a-perfume-100"))
+        fake.list = nil
+        time += 7200
+        for _ in 0..<5 {
+            #expect(await !s.picture(of: item("a-perfume-100")).isGift)
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(fake.listAsks == 2)
+    }
+
+    @Test func aConnectionThatComesBackAsksAtOnce() async {
+        let fake = FakeSite(list: nil)
+        let s = stills(fake)
+        let connection = Connectivity(stills: s)
+        connection.update(true)
+        _ = await s.picture(of: item("a-perfume-100"))
+        fake.list = some
+        connection.update(false)
+        await until { s.list != nil }
+        #expect(await !s.picture(of: item("a-perfume-100")).isGift)
+    }
+
+    // MARK: Deploys
+
+    @Test func aPacksNewFrontIsLookedFor() async {
+        var time = Date(timeIntervalSince1970: 0)
+        let fake = FakeSite(list: some)
+        let s = stills(fake) { time }
+        #expect(await s.front(of: [ModelNamed("lego-a-set")]) != nil)
+        fake.list = #"{"something-new":{"hash":"Ef56"}}"#
+        time += 301
+        _ = await s.front(of: [ModelNamed("something-new")])
+        await until { s.has(ModelNamed("something-new")) }
+        #expect(await s.front(of: [ModelNamed("something-new")])?.url?.lastPathComponent == "something-new.Ef56.webp")
+    }
+
+    /// The real session against a real server whose list may be kept for an hour, as the site's may.
+    @Test func theListIsCheckedWithTheServerEvenWhenYoung() async throws {
+        let server = try await TinyServer()
+        defer { server.stop() }
+        server.body = Data("one".utf8)
+        #expect(await ImagePipeline.fetch(server.url("list"), revalidate: true) == Data("one".utf8))
+        server.body = Data("two".utf8)
+        #expect(await ImagePipeline.fetch(server.url("list"), revalidate: true) == Data("two".utf8))
+        #expect(await ItemStills(site: server.url(""), file: nil).picture(of: item("a-perfume-100")).isGift)
+        server.body = Data(some.utf8)
+        let s = ItemStills(site: server.url(""), file: nil)
+        _ = await s.picture(of: item("a-perfume-100"))
+        #expect(s.has(item("a-perfume-100")), "the list was read from the cache, not the server")
+    }
+
+    // MARK: Nobody waiting
+
+    @Test func nothingIsLoadedForACallerThatIsGone() async {
+        let fake = FakeSite(list: some)
+        let s = stills(fake)
+        let gone = Task { await s.picture(of: item("a-perfume-100")) }
+        gone.cancel()
+        _ = await gone.value
+        #expect(fake.asked.isEmpty)
+    }
+
+    @Test func aRotationThatIsGoneGivesNothing() async {
+        let fake = FakeSite(list: some)
+        let s = stills(fake)
+        fake.held = true
+        let gone = Task { await s.turning([ModelNamed("a-perfume-100"), ModelNamed("lego-a-set")]) }
+        await until { fake.asked.count == 1 }
+        gone.cancel()
+        fake.held = false
+        #expect(await gone.value == nil)
+        #expect(fake.asked.count == 1)
+    }
+
+    @Test func aSharedLoadGoesOnForTheOtherCaller() async throws {
+        let server = try await TinyServer()
+        defer { server.stop() }
+        server.body = try #require(ItemPicture.gift.image.pngData())
+        server.delay = 0.3
+        let url = server.url("shared.webp")
+        let gone = Task { await ImagePipeline.shared.image(for: url) }
+        let other = Task { await ImagePipeline.shared.image(for: url) }
+        await until { server.requests == 1 }
+        gone.cancel()
+        #expect(await other.value != nil)
+        #expect(server.requests == 1)
+    }
+
+    // MARK: Ahead of the reveal
+
+    @Test func theWonItemsStillIsAskedForWithTheResult() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        let pack = try #require(try await api.packs().first)
+        // Every model there is, by the names the mock sends.
+        let names = try await api.pack(id: pack.id).odds.compactMap(\.item.modelId)
+        let list = "{" + names.map { "\"\($0)\":{\"hash\":\"a1\",\"box\":true}" }.joined(separator: ",") + "}"
+        let fake = FakeSite(list: list)
+        let model = RipModel(pack: pack, api: api, stills: stills(fake), onBalance: { _ in }, onHoldingsChanged: {})
+        await model.buy()?.value
+        let won = try #require(model.pull?.item.modelId)
+        await until { !fake.asked.isEmpty }
+        #expect(fake.asked.map(\.lastPathComponent) == ["\(won).a1.b.webp"])
+    }
+
+    // MARK: On the phone
+
+    @Test func theKeptListIsReadAndWrittenOffTheMainThread() async throws {
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let onMain = OnMain()
+        let fake = FakeSite(list: some)
+        let first = ItemStills(site: site, file: file, fetch: { _ in fake.getList() }, load: { await fake.picture($0) },
+                               write: { onMain.note(); try? $0.write(to: $1) })
+        _ = await first.picture(of: item("a-perfume-100"))
+        #expect(onMain.seen == [false])
+        // The site is gone. The launch doesn't wait for the file, but a picture does: no gift flash.
+        let next = stills(FakeSite(list: nil), file: file)
+        #expect(next.list == nil)
+        #expect(await !next.picture(of: item("a-perfume-100")).isGift)
+    }
+
+    @Test func stillsInMemoryAreBoundedByTheirSize() {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func image() -> UIImage { UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { $0.fill(CGRect(x: 0, y: 0, width: 512, height: 512)) } }
+        let one = StillCache.cost(image())
+        #expect(one >= 512 * 512, "bytes, not a count")
+        let cache = StillCache(bytes: one * 3)
+        let urls = (0..<10).map { URL(string: "https://site.test/\($0)")! }
+        for url in urls { cache[url] = image() }
+        #expect((1...3).contains(urls.filter { cache[$0] != nil }.count))
+    }
+
+    // MARK: AR and the share card
+
+    @Test func inARAnItemWithoutAStillIsTheGiftBox() async {
+        let s = stills(FakeSite(list: some, broken: true))
+        let pictures = await ARBottle.pictures(of: [item("a-perfume-100"), item("something-new"), item(nil)], stills: s)
+        #expect(pictures.count == 3)
+        #expect(ARBottle.nodes(pictures).count == 3)
+    }
+
+    @Test func aGiftOnTheShareCardGivesWayToTheStill() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        let packs = try await api.packs()
+        let pull = try await api.purchase(packId: packs[0].id, expectedPrice: nil, idempotencyKey: "share-1-12345678").pull
+        let other = try await api.purchase(packId: packs[0].id, expectedPrice: nil, idempotencyKey: "share-2-12345678").pull
+        let fake = FakeSite(list: "{\"\(try #require(pull.item.modelId))\":{\"hash\":\"a1\"}}", broken: true)
+        let s = stills(fake)
+        let maker = ShareCardMaker()
+        let making = Task { await maker.make(pull, link: Links.app, stills: s, retry: .milliseconds(20)) }
+        await until { maker.card(for: pull) != nil }
+        #expect(maker.card(for: pull)?.isGift == true)
+        fake.broken = false
+        await until { maker.card(for: pull)?.isGift == false }
+        #expect(maker.card(for: pull)?.isGift == false)
+        await making.value
+        #expect(maker.card(for: other) == nil, "another pull's card")
+    }
+}
+
+/// What StillView puts on screen, in a real window.
+@MainActor
+@Suite(.serialized) struct StillViewTests {
+    private final class Screen {
+        var seen: [ItemPicture?] = []
+        private let window: UIWindow
+        private let host: UIHostingController<AnyView>
+        private let stills: ItemStills
+
+        init(_ stills: ItemStills) throws {
+            self.stills = stills
+            window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+            host = UIHostingController(rootView: AnyView(EmptyView()))
+            window.rootViewController = host
+            window.isHidden = false
+        }
+
+        func show(_ item: ItemCard, _ size: StillList.Size = .large, patience: Duration = .milliseconds(400)) {
+            host.rootView = AnyView(StillView(item: item, size: size, stills: stills, patience: patience) { picture in
+                let _ = self.seen.append(picture)
+                Color.clear
+            })
+            host.view.layoutIfNeeded()
+        }
+
+        var now: ItemPicture? { seen.last ?? nil }
+        func close() { window.isHidden = true }
+    }
+
+    @Test func aSlowStillIsTheGiftBoxAndThenItself() async throws {
+        let fake = FakeSite(list: some)
+        fake.held = true
+        let screen = try Screen(stills(fake))
+        defer { screen.close() }
+        let start = ContinuousClock.now
+        screen.show(item("a-perfume-100"))
+        #expect(screen.now == nil)
+        await until { screen.now != nil }
+        #expect(screen.now == .gift)
+        #expect((.milliseconds(350)...Duration.seconds(1.5)).contains(ContinuousClock.now - start))
+        fake.held = false
+        await until { screen.now?.isGift == false }
+        #expect(screen.now?.url?.lastPathComponent == "a-perfume-100.Ab12.webp")
+    }
+
+    @Test func aQuickStillHasNoGiftFlash() async throws {
+        let screen = try Screen(stills(FakeSite(list: some)))
+        defer { screen.close() }
+        screen.show(item("a-perfume-100"))
+        await until { screen.now != nil }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!screen.seen.contains(.gift))
+        #expect(screen.now?.isGift == false)
+    }
+
+    @Test func aReusedViewNeverShowsTheLastItem() async throws {
+        let fake = FakeSite(list: some)
+        let screen = try Screen(stills(fake))
+        defer { screen.close() }
+        screen.show(item("a-perfume-100"), patience: .seconds(60))
+        await until { screen.now != nil }
+        #expect(screen.now?.isGift == false)
+        fake.held = true
+        for (next, size) in [("lego-a-set", StillList.Size.large), ("lego-a-set", .boxed)] {
+            screen.seen = []
+            screen.show(item(next), size, patience: .seconds(60))
+            await until { fake.asked.last?.lastPathComponent.contains(size == .boxed ? ".b." : "lego") == true }
+            #expect(!screen.seen.isEmpty && screen.seen.allSatisfy { $0 == nil }, "\(size): the last picture stayed")
+        }
+        fake.held = false
+        await until { screen.now != nil }
+        #expect(screen.now?.url?.lastPathComponent == "lego-a-set.Cd34.b.webp")
+    }
+
+    /// The packs' boxes load by the still's address, not only the model's name: a deploy changes one, not the other.
+    @Test func packBoxesReloadForANewStill() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Rip/Features/Rip/Art/PackArt.swift")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(text.contains("FrontKey(best: best, still: shown.first.flatMap { ItemStills.shared.url($0) }"))
+        #expect(text.contains(".task(id: items.map { ItemStills.shared.url($0) })"))
+    }
+}
+
+nonisolated private final class OnMain: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _seen: [Bool] = []
+    var seen: [Bool] { lock.withLock { _seen } }
+    func note() { let main = pthread_main_np() != 0; lock.withLock { _seen.append(main) } }
+}
+
+/// A web server on this machine that answers everything with `body`, good for an hour.
+nonisolated private final class TinyServer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _body = Data()
+    private var _delay = 0.0
+    private var _requests = 0
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "tiny-server")
+
+    var body: Data { get { lock.withLock { _body } } set { lock.withLock { _body = newValue } } }
+    var delay: Double { get { lock.withLock { _delay } } set { lock.withLock { _delay = newValue } } }
+    var requests: Int { lock.withLock { _requests } }
+
+    init() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        listener = try NWListener(using: parameters, on: .any)
+        listener.newConnectionHandler = { [self] in answer($0) }
+        listener.start(queue: queue)
+        for _ in 0..<400 where (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/\(path)")! }
+    func stop() { listener.cancel() }
+
+    private func answer(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [self] _, _, _, _ in
+            lock.withLock { _requests += 1 }
+            queue.asyncAfter(deadline: .now() + delay) { [self] in
+                let body = body
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: public, max-age=3600\r\nETag: \"\(body.hashValue)\"\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(head.utf8) + body, isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
     }
 }
 

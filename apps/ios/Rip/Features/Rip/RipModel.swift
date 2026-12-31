@@ -28,6 +28,7 @@ final class RipModel {
     /// The odds the player picked on the pack page.
     let volatility: Volatility
     private let api: APIClient
+    private let stills: ItemStills
     private let onBalance: (Cents) -> Void
     private let onHoldingsChanged: () -> Void
 
@@ -44,10 +45,11 @@ final class RipModel {
     /// The price, odds and item values shown for this level; refused the same way if any of them moved.
     var offerVersion: String? { pack.volatilities?.first { $0.id == volatility }?.offerVersion }
 
-    init(pack: PackSummary, volatility: Volatility = .classic, api: APIClient, onBalance: @escaping (Cents) -> Void, onHoldingsChanged: @escaping () -> Void) {
+    init(pack: PackSummary, volatility: Volatility = .classic, api: APIClient, stills: ItemStills = .shared, onBalance: @escaping (Cents) -> Void, onHoldingsChanged: @escaping () -> Void) {
         self.volatility = volatility
         self.pack = pack
         self.api = api
+        self.stills = stills
         self.onBalance = onBalance
         self.onHoldingsChanged = onHoldingsChanged
     }
@@ -86,6 +88,8 @@ final class RipModel {
     private func performPurchase() async {
         do {
             let res = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: purchaseKey, volatility: volatility, expectedOddsVersion: oddsVersion, expectedOfferVersion: offerVersion)
+            // Its picture, as the vault shows it, before the reveal needs it.
+            stills.preload(res.pull.item, .boxed)
             purchase = .bought(res.pull)
             onBalance(res.balanceCents)
         } catch let e as APIError {

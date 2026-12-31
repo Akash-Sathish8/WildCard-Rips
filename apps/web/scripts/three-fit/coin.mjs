@@ -24,13 +24,13 @@ function disc(title, { fineOzMilli, metal }) {
   return { depth, reeds: fineOzMilli >= 500 ? 176 : 120 };
 }
 
-async function fit({ src, title, metal }) {
+async function fit({ src, title, metal, ounce }) {
   const photo = new Image();
   photo.src = src;
   await photo.decode();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 640;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const field = ctx.createLinearGradient(0, 0, 640, 640);
   field.addColorStop(0, '#bcbcbc');
   field.addColorStop(.54, '#e8e8e8');
@@ -38,7 +38,92 @@ async function fit({ src, title, metal }) {
   ctx.fillStyle = field;
   ctx.fillRect(0, 0, 640, 640);
   const k = photo.height / 640;
-  if (title.includes('Stacker')) {
+  const stamp = (text, x, y, size, rotation = 0) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.font = 'bold ' + size + 'px Times';
+    ctx.textAlign = 'center';
+    const gold = metal === 'gold';
+    for (const [dy, ink] of [[2, gold ? '#50320d' : '#343434'], [-1, gold ? '#fff4bc' : '#fff'], [0, gold ? '#be9142' : '#999']]) {
+      ctx.fillStyle = ink;
+      ctx.fillText(text, 0, dy);
+    }
+    ctx.restore();
+  };
+  const legend = (text, radius, size, start, span, bottom = false) => {
+    for (let i = 0; i < text.length; i++) {
+      const a = start + span * (i / (text.length - 1) - .5);
+      stamp(text[i], 320 + radius * Math.sin(a), 320 + (bottom ? 1 : -1) * radius * Math.cos(a), size, bottom ? -a : a);
+    }
+  };
+  if (title.includes('Gold Buffalo')) {
+    // Extend the braid and neck over the dealer label.
+    ctx.drawImage(photo, 19, 19, 601, 601, 0, 0, 640, 640);
+    const strip = ctx.getImageData(0, 0, 640, 640);
+    const pixels = strip.data;
+    for (let y = 462; y < 622; y++) {
+      for (let x = 60; x < 310; x++) {
+        const fade = Math.min(1, (y - 462) / 23, (622 - y) / 21, (310 - x) / 22);
+        const u = x - Math.round(7 * Math.sin((y - 478) / 41) - .12 * (y - 478));
+        const v = 435 + Math.round(46 * Math.abs(Math.sin((y - 411) / 42)));
+        for (let c = 0; c < 3; c++) {
+          const i = (640 * y + x) * 4 + c;
+          pixels[i] += (pixels[(640 * v + u) * 4 + c] - pixels[i]) * fade;
+        }
+      }
+    }
+    ctx.putImageData(strip, 0, 0);
+  } else if (title.includes('Krugerrand')) {
+    const sun = ctx.createRadialGradient(220, 150, 36, 320, 320, 410);
+    sun.addColorStop(0, '#ffe69d');
+    sun.addColorStop(1, '#aa742f');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, 640, 640);
+    ctx.drawImage(photo, 82, 116, 438, 381);
+    legend('KRUGERRAND', 256, 49, 0, 2.15);
+    legend('FYNGOUD  1 OZ  FINE GOLD', 292, 30, 0, 2.54, true);
+
+  } else if (title.includes('Sunshine')) {
+    ctx.drawImage(photo, 69, 33, 471, 578);
+    legend('LIBERTY', 277, 36, .93, .73);
+  } else if (title.includes('Saint-Gaudens')) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(320, 320, 280, 0, Math.PI * 2);
+    ctx.clip();
+    for (let i = -10; i <= 10; i++) {
+      ctx.save();
+      ctx.translate(320, 555);
+      ctx.rotate(i * .103);
+      ctx.fillStyle = '#888';
+      ctx.fillRect(0, -368, 3, 368);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(3, -368, 3, 368);
+      ctx.restore();
+    }
+    ctx.restore();
+    legend('★'.repeat(50), 298, 17, 0, 1.96 * Math.PI);
+    // The olive branch and hand were lost in the cutout.
+    ctx.fillStyle = '#cbcbcb';
+    ctx.strokeStyle = '#656565';
+    ctx.lineWidth = 2;
+    const relief = (x, y, rx, ry, a) => {
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, a, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fill();
+    };
+    relief(489, 215, 3, 50, .29);
+    for (let i = 0; i < 4; i++) {
+      relief(488 + i * 4, 204 - i * 13, 5, 15, -.5);
+      relief(506 + i * 4, 209 - i * 13, 5, 15, 1);
+    }
+    relief(476, 222, 19, 8, .1);
+    for (let i = 0; i < 4; i++) relief(480 + i * 4, 224, 3, 7, .3);
+    legend('LIBERTY', 254, 47, 0, 1.2);
+    ctx.drawImage(photo, 162, 88, 310, 494);
+  } else if (title.includes('Stacker')) {
     for (let i = 0; i < 120; i++) {
       ctx.beginPath();
       ctx.moveTo(320, 320);
@@ -55,20 +140,17 @@ async function fit({ src, title, metal }) {
     }
     ctx.drawImage(photo, 38 * k, 15 * k, 542 * k, 609 * k, 0, 0, 640, 640);
   }
+  if (ounce && title.includes('Britannia')) {
+    // The full ounce cutouts only have the figure. Use the matching fractional die for the field.
+    ctx.beginPath();
+    ctx.arc(320, 320, 304, -1.901, -1.29);
+    ctx.arc(320, 320, 256, -1.29, -1.901, true);
+    ctx.fillStyle = metal === 'gold' ? '#f2da9c' : '#dcdcdc';
+    ctx.fill();
+    legend('1 oz', 265, 39, -.025, .31);
+  }
   // The cutout stops at Liberty's dress. Strike the missing end of the legend.
   if (title.includes('American Silver Eagle')) {
-    const stamp = (text, x, y, size, rotation = 0) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rotation);
-      ctx.font = 'bold ' + size + 'px Times';
-      ctx.textAlign = 'center';
-      for (const [dy, ink] of [[2, '#343434'], [-1, '#fff'], [0, '#999']]) {
-        ctx.fillStyle = ink;
-        ctx.fillText(text, 0, dy);
-      }
-      ctx.restore();
-    };
     stamp('T', 568, 211, 54, 1.15);
     stamp('Y', 588, 364, 54, 1.74);
     stamp('IN GOD', 515, 348, 19);
@@ -82,10 +164,12 @@ try {
     if (ids.length && !ids.includes(id)) continue;
     const product = products[id];
     const { metal } = product;
-    const src = 'data:image/webp;base64,' + readFileSync(join(photos, id + '.webp')).toString('base64');
+    const ounce = product.fineOzMilli === 1000;
+    const source = ounce && title.includes('Britannia') ? id.replace('-1-oz-', '-1-10-oz-') : id;
+    const src = 'data:image/webp;base64,' + readFileSync(join(photos, source + '.webp')).toString('base64');
     const skin = id + '.skin.webp';
-    const bytes = await page.evaluate(fit, { src, title, metal });
-    const item = { id, category, metal, skin, ...disc(title, product) };
+    const bytes = await page.evaluate(fit, { src, title, metal, ounce });
+    const item = { id, title, category, metal, skin, ...disc(title, product) };
     writeFileSync(join(dir, skin), Buffer.from(bytes, 'base64'));
     writeFileSync(join(dir, id + '.json'), JSON.stringify(item, null, 2) + '\n');
   }

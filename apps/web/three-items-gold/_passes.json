@@ -1,6 +1,7 @@
 [
 {"id":"gold-american-2027-1-oz-american-silver-eagle-coin","title":"2027 1 oz American Silver Eagle Coin"},
 {"id":"gold-australian-2026-1-oz-australian-silver-kookaburra-coin","title":"2026 1 oz Australian Silver Kookaburra Coin"},
+{"id":"gold-american-1-oz-american-gold-buffalo-coin","title":"1 oz American Gold Buffalo Coin"},
 {"id":"gold-american-2026-1-10-oz-american-gold-eagle-coin","title":"2026 1/10 oz American Gold Eagle Coin"},
 {"id":"gold-american-2026-1-2-oz-american-gold-eagle-coin","title":"2026 1/2 oz American Gold Eagle Coin"},
 {"id":"gold-american-2026-1-4-oz-american-gold-eagle-coin","title":"2026 1/4 oz American Gold Eagle Coin"},
@@ -14,6 +15,8 @@
 {"id":"gold-british-2027-1-10-oz-british-gold-britannia-coin","title":"2027 1/10 oz British Gold Britannia Coin"},
 {"id":"gold-british-2027-1-10-oz-british-silver-britannia-coin","title":"2027 1/10 oz British Silver Britannia Coin"},
 {"id":"gold-british-2027-1-4-oz-british-silver-britannia-coin","title":"2027 1/4 oz British Silver Britannia Coin"},
+{"id":"gold-british-2027-1-oz-british-gold-britannia-coin","title":"2027 1 oz British Gold Britannia Coin"},
+{"id":"gold-british-2027-1-oz-british-silver-britannia-coin","title":"2027 1 oz British Silver Britannia Coin"},
 {"id":"gold-bullion-1-oz-freedom-silver-round","title":"1 oz Freedom Silver Round"},
 {"id":"gold-bullion-1-oz-legendary-warriors-achilles-silver-round","title":"1 oz Legendary Warriors Achilles Silver Round"},
 {"id":"gold-bullion-1-oz-legendary-warriors-genghis-khan-silver-round","title":"1 oz Legendary Warriors Genghis Khan Silver Round"},
@@ -24,5 +27,8 @@
 {"id":"gold-canadian-2027-1-10-oz-canadian-gold-maple-leaf-coin","title":"2027 1/10 oz Canadian Gold Maple Leaf Coin"},
 {"id":"gold-isle-of-man-2026-1-2-oz-isle-of-man-silver-angel-coin","title":"2026 1/2 oz Isle of Man Silver Angel Coin"},
 {"id":"gold-scottsdale-1-oz-scottsdale-stacker-dragon-silver-round","title":"1 oz Scottsdale Stacker Dragon Silver Round"},
-{"id":"gold-silvertowne-1-oz-silvertowne-mighty-eagle-silver-round","title":"1 oz SilverTowne Mighty Eagle Silver Round"}
+{"id":"gold-silvertowne-1-oz-silvertowne-mighty-eagle-silver-round","title":"1 oz SilverTowne Mighty Eagle Silver Round"},
+{"id":"gold-silvertowne-1-oz-silvertowne-saint-gaudens-silver-round","title":"1 oz SilverTowne Saint-Gaudens Silver Round"},
+{"id":"gold-south-african-1-oz-south-african-gold-krugerrand-coin","title":"1 oz South African Gold Krugerrand Coin"},
+{"id":"gold-sunshine-1-oz-sunshine-buffalo-silver-round","title":"1 oz Sunshine Buffalo Silver Round"}
 ]

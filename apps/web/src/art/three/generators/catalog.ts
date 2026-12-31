@@ -6,10 +6,11 @@ import type { LegoItem } from '../../../../scripts/three-fit/schema-lego';
 import type { TechItem } from '../../../../scripts/three-fit/schema-tech';
 import type { TubeItem } from '../../../../scripts/three-fit/schema-tubes';
 import type { Item, StageHost } from '../stage';
+import type { BagItem } from './bag/types';
 import type { GamingItem } from './gaming';
 import type { JokerItem } from './joker';
 
-export type CatalogItem = GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem;
+export type CatalogItem = BagItem | GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem;
 type Make = (host: StageHost) => Item;
 
 /** A picture skin looks right from where the picture was taken: that is how it is first shown. */
@@ -23,6 +24,7 @@ export async function makerOf(item: CatalogItem): Promise<Make | null> {
 
 /** Pictures and meshes are read before the item is built: building is one step, inside a frame. */
 async function generatorOf(item: CatalogItem): Promise<Make | null> {
+  if ('bag' in item) return (await import('./bag')).prepareBag(item);
   if ('gaming' in item) {
     const { makeGaming } = await import('./gaming');
     return (host) => makeGaming(host, item);

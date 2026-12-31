@@ -1,117 +1,275 @@
+// Gaming's stores, from pieces of their real pages of 2026-12-31 (gaming-pages/): what counts as in stock, and all that doesn't.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import catalog from '../../../packages/categories/gaming/data/catalog.json' with { type: 'json' };
-import { ldBlocks, readElectronicExpress, readExact, readLd, readMiniatureMarket, readPowerA, readStoneAge } from '../../../tools/stock-check/lib.mjs';
+import { asksForHuman, GAMING_READERS, readGaming, stoneAgeOptions, type Ours } from '../../../tools/stock-check/gaming.mjs';
+import { buildFeed, ldBlocks, readLd } from '../../../tools/stock-check/lib.mjs';
 
-/** Pieces of the stores' real pages, read 2026-12-31. */
-describe('the evening check reads Gaming’s stores', () => {
-  it('has the page of every product, at a store it reads', () => {
-    const pages = JSON.parse(readFileSync(new URL('../../../tools/stock-check/gaming-pages.json', import.meta.url), 'utf8')) as Record<string, { url: string }>;
-    expect(Object.keys(pages).sort()).toEqual(Object.keys(catalog.products).sort());
-    const check = readFileSync(new URL('../../../tools/stock-check/check.mjs', import.meta.url), 'utf8');
-    for (const store of new Set(Object.values(catalog.products).map((p) => p.retailer))) expect(check).toMatch(new RegExp(`^  ${store}: (page|fromLd)`, 'm'));
-    for (const { url } of Object.values(pages)) expect(url).toMatch(/^https:\/\//);
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const pages = JSON.parse(read('../../../tools/stock-check/gaming-pages.json')) as Record<string, Ours>;
+const products = Object.entries(catalog.products);
+const STONE = 'g-hyperkin-supaboy-portable-super-nes-console-crimson';
+const KEYS = {
+  colamco: 'g-koss-sb45-usb-gaming-headset',
+  centralcomputer: 'g-microsoft-xbox-nano-controller-white',
+  steelseries: 'g-steelseries-aerox-3-gaming-mouse-snow',
+  retrofighters: 'g-retro-fighters-d6-dreamcast-black',
+  videogamesnewyork: 'g-pixelheart-andro-dunos-2-nintendo-switch',
+  stoneagegamer: STONE,
+  miniaturemarket: 'g-4dpuzz-4d-cityscape-puzzle-paris-tabletop',
+  powera: 'g-powera-wired-controller-for-xbox-series-x-s-black',
+};
+type Store = keyof typeof KEYS;
+const STORES = Object.keys(KEYS) as Store[];
+const html = Object.fromEntries(STORES.map((s) => [s, read(`gaming-pages/${s}.html`)])) as Record<Store, string>;
+/** Our product's page there, changed. `$`-free: the new text is taken as it is. */
+const at = (store: Store, ...changes: Array<[string | RegExp, string]>) => {
+  let page = html[store];
+  for (const [from, to] of changes) {
+    const next = page.replaceAll(typeof from === 'string' ? from : new RegExp(from, 'g'), () => to);
+    expect(next, `${store}: ${String(from)}`).not.toBe(page);
+    page = next;
+  }
+  return page;
+};
+const say = (store: Store, page = html[store], ours: Ours = pages[KEYS[store]]!) => {
+  const r = readGaming(store, { url: ours.url, text: page }, ours);
+  return r.status !== 'ok' ? r.status : `${r.inStock ? 'in stock' : 'not in stock'}${r.currentCents === null ? '' : ` ${r.currentCents}`}`;
+};
+const LD: Store[] = ['colamco', 'centralcomputer', 'steelseries', 'retrofighters', 'videogamesnewyork'];
+/** Its product data, changed. */
+const ld = (store: Store, change: (product: Record<string, unknown>, offer: Record<string, unknown>) => void) =>
+  html[store].replace(/(<script type="?application\/ld\+json"?>)([\s\S]*?)(<\/script>)/, (_, open: string, text: string, close: string) => {
+    const json = JSON.parse(text) as Record<string, unknown>;
+    const product = (Array.isArray(json['@graph']) ? json['@graph'][0] : json) as Record<string, unknown>;
+    if (Array.isArray(product.offers)) product.offers = (product.offers as unknown[])[0];
+    change(product, product.offers as Record<string, unknown>);
+    return open + JSON.stringify(json) + close;
+  });
+const PRICE: Record<Store, number> = { colamco: 3569, centralcomputer: 4999, steelseries: 0, retrofighters: 0, videogamesnewyork: 0, stoneagegamer: 12999, miniaturemarket: 3199, powera: 0 };
+for (const s of STORES) PRICE[s] ||= catalog.products[KEYS[s] as keyof typeof catalog.products].costCents;
+
+describe('every product', () => {
+  it('has its page, at a store the check reads, and the store’s own number for it', () => {
+    expect(Object.keys(pages).sort()).toEqual(products.map(([key]) => key).sort());
+    expect(new Set(products.map(([, p]) => p.retailer))).toEqual(new Set(Object.keys(GAMING_READERS)));
+    for (const [key, p] of products) {
+      expect(pages[key]!.url, key).toMatch(/^https:\/\//);
+      expect(p.retailer === 'stoneagegamer' ? pages[key]!.id : pages[key]!.sku, key).toBeTruthy();
+    }
+    const same = products.map(([key, p]) => [p.retailer, pages[key]!.sku ?? pages[key]!.id, pages[key]!.option].join('|'));
+    expect(same.filter((x, i) => same.indexOf(x) !== i)).toEqual([]);
   });
 
-  it('PowerA: in stock is a working "Add to Cart" and a hidden "Out of Stock", not the "in_stock" every page gets wrong', () => {
-    const at = ({ buy = '<button id="AddToCart" class="primary-btn add-to-cart product-detail-add-to-cart " type="submit">', soldOut = 'hidden', price = '<span class="original">$31.99</span>' } = {}) =>
-      `<div class="price " data-gtm-product-price="31.99"> ${price} </div> ${buy} <button id="OutOfStock" class="btn out-of-stock ${soldOut} pdp" disabled type="submit"> Out of Stock </button> "price": "31.99", "in_stock": "false"`;
-    expect(readPowerA(at())).toMatchObject({ status: 'ok', regularCents: 3199, currentCents: 3199, inStock: true });
-    expect(readPowerA(at({ soldOut: '' }))).toMatchObject({ inStock: false });
-    expect(readPowerA(at({ soldOut: 'visually-hidden' }))).toMatchObject({ inStock: false });
-    expect(readPowerA(at({ buy: '' }))).toMatchObject({ inStock: false });
-    expect(readPowerA(at({ buy: '<button id="AddToCart" class="primary-btn" type="submit" disabled>' }))).toMatchObject({ inStock: false });
-    expect(readPowerA(at({ buy: '<button id="AddToCart" class="primary-btn hidden" type="submit">' }))).toMatchObject({ inStock: false });
-    // Hidden by the plain attribute, and not by a word that only looks like it.
-    expect(readPowerA(at({ buy: '<button id="AddToCart" class="primary-btn" hidden type="submit">' }))).toMatchObject({ inStock: false });
-    expect(readPowerA(at({ buy: '<button id="AddToCart" class="primary-btn" aria-hidden="false" title="not hidden at all" type="submit">' }))).toMatchObject({ inStock: true });
-    expect(readPowerA(at({ price: '<span class="original">$39.99</span> <span class="sale">$31.99</span>' }))).toMatchObject({ regularCents: 3999, currentCents: 3199 });
-    expect(readPowerA('<p>maintenance</p>').status).toBe('error');
+  it('is worth what its store sells it for, to the dollar, and is no loose lithium battery', () => {
+    expect(products.filter(([, p]) => p.valueCents !== Math.ceil(p.costCents / 100) * 100).map(([key]) => key)).toEqual([]);
+    const out = /\bbatter(y|ies)\b|power bank|charging (station|stand) for (xbox|meta quest)|play & charge/i;
+    expect(products.filter(([, p]) => out.test(p.product)).map(([, p]) => p.product)).toEqual([]);
+  });
+});
+
+describe('every store', () => {
+  it('has our product in stock, at the price it sells for today and not the one beside it', () => {
+    expect(STORES.map((s) => `${s}: ${say(s)}`)).toEqual(STORES.map((s) => `${s}: in stock ${PRICE[s]}`));
   });
 
-  it('Miniature Market: its own tags, for our product, and only the plain word', () => {
-    const at = (word: string) => `<meta property="product:price:amount" content="48"/><meta itemprop="availability" content="https://schema.org/${word}"><span itemprop="sku"> 4D-40028 </span>`;
-    expect(readMiniatureMarket(at('InStock'), '4D-40028')).toMatchObject({ regularCents: 4800, inStock: true });
-    for (const word of ['OutOfStock', 'PreOrder', 'BackOrder', 'LimitedAvailability', '']) expect(readMiniatureMarket(at(word), '4D-40028'), word).toMatchObject({ inStock: false });
-    // Another product's page now: ours is gone. One that doesn't say whose it is can't be read.
-    expect(readMiniatureMarket(at('InStock'), '4D-40029').status).toBe('notfound');
-    expect(readMiniatureMarket(at('InStock').replace('itemprop="sku"', ''), '4D-40028').status).toBe('error');
+  it('is only believed about our product, and on its own site', () => {
+    for (const s of STORES) {
+      const ours = pages[KEYS[s]]!;
+      expect(say(s, html[s], { ...ours, ...(s === 'stoneagegamer' ? { id: '1' } : { sku: 'X1' }) }), s).toBe('notfound');
+      const elsewhere = new URL(ours.url);
+      elsewhere.hostname = 'example.com';
+      expect(readGaming(s, { url: elsewhere.href, text: html[s] }, ours).status, s).toBe('error');
+    }
   });
 
-  it('Electronic Express: our colour, never the first on its page, and only one it ships', () => {
-    const colour = (id: string, { has = true, price = '64.99', list = price, label = 'In Stock', ships = 'In Stock \\u0026 Ready to Ship', pre = false }: { has?: boolean; price?: string; list?: string; label?: string; ships?: string; pre?: boolean } = {}) =>
-      `"skuId":"${id}","displayName":"x","skuDetails":{"hasStock":${has},"hasPrice":true,"onSale":true,"inventoryStatusLabel":"${label}","price":{"priceGroupId":"EE_PRICEGROUP","effectivePrice":"$${price}","listPrice":{"price":"$${list}"}}},"inventory":[{"inventoryStatusLabel":"In Stock","preOrderEnabled":${pre},"storePickUp":true}],"customAttributes":{"shipStatusZone1":"Available for Local TN \\u0026 AL Delivery","shipStatusZone2":"${ships}"}`;
-    const page = (ours: Parameters<typeof colour>[1] = {}) =>
-      `{"skus":{${colour('1', { price: '59.99' })},${colour('2', ours)},${colour('3', { has: false, label: 'Out Of Stock', ships: 'Out of Stock' })}},"productInventoryVo":{"inventoryStatusLabel":"In Stock"}}`;
-    expect(readElectronicExpress(page({ price: '69.99', list: '74.99' }), '2')).toEqual({ status: 'ok', regularCents: 7499, currentCents: 6999, inStock: true });
-    expect(readElectronicExpress(page(), '3')).toMatchObject({ status: 'ok', inStock: false });
-    expect(readElectronicExpress(page({ has: false }), '2')).toMatchObject({ inStock: false });
-    expect(readElectronicExpress(page({ label: 'Backorder' }), '2')).toMatchObject({ inStock: false });
-    expect(readElectronicExpress(page({ pre: true }), '2')).toMatchObject({ inStock: false });
-    expect(readElectronicExpress(page().replace('"productInventoryVo":{', '"productInventoryVo":{"preOrderable":true,'), '2')).toMatchObject({ inStock: false });
-    expect(readElectronicExpress(page().replace('"productInventoryVo":{', '"productInventoryVo":{"preOrderable":false,'), '2')).toMatchObject({ inStock: true });
-    // For pickup alone, or later: not shipped to us now.
-    for (const ships of ['Out of Stock', 'On Order, Coming Soon', 'In Store, More on Way', 'Ships in 3-5 days', 'NA', '']) expect(readElectronicExpress(page({ ships }), '2'), ships).toMatchObject({ inStock: false });
-    expect(readElectronicExpress(page(), '4').status).toBe('notfound');
-    expect(readElectronicExpress(page(), undefined).status).not.toBe('ok');
-    expect(readElectronicExpress('<p>maintenance</p>', '2').status).toBe('error');
-    const pages = JSON.parse(readFileSync(new URL('../../../tools/stock-check/gaming-pages.json', import.meta.url), 'utf8')) as Record<string, { url: string }>;
-    for (const [key, p] of Object.entries(catalog.products)) if (p.retailer === 'electronicexpress') expect(pages[key]!.url).toMatch(/\/catalog\/\d+/);
+  it('means "gone" by an ordinary page of its own elsewhere, not by a closed door', () => {
+    for (const s of STORES) {
+      const ours = pages[KEYS[s]]!;
+      const site = new URL(ours.url).origin;
+      const led = (path: string, text = html[s]) => readGaming(s, { url: site + path, text }, ours).status;
+      expect([led('/'), led('/some-category/'), led('/another-product.html')], s).toEqual(['notfound', 'notfound', 'notfound']);
+      expect([led('/maintenance'), led('/login'), led('/sorry.html'), led('/', '<title>We’ll be back soon</title>'), led('/', `<title>Down for maintenance</title>${html[s]}`), led('/', '')], s).toEqual(Array(6).fill('error'));
+      // The same address, and nothing to read there: the last reading counts.
+      for (const text of ['', '<p>Down for maintenance</p>', '<title>Product not found</title>']) expect(say(s, text), s).toBe('error');
+    }
   });
 
-  it('Stone Age Gamer: our colour’s stock, never another’s', () => {
-    const one = (inStock: boolean, purchasable = true) => `<meta property="product:price:amount" content="99.99" />"in_stock_attributes":[],"stock":null,"instock":${inStock},"purchasable":${purchasable}`;
-    expect(readStoneAge(one(true), null)).toMatchObject({ regularCents: 9999, inStock: true });
-    expect(readStoneAge(one(false), null)).toMatchObject({ inStock: false });
-    expect(readStoneAge(one(true, false), null)).toMatchObject({ inStock: false });
-    const colours = (purchasable = true, disabled = '') => `<meta property="product:price:amount" content="129.99" />"available_variant_values":[10713,10714,10715],"in_stock_attributes":[10714,10715],"instock":true,"purchasable":${purchasable},"disabled_option_values":[${disabled}]
-      <label data-product-attribute-value="10713"><span title="Prime"></span></label><label data-product-attribute-value="10714"><span title="Crimson"></span></label>`;
-    expect(readStoneAge(colours(), 'Crimson')).toMatchObject({ regularCents: 12999, inStock: true });
-    expect(readStoneAge(colours(), 'Prime')).toMatchObject({ inStock: false });
-    expect(readStoneAge(colours(false), 'Crimson')).toMatchObject({ inStock: false });
-    expect(readStoneAge(colours(true, '10714'), 'Crimson')).toMatchObject({ inStock: false });
-    expect(readStoneAge(colours().replace('10713,10714,10715', '10713,10715'), 'Crimson')).toMatchObject({ inStock: false });
-    expect(readStoneAge(colours().replace('"in_stock_attributes":[10714,10715],', ''), 'Crimson')).toMatchObject({ inStock: false });
-    for (const ids of [' 10713, 10714 ', '\n10714\n', '"10713", "10714"']) expect(readStoneAge(colours(true, ids), 'Crimson'), ids).toMatchObject({ inStock: false });
-    expect(readStoneAge(colours().replace('[10714,10715]', '[ 10714, 10715 ]'), 'Crimson')).toMatchObject({ inStock: true });
-    // Pages that don't list which can be bought.
-    expect(readStoneAge(colours().replace('"available_variant_values":[10713,10714,10715],', ''), 'Crimson')).toMatchObject({ inStock: true });
-    expect(readStoneAge(colours(), 'Gold').status).toBe('notfound');
-    expect(readStoneAge(colours(), null).status).toBe('error');
-    // Its choices gone from the page: not "one thing only".
-    expect(readStoneAge(one(true), 'Crimson').status).toBe('notfound');
+  it('is left when it asks whether we are a person', () => {
+    const asked = 'https://www.powera.com/p/a-challenge/';
+    for (const text of ['<title>Just a moment...</title>', '<title>Attention Required! | Cloudflare</title>', '<script>window._cf_chl_opt={}</script>', '<div id="px-captcha"></div>']) expect(asksForHuman({ url: asked, text }, asked), text).toBe(true);
+    expect(asksForHuman({ url: 'https://www.powera.com/captcha', text: '' }, 'https://www.powera.com/p/a/')).toBe(true);
+    for (const s of STORES) expect(asksForHuman({ url: pages[KEYS[s]]!.url, text: html[s] }, pages[KEYS[s]]!.url), s).toBe(false);
+    expect(asksForHuman({ url: asked, text: '<title>A Challenge</title>' }, asked)).toBe(false);
   });
 
-  const block = (o: object, tag = '"application/ld+json"') => `<script type=${tag}>${JSON.stringify({ '@context': 'https://schema.org/', '@type': 'Product', ...o })}</script>`;
-  const offer = { '@type': 'Offer', price: '52.91', availability: 'https://schema.org/InStock' };
+  it('may say no without a price: that alone is sent, even from a store read too little', () => {
+    const products = [{ key: 'a', retailer: 'powera', valueCents: 100, onlyInStock: true, salePriced: true }, { key: 'b', retailer: 'powera', valueCents: 100, onlyInStock: true, salePriced: true }];
+    const no = { status: 'ok', regularCents: null, currentCents: null, inStock: false, why: 'sold out' } as const;
+    const { rows } = buildFeed({ products, reads: { a: { ...no, readAfter: 1 }, b: { status: 'ok', regularCents: 100, currentCents: 100, inStock: true, readAfter: 2 } } });
+    expect(rows).toEqual([{ key: 'a', inStock: false, source: 'store-check:powera', asOf: '+1' }, expect.objectContaining({ key: 'b', retailCents: 100 })]);
+  });
+});
 
-  it('the others: only the offer for exactly our SKU, or our address where the store gives none', () => {
-    const url = 'https://hyte.com/store/hg10/hs-hyte-001';
-    expect(readExact(ldBlocks(block({ sku: 'A1', offers: offer })), { sku: 'A1', url })).toMatchObject({ regularCents: 5291, inStock: true });
-    expect(readExact(ldBlocks(block({ sku: 'B2', offers: offer })), { sku: 'A1', url }).status).toBe('notfound');
-    expect(readExact([], { sku: 'A1', url }).status).toBe('error');
-    expect(readExact(ldBlocks(block({ offers: offer })), { sku: 'A1', url }).status).toBe('error');
-    expect(readExact(ldBlocks(block({ offers: { ...offer, url } })), { url })).toMatchObject({ inStock: true });
-    expect(readExact(ldBlocks(block({ offers: { ...offer, url: `${url}2` } })), { url }).status).toBe('notfound');
-    for (const word of ['BackOrder', 'PreOrder', 'LimitedAvailability', 'OutOfStock']) expect(readExact(ldBlocks(block({ sku: 'A1', offers: { ...offer, availability: word } })), { sku: 'A1', url }), word).toMatchObject({ inStock: false });
+describe('stores whose product data says it', () => {
+  it('count only an ordinary offer: new, in dollars, from the store itself, to anyone, once', () => {
+    for (const s of LD) {
+      const offer = (change: Record<string, unknown>) => say(s, ld(s, (_, o) => Object.assign(o, change)));
+      expect(offer({ itemCondition: 'https://schema.org/RefurbishedCondition' }), s).toBe('not in stock');
+      expect(offer({ itemCondition: 'https://schema.org/UsedCondition' }), s).toBe('not in stock');
+      expect(offer({ seller: { name: 'Third Party Outlet' } }), s).toBe('not in stock');
+      expect(offer({ validForMemberTier: { name: 'Exclusive' } }), s).toBe('not in stock');
+      expect(offer({ availableDeliveryMethod: 'https://schema.org/OnSitePickup' }), s).toBe('not in stock');
+      expect(offer({ priceSpecification: { '@type': 'UnitPriceSpecification', price: 12, billingDuration: 'P1M' } }), s).toBe('not in stock');
+      for (const word of ['OutOfStock', 'BackOrder', 'PreOrder', 'LimitedAvailability', 'InStoreOnly', '']) expect(offer({ availability: `https://schema.org/${word}` }), `${s} ${word}`).toMatch(/^not in stock/);
+      expect(offer({ availability: 'https://schema.org/OutOfStock', price: undefined }), s).toBe('not in stock');
+      // Nothing to go by.
+      expect(offer({ priceCurrency: 'CAD' }), s).toBe('error');
+      expect(offer({ price: 'call us' }), s).toBe('error');
+      expect(offer({ url: 'https://example.com/other' }), s).toBe('error');
+      expect(offer({ sku: 'other' }), s).toBe('error');
+      expect(offer({ '@type': 'AggregateOffer', lowPrice: 15, highPrice: 54 }), s).toBe('error');
+      expect(offer({ eligibleRegion: 'US-CA' }), s).toBe('error');
+      expect(offer({ priceSpecification: [{ '@type': 'UnitPriceSpecification', price: 1, priceCurrency: 'USD' }] }), s).toBe('error');
+    }
+    // Two that always say "new": one that stops saying it isn't.
+    for (const s of ['colamco', 'videogamesnewyork'] as const) expect(say(s, ld(s, (_, o) => delete o.itemCondition)), s).toBe('not in stock');
   });
 
-  it('every product of those stores has its SKU on file, or its own address', () => {
-    const pages = JSON.parse(readFileSync(new URL('../../../tools/stock-check/gaming-pages.json', import.meta.url), 'utf8')) as Record<string, { sku?: string }>;
-    const exact = new Set(['centralcomputer', 'colamco', 'steelseries', 'videogamesnewyork', 'retrofighters']);
-    expect(Object.entries(catalog.products).filter(([key, p]) => exact.has(p.retailer) && !pages[key]!.sku).map(([key]) => key)).toEqual([]);
+  it('take one product’s one offer, never a related item’s or a used one beside it', () => {
+    for (const s of LD) {
+      expect(say(s, ld(s, (p, o) => (p.offers = [o, { ...o, price: 22 }]))), s).toBe('error');
+      expect(say(s, ld(s, (p, o) => (p.offers = [{ ...o, price: undefined, availability: 'https://schema.org/OutOfStock' }, { ...o, itemCondition: 'https://schema.org/UsedCondition', price: 12 }]))), s).toBe('not in stock');
+      const other = `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product', sku: 'other', offers: { '@type': 'Offer', price: 88 } })}</script>`;
+      expect(say(s, other + html[s]), s).toBe('error');
+      expect(say(s, ld(s, (p) => delete p.sku)), s).toBe('error');
+    }
+  });
+
+  it('must say the same everywhere on the page', () => {
+    const cents = { colamco: '35.69</span>', centralcomputer: 'amount" content="49.99"', videogamesnewyork: '"value":' } as const;
+    expect(say('colamco', at('colamco', [cents.colamco, '40.00</span>']))).toBe('error');
+    expect(say('centralcomputer', at('centralcomputer', [cents.centralcomputer, 'amount" content="59.99"']))).toBe('error');
+    expect(say('videogamesnewyork', at('videogamesnewyork', [/"value":[\d.]+/, '"value":1.5']))).toBe('error');
+    // Rival 3 Wireless Gen 2 Lavender: $49.98 in one place, $59.99 in another.
+    expect(say('steelseries', at('steelseries', [/c_discountedProductPrice\\":[\d.]+/, 'c_discountedProductPrice\\":159.99']))).toBe('error');
+    expect(say('steelseries', at('steelseries', ['c_discountedProductPrice', 'c_other']))).toBe('error');
+    expect(say('retrofighters', at('retrofighters', [/display_price&quot;: [\d.]+/, 'display_price&quot;: 1.5']))).toBe('error');
+  });
+
+  it('Colamco: its box says "limited stock" where its data says InStock; related items say it too, and don’t count', () => {
+    expect(say('colamco', at('colamco', ['in_stock text-success', 'text-stock-limited'], ['>IN STOCK<', '>LIMITED STOCK<']))).toBe('not in stock 3569');
+    expect(say('colamco', at('colamco', ['>IN STOCK<', '>LIMITED STOCK<']))).toBe('not in stock 3569');
+    expect(say('colamco', at('colamco', ['product-stock-chip', 'other-chip']))).toBe('not in stock 3569');
+    expect(say('colamco', `${html.colamco}<li class=similar-card><span class="chip-stamp product-stock-chip text-stock-limited">LIMITED STOCK</span></li>`)).toBe('in stock 3569');
+    expect(say('colamco', at('colamco', ['product-buybox', 'x']))).toBe('error');
+  });
+
+  it('Central Computer, Videogames New York and Retro Fighters: a working "Add to Cart", and enough of it', () => {
+    expect(say('centralcomputer', at('centralcomputer', ['content="in stock"', 'content="out of stock"']))).toBe('not in stock 4999');
+    expect(say('centralcomputer', at('centralcomputer', ['id="product-addtocart-button"', 'id="product-addtocart-button" disabled']))).toBe('not in stock 4999');
+    expect(say('centralcomputer', at('centralcomputer', ['<span>Add to Cart</span>', '<span>Pre-Order</span>']))).toBe('not in stock 4999');
+    const vg = `not in stock ${PRICE.videogamesnewyork}`;
+    for (const [from, to] of [['"instock":true', '"instock":false'], ['"purchasable":true', '"purchasable":false'], [/"available_on_hand":\d+/, '"available_on_hand":4'], [/"available_on_hand":\d+/, '"available_on_hand":null'], ['value="Add to Cart"', 'value="Pre-Order Now"'], ['id="form-action-addToCart"', 'id="form-action-addToCart" style="display:none"']] as Array<[string | RegExp, string]>) expect(say('videogamesnewyork', at('videogamesnewyork', [from, to])), to).toBe(vg);
+    const rf = `not in stock ${PRICE.retrofighters}`;
+    for (const [from, to] of [['is_in_stock&quot;: true', 'is_in_stock&quot;: false'], ['is_purchasable&quot;: true', 'is_purchasable&quot;: false'], ['backorders_allowed&quot;: false', 'backorders_allowed&quot;: true'], [/max_qty&quot;: \d+/, 'max_qty&quot;: 4'], ['>Add to cart<', '>Pre-Order Now<']] as Array<[string | RegExp, string]>) expect(say('retrofighters', at('retrofighters', [from, to])), to).toBe(rf);
+    expect(say('retrofighters', at('retrofighters', [`&quot;${pages[KEYS.retrofighters]!.sku}&quot;`, '&quot;other&quot;']))).toBe('error');
   });
 
   it('tags without quotes count for Colamco only: Apple and PGA TOUR Superstore are read as before', () => {
-    const html = block({ sku: '1', offers: { ...offer, price: '10.00' } }, 'application/ld+json') + block({ sku: '1', offers: { ...offer, price: '50.00' } });
-    expect(readLd(ldBlocks(html))).toMatchObject({ regularCents: 5000 });
-    expect(ldBlocks(html, true)).toHaveLength(2);
-    const check = readFileSync(new URL('../../../tools/stock-check/check.mjs', import.meta.url), 'utf8');
-    expect(check.match(/ldBlocks\([^)]*, true\)/g)).toHaveLength(1);
+    const block = (price: string, tag: string) => `<script type=${tag}>${JSON.stringify({ '@type': 'Product', sku: '1', offers: { price, availability: 'InStock' } })}</script>`;
+    const two = block('10.00', 'application/ld+json') + block('50.00', '"application/ld+json"');
+    expect(readLd(ldBlocks(two))).toMatchObject({ regularCents: 5000 });
+    expect(ldBlocks(two, true)).toHaveLength(2);
+    expect(`${read('../../../tools/stock-check/check.mjs')}${read('../../../tools/stock-check/gaming.mjs')}`.match(/ldBlocks\([^)]*, true\)/g)).toHaveLength(1);
+  });
+});
+
+describe('Stone Age Gamer', () => {
+  const stone = (...changes: Array<[string | RegExp, string]>) => say('stoneagegamer', at('stoneagegamer', ...changes));
+  const no = 'not in stock 12999';
+  it('has our colour’s stock, never another’s', () => {
+    const prime = { ...pages[STONE]!, option: 'Prime' };
+    expect(stoneAgeOptions(html.stoneagegamer).map((o) => o.label)).toEqual(expect.arrayContaining(['Prime', 'Crimson']));
+    expect(say('stoneagegamer', html.stoneagegamer, prime)).toBe(no);
+    expect(say('stoneagegamer', html.stoneagegamer, { ...prime, option: 'Gold' })).toBe('notfound');
+    expect(say('stoneagegamer', html.stoneagegamer, { ...prime, option: undefined })).toBe('error');
+    expect(stone(['data-product-attribute="swatch"', ''])).toBe('error');
+    for (const list of ['in_stock_attributes', 'available_variant_values']) expect(stone([`"${list}":[10714,10715]`, `"${list}":[10715]`]), list).toBe(no);
+    expect(stone(['"disabled_option_values":[]', '"disabled_option_values":["10714"]'])).toBe(no);
+    expect(stone(['"available_variant_values":[10714,10715],', ''])).toBe('in stock 12999');
+    expect(stone(['"in_stock_attributes":[10714,10715],', ''])).toBe(no);
+    // A related item's stock first on the page.
+    expect(say('stoneagegamer', `<script>const related={"in_stock_attributes":[10714],"instock":true,"purchasable":true}</script>${at('stoneagegamer', ['"in_stock_attributes":[10714,10715]', '"in_stock_attributes":[10715]'])}`)).toBe(no);
   });
 
-  it('has no loose lithium battery among its prizes, nor one in the box of a charger', () => {
-    const out = /\bbatter(y|ies)\b|power bank|charging (station|stand) for (xbox|meta quest)|play & charge/i;
-    expect(Object.values(catalog.products).filter((p) => out.test(p.product)).map((p) => p.product)).toEqual([]);
+  it('must be able to sell it, for one price in dollars', () => {
+    expect(stone(['"instock":true', '"instock":false'])).toBe(no);
+    expect(stone(['"purchasable":true', '"purchasable":false'])).toBe(no);
+    expect(stone(['value="Add to Cart"', 'value="Pre-Order Now"'])).toBe(no);
+    expect(stone(['"currency":"USD"', '"currency":"CAD"'])).toBe('error');
+    expect(stone(['amount" content="129.99"', 'amount" content="99.99"'])).toBe('error');
+    // Four sizes at $7.99 to $15.99, and nothing chosen (its GameCube memory card).
+    expect(stone(['"tax_label":"Tax"}', '"tax_label":"Tax","price_range":{"min":{},"max":{}}}'])).toBe('error');
+    expect(stone(['"tax_label":"Tax"}', '"tax_label":"Tax","price_range":{"min":{},"max":{}}}'], ['"instock":true', '"instock":false'])).toBe('not in stock');
+  });
+
+  it('may offer an extra, as long as the page itself has chosen none', () => {
+    const key = 'g-hyperkin-admiral-bluetooth-controller-for-nintendo-64-black';
+    const page = read('gaming-pages/stoneagegamer-extra.html');
+    expect(say('stoneagegamer', page, pages[key])).toBe('in stock 3999');
+    expect(say('stoneagegamer', page.replace(' checked', ''), pages[key])).toBe('error');
+    expect(say('stoneagegamer', page.replace('>NO<', '>SMALL<'), pages[key])).toBe('error');
+  });
+});
+
+describe('Miniature Market', () => {
+  const mini = (...changes: Array<[string | RegExp, string]>) => say('miniaturemarket', at('miniaturemarket', ...changes));
+  it('counts the box to buy it in, and no related item', () => {
+    expect(mini(['/InStock', '/OutOfStock'])).toBe('not in stock 3199');
+    const related = '<meta itemprop="availability" content="https://schema.org/InStock"><button class="btn btn-buy" title="Add to cart">Add to cart</button>';
+    expect(say('miniaturemarket', related + at('miniaturemarket', ['/InStock', '/OutOfStock']) + related)).toBe('not in stock 3199');
+    expect(mini(['itemprop="availability"', 'itemprop="status"'])).toBe('not in stock 3199');
+    expect(mini(['btn-buy', 'btn-notify'])).toBe('not in stock 3199');
+    expect(mini([/Add to cart/, 'Preorder'])).toBe('not in stock 3199');
+    expect(mini(['2024-09-28', '2050-01-29'])).toBe('not in stock 3199');
+    expect(mini(['itemprop="sku"', ''])).toBe('error');
+    expect(mini(['"USD"', '"CAD"'])).toBe('error');
+    expect(mini(['content="https://www.miniaturemarket.com/4d-40028.html"', 'content="https://www.miniaturemarket.com/other.html"'])).toBe('error');
+    expect(mini([/amount"\s+content="31.99"/, 'amount" content="44.99"'])).toBe('error');
+  });
+});
+
+describe('PowerA', () => {
+  const power = (...changes: Array<[string | RegExp, string]>) => say('powera', at('powera', ...changes));
+  const no = `not in stock ${PRICE.powera}`;
+  it('needs every mark and button to say it can be bought now', () => {
+    for (const [from, to] of [
+      ['data-eol-status="False"', 'data-eol-status="True"'], ['data-is-available="True"', 'data-is-available="False"'], ['data-out-of-stock="False"', 'data-out-of-stock="True"'],
+      ['data-instock="True"', 'data-instock="False"'], ['data-ispreorder="False"', 'data-ispreorder="True"'], ['add-to-cart-btn-block "', 'add-to-cart-btn-block hidden"'],
+      ['coming-soon-btn-wrapper hidden', 'coming-soon-btn-wrapper'], ['out-of-stock hidden', 'out-of-stock'], ['id="AddToCart"', 'id="AddToCart" disabled'], ['id="AddToCart"', 'id="AddToCart" style="display:none"'],
+      ['id="AddToCart"', 'id="AddToCart" hidden'], [/Add to Cart/, 'Pre-order'], ['id="AddToCart"', 'id="Other"'],
+    ] as Array<[string | RegExp, string]>) expect(power([from, to]), to).toBe(no);
+    // One in a comment or a script is no button.
+    expect(power(['<button id="AddToCart"', '<!-- <button id="AddToCart"'], ['<button id="OutOfStock"', '--><button id="OutOfStock"'])).toBe(no);
+    expect(power(['<button id="AddToCart"', '<script type="text/template"><button id="AddToCart">Add to Cart</button></script><button id="AddToCart"'])).toBe(`in stock ${PRICE.powera}`);
+    expect(power(['id="AddToCart"', 'id="AddToCart" title="not hidden at all"'])).toBe(`in stock ${PRICE.powera}`);
+  });
+
+  it('sells what it has run out of as usual, with the day it comes back in a hidden note: not in stock', () => {
+    const key = 'g-powera-advantage-wired-controller-for-xbox-series-x-s-arctic-ice';
+    expect(pages[key]).toBeUndefined();
+    const ours = { url: 'https://www.powera.com/p/arctic-ice/', sku: 'XBGP0519-01' };
+    const page = read('gaming-pages/powera-backorder.html');
+    expect(say('powera', page, ours)).toBe('not in stock 3799');
+    expect(say('powera', page.replace(/<div class="backorder-alert[\s\S]*?<\/div>/, ''), ours)).toBe('in stock 3799');
+  });
+
+  it('takes the price it sells for, and none that isn’t the lowest shown', () => {
+    const price = (PRICE.powera / 100).toFixed(2);
+    expect(power([`$${price}`, `$99.99</span><span class="sale">$${price}`])).toBe(`in stock ${PRICE.powera}`);
+    expect(power([`$${price}`, `$${price}</span><span>Bundle $1.99`])).toBe('error');
+    expect(power([`data-gtm-product-price="${price}"`, 'data-gtm-product-price="1.00"'])).toBe('error');
+    expect(power(['data-gtm-product-price', 'data-x'], ['data-out-of-stock="False"', 'data-out-of-stock="True"'])).toBe('not in stock');
   });
 });

@@ -27,7 +27,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { buildFeed, failed, feedCsv, ldBlocks, notFound, readApple, readEkster, readElectronicExpress, readExact, readLd, readMiniatureMarket, readNordstrom, readPga, readPowerA, readSephora, readStoneAge, readTarget, readUlta } from './lib.mjs';
+import { buildFeed, failed, feedCsv, ldBlocks, notFound, readApple, readEkster, readLd, readNordstrom, readPga, readSephora, readTarget, readUlta } from './lib.mjs';
+import { asksForHuman, GAMING_READERS, readGaming } from './gaming.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOME = join(homedir(), '.config', 'wildcard', 'stock-check');
@@ -125,27 +126,16 @@ async function get(store, url, accept = 'application/json', agent = UA) {
 
 /** Gaming's stores have no address by SKU: each product's page, and which of its colours, sizes or SKUs is ours. */
 const PAGES = JSON.parse(readFileSync(join(ROOT, 'tools/stock-check/gaming-pages.json'), 'utf8'));
-const samePage = (a, b) => new URL(a).pathname.replace(/\/$/, '') === new URL(b).pathname.replace(/\/$/, '');
-const page = (read) => ({
+const gamingStore = (store) => ({
+  gaming: true,
   url: (p) => PAGES[p.key].url,
   accept: 'text/html',
   agent: 'wildcard-store-check',
   wait: 2_500,
-  // Sent on to another page: a product gone, or replaced by another.
-  read: (r, p) => (samePage(r.url, PAGES[p.key].url) ? read(r.text, PAGES[p.key], p) : notFound(`its page now leads to ${r.url.slice(0, 100)}`)),
+  read: (r, p) => readGaming(store, r, PAGES[p.key]),
 });
-const fromLd = page((html, ours) => readExact(ldBlocks(html), ours));
 const HTTPS = {
-  stoneagegamer: page((html, { option }) => readStoneAge(html, option ?? null)),
-  miniaturemarket: page((html, _, p) => readMiniatureMarket(html, p.sku)),
-  powera: page((html) => readPowerA(html)),
-  electronicexpress: page((html, { url }) => readElectronicExpress(html, /\/catalog\/(\d+)/.exec(url)?.[1])),
-  centralcomputer: fromLd,
-  colamco: page((html, ours) => readExact(ldBlocks(html, true), ours)),
-  steelseries: fromLd,
-  videogamesnewyork: fromLd,
-  retrofighters: fromLd,
-  hyte: fromLd,
+  ...Object.fromEntries(Object.keys(GAMING_READERS).map((store) => [store, gamingStore(store)])),
   target: {
     url: (p) => `https://redsky.target.com/redsky_aggregations/v1/web/pdp_client_v1?key=9f36aeafbe60771e321a7cc95a78140772ab3e96&tcin=${p.sku}&pricing_store_id=3991`,
     wait: 4_000,
@@ -193,10 +183,14 @@ async function readOverHttps(store, list, reads) {
     const again = url === lastUrl;
     const r = again ? lastAnswer : await get(store, url, s.accept, s.agent);
     [lastUrl, lastAnswer] = [url, r];
-    if (r.status === 404 || r.status === 410) reads[p.key] = dated(store, notFound('the store has no such item'));
+    // Never push past one: what we have read counts, and nobody comes back today.
+    if (s.gaming && asksForHuman(r, url)) return leave(store, 'the store asked for a human check', list.slice(i), reads);
+    // Gone for good (410) is said by Gaming's stores alone: the others' answer is one we can't read.
+    if (r.status === 404 || (s.gaming && r.status === 410)) reads[p.key] = dated(store, notFound('the store has no such item'));
     else if (r.status !== 200) reads[p.key] = dated(store, failed(r.error ?? `HTTP ${r.status}`));
     else reads[p.key] = dated(store, s.read(r, p));
-    refused = isRefusal(r.status) ? refused + 1 : 0;
+    // One refusal for a page, however many of its colours are ours.
+    refused = isRefusal(r.status) ? refused + (again ? 0 : 1) : 0;
     if (refused >= MAX_REFUSED || (refused && i === list.length - 1)) return leave(store, `the store refused us (${r.error ?? `HTTP ${r.status}`})`, list.slice(i + 1), reads);
     if (!again) await sleep(s.wait);
   }

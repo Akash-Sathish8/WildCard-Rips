@@ -6,7 +6,7 @@
 
 /** A read that worked. Prices are cents. `regularCents` is the store's list price,
  * `currentCents` what it sells for today (a sale). An item's value is one or the other (buildFeed), `inStock` whether it can be ordered for delivery
- * (null: the page didn't say). */
+ * (null: the page didn't say). No prices at all: it is our product and can't be bought (Gaming's stores only). */
 export const ok = (regularCents, currentCents, inStock) => ({ status: 'ok', regularCents, currentCents: currentCents ?? regularCents, inStock });
 /** The store has no page for it any more (a search that lands nowhere, a 404). */
 export const notFound = (why) => ({ status: 'notfound', why });
@@ -143,100 +143,6 @@ export function readNordstrom(blocks, html) {
   return ok(pick.regular ?? pick.selling, pick.selling, offers.some((o) => o.ships));
 }
 
-const meta = (html, name) => new RegExp(`<meta[^>]*(?:property|itemprop)="${name}"[^>]*content="([^"]*)"`, 'i').exec(html)?.[1];
-
-// Gaming only has prizes its stores have today (soldOutLeaves): whatever isn't plainly in stock, and ours, is not in stock.
-
-/** Only the plain word: a back-order, a pre-order, "limited" or nothing at all isn't something we can buy today. */
-const plainlyInStock = (availability) => /(^|\/)InStock$/i.test(String(availability ?? '').trim());
-
-/** A page's own offer for exactly our product: by its SKU, or by its address where the store gives none (HYTE). */
-export function readExact(blocks, { sku, url }) {
-  const offers = ldOffers(blocks);
-  const mine = offers.filter((o) => (sku ? String(o.sku ?? '') === sku : o.url === url));
-  if (!mine.length) {
-    // The page reads well, and names another: ours is gone. One that names nothing says nothing.
-    const other = offers.map((o) => (sku ? o.sku : o.url)).find(Boolean);
-    return other ? notFound(`the page is for ${other}, not ${sku ?? url}`) : failed(offers.length ? 'the page does not say what it is for' : 'no product data on the page');
-  }
-  if (new Set(mine.map((o) => `${o.price}|${o.availability}`)).size > 1) return failed('several offers for our product, and they differ');
-  const cents = dollarsToCents(mine[0].price);
-  return cents ? ok(cents, cents, plainlyInStock(mine[0].availability)) : failed(`price "${mine[0].price}" unreadable`);
-}
-
-/** Miniature Market: the product's own number, price and availability tags. */
-export function readMiniatureMarket(html, sku) {
-  const cents = dollarsToCents(meta(html, 'product:price:amount'));
-  if (!cents) return failed('no price on the page');
-  const shown = /itemprop="sku"[^>]*>\s*([^<]+?)\s*</.exec(html)?.[1];
-  if (shown?.toUpperCase() !== sku.toUpperCase()) return shown ? notFound(`the page is for ${shown}, not ${sku}`) : failed('the page does not say what it is for');
-  return ok(cents, cents, plainlyInStock(meta(html, 'availability')));
-}
-
-const buttonTag = (html, id) => new RegExp(`<button[^>]*\\bid="${id}"[^>]*>`).exec(html)?.[0];
-/** By its class, or the plain attribute (not "aria-hidden", nor a word in another attribute's value). */
-const isHidden = (tag) => /\sclass="[^"]*(?<![\w-])hidden(?![\w-])/.test(tag) || /\shidden(?=[\s=>/])/.test(tag.replace(/="[^"]*"/g, '=""'));
-
-/**
- * PowerA: its page data says "in_stock": "false" for everything, so its buttons say it: "Add to Cart" shown and
- * working, "Out of Stock" hidden. The price box has the price before a sale too.
- */
-export function readPowerA(html) {
-  const box = /data-gtm-product-price="([\d.,]+)"[^>]*>([\s\S]{0,1500}?)<\/div>/.exec(html);
-  const cents = dollarsToCents(box?.[1]);
-  if (!cents) return failed('no price on the page');
-  const shown = [...box[2].matchAll(/\$\s?([\d,]+\.\d\d)/g)].map((m) => dollarsToCents(m[1]));
-  const [buy, soldOut] = [buttonTag(html, 'AddToCart'), buttonTag(html, 'OutOfStock')];
-  return ok(Math.max(cents, ...shown), cents, !!buy && !isHidden(buy) && !/\sdisabled\b/.test(buy) && !!soldOut && isHidden(soldOut));
-}
-
-/**
- * Electronic Express: a page lists every colour, each under its own SKU id, the number in our address. Ours only, and only
- * one it ships: "shipStatusZone2" is its answer for a customer outside its own states, where a colour may be for pickup alone.
- * A page that also calls the product a pre-order contradicts itself: not in stock (every page read on 2026-12-31 said false).
- */
-export function readElectronicExpress(html, id) {
-  const from = html.indexOf(`"skuId":"${id}"`);
-  if (!id || from < 0) return html.includes('"skuId":"') ? notFound(`no ${id} on its page any more`) : failed('no product data on the page');
-  const next = html.indexOf('"skuId":"', from + 9);
-  const ours = html.slice(from, next < 0 ? undefined : next);
-  const m = /"skuDetails":\{"hasStock":(true|false)[^{}]*?"inventoryStatusLabel":"([^"]*)","price":\{[^{}]*?"effectivePrice":"\$([\d.,]+)","listPrice":\{"price":"\$([\d.,]+)"/.exec(ours);
-  const cents = dollarsToCents(m?.[3]);
-  if (!cents) return failed('no price on the page');
-  const ships = /"shipStatusZone2":"([^"]*)"/.exec(ours)?.[1] ?? '';
-  return ok(Math.max(dollarsToCents(m[4]) ?? cents, cents), cents, m[1] === 'true' && m[2] === 'In Stock' && /^In Stock\b.*\bReady to Ship$/.test(ships) && !ours.includes('"preOrderEnabled":true') && !/"preOrderable"\s*:\s*true/.test(html));
-}
-
-/**
- * Stone Age Gamer: the page's price, and whether it can be ordered. A page with colours or sizes says which
- * are in stock and which can be bought; ours is the one named by `option` (null: the page is for one thing only).
- * Never another one's stock.
- */
-export function readStoneAge(html, option) {
-  const cents = dollarsToCents(meta(html, 'product:price:amount'));
-  const has = (k) => new RegExp(`"${k}"\\s*:\\s*(true|false)`).exec(html)?.[1] === 'true';
-  if (!cents || !/"instock"\s*:\s*(true|false)/.test(html)) return failed('no product data on the page');
-  const sells = has('instock') && has('purchasable');
-  const options = stoneAgeOptions(html);
-  if (!option) return options.length ? failed(`it comes in ${options.map((o) => o.label).join(', ')} and nothing says which is ours`) : ok(cents, cents, sells);
-  const mine = options.filter((o) => o.label === option);
-  if (!mine.length) return notFound(`no "${option}" on its page any more`);
-  if (mine.length > 1) return failed(`"${option}" is on its page ${mine.length} times`);
-  // Its ids may be numbers or text, spaced or not.
-  const lists = (k) => new RegExp(`"${k}"\\s*:\\s*\\[([^\\]]*)\\]`).exec(html)?.[1].split(',').map((x) => x.replace(/[\s"]/g, '')).includes(mine[0].id);
-  // Some pages leave out which can be bought: then the in-stock list and the page's own "purchasable" say it. One that leaves ours out means no.
-  return ok(cents, cents, sells && lists('in_stock_attributes') === true && lists('available_variant_values') !== false && !lists('disabled_option_values'));
-}
-/** A page's choices: [{ id, label }]. */
-export function stoneAgeOptions(html) {
-  const seen = new Map();
-  for (const m of html.matchAll(/data-product-attribute-value="(\d+)"[^>]*>([\s\S]{0,600}?)<\/(?:label|option)>/g)) {
-    const label = /title="([^"]+)"/.exec(m[2])?.[1] ?? m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    if (label) seen.set(m[1], label);
-  }
-  return [...seen].map(([id, label]) => ({ id, label }));
-}
-
 /** Sephora's page data (<script id="linkStore">): the chosen sku, by its id. */
 export function readSephora(linkStore, skuId) {
   const product = linkStore?.page?.product;
@@ -328,7 +234,7 @@ export function buildFeed({ products, reads }) {
     .flatMap((p) => {
       const r = reads[p.key];
       const gone = r.status === 'notfound';
-      if (r.status !== 'ok' || !stores[p.retailer].trusted) {
+      if (r.status !== 'ok' || r.currentCents === null || !stores[p.retailer].trusted) {
         return p.onlyInStock && (gone || (r.status === 'ok' && r.inStock === false)) ? { key: p.key, inStock: false, ...(gone ? { gone } : {}), source: `store-check:${p.retailer}`, asOf: `+${r.readAfter}` } : [];
       }
       return {

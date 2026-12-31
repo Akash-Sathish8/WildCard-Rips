@@ -162,12 +162,13 @@ describe('a Gaming pack sells only what its stores have', () => {
     expect(await refusal('gaming-15')).toBe('bought');
   });
 
-  it('believes a small store: two of three sold out leave, the third stays', async () => {
+  it('believes a small store: all but one sold out leave, that one stays', async () => {
     await open();
-    const [a, b, c] = at('hyte').map((p) => p.key);
+    const [stays, ...sold] = at('retrofighters').map((p) => p.key);
     clock.now = new Date(T0.getTime() + HOUR);
-    await check('hyte', [a!, b!]);
-    expect((await inPack('gaming-25')).filter((k) => [a, b, c].includes(k))).toEqual([c]);
+    await check('retrofighters', sold);
+    await isOut(...sold);
+    expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).toContain(stays);
   });
 
   it('refuses a purchase between a sold-out reading and its pack’s new odds; the next tick takes the prize out', async () => {
@@ -207,13 +208,13 @@ describe('a Gaming pack sells only what its stores have', () => {
     const silent = at('steelseries').map((p) => p.key);
     clock.now = new Date(T0.getTime() + STOCK_PROOF_MS);
     await inStock(products.filter((p) => p.store !== 'steelseries'));
-    await handle.db.delete(prices).where(eq(prices.source, 'store-check:hyte'));
-    await handle.db.delete(stock).where(eq(stock.source, 'store-check:hyte'));
+    await handle.db.delete(prices).where(eq(prices.source, 'store-check:retrofighters'));
+    await handle.db.delete(stock).where(eq(stock.source, 'store-check:retrofighters'));
     expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
     await tick(0);
     expect((await inPack('gaming-25')).filter((k) => silent.includes(k))).toEqual([]);
     expect(await refusal('gaming-25')).toBe('bought');
-    expect(alerts.find((a) => a.code === 'store_check_stale')?.message).toMatch(/hyte never/);
+    expect(alerts.find((a) => a.code === 'store_check_stale')?.message).toMatch(/retrofighters never/);
   });
 
   /** In no pack any more, and Gaming still sells. */
@@ -263,50 +264,50 @@ describe('a Gaming pack sells only what its stores have', () => {
 
   it('a page that is gone takes its prize out at once; most of a store’s gone tells ops too, once', async () => {
     await open();
-    const [a, b, c] = at('hyte');
+    const [a, ...rest] = at('retrofighters');
     later(HOUR);
-    await send('hyte', [{ ...a!, says: 'gone', price: null }, { ...b!, says: 'true', price: b!.cents }, { ...c!, says: 'true', price: c!.cents }]);
+    await send('retrofighters', [{ ...a!, says: 'gone', price: null }, ...rest.map((p) => ({ ...p, says: 'true', price: p.cents }))]);
     await isOut(a!.key);
     expect(codes()).not.toContain('store_check_gone');
     later(24 * HOUR);
-    await inStock(products.filter((p) => p.store !== 'hyte'));
-    const gone = [a!, b!, c!].map((p) => ({ ...p, says: 'gone', price: null }));
-    expect(await send('hyte', gone)).toMatchObject({ done: false });
-    await isOut(a!.key, b!.key, c!.key);
+    await inStock(products.filter((p) => p.store !== 'retrofighters'));
+    const gone = at('retrofighters').map((p) => ({ ...p, says: 'gone', price: null }));
+    expect(await send('retrofighters', gone)).toMatchObject({ done: false });
+    await isOut(...gone.map((p) => p.key));
     expect(codes().filter((x) => x === 'store_check_gone')).toHaveLength(1);
   });
 
   it('an old "in stock" that comes in late doesn’t undo a newer "sold out"', async () => {
     await open();
-    const [a] = at('hyte');
+    const [a] = at('retrofighters');
     later(HOUR);
-    const { claim } = JSON.parse(await run('stock:claim', 'hyte')) as { claim: string };
+    const { claim } = JSON.parse(await run('stock:claim', 'retrofighters')) as { claim: string };
     later(HOUR);
     await inStock([a!], false);
-    csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...at('hyte').map((p) => `${p.key},${p.cents},,true,store-check:hyte,${claim}+5`)].join('\n');
-    await run('stock:upload', 'hyte', claim, '--feed', 'day.csv');
+    csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...at('retrofighters').map((p) => `${p.key},${p.cents},,true,store-check:retrofighters,${claim}+5`)].join('\n');
+    await run('stock:upload', 'retrofighters', claim, '--feed', 'day.csv');
     await isOut(a!.key);
   });
 
   it('a reading sent again after a failure isn’t lost, and a preview notes nothing', async () => {
     await open();
-    const [a] = at('hyte');
+    const [a] = at('retrofighters');
     later(HOUR);
-    await send('hyte', [{ ...a!, says: 'false', price: null }], '--dry-run');
+    await send('retrofighters', [{ ...a!, says: 'false', price: null }], '--dry-run');
     expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).toContain(a!.key);
     expect(out.join('\n')).toContain(`Not in stock, would leave their packs: ${a!.key}`);
   });
 
   it('a clock a second ahead loses no "sold out"; one far ahead refuses the upload, which can be sent again', async () => {
     await open();
-    const [a, b] = at('hyte');
+    const [a, b] = at('retrofighters');
     later(HOUR);
-    await send('hyte', [{ ...a!, says: 'false', price: null, after: 1 }]);
+    await send('retrofighters', [{ ...a!, says: 'false', price: null, after: 1 }]);
     await isOut(a!.key);
     later(2 * HOUR);
-    const { claim } = JSON.parse(await run('stock:claim', 'hyte')) as { claim: string };
-    csv = `product_key,retail_cents,cost_cents,in_stock,source,as_of\n${b!.key},,,false,store-check:hyte,${claim}+600`;
-    const again = () => run('stock:upload', 'hyte', claim, '--feed', 'day.csv');
+    const { claim } = JSON.parse(await run('stock:claim', 'retrofighters')) as { claim: string };
+    csv = `product_key,retail_cents,cost_cents,in_stock,source,as_of\n${b!.key},,,false,store-check:retrofighters,${claim}+600`;
+    const again = () => run('stock:upload', 'retrofighters', claim, '--feed', 'day.csv');
     alerts.length = 0;
     await expect(again()).rejects.toThrow(/sold out or gone, at a time that can't be right/);
     await expect(again()).rejects.toThrow(/Nothing was changed/);
@@ -318,14 +319,14 @@ describe('a Gaming pack sells only what its stores have', () => {
 
   it('doesn’t take "in stock" from a run that read too little of the store, nor call it done', async () => {
     await open();
-    const [a] = at('hyte');
+    const [a] = at('retrofighters');
     later(HOUR);
-    await send('hyte', [{ ...a!, says: 'false', price: null }]);
+    await send('retrofighters', [{ ...a!, says: 'false', price: null }]);
     later(2 * HOUR);
-    expect(await send('hyte', [{ ...a!, says: 'true', price: a!.cents }])).toMatchObject({ done: false, why: 'only 1 of the 3 products we read there got a price' });
+    expect(await send('retrofighters', [{ ...a!, says: 'true', price: a!.cents }])).toMatchObject({ done: false, why: `only 1 of the ${at('retrofighters').length} products we read there got a price` });
     await isOut(a!.key);
     later(2 * HOUR);
-    expect(await check('hyte')).toMatchObject({ done: true });
+    expect(await check('retrofighters')).toMatchObject({ done: true });
     expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).toContain(a!.key);
   });
 

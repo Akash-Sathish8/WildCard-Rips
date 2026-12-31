@@ -10,7 +10,7 @@ wallet and gaming product from the store that sells it, and the site follows:
   still has a price: at that price, or held (ops are told) if its value is more than 50% away from it.
   Gaming is the exception ([below](#gaming)).
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
-  Golf and LEGO follow what the store sells it for today, sale included (decided 2026-12-30). A sale
+  Golf, LEGO and Gaming follow what the store sells it for today, sale included (golf and LEGO decided 2026-12-30). A sale
   starting or ending is applied however big. Any other move over 50% is held for a person
   (`reprice_held`), not applied.
 - Odds are re-solved so every pack keeps its numbers.
@@ -22,7 +22,7 @@ moved over 50% (`held`), when its last reading is over 3 days old though the res
 last reading.
 
 Gaming's stores have no address by SKU, so each product's page (and which of its colours or SKUs is ours) is in
-`tools/stock-check/gaming-pages.json`: a product added to Gaming needs a line there, or the tests fail.
+`tools/stock-check/gaming-pages.json`, with the store's own number for it: a product added to Gaming needs a line there, or the tests fail.
 
 Fragrances follow [their own refresh](fragrance-prices.md). Apple parts like `MD4A4LL/A` are read
 on their own pages. Check the eight page names like `imac` and `iphone-air` by hand when Apple
@@ -45,15 +45,26 @@ the last 36 hours says it is in stock:
   "In stock" is only taken from a store read enough. A price sent by hand can say `false`, never `true`.
 - "Sold out" with a time that can't be right (over 5 minutes ahead) refuses the whole upload (`store_check_failed`): send it again. "In stock" from a run that read
   under 70% of the store is not taken, and the store isn't done for the day.
-- **Gone.** A page that is gone, leads elsewhere, or no longer has our colour or SKU takes the prize out at once too. A timeout, a
+- **Gone.** A page that is gone (404 or 410), leads to an ordinary page of the same store, or no longer has our number or colour takes the prize out at once too. Being
+  sent to a sign-in, a "back soon" or another site says nothing. A timeout, a
   block or a broken page says nothing: the last reading counts until it is 36 hours old. If more than half of a store's products
   are gone at once ops also get `store_check_gone`: the store probably changed its site.
 - A purchase checks it again under the pack's lock, and once more just before the draw, after its last wait. A reading that comes in then waits for that purchase. If one prize has no such reading the player gets "temporarily
   unavailable", no money is taken, and ops get `pack_stock_unproven` (once a day a pack).
 - New packs start off sale and open once a store check has read their stores. So if the check doesn't run for a day and a
   half, Gaming stops selling: run it.
-- "In stock" has to be plain: a back-order, a pre-order, "limited", a disabled button, a page that leads elsewhere or names
-  another SKU is not. Electronic Express must also ship it, not only hand it over in a shop. A store never read triggers `store_check_stale` too.
+- **Value.** A prize is worth what its store sells it for today, never the "retail" or list price beside it. A move over 50% is held as anywhere.
+- **"In stock" has to be plain** (`tools/stock-check/gaming.mjs`): our product by the store's own number, on the store's own site, new, sold by the
+  store itself to anyone, one price in US dollars, once, with a working "Add to Cart". A back-order, a pre-order, "limited stock", fewer than 5 left
+  where the store gives a number, a disabled or hidden button: not in stock. PowerA sells what it has run out of as usual and only says
+  "backordered" in a hidden note: not in stock.
+- **Unreadable**, so the last reading counts: prices on one page that differ, a price range with nothing chosen, several products or offers, an
+  offer that says something we don't know, maintenance, an empty page. A store that changed its pages is fixed in its reader: save the new page
+  in `apps/api/test/gaming-pages/`, cut down, and read the whole store with `check.mjs --only <store>`.
+- **A human check** ends that store for the day at the first page, as anywhere. One refused page counts once, however many of its colours are ours.
+- **Stores.** Only ones with no state left out: Electronic Express (not Alaska or Hawaii) and HYTE (silent on Hawaii) were taken out on 2026-12-31.
+  Central Computer, Colamco, Miniature Market and Videogames New York say they ship beyond the lower 48; PowerA, SteelSeries, Stone Age Gamer
+  and Retro Fighters name no state they don't ship to. A store never read triggers `store_check_stale` too.
 
 ## Running it
 
@@ -158,7 +169,7 @@ Rows with a `store-check:` source are refused.
 - Above 40% sold out, prices apply but the stock and its date stay as they were, and nothing leaves.
 - Both are printed at the end (`LOOK AT`) and in the notification. If a store stays that way for
   two evenings, its pages changed: fix its reader in `tools/stock-check/lib.mjs` (tests:
-  `apps/api/test/stock-check.test.ts`).
+  `apps/api/test/stock-check.test.ts`), Gaming's in `gaming.mjs`.
 - If a store asks for a human check, every Mac leaves that store for the day. Never work around one.
 - Target says "slow down" (HTTP 435) when read too fast; the check waits and, if it keeps saying it,
   leaves Target for the day.

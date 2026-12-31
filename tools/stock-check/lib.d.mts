@@ -1,6 +1,7 @@
 // Types for lib.mjs, for the tests in apps/api/test/stock-check.test.ts.
 export type Read =
   | { status: 'ok'; regularCents: number; currentCents: number; inStock: boolean | null }
+  | { status: 'ok'; regularCents: null; currentCents: null; inStock: false; why: string }
   | { status: 'notfound'; why: string }
   | { status: 'error'; why: string };
 
@@ -18,12 +19,6 @@ export function readPga(blocks: string[], html: string): Read;
 export function readNordstrom(blocks: string[], html: string): Read;
 export function readSephora(linkStore: unknown, skuId: string): Read;
 export function readTarget(json: unknown, tcin: string, knownCents: number): Read;
-
-export function readMiniatureMarket(html: string, sku: string): Read;
-export function readPowerA(html: string): Read;
-export function readElectronicExpress(html: string, id: string | undefined): Read;
-export function readStoneAge(html: string, option: string | null): Read;
-export function stoneAgeOptions(html: string): Array<{ id: string; label: string }>;
 
 export const MIN_READ_SHARE: number;
 
@@ -64,4 +59,3 @@ export interface StoreSummary {
 export function buildFeed(input: { products: Product[]; reads: Record<string, Read & { readAfter?: number }> }): { rows: FeedRow[]; stores: Record<string, StoreSummary> };
 export function feedCsv(rows: FeedRow[], claim: string): string;
 export function ldBlocks(html: string, unquoted?: boolean): string[];
-export function readExact(blocks: readonly string[], ours: { sku?: string; url: string }): Read;

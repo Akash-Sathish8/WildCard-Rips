@@ -80,10 +80,6 @@
   "title": "Mori"
  },
  {
-  "id": "g-anker-511-nano-3-usb-c-wall-charger-30w-black",
-  "title": "511 Nano 3 USB-C Wall Charger 30W Black"
- },
- {
   "id": "g-ares-games-builders-of-sylvan-dale-tabletop",
   "title": "Builders of Sylvan Dale"
  },
@@ -132,14 +128,6 @@
   "title": "Artisan Ninja FX Zero XSoft Gaming Mouse Pad XL Black"
  },
  {
-  "id": "g-astro-a20-gen-2-wireless-gaming-headset-for-playstation-white-and-blue",
-  "title": "Astro A20 Gen 2 Wireless Gaming Headset for PlayStation White and Blue"
- },
- {
-  "id": "g-astro-a20-gen-2-wireless-gaming-headset-for-xbox-white-and-green",
-  "title": "Astro A20 Gen 2 Wireless Gaming Headset for Xbox White and Green"
- },
- {
   "id": "g-asus-rog-hone-ace-aim-lab-edition-gaming-mouse-pad",
   "title": "ROG Hone Ace Aim Lab Edition Gaming Mouse Pad"
  },
@@ -152,28 +140,12 @@
   "title": "ASUS ROG Strix Impact III Gaming Mouse Black"
  },
  {
-  "id": "g-asus-rog-strix-impact-iii-wireless-gaming-mouse-black",
-  "title": "ASUS ROG Strix Impact III Wireless Gaming Mouse Black"
- },
- {
-  "id": "g-asus-rog-strix-impact-iii-wireless-gaming-mouse-white",
-  "title": "ASUS ROG Strix Impact III Wireless Gaming Mouse White"
- },
- {
   "id": "g-asus-tuf-gaming-h1-wireless-gaming-headset",
   "title": "TUF Gaming H1 Wireless Gaming Headset"
  },
  {
   "id": "g-asus-tuf-gaming-m3-gen-ii-gaming-mouse",
   "title": "TUF Gaming M3 Gen II Gaming Mouse"
- },
- {
-  "id": "g-audio-technica-at2005usb-cardioid-dynamic-usb-xlr-microphone",
-  "title": "AT2005USB Cardioid Dynamic USB/XLR Microphone"
- },
- {
-  "id": "g-audio-technica-ath-m20xsts-streamset-headset-with-boom-microphone",
-  "title": "ATH-M20xSTS StreamSet Headset with Boom Microphone"
  },
  {
   "id": "g-b-a-games-cult-of-the-deep-tabletop",
@@ -366,10 +338,6 @@
  {
   "id": "g-double-combo-games-mage-noir-tabletop",
   "title": "Mage Noir"
- },
- {
-  "id": "g-electronic-arts-need-for-speed-hot-pursuit-remastered-xbox-one",
-  "title": "Need for Speed: Hot Pursuit Remastered - Xbox One"
  },
  {
   "id": "g-elephant-laboratories-sol-last-days-of-a-star-2nd-edition-tabletop",
@@ -640,24 +608,8 @@
   "title": "Xenon Wired Controller for Xbox Series X/S and Xbox One Black"
  },
  {
-  "id": "g-hyte-cnvs-qrgb-desk-mat-pitch-black",
-  "title": "CNVS qRGB Desk Mat Pitch Black"
- },
- {
-  "id": "g-hyte-dp900-desk-pad",
-  "title": "DP900 Desk Pad"
- },
- {
-  "id": "g-hyte-eclipse-hg10-wireless-gaming-headset-lunar-gray",
-  "title": "Eclipse HG10 Wireless Gaming Headset Lunar Gray"
- },
- {
   "id": "g-inin-games-dariusburst-another-chronicle-ex-plus-nintendo-switch",
   "title": "Dariusburst: Another Chronicle EX+ - Nintendo Switch"
- },
- {
-  "id": "g-inin-games-g-darius-hd-nintendo-switch",
-  "title": "G-Darius HD - Nintendo Switch"
  },
  {
   "id": "g-jgo-memory-card-for-neo-geo-aes-and-mvs",
@@ -702,10 +654,6 @@
  {
   "id": "g-logitech-brio-305-full-hd-webcam-graphite",
   "title": "Logitech Brio 305 Full HD Webcam Graphite"
- },
- {
-  "id": "g-logitech-c270-hd-webcam",
-  "title": "C270 HD Webcam"
  },
  {
   "id": "g-logitech-c920s-hd-pro-webcam",
@@ -788,10 +736,6 @@
   "title": "Logitech Yeti Orb Gaming Microphone Off-White"
  },
  {
-  "id": "g-logitech-g203-lightsync-gaming-mouse-blue",
-  "title": "Logitech G203 LIGHTSYNC Gaming Mouse Blue"
- },
- {
   "id": "g-logitech-g213-prodigy-rgb-gaming-keyboard",
   "title": "Logitech G213 Prodigy RGB Gaming Keyboard"
  },
@@ -828,16 +772,8 @@
   "title": "Logitech G840 XL Gaming Mouse Pad Black"
  },
  {
-  "id": "g-logitech-h390-usb-headset",
-  "title": "H390 USB Headset"
- },
- {
   "id": "g-logitech-s150-usb-stereo-speakers",
   "title": "S150 USB Stereo Speakers"
- },
- {
-  "id": "g-logitech-studio-series-desk-mat-lavender",
-  "title": "Logitech Studio Series Desk Mat Lavender"
  },
  {
   "id": "g-logitech-z150-stereo-speakers-black",
@@ -856,24 +792,12 @@
   "title": "LucidSound LS10 Wired Gaming Headset - Midnight Surf"
  },
  {
-  "id": "g-lucidsound-ls10-wired-gaming-headset-ocean-waves",
-  "title": "LucidSound LS10 Wired Gaming Headset - Ocean Waves"
- },
- {
   "id": "g-lucidsound-ls10p-gen-2-wired-gaming-headset-for-playstation-black",
   "title": "LucidSound LS10P Gen 2 Wired Gaming Headset for PlayStation - Black"
  },
  {
-  "id": "g-lucidsound-ls10p-gen-2-wired-gaming-headset-for-playstation-white",
-  "title": "LucidSound LS10P Gen 2 Wired Gaming Headset for PlayStation - White"
- },
- {
   "id": "g-lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-series-x-s-aqua-wave",
   "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for Xbox Series X|S - Aqua Wave"
- },
- {
-  "id": "g-lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-series-x-s-arctic-ice",
-  "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for Xbox Series X|S - Arctic Ice"
  },
  {
   "id": "g-lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-series-x-s-blue",
@@ -882,10 +806,6 @@
  {
   "id": "g-lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-series-x-s-red-blaze",
   "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - Red Blaze"
- },
- {
-  "id": "g-lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-series-x-s-white",
-  "title": "LucidSound LS10X Gen 2 Wired Gaming Headset for XBOX Series X|S - White"
  },
  {
   "id": "g-lucidsound-ls10x-wired-gaming-headset-for-xbox-series-x-s-black",
@@ -900,20 +820,12 @@
   "title": "LucidSound LS500 Wireless Gaming Headset - Sunrise Paradise"
  },
  {
-  "id": "g-lucidsound-ls500-wireless-gaming-headset-sunset-paradise",
-  "title": "LucidSound LS500 Wireless Gaming Headset - Sunset Paradise"
- },
- {
   "id": "g-lucidsound-ls500p-wireless-gaming-headset-for-playstation-black",
   "title": "LucidSound LS500P Wireless Gaming Headset for PlayStation - Black"
  },
  {
   "id": "g-lucidsound-ls500p-wireless-gaming-headset-for-playstation-white",
   "title": "LucidSound LS500P Wireless Gaming Headset for PlayStation - White"
- },
- {
-  "id": "g-lucidsound-ls500x-wireless-gaming-headset-for-xbox-series-x-s-indigo-fade",
-  "title": "LucidSound LS500X Wireless Gaming Headset for Xbox Series X|S - Indigo Fade"
  },
  {
   "id": "g-lucidsound-ls500x-wireless-gaming-headset-for-xbox-series-x-s-white",
@@ -988,14 +900,6 @@
   "title": "Xbox Wireless Controller Robot White"
  },
  {
-  "id": "g-microsoft-xbox-wireless-controller-shock-blue",
-  "title": "Xbox Wireless Controller Shock Blue"
- },
- {
-  "id": "g-microsoft-xbox-wireless-controller-velocity-green",
-  "title": "Xbox Wireless Controller Velocity Green"
- },
- {
   "id": "g-moga-mobile-gaming-clip-2-0-for-xbox-controllers",
   "title": "MOGA Mobile Gaming Clip 2.0 for XBOX Controllers"
  },
@@ -1016,28 +920,8 @@
   "title": "MSI FORGE GK100 Gaming Keyboard Black"
  },
  {
-  "id": "g-msi-maestro-300-gaming-headset-black",
-  "title": "MSI MAESTRO 300 Gaming Headset Black"
- },
- {
-  "id": "g-msi-versa-300-wireless-gaming-mouse-black",
-  "title": "MSI Versa 300 Wireless Gaming Mouse Black"
- },
- {
-  "id": "g-neat-widget-a-desktop-usb-microphone",
-  "title": "Widget A Desktop USB Microphone"
- },
- {
   "id": "g-next-move-games-azul-duel-tabletop",
   "title": "Azul Duel"
- },
- {
-  "id": "g-nintendo-joy-con-2-wheel-set-of-2",
-  "title": "Joy-Con 2 Wheel Set of 2"
- },
- {
-  "id": "g-nintendo-switch-2-pro-controller",
-  "title": "Nintendo Switch 2 Pro Controller"
  },
  {
   "id": "g-numskull-charging-matz-mega-drive-genesis-wireless-charging-device",
@@ -1054,10 +938,6 @@
  {
   "id": "g-nzxt-lift-2-symm-lightweight-gaming-mouse-white",
   "title": "NZXT Lift 2 Symm Lightweight Gaming Mouse White"
- },
- {
-  "id": "g-old-skool-controller-for-nintendo-64-grey",
-  "title": "Controller for Nintendo 64 Grey"
  },
  {
   "id": "g-old-skool-controller-for-sega-saturn-black",
@@ -1078,10 +958,6 @@
  {
   "id": "g-old-skool-dogbone-controller-grey-purple-for-nes",
   "title": "\"Dogbone\" Controller (Grey/Purple) for NES"
- },
- {
-  "id": "g-old-skool-double-shock-4-wired-controller-for-ps4-black",
-  "title": "Double-Shock 4 Wired Controller for PS4 Black"
  },
  {
   "id": "g-old-skool-double-shock-4-wired-controller-for-ps4-scarlet-red",
@@ -1204,10 +1080,6 @@
   "title": "4-Port USB 5Gbps Hub for XBOX Series X|S"
  },
  {
-  "id": "g-powera-advantage-plus-wired-controller-for-xbox-series-x-s-moonlit-palms",
-  "title": "Advantage Plus Wired Controller for Xbox Series X|S - Moonlit Palms"
- },
- {
   "id": "g-powera-advantage-wired-controller-for-nintendo-switch-2-black",
   "title": "Advantage Wired Controller for Nintendo Switch 2 - Black"
  },
@@ -1218,10 +1090,6 @@
  {
   "id": "g-powera-advantage-wired-controller-for-xbox-series-x-s-arc-lightning",
   "title": "Advantage Wired Controller for Xbox Series X|S - Arc Lightning"
- },
- {
-  "id": "g-powera-advantage-wired-controller-for-xbox-series-x-s-arctic-ice",
-  "title": "Advantage Wired Controller for Xbox Series X|S - Arctic Ice"
  },
  {
   "id": "g-powera-advantage-wired-controller-for-xbox-series-x-s-blue-sparkle",
@@ -1240,24 +1108,12 @@
   "title": "Advantage Wired Controller for XBOX Series X|S - Red"
  },
  {
-  "id": "g-powera-advantage-wired-controller-for-xbox-series-x-s-warriors-nirvana",
-  "title": "Advantage Wired Controller for Xbox Series X|S - Warrior's Nirvana"
- },
- {
   "id": "g-powera-advantage-wired-controller-for-xbox-series-x-s-with-lumectra-black",
   "title": "Advantage Wired Controller for XBOX Series X|S with Lumectra - Black"
  },
  {
   "id": "g-powera-advantage-wired-controller-for-xbox-series-x-s-with-lumectra-plus-rgb-led-strip-black",
   "title": "Advantage Wired Controller for Xbox Series X|S with Lumectra + RGB LED Strip - Black"
- },
- {
-  "id": "g-powera-advantage-wireless-controller-for-nintendo-switch-2-with-lumectra-black",
-  "title": "Advantage Wireless Controller for Nintendo Switch 2 with Lumectra - Black"
- },
- {
-  "id": "g-powera-advantage-wireless-controller-for-xbox-series-x-s-beach-vibes",
-  "title": "Advantage Wireless Controller for Xbox Series X|S - Beach Vibes"
  },
  {
   "id": "g-powera-car-charger-for-nintendo-switch",
@@ -1288,10 +1144,6 @@
   "title": "PowerA Joy-Con 2 Comfort Grip for Nintendo Switch 2"
  },
  {
-  "id": "g-powera-joy-con-charging-dock-for-nintendo-switch",
-  "title": "Joy-Con Charging Dock for Nintendo Switch"
- },
- {
   "id": "g-powera-lumectra-rgb-led-light-strip-18-ft",
   "title": "Lumectra RGB LED Light Strip - 18 ft."
  },
@@ -1320,14 +1172,6 @@
   "title": "Protection Case for Nintendo Switch 2 - Black"
  },
  {
-  "id": "g-powera-protection-case-for-playstation-portal-remote-player-black",
-  "title": "Protection Case for PlayStation Portal Remote Player - Black"
- },
- {
-  "id": "g-powera-protection-case-for-playstation-portal-remote-player-white",
-  "title": "Protection Case for PlayStation Portal Remote Player - White"
- },
- {
   "id": "g-powera-protection-case-kit-for-nintendo-switch-2",
   "title": "Protection Case Kit for Nintendo Switch 2"
  },
@@ -1354,10 +1198,6 @@
  {
   "id": "g-powera-travel-pro-slim-case-for-nintendo-switch-oled-model-nintendo-switch-and-nintendo-switch-lite-red-blue",
   "title": "Travel Pro Slim Case for Nintendo Switch - OLED Model, Nintendo Switch and Nintendo Switch Lite - Red/Blue"
- },
- {
-  "id": "g-powera-wired-controller-for-nintendo-switch-black",
-  "title": "Wired Controller for Nintendo Switch - Black"
  },
  {
   "id": "g-powera-wired-controller-for-nintendo-switch-grape-purple",
@@ -1392,10 +1232,6 @@
   "title": "PowerA Wireless Controller for Nintendo Switch 2"
  },
  {
-  "id": "g-powera-wireless-controller-for-nintendo-switch-jet-black",
-  "title": "Wireless Controller for Nintendo Switch - Jet Black"
- },
- {
   "id": "g-powera-wireless-earbuds-for-meta-quest-3-3s",
   "title": "Wireless Earbuds for Meta Quest 3 / 3S"
  },
@@ -1418,10 +1254,6 @@
  {
   "id": "g-ravensburger-the-druids-of-edora-tabletop",
   "title": "The Druids of Edora"
- },
- {
-  "id": "g-razer-firefly-v2-pro-led-backlit-mouse-mat",
-  "title": "Razer Firefly V2 Pro LED Backlit Mouse Mat"
  },
  {
   "id": "g-rebel-san-francisco-tabletop",
@@ -1552,10 +1384,6 @@
   "title": "BrawlerGen - Special Edition Gray"
  },
  {
-  "id": "g-retro-fighters-brawlergen-usb-gamepad-black",
-  "title": "BrawlerGen USB Gamepad - Black"
- },
- {
   "id": "g-retro-fighters-d6-dreamcast-black",
   "title": "D6 Dreamcast - Black"
  },
@@ -1624,10 +1452,6 @@
   "title": "Xbox Series X Controller and Headset Hanger Black"
  },
  {
-  "id": "g-retro-frog-xbox-series-x-controller-and-headset-hanger-neon-green",
-  "title": "Xbox Series X Controller and Headset Hanger Neon Green"
- },
- {
   "id": "g-rio-grande-games-crossing-oceans-tabletop",
   "title": "Crossing Oceans"
  },
@@ -1646,10 +1470,6 @@
  {
   "id": "g-sand-castle-games-time-walkers-tabletop",
   "title": "Time Walkers"
- },
- {
-  "id": "g-sirius-dice-d-and-d-wooden-dice-vault",
-  "title": "D&D Wooden Dice Vault"
  },
  {
   "id": "g-sit-down-redwood-tabletop",
@@ -1672,22 +1492,6 @@
   "title": "Neo Geo Mini Controller - Black"
  },
  {
-  "id": "g-sony-dualsense-wireless-controller-chroma-teal",
-  "title": "DualSense Wireless Controller Chroma Teal"
- },
- {
-  "id": "g-sony-dualsense-wireless-controller-galactic-purple",
-  "title": "DualSense Wireless Controller Galactic Purple"
- },
- {
-  "id": "g-sony-dualsense-wireless-controller-gray-camouflage",
-  "title": "DualSense Wireless Controller Gray Camouflage"
- },
- {
-  "id": "g-sony-dualsense-wireless-controller-white",
-  "title": "DualSense Wireless Controller White"
- },
- {
   "id": "g-space-cowboys-dnup-tabletop",
   "title": "dnup"
  },
@@ -1702,14 +1506,6 @@
  {
   "id": "g-steelseries-aerox-3-gaming-mouse-snow",
   "title": "Aerox 3 Gaming Mouse - Snow"
- },
- {
-  "id": "g-steelseries-aerox-3-wireless-gaming-mouse-snow",
-  "title": "SteelSeries Aerox 3 Wireless Gaming Mouse Snow"
- },
- {
-  "id": "g-steelseries-aerox-5",
-  "title": "Aerox 5"
  },
  {
   "id": "g-steelseries-arctis-nova-1-gaming-headset-black",
@@ -1824,22 +1620,6 @@
   "title": "Rival 3 Gen 2 - White US"
  },
  {
-  "id": "g-steelseries-rival-3-wireless-gen-2-aqua",
-  "title": "Rival 3 Wireless Gen 2 - Aqua"
- },
- {
-  "id": "g-steelseries-rival-3-wireless-gen-2-black",
-  "title": "Rival 3 Wireless Gen 2 - Black"
- },
- {
-  "id": "g-steelseries-rival-3-wireless-gen-2-lavender",
-  "title": "Rival 3 Wireless Gen 2 - Lavender"
- },
- {
-  "id": "g-steelseries-rival-5",
-  "title": "Rival 5"
- },
- {
   "id": "g-steelseries-tusq",
   "title": "Tusq"
  },
@@ -1876,16 +1656,8 @@
   "title": "Tapple"
  },
  {
-  "id": "g-thrustmaster-th8s-shifter-add-on",
-  "title": "TH8S Shifter Add-On"
- },
- {
   "id": "g-tomee-dogbone-controller-for-nes",
   "title": "\"Dogbone\" Controller for NES"
- },
- {
-  "id": "g-ttx-tech-16mb-memory-card-for-gamecube",
-  "title": "16MB Memory Card for GameCube"
  },
  {
   "id": "g-ultimate-guard-katana-sleeves-standard-size-great-wave-100",

@@ -1,5 +1,6 @@
 // The daily store check's readers and feed (tools/stock-check/lib.mjs). The pages here are cut down
 // from real ones saved on 2026-12-19; the feed it writes must be one `ops reprice` takes.
+import gaming from '../../../packages/categories/gaming/data/catalog.json' with { type: 'json' };
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -259,8 +260,8 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
   let home = '';
   afterEach(() => rmSync(home, { recursive: true, force: true }));
   /** `claims`: a shell `case` body answering `ops stock:claim <store>`; `upload`: the answer to an upload. Apple answers each part's page; every other page is refused. */
-  function run(claims: string | { claims: string; upload: string; minutesAPage?: number; page?: string; asleep?: number }, ...args: string[]) {
-    const answers: { claims: string; upload: string; minutesAPage?: number; page?: string; asleep?: number } = typeof claims === 'string' ? { claims, upload: `echo '{"done":true,"why":null}'` } : claims;
+  function run(claims: string | { claims: string; upload: string; minutesAPage?: number; page?: string; asleep?: number; answer?: string }, ...args: string[]) {
+    const answers: { claims: string; upload: string; minutesAPage?: number; page?: string; asleep?: number; answer?: string } = typeof claims === 'string' ? { claims, upload: `echo '{"done":true,"why":null}'` } : claims;
     home = mkdtempSync(join(tmpdir(), 'stock-check-'));
     mkdirSync(join(home, '.config/wildcard'), { recursive: true });
     mkdirSync(join(home, 'bin'));
@@ -296,8 +297,9 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
         appendFileSync(process.env.HOME + '/pages', url + '\\n');
         took();
         const part = /apple.com\\/shop\\/product\\/(.+)$/.exec(url)?.[1];
-        // HYTE: every page gone, one way or the other.
-        if (/hyte\\.com/.test(url)) return new Response('', { status: globalThis.gone = globalThis.gone === 404 ? 410 : 404 });
+        ${answers.answer ?? ''}
+        // Retro Fighters: every page gone, one way or the other.
+        if (/retrofighters\\.com/.test(url)) return new Response('', { status: globalThis.gone = globalThis.gone === 404 ? 410 : 404 });
         if (!part) return new Response('', { status: 403 });
         return new Response('<script type="application/ld+json">' + JSON.stringify({ '@type': 'Product', offers: [{ sku: part, price: 100 }] }) + '</script>');
       };
@@ -314,7 +316,7 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
   it('reads nothing when the API does not answer or does not know the claim', () => {
     const r = run('*) echo "unknown command stock:claim" >&2; exit 1;;', '--upload', 'apply');
     expect(r).toMatchObject({ code: 1, pages: [] });
-    expect(r.ops).toHaveLength(18);
+    expect(r.ops).toHaveLength(16);
     expect(r.ops.every((l) => l.startsWith('stock:claim '))).toBe(true);
   });
 
@@ -371,13 +373,39 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
   });
 
   it('sends what a Gaming store no longer has, though nothing else of it was read', () => {
-    const r = run(`hyte) ${yes} *) ${done}`, '--upload', 'apply');
+    const r = run(`retrofighters) ${yes} *) ${done}`, '--upload', 'apply');
     const [upload, ...more] = uploads(r.ops);
     expect(more).toEqual([]);
     const rows = parseFeedCsv(readFileSync(/--feed (\S+)/.exec(upload!)![1]!, 'utf8'), { id: 'id1', at: new Date(0), stockOnly: () => true });
-    expect(rows).toHaveLength(3);
-    expect(rows.every((x) => x.gone && x.inStock === false && x.retailCents === 0n && x.source === 'store-check:hyte')).toBe(true);
-    expect(r.out).toContain('LOOK AT hyte');
+    expect(rows).toHaveLength(Object.values(gaming.products).filter((p) => p.retailer === 'retrofighters').length);
+    expect(rows.every((x) => x.gone && x.inStock === false && x.retailCents === 0n && x.source === 'store-check:retrofighters')).toBe(true);
+    expect(r.out).toContain('LOOK AT retrofighters');
+  });
+
+  it('leaves a Gaming store at its first human check, on the page itself or elsewhere, and takes nothing for gone', () => {
+    for (const answer of ["return new Response('<title>Just a moment...</title>');", "return Object.defineProperty(new Response('<title>One more step</title>'), 'url', { value: 'https://retrofighters.com/captcha' });", "return new Response('<title>Attention Required!</title>', { status: 403 });"]) {
+      const r = run({ claims: `retrofighters) ${yes} *) ${done}`, upload: 'exit 1', answer }, '--upload', 'apply');
+      expect(r.pages, answer).toHaveLength(1);
+      expect(uploads(r.ops)).toEqual([]);
+      expect(r.ops.at(-1)).toBe('stock:blocked retrofighters id1 the store asked for a human check');
+      rmSync(home, { recursive: true });
+    }
+  });
+
+  it('counts one refused page once, however many of its colours are ours', () => {
+    const pages = JSON.parse(readFileSync(new URL('../../../tools/stock-check/gaming-pages.json', import.meta.url), 'utf8')) as Record<string, { url: string }>;
+    const stone = Object.entries(gaming.products).filter(([, p]) => p.retailer === 'stoneagegamer').map(([key]) => pages[key]!.url);
+    const shared = stone.find((url, i) => stone[i + 1] === url && stone[i + 2] === url)!;
+    expect(shared).toBeTruthy();
+    const r = run({ claims: `stoneagegamer) ${yes} *) ${done}`, upload: `echo '{"done":true,"why":null}'`, answer: `if (/stoneage/.test(url)) return new Response('', { status: url === ${JSON.stringify(shared)} ? 403 : 404 });` }, '--upload', 'apply');
+    expect(r.ops.filter((l) => l.startsWith('stock:blocked') || l.includes('--blocked'))).toEqual([]);
+    expect(new Set(r.pages).size).toBe(new Set(stone).size);
+  });
+
+  it('reads "410 gone" as gone at Gaming’s stores alone: elsewhere it says nothing, as ever', () => {
+    const r = run({ claims: `pgatss) ${yes} *) ${done}`, upload: 'exit 1', answer: "return new Response('', { status: 410 });" }, '--upload', 'apply');
+    expect(r.out).toMatch(/gone 0, failed \d+/);
+    expect(uploads(r.ops)).toEqual([]);
   });
 
   it('stops well before its claim runs out, asleep or not, and uploads what it has', () => {

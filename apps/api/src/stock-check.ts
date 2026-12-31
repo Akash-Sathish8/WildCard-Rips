@@ -26,8 +26,8 @@ const MIN_STOCK_READ = 70;
 const MAX_SOLD_OUT = 40;
 
 /**
- * What the check reads: store-check.json, which the check itself reads too. Golf and LEGO are worth what
- * their store sells them for today; the rest, its regular price (decided 2026-12-30). `readableSku`: that store's
+ * What the check reads: store-check.json, which the check itself reads too. Golf, LEGO and Gaming are worth
+ * what their store sells them for today; the rest, its regular price (decided 2026-12-30). `readableSku`: that store's
  * other products have no page we can read (Apple's listed by page name): a person checks them.
  */
 const CATEGORIES = new Map(definition.categories.map((c) => [c.id, c]));

@@ -383,7 +383,7 @@ interface WithCheck {
  * the withdrawal claimed (it may be paying it right now; recording a second, manual payment on top
  * would pay twice).
  */
-export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string, opts: { afterSend?: boolean; bounced?: string } & WithCheck = {}): Promise<WithdrawalRow> {
+export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string, opts: { afterSend?: boolean; bounced?: string; /** In the same transaction, before anything is written: a throw records nothing. */ also?: (tx: Tx) => Promise<void> } & WithCheck = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'paid') return row;
@@ -399,6 +399,7 @@ export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: str
     } else if (row.reference && row.reference !== reference) {
       throw new DomainError('INVALID_STATE', `Payout ${row.reference} is on record for this withdrawal, not ${reference}`);
     }
+    await opts.also?.(tx);
     const posted = await postWithdrawalPaid(tx, { withdrawalId: id, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)

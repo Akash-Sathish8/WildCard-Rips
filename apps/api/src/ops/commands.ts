@@ -142,7 +142,7 @@
  */
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, ne, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { rawRun, runtimeOf, schema } from '@rip/db';
+import { rawRun, runtimeOf, schema, type Tx } from '@rip/db';
 import {
   assertNoHold,
   blockUser,
@@ -355,9 +355,15 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     if (!state || state.reference !== ref) throw new Error(`Not recorded: payout ${ref} can't be read`);
     const wrong = mismatchByHand(w, state) ?? (state.phase === 'bounced' ? `it is ${state.status}: it paid nobody` : null);
     if (wrong) throw new Error(`Not recorded: payout ${ref} can't be taken for this withdrawal's: ${wrong}`);
-    const [other] = await db.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(and(eq(schema.withdrawals.reference, ref), ne(schema.withdrawals.id, id))).limit(1);
-    if (other) throw new Error(`Not recorded: payout ${ref} is already withdrawal ${other.id}'s`);
     return !state.withdrawalId;
+  };
+
+  /** In the transaction that records it: two wd:pay at once can't both take one payout. */
+  const assertPayoutFree = async (tx: Tx, id: string, ref: string): Promise<void> => {
+    if (!ref.startsWith('wdrl_')) return;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${ref}))`);
+    const [other] = await tx.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(and(eq(schema.withdrawals.reference, ref), ne(schema.withdrawals.id, id))).limit(1);
+    if (other) throw new Error(`Not recorded: payout ${ref} is already withdrawal ${other.id}'s`);
   };
 
   /** The amount a person confirms, as the alerts write it or as people do. */
@@ -1023,7 +1029,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'wd:pay <id> <reference>');
       const bounced = await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
       const unnamed = await assertPayoutFits(args[0]!, args[1]!);
-      const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!, { bounced });
+      const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!, { bounced, also: (tx) => assertPayoutFree(tx, args[0]!, args[1]!) });
       if (unnamed) io.out(`Payout ${args[1]} names no withdrawal: recorded by hand as this one's. If it comes back, an alert says so and wd:return refunds it.`);
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
     },

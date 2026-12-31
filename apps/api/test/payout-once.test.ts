@@ -602,6 +602,45 @@ for (const kind of KINDS) {
       await sound(w);
     });
 
+    it("one payout of Whop's recorded for two withdrawals at once: only one takes it", async () => {
+      for (let i = 0; i < 5; i++) {
+        const [a, b] = [await requested(kind), await requested(kind)];
+        const p = inDashboard();
+        const done = await Promise.allSettled([a, b].map((w) => ops('wd:pay', [w.id, p.id])));
+        expect(done.map((d) => d.status).sort()).toEqual(['fulfilled', 'rejected']);
+        expect(String((done.find((d) => d.status === 'rejected') as PromiseRejectedResult).reason)).toMatch(/is already withdrawal/);
+        expect([await rowOf(a), await rowOf(b)].map((r) => r.status).sort()).toEqual(['paid', 'requested']);
+        await setAside();
+      }
+    });
+
+    it("paid from our account in Whop's dashboard, with our note, and sent back while Whop says completed: a person's word refunds it", async () => {
+      const w = await requested(kind);
+      const p = inDashboard({ notes: `Wildcard withdrawal ${w.id}`, status: 'completed' });
+      // On our own list Whop would name it, and the tick records it; on a linked bank's nobody looks there.
+      if (kind === 'linked bank') await ops('wd:pay', [w.id, p.id]);
+      else await payWithdrawal(ctx, payouts, w.id, quiet);
+      expect(await rowOf(w)).toMatchObject({ status: 'paid', reference: p.id, payoutTransferId: null });
+      await expect(ops('wd:return', [w.id, 'came back'])).rejects.toThrow(/--bank-sent-back/);
+      comeBack(p, 'completed');
+      await ops('wd:return', [w.id, '--bank-sent-back', '--confirm', '20.00', 'came back']);
+      expect((await rowOf(w)).status).toBe('returned');
+      expect(await getUserCashBalance(handle.db, w.userId)).toBe(5_000n);
+    });
+
+    it("sent back while Whop says completed, paid from the player's own account: refused until the money is back with us", async () => {
+      if (kind !== 'linked bank') return;
+      const w = await requested(kind);
+      await payWithdrawal(ctx, payouts, w.id, quiet);
+      comeBack(payoutsOf(w)[0]!, 'completed');
+      const back = () => ops('wd:return', [w.id, '--bank-sent-back', '--confirm', '20.00', 'came back']);
+      await expect(back()).rejects.toThrow(/wd:returned/);
+      expect((await rowOf(w)).status).toBe('paid');
+      await ops('wd:returned', [w.id, movedBack(w).id]);
+      await back();
+      expect((await rowOf(w)).status).toBe('returned');
+    });
+
     it('a payout we sent ourselves that lost its note is not one recorded by hand: warned about, and never refunded', async () => {
       const w = await requested(kind);
       await payWithdrawal(ctx, payouts, w.id, quiet);

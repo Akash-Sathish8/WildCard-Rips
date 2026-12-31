@@ -871,7 +871,8 @@ export async function ruleOutPayout(payouts: PayoutsProvider, w: WithdrawalRow, 
  * ops wd:return: whether a paid withdrawal really came back, by the provider's own record of its payout
  * (`said` is that record in words). Throws unless the provider says it failed, was canceled or came back,
  * or, for one it finished (a bank can send money back later) or never had (paid by hand), a person
- * says the bank sent it back. One a person made at the provider without naming the withdrawal needs that person too.
+ * says the bank sent it back. Money moved to the player's own account must be back with us as well (moneyInSubAccount:
+ * the caller and reversePaidWithdrawal refuse it). One a person made at the provider without naming the withdrawal needs that person too.
  */
 export async function assertCameBack(ctx: CoreContext, payouts: PayoutsProvider, w: WithdrawalRow, bankSentBack: boolean, tell: (said: string) => void): Promise<string> {
   const ref = w.reference ?? '';
@@ -884,8 +885,6 @@ export async function assertCameBack(ctx: CoreContext, payouts: PayoutsProvider,
   if (wrong) throw new Error(`Not returned: ${said}, and it can't be taken for this withdrawal's: ${wrong}`);
   if (state && state.phase !== 'bounced' && state.phase !== 'arrived') throw new Error(`Not returned: ${said}, so the money may still arrive. Once ${payouts.name} says it came back, the jobs tick returns it`);
   if ((byHand || state?.phase !== 'bounced') && !bankSentBack) throw new Error(`Not returned: ${said}. Only if the bank sent the money back and you have seen it: ${bankSentBackCommand(w)}`);
-  // Paid from the player's own account at the provider: it went back there, not to us.
-  if (state && !byHand && w.payoutMethod === 'whop_own' && !w.payoutReturnTransferId) throw new Error(`Not returned: ${said}, but the money isn't back with us: transfer it from ${w.payoutSource} to ours, then wd:returned ${w.id} <ctt_…>`);
   return said;
 }
 

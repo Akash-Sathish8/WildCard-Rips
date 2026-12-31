@@ -90,7 +90,7 @@ function pulses(events: [number, number][]): number[] {
 }
 
 /**
- * The pull, in the hand: a shape of its own for every rarity, so it could be told with your eyes
+ * First Light: the pull, in the hand: a shape of its own for every rarity, so it could be told with your eyes
  * shut. A knock; a knock and its echo; three steps up; one long weight; and for a legendary a
  * swell with a trail of gold after it.
  */
@@ -119,7 +119,13 @@ export const Haptics = {
   tierStep: (step: number) => vibrate(Math.round(14 + 6 * (Math.min(Math.max(step, 1), 4) - 1))),
   /** The light finding the bottle; on a hit, a trail of lighter beats after it. */
   reveal: (rank: number) => {
-    vibrate(pulses(REVEALS[Math.min(Math.max(rank, 0), 4)]!.map((e) => [...e])));
+    if (VaultFlags.firstLight) return vibrate(pulses(REVEALS[Math.min(Math.max(rank, 0), 4)]!.map((e) => [...e])));
+    const events: [number, number][] = [[0, 40]];
+    if (rank >= 2) {
+      const sparkles = 2 + rank * 2;
+      for (let i = 0; i < sparkles; i++) events.push([0.2 + i * 0.075, 8]);
+    }
+    vibrate(pulses(events));
   },
   /** First Light: a pair of the vault's bolts thrown on. Each pair lands heavier. */
   boltsOn: (pair: number) => vibrate(pulses([[0, 10 + 5 * pair], [0.05, 8]])),

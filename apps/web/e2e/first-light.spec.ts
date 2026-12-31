@@ -2,10 +2,15 @@
  * First Light, the vault opened by hand: hold the door, let go, and find the pull with the light.
  * Driven here with a real pointer and the real API. What the light may and may not give away is
  * pinned in test/firstLight.test.ts.
+ *
+ * Off by default (features/vault/flags.ts); the opening players get is vault-opening.spec.ts. To run these:
+ *   VITE_VAULT_LIGHT=1 pnpm --filter @rip/web e2e e2e/first-light.spec.ts
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
 import { openTab } from './support/ui';
+
+test.skip(process.env.VITE_VAULT_LIGHT !== '1', 'First Light is off');
 
 const PACK = { slug: 'her-niche-reserve', name: 'Ace' };
 

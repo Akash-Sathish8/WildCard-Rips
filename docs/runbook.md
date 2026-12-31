@@ -219,9 +219,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   `cd apps/web/deploy && pnpm exec wrangler rollback -y --message "<why>"`. The web can be rolled back; the API can't.
 - **Check:** `node apps/web/paycheck/live-signin.mjs` (iPhone Safari, Mac Safari and Chrome against the live
   site), then the pay sheet by hand.
-- If opening packs is the only problem, deploy the automatic opening: `VITE_VAULT_LIGHT=0 tools/deploy/web.sh`, from
-  clean, pushed `main` after CI passes. Check the opening and sign-in again. The next deploy without it brings the
-  hand-opened vault back.
+- The vault opens by itself. The hand-opened one (First Light) is off; only `VITE_VAULT_LIGHT=1` at build time brings it back.
 - A web deploy while the API is `readonly` or `closed` fails its live sign-in check and rolls itself back:
   deploy the web only when the mode is `open`.
 

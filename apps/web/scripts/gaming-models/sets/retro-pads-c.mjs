@@ -72,7 +72,7 @@ function battler() {
 }
 
 /** Old Skool's Double-Shock 4, red with black handles: a wide dotted touchpad, a white-blue bar of light, a lead with a USB plug. */
-function doubleShock() {
+function doubleShock({ ink, wireless } = {}) {
   const P = from(540), c = 'd3122c', line = '7d0a1a', edge = 'f04a5e', k = '232428', S = [P(280, 345), P(420, 345)];
   const half = [[350, 190], [425, 190], [450, 181], [495, 176], [530, 184], [556, 208], [577, 258], [594, 318], [608, 382], [616, 440], [617, 488], [606, 523], [585, 540], [561, 536], [541, 512], [524, 476], [508, 442], [490, 420], [466, 413], [440, 420], [415, 416], [396, 406], [350, 403]];
   const { o, line: l, grip } = shell(P, half, 215, { c, back: 'b30f25', line, edge, D: 0.36 }), high0 = [P(720, 100), P(-20, 100), P(-20, 200), P(215, 452), P(485, 452), P(720, 200)], red = clipped(inset(l, -0.004), high0);
@@ -80,12 +80,13 @@ function doubleShock() {
     parts: [
       // Black through and through; the red lies over it, front and back, down to a slanting line.
       ...shells(o, { c: k, back: k, grip, e: 0.1, f: 'soft' }).slice(0, 2), grip.make('b30f25'), cut(red, F * 1.53, c, [0, 0, F * 0.25], { e: 0.1, f: 'satin' }), cut(red, F * 1.53, 'b30f25', [0, 0, -F * 0.36], { e: 0.1, f: 'satin' }), cut(inset(l, -0.007), 0.01, line, [0, 0, -0.02], { e: 0.003, f: 'matte' }), handle(even(half.map(([x, y]) => P(x, y))), P(0, 330)[1], { D: 0.366, thin: -0.004 }).make(k, 'soft'),
-      cut(oblong(0.51, 0.27, 0.03), 0.016, line, [...P(350, 238), z + 0.002], { e: 0.005, f: 'satin' }), cut(oblong(0.48, 0.24, 0.025), 0.018, '2b2c31', [...P(350, 238), z + 0.008], { e: 0.006, f: 'satin' }), ...range(50, (i) => cyl([0.0075, 0.0075, 0.005, 0.001], '5b5e67', [-0.198 + (i % 10) * 0.044, P(0, 238)[1] - 0.084 + ((i / 10) | 0) * 0.042, z + 0.018], facing)), box([0.18, 0.032, 0.012, 0.014], 'dcecff', [...P(350, 303), z + 0.004], { f: 'glow' }),
+      cut(oblong(0.51, 0.27, 0.03), 0.016, ink ?? line, [...P(350, 238), z + 0.002], { e: 0.005, f: ink ? 'glow' : 'satin' }), cut(oblong(0.48, 0.24, 0.025), 0.018, '2b2c31', [...P(350, 238), z + 0.008], { e: 0.006, f: 'satin' }), ...range(50, (i) => cyl([0.0075, 0.0075, 0.005, 0.001], '5b5e67', [-0.198 + (i % 10) * 0.044, P(0, 238)[1] - 0.084 + ((i / 10) | 0) * 0.042, z + 0.018], facing)), // The black one: a lit blue line down each side, where its two plastics meet.
+      ...(ink ? [seam(P, height(even(half.map(([x, y]) => P(x, y)))), [[602, 326], [560, 366], [520, 408], [500, 430]], ink, 0.009)] : []), box([0.18, 0.032, 0.012, 0.014], ink ?? 'dcecff', [...P(350, 303), z + 0.004], { f: 'glow' }),
       ...cross(P(205, 250), z, 0.23, 0.08, { well: line, c: k, mid: '6d717b' }), ...shapes([P(495, 211), P(534, 250), P(495, 289), P(456, 250)], 0.05, 0.05, ['2fc7b4', 'e05a3a', '4a8fe0', 'c77fd0'], line),
       ...S.flatMap((at, j) => [hill(at, 0.14, 0.108, c, 0.05), disc(at, z + 0.015, 0.108, 0.012, dark, { f: 'matte' }), ...stick(at, z + 0.012, 0.096, { post: '26282d', c: '33353b', dish: '2b2c31', rim: '62656e' }, j, 0.1)]),
       ...gem(P(350, 350), 0.042, k, line, { h: 0.03 }), home(P(350, 350), 0.037, 'e2d9c4', 0.024), ...[248, 452].flatMap((x) => gem(P(x, 206), 0.026, k, line, { h: 0.026 })), 
       box([0.24, 0.1, 0.17, 0.04], k, [P(492, 0)[0], P(0, 183)[1] + 0.012, -0.05], { m: 1, r: [0, 0, -6], f: 'gloss' }), ...trigger([0.39, P(0, 205)[1], -0.2], k, 0.24, -8, 0.95),
-      ...lead(P(0, 190)[1], k, 0.022, [[0.36, 0.4, -0.42], [0.36, 0.12, -0.3], [0.25, 0.04, -0.12], [0.14, 0.0375, 0.0]]), ...USB([0, -14, 0], [0.1, 0, 0.16], k, '62656e'), ...screw(grip.back(2), dark, '62656e'),
+      ...(wireless ? [box([0.11, 0.05, 0.03, 0.016], '08090b', [0, P(0, 190)[1] - 0.002, -0.03])] : [...lead(P(0, 190)[1], k, 0.022, [[0.36, 0.4, -0.42], [0.36, 0.12, -0.3], [0.25, 0.04, -0.12], [0.14, 0.0375, 0.0]]), ...USB([0, -14, 0], [0.1, 0, 0.16], k, '62656e')]), ...screw(grip.back(2), dark, '62656e'),
     ],
     joints: leans(...S.map((s) => [s, z + 0.012])), view: [-0.35, 0.18],
   };
@@ -213,7 +214,7 @@ function capture() {
 }
 
 const NSO = { ...GRAY, shell: 'b3b3b6', back: 'a0a0a4', dish: 'a7a7ab', edge: 'cfcfd3', line: '77777c', fold: 'bfbfc4', gate: '97979c', bump: '5b5c62' };
-export { from, NSO, saturnPro, shapes, shell, tri };
+export { doubleShock, from, NSO, saturnPro, shapes, shell, tri };
 const MODELS = {
   [g('sagdefendbt')]: defender(), [g('sag0btlrgcpro')]: recolour(battler(), { '3b3f9c': '2f3137', '33378c': '282a2f', '23265f': '0e0f11', '6a70d8': '5b5e67', '2a2d70': '0e0f11', '34388c': '26282d' }), [g('sag0dsred-zz-1e')]: doubleShock(), [g('sag0ps3xyab-bb-3h')]: eclipse(), [g('sag0nurival-lll-3d')]: nurival(), [g('sag0wiicproxyab')]: classic(),
   [g('rfb64btnso')]: brawler(NSO, { wired: false, alone: true }), [g('sag00b64wireless')]: brawler(GRAY, { wired: false }), [g('sag034281')]: defender({ c: '3f7bff', edge: '9dbcff', line: '173a9a', clear: '1f4fd0', board: '1a3587' }), [g('sag00-9c1dc091')]: tribute(), [g('sagssproctrl')]: saturnPro(), [g('sag0033231-rf-d5')]: capture(),

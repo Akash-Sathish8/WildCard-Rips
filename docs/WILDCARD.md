@@ -207,7 +207,7 @@ seen the ID.
 
 ## 4. Architecture
 
-pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
+pnpm 10 + turbo monorepo, Node 22 (`.node-version`), TypeScript everywhere except iOS.
 
 | Path | What |
 |---|---|

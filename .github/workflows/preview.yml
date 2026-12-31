@@ -92,10 +92,19 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - if: steps.check.outputs.mode
+      # neondatabase/create-branch-action v6 declares using: node24; keep Node 24 for it only,
+      # then activate .node-version so pnpm and workspace scripts run on Node 22.
+      - if: steps.check.outputs.mode == 'deploy'
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
+          package-manager-cache: false
+      - if: steps.check.outputs.mode == 'deploy'
+        run: echo "NEON_ACTION_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - if: steps.check.outputs.mode
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
           package-manager-cache: false
       - if: steps.check.outputs.mode
         run: |
@@ -188,7 +197,7 @@ jobs:
             INPUT_PROJECT_ID=$NEON_PROJECT_ID INPUT_PARENT_BRANCH=$DEV_BRANCH_ID INPUT_BRANCH_NAME=$PREVIEW_NAME \
             INPUT_ROLE=$PREVIEW_ROLE INPUT_DATABASE=$PREVIEW_DATABASE INPUT_EXPIRES_AT=$expiry \
             INPUT_SSL=require INPUT_BRANCH_TYPE=default INPUT_SUSPEND_TIMEOUT=0 GITHUB_OUTPUT=$out \
-            node neon-create/dist/index.js
+            "$NEON_ACTION_NODE" neon-create/dist/index.js
           output() { awk -F'<<' -v key="$1" '$1 == key {getline; print; exit}' "$out"; }
           id=$(output branch_id)
           verify_child "$id"
@@ -356,7 +365,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 24
+          node-version-file: .node-version
           package-manager-cache: false
       - run: |
           corepack enable

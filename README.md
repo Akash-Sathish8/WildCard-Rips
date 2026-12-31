@@ -22,7 +22,7 @@ Layout:
 
 ## Local setup (macOS)
 
-Use Node 22 LTS (22.19+), pnpm 10.34.9 (pinned in `package.json`) and local Postgres 16+.
+Use Node 22 LTS (22.19–22.x, pinned to 22.24.0 in `.node-version`; Node 24+ is unsupported), pnpm 10.34.9 (pinned in `package.json`) and local Postgres 16+.
 If needed, install pnpm and start one local Postgres server on port 5432. The example purchase uses jq.
 
 ```sh

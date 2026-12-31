@@ -151,7 +151,7 @@ mid-run, the other can read its stores 4 hours after it claimed them.
 
 The Mac needs:
 
-- Chrome, Node 22+, pnpm, git access to the repo, and a signed-in desktop (the check opens a Chrome window).
+- Chrome, Node 22 (`.node-version`), pnpm, git access to the repo, and a signed-in desktop (the check opens a Chrome window).
 - `OPS_SECRET` in `~/.config/wildcard/prod.env` (mode 600). Nothing else from that file is used.
 - To be awake at that time: plugged in, `pmset -g | grep ' sleep'` says 0, or `sudo pmset repeat wakeorpoweron
   MTWRFSU 16:00:00`. The run keeps itself awake once started.

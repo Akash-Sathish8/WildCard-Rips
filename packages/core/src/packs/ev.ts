@@ -26,7 +26,8 @@ export type EvCheck =
   | { ok: true; ratioBps: number; evCents: Cents; totalWeight: bigint }
   | {
       ok: false;
-      reason: 'empty_pool' | 'unpriced_item' | 'below_band' | 'above_band';
+      /** 'chase_odds': the stored weights don't give a chase chance the pack publishes (pool.ts chaseOddsHold). */
+      reason: 'empty_pool' | 'unpriced_item' | 'below_band' | 'above_band' | 'chase_odds';
       ratioBps: number | null;
       evCents: Cents | null;
       totalWeight: bigint;

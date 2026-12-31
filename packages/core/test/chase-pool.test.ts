@@ -2,8 +2,13 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
+  activatePack,
+  addToPool,
   chaseChance,
+  correctDrift,
   getPackDetail,
+  listOddsRevisions,
+  setPoolWeights,
   getPullView,
   loadActivePool,
   purchasePack,
@@ -194,5 +199,100 @@ describe('fixed chase odds in a live pack', () => {
     expect(Object.fromEntries(detail.volatilities.map((v) => [v.id, v.available]))).toEqual({ steady: true, classic: true, wild: false });
     expect(detail.status).toBe('active');
   });
-});
 
+  const packRow = async (packId: string) => (await env.ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId)))[0]!;
+  const buy = async (packId: string) => purchasePack(env.ctx, { userId: await createUser(env, 10_000n), packId, idempotencyKey: idem(), geo: GEO_NC });
+
+  it('adding an item at placeholder odds takes the pack off sale in the same change, until the odds are solved again', async () => {
+    const { packId } = await chasePack();
+    env.alerts.length = 0;
+    const [extra] = await createItems(env, [3500n]);
+    await addToPool(env.ctx, env.admin, packId, [{ itemId: extra!, weight: 1, weightSteady: 1, weightWild: 1 }]);
+    expect(await packRow(packId)).toMatchObject({ status: 'paused', pausedBy: 'ev_guard' });
+    expect((await packRow(packId)).pausedReason).toContain('chase_odds');
+    expect(env.alerts.some((a) => a.code === 'pack_auto_paused')).toBe(true);
+    await expect(buy(packId)).rejects.toMatchObject({ code: 'PACK_UNAVAILABLE' });
+    await expect(activatePack(env.ctx, env.admin, packId)).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [packId] });
+    await expectExactOdds(packId);
+    expect((await packRow(packId)).status).toBe('active');
+    await buy(packId);
+  });
+
+  it('a level whose stored weights miss the published chance is neither shown nor sold, however they got there', async () => {
+    const { packId, everyday } = await chasePack();
+    // Behind the guard's back: only Wild is off, by one unit.
+    const pe = schema.poolEntries;
+    const [row] = await env.ctx.db.select().from(pe).where(and(eq(pe.packId, packId), eq(pe.itemId, everyday[3]!)));
+    await env.ctx.db.update(pe).set({ weightWild: row!.weightWild! + 1 }).where(eq(pe.id, row!.id));
+    const detail = await getPackDetail(env.ctx, packId, null);
+    expect(detail.status).toBe('paused');
+    expect(detail.volatilities.find((v) => v.id === 'wild')).toMatchObject({ available: false, chaseGroups: [], oddsVersion: null, offerVersion: null });
+    expect(detail.volatilities.find((v) => v.id === 'classic')).toMatchObject({ available: true, chaseGroups: [{ group: 'new', oneIn: 500, items: 3 }] });
+    expect(detail.odds.every((o) => o.probabilityPpmBy.wild === null)).toBe(true);
+    expect(detail.rarityOddsBy.wild).toBeNull();
+    await expect(buy(packId)).rejects.toMatchObject({ code: 'PACK_UNAVAILABLE' });
+    expect((await packRow(packId)).status).toBe('paused');
+  });
+
+  it('the regular check finds a live pack off its published chance, says so and solves it again', async () => {
+    const { packId, everyday } = await chasePack();
+    const pe = schema.poolEntries;
+    expect((await correctDrift(env.ctx, env.admin)).drifted).toEqual([]);
+    await env.ctx.db.update(pe).set({ weight: 7 }).where(and(eq(pe.packId, packId), eq(pe.itemId, everyday[17]!)));
+    env.alerts.length = 0;
+    const { drifted } = await correctDrift(env.ctx, env.admin);
+    expect(drifted).toContainEqual(expect.objectContaining({ packId, level: 'classic', chaseOff: true }));
+    expect(env.alerts.find((a) => a.code === 'pack_ev_drift')?.message).toContain('was off its published chase odds: re-solved');
+    await expectExactOdds(packId);
+    expect((await packRow(packId)).status).toBe('active');
+  });
+
+  it('a group whose total is right but is not split equally is refused too', async () => {
+    const { packId, consoles } = await chasePack();
+    const pool = await loadActivePool(env.ctx.db, packId);
+    const w = pool.find((p) => p.itemId === consoles[0])!.weight;
+    await setPoolWeights(env.ctx, env.admin, packId, [{ itemId: consoles[0]!, weight: w + 1 }, { itemId: consoles[1]!, weight: w - 1 }]);
+    expect((await packRow(packId)).status).toBe('paused');
+  });
+
+  it('a restore puts a pack back only once its odds are solved again', async () => {
+    const { packId, everyday } = await chasePack();
+    const pe = schema.poolEntries;
+    // An everyday unit was pulled out and the rest re-solved without it; its old weights are stale.
+    await env.ctx.db.update(pe).set({ status: 'pulled', pulledAt: new Date() }).where(and(eq(pe.packId, packId), eq(pe.itemId, everyday[8]!)));
+    await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [packId] });
+    await expectExactOdds(packId);
+    await restorePools(env.ctx, env.admin);
+    expect((await packRow(packId)).status).toBe('paused');
+    await expect(buy(packId)).rejects.toMatchObject({ code: 'PACK_UNAVAILABLE' });
+    await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [packId] });
+    expect(await expectExactOdds(packId)).toHaveLength(EVERYDAY.length + CONSOLES.length);
+    expect((await packRow(packId)).status).toBe('active');
+  });
+
+  it('emptying a group published only on Steady pauses the pack and says so', async () => {
+    const { packId, consoles } = await chasePack();
+    await env.ctx.db.update(schema.packs).set({ chaseOneInClassic: null, chaseOneInWild: null }).where(eq(schema.packs.id, packId));
+    const pe = schema.poolEntries;
+    await env.ctx.db.update(pe).set({ status: 'removed', removedAt: new Date() }).where(and(eq(pe.packId, packId), inArray(pe.itemId, consoles)));
+    env.alerts.length = 0;
+    await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [packId] });
+    expect(await packRow(packId)).toMatchObject({ status: 'paused', pausedBy: 'rebalance', pausedReason: 'rebalance:chase_unavailable' });
+    expect(env.alerts.filter((a) => a.code === 'pack_auto_paused')).toHaveLength(1);
+    // Still paused by the next run: nothing there can bring it back.
+    await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [packId] });
+    expect((await packRow(packId)).status).toBe('paused');
+  });
+
+  it('a revision stores the chase odds and whether Wild was offered', async () => {
+    const { packId } = await chasePack();
+    await env.ctx.db.update(schema.packs).set({ wildOffered: false, chaseRetroOneInSteady: 400 }).where(eq(schema.packs.id, packId));
+    await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [packId] });
+    expect((await listOddsRevisions(env.ctx.db, packId)).at(-1)).toMatchObject({
+      wildOffered: false,
+      chaseOneIn: { steady: 1000, classic: 500, wild: 250 },
+      chaseOneInRetro: { steady: 400, classic: null, wild: null },
+    });
+  });
+});

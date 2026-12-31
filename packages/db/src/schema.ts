@@ -736,7 +736,7 @@ export const packs = pgTable(
     check('packs_classic_shape', sql`${t.classicShape} IN ('standard', 'centered')`),
     check(
       'packs_chase_one_in_valid',
-      sql`(${t.chaseOneInSteady} IS NULL OR ${t.chaseOneInSteady} >= 2) AND (${t.chaseOneInClassic} IS NULL OR ${t.chaseOneInClassic} >= 2) AND (${t.chaseOneInWild} IS NULL OR ${t.chaseOneInWild} >= 2) AND (${t.chaseRetroOneInSteady} IS NULL OR ${t.chaseRetroOneInSteady} >= 2) AND (${t.chaseRetroOneInClassic} IS NULL OR ${t.chaseRetroOneInClassic} >= 2) AND (${t.chaseRetroOneInWild} IS NULL OR ${t.chaseRetroOneInWild} >= 2)`,
+      sql`(${t.chaseOneInSteady} IS NULL OR ${t.chaseOneInSteady} BETWEEN 2 AND 1000000) AND (${t.chaseOneInClassic} IS NULL OR ${t.chaseOneInClassic} BETWEEN 2 AND 1000000) AND (${t.chaseOneInWild} IS NULL OR ${t.chaseOneInWild} BETWEEN 2 AND 1000000) AND (${t.chaseRetroOneInSteady} IS NULL OR ${t.chaseRetroOneInSteady} BETWEEN 2 AND 1000000) AND (${t.chaseRetroOneInClassic} IS NULL OR ${t.chaseRetroOneInClassic} BETWEEN 2 AND 1000000) AND (${t.chaseRetroOneInWild} IS NULL OR ${t.chaseRetroOneInWild} BETWEEN 2 AND 1000000)`,
     ),
     check('packs_price_positive', sql`${t.priceCents} > 0`),
     check(
@@ -837,6 +837,11 @@ export const packOddsRevisions = pgTable(
     evBandLowBps: integer('ev_band_low_bps').notNull(),
     evBandHighBps: integer('ev_band_high_bps').notNull(),
     classicShape: text('classic_shape').notNull(),
+    /** Whether the pack offered Wild. Null on revisions from before it was kept: it did. */
+    wildOffered: bool('wild_offered'),
+    /** The fixed chase odds the pack published ("1 in N" per level) for its "new" and "retro" groups; null: none. */
+    chaseOneIn: json<{ steady: number | null; classic: number | null; wild: number | null }>('chase_one_in'),
+    chaseOneInRetro: json<{ steady: number | null; classic: number | null; wild: number | null }>('chase_one_in_retro'),
     /** oddsVersionOf each level's `itemId:weight` lines, as the apps were shown it; null where the level was not offered. */
     oddsVersions: json<{ steady: string | null; classic: string | null; wild: string | null }>('odds_versions').notNull(),
     /** The active pool in canonical order (ascending itemId). */

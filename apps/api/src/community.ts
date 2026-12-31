@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema, type Tx } from '@rip/db';
-import { DomainError, getVault, inTransaction, isDemoAccount, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
+import { DomainError, enabledCategoriesFor, getVault, inTransaction, isDemoAccount, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
 import type { UserRow } from './auth';
 
 /** 3 to 20 of a-z, 0-9, "_" and ".", with no dot at either end and no two dots in a row. */
@@ -108,12 +108,14 @@ async function findByUsername(ctx: CoreContext, raw: string) {
 /**
  * Someone's collection, if they made it public. Private and unknown look the same (404), so
  * the endpoint can't be used to find out who has an account. Only the bottle, its rarity and
- * the pack it came from are shown: no prices paid, sell-back offers or fairness proofs.
+ * the pack it came from are shown: no prices paid, sell-back offers or fairness proofs. Items from a
+ * category this viewer can't see (hidden, or off in their region) are left out, and out of the total.
  */
-export async function publicCollection(ctx: CoreContext, raw: string) {
+export async function publicCollection(ctx: CoreContext, raw: string, viewer: { userId: string | null; region: string | null }) {
   const owner = await findByUsername(ctx, raw);
   if (!owner?.collectionPublic) throw new DomainError('NOT_FOUND', 'No public collection with that username.');
-  const [vault, demo] = await Promise.all([getVault(ctx, owner.id), isDemoAccount(ctx.db, owner.id)]);
+  const categoryIds = (await enabledCategoriesFor(ctx, viewer.region, viewer.userId)).map((c) => c.id);
+  const [vault, demo] = await Promise.all([getVault(ctx, owner.id, { categoryIds }), isDemoAccount(ctx.db, owner.id)]);
   return {
     username: owner.username!,
     // A demo account's shelves are play money: the page says so, so nobody takes them for real wins.

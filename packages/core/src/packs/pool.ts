@@ -7,7 +7,7 @@ import { alertInBackground, inTransaction, type Actor, type Alert, type CoreCont
 import { DomainError } from '../errors';
 import { oddsVersionOf } from '../fairness/fairness';
 import { formatUsd, type Cents } from '../money';
-import type { ChaseGroup, ChaseGroupOdds, ChaseOdds } from './chase';
+import { chaseOddsMatch, chaseOddsProblems, levelChaseOdds, type ChaseGroup, type ChaseGroupOdds, type ChaseOdds } from './chase';
 import { MAX_EV_BPS, checkEvBand, type EvCheck } from './ev';
 import { VOLATILITIES, bandFor, levelsOffered, poolAt, type ClassicShape, type Volatility } from './volatility';
 
@@ -86,10 +86,26 @@ export function checkLevels(pack: Pick<PackRow, 'priceCents' | 'targetEvBps' | '
   return levels.map((level) => ({ level, check: checkEvBand(bandFor(pack, level), poolAt(pool, level) ?? pool) }));
 }
 
-/** The first level out of band, or null when every offered level is in band. */
-export function firstLevelFailure(pack: Pick<PackRow, 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps'>, pool: readonly PoolRow[]): { level: Volatility; check: EvCheck & { ok: false } } | null {
-  for (const r of checkLevels(pack, pool)) if (!r.check.ok) return r as { level: Volatility; check: EvCheck & { ok: false } };
+/**
+ * Why a pack can't be sold as it stands, or null: the first offered level out of band, else the first
+ * whose stored weights don't give exactly the chase chances the pack publishes. Every purchase,
+ * activation and pool change goes through this, so advertised chase odds are the real ones or the
+ * pack is off sale.
+ */
+export function firstLevelFailure(pack: Pick<PackRow, 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps'> & ChaseTerms, pool: readonly PoolRow[]): { level: Volatility; check: EvCheck & { ok: false } } | null {
+  const levels = checkLevels(pack, pool);
+  for (const r of levels) if (!r.check.ok) return r as { level: Volatility; check: EvCheck & { ok: false } };
+  for (const { level, check } of levels) {
+    if (!chaseOddsHold(pack, pool, level)) return { level, check: { ok: false, reason: 'chase_odds', ratioBps: check.ratioBps, evCents: check.evCents, totalWeight: check.totalWeight } };
+  }
   return null;
+}
+
+/** Whether a level's stored weights give the chase chances the pack publishes for it (true for a level not offered, or with none). */
+export function chaseOddsHold(pack: ChaseTerms, pool: readonly PoolRow[], level: Volatility): boolean {
+  const groups = packChaseGroups(pack);
+  const odds = groups && poolAt(pool, level);
+  return !odds || chaseOddsMatch(odds.map((p) => p.weight), odds.map((p) => p.chaseGroup), levelChaseOdds(groups, level));
 }
 
 /**
@@ -167,8 +183,10 @@ export function packRetroChaseOdds(pack: Pick<PackRow, 'chaseRetroOneInSteady' |
   return odds.steady === null && odds.classic === null && odds.wild === null ? null : odds;
 }
 
+type ChaseTerms = Pick<PackRow, 'chaseOneInSteady' | 'chaseOneInClassic' | 'chaseOneInWild' | 'chaseRetroOneInSteady' | 'chaseRetroOneInClassic' | 'chaseRetroOneInWild'>;
+
 /** Every chase group the pack publishes, with its odds; null when none. */
-export function packChaseGroups(pack: Pick<PackRow, 'chaseOneInSteady' | 'chaseOneInClassic' | 'chaseOneInWild' | 'chaseRetroOneInSteady' | 'chaseRetroOneInClassic' | 'chaseRetroOneInWild'>): ChaseGroupOdds | null {
+export function packChaseGroups(pack: ChaseTerms): ChaseGroupOdds | null {
   const groups: ChaseGroupOdds = {};
   const fresh = packChaseOdds(pack);
   const retro = packRetroChaseOdds(pack);
@@ -252,7 +270,7 @@ export async function recordOddsRevision(tx: Tx, pack: OfferTerms, pool: readonl
     const createdAt = latest && latest.createdAt > now ? latest.createdAt : now;
     const [row] = await tx
       .insert(t)
-      .values({ packId: pack.id, revision: (latest?.revision ?? 0) + 1, contentHash, ...terms, priceCents: pack.priceCents, oddsVersions, entries, cause, createdAt })
+      .values({ packId: pack.id, revision: (latest?.revision ?? 0) + 1, contentHash, ...terms, wildOffered: pack.wildOffered, priceCents: pack.priceCents, oddsVersions, entries, cause, createdAt })
       .onConflictDoNothing({ target: [t.packId, t.revision] })
       .returning({ id: t.id, revision: t.revision });
     if (row) return { ...row, created: true };
@@ -368,6 +386,13 @@ export async function createPack(ctx: CoreContext, actor: Actor, input: CreatePa
     throw new DomainError('VALIDATION', 'EV band must satisfy low <= target <= high');
   }
   if (input.evBandHighBps >= MAX_EV_BPS) throw new DomainError('VALIDATION', 'A pack can never pay 100% or more: its band must stay under 100%');
+  for (const [group, odds] of Object.entries({
+    new: { steady: input.chaseOneInSteady ?? null, classic: input.chaseOneInClassic ?? null, wild: input.chaseOneInWild ?? null },
+    retro: { steady: input.chaseRetroOneInSteady ?? null, classic: input.chaseRetroOneInClassic ?? null, wild: input.chaseRetroOneInWild ?? null },
+  })) {
+    const problems = chaseOddsProblems(odds);
+    if (problems.length) throw new DomainError('VALIDATION', `${group} ${problems.join('; ')}`);
+  }
   return inTransaction(ctx.db, async (tx) => {
     const [pack] = await tx
       .insert(schema.packs)
@@ -462,7 +487,7 @@ export function setPoolWeights(
   });
 }
 
-/** Put a pack on sale. Refuses unless the pool is non-empty, fully priced, and in its EV band. */
+/** Put a pack on sale. Refuses unless the pool is non-empty, fully priced, in its EV band and at its published chase odds. */
 export async function activatePack(ctx: CoreContext, actor: Actor, packId: string): Promise<PackRow> {
   return inTransaction(ctx.db, async (tx) => {
     const pack = await lockPack(tx, packId);

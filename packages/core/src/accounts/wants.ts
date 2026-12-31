@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { inTransaction, type CoreContext, type DbOrTx } from '../context';
+import { enabledCategoriesFor } from '../compliance/regions';
 import { DomainError } from '../errors';
 import { itemCard, productKeyOf } from '../views/views';
 
@@ -37,13 +38,22 @@ async function keysOf(db: DbOrTx, userId: string): Promise<string[]> {
 export interface WantList {
   /** Newest first. */
   keys: string[];
-  /** Packs on sale (or paused) that hold any of them, and how many: `{ [packId]: products }`. */
+  /** Packs on sale (or paused) this player can see that hold any of them, and how many: `{ [packId]: products }`. */
   packs: Record<string, number>;
 }
 
+interface Viewer {
+  userId: string;
+  /** Where the request comes from (null: unknown), as the shelves are filtered. */
+  region: string | null;
+}
+
 /** How many of these products each active or paused pack holds. A product with several units, or at two values, counts once. */
-async function packsHolding(ctx: CoreContext, keys: readonly string[]): Promise<Record<string, number>> {
+async function packsHolding(ctx: CoreContext, viewer: Viewer, keys: readonly string[]): Promise<Record<string, number>> {
   if (keys.length === 0) return {};
+  // A hidden category's packs don't exist for this player: not their ids, not their counts.
+  const visible = (await enabledCategoriesFor(ctx, viewer.region, viewer.userId)).map((c) => c.id);
+  if (visible.length === 0) return {};
   const wanted = new Set(keys);
   const titles = [...new Set(keys.map((k) => (JSON.parse(k) as [string, string])[1]))];
   const { poolEntries: pe, items: i, packs: p } = schema;
@@ -52,7 +62,7 @@ async function packsHolding(ctx: CoreContext, keys: readonly string[]): Promise<
     .from(pe)
     .innerJoin(i, eq(i.id, pe.itemId))
     .innerJoin(p, eq(p.id, pe.packId))
-    .where(and(eq(pe.status, 'active'), inArray(p.status, ['active', 'paused']), inArray(i.title, titles)));
+    .where(and(eq(pe.status, 'active'), inArray(p.status, ['active', 'paused']), inArray(p.categoryId, visible), inArray(i.title, titles)));
   const held = new Map<string, Set<string>>();
   for (const { packId, weight, ...item } of rows) {
     if (weight <= 0) continue;
@@ -65,16 +75,17 @@ async function packsHolding(ctx: CoreContext, keys: readonly string[]): Promise<
   return Object.fromEntries([...held].map(([id, set]) => [id, set.size]));
 }
 
-export async function getWants(ctx: CoreContext, userId: string): Promise<WantList> {
-  const keys = await keysOf(ctx.db, userId);
-  return { keys, packs: await packsHolding(ctx, keys) };
+export async function getWants(ctx: CoreContext, viewer: Viewer): Promise<WantList> {
+  const keys = await keysOf(ctx.db, viewer.userId);
+  return { keys, packs: await packsHolding(ctx, viewer, keys) };
 }
 
 /**
  * Add and remove in one step; saying the same thing twice changes nothing. Past WANT_LIST_MAX the
  * rest of `add` is left out: the answer is the list as it now stands, so the caller can see that.
  */
-export async function changeWants(ctx: CoreContext, userId: string, change: { add?: readonly string[]; remove?: readonly string[] }): Promise<WantList> {
+export async function changeWants(ctx: CoreContext, viewer: Viewer, change: { add?: readonly string[]; remove?: readonly string[] }): Promise<WantList> {
+  const { userId } = viewer;
   const add = [...new Set(change.add ?? [])];
   const remove = [...new Set(change.remove ?? [])];
   if (![...add, ...remove].every(isProductKey)) throw new DomainError('VALIDATION', 'Not a product');
@@ -92,5 +103,5 @@ export async function changeWants(ctx: CoreContext, userId: string, change: { ad
     }
     return keysOf(tx, userId);
   });
-  return { keys, packs: await packsHolding(ctx, keys) };
+  return { keys, packs: await packsHolding(ctx, viewer, keys) };
 }

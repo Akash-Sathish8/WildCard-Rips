@@ -1,7 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Actor, CoreContext } from '../context';
-import { checkLevels, loadActivePool } from '../packs/pool';
+import { chaseOddsHold, checkLevels, loadActivePool } from '../packs/pool';
 import { bandFor, VOLATILITY_LABEL, type Volatility } from '../packs/volatility';
 import { repriceAndRebalance, type RebalanceReport } from './rebalance';
 
@@ -20,9 +20,11 @@ export interface PackDrift {
   level: Volatility;
   targetBps: number;
   ratioBps: number;
+  /** The stored weights don't give the chase odds the pack publishes at this level (it can't be bought until re-solved). */
+  chaseOff: boolean;
 }
 
-/** Every active pack's offered levels whose payout is DRIFT_ALERT_BPS or more off target. Read-only. */
+/** Every active pack's offered levels whose payout is DRIFT_ALERT_BPS or more off target, or whose chase odds aren't the published ones. Read-only. */
 export async function findDriftedPacks(ctx: CoreContext): Promise<PackDrift[]> {
   const packs = await ctx.db.select().from(schema.packs).where(eq(schema.packs.status, 'active')).orderBy(asc(schema.packs.slug));
   const out: PackDrift[] = [];
@@ -32,8 +34,9 @@ export async function findDriftedPacks(ctx: CoreContext): Promise<PackDrift[]> {
       // Unpriced or empty: the EV guard pauses those at the next rip; nothing to measure here.
       if (check.ratioBps === null) continue;
       const targetBps = bandFor(pack, level).targetEvBps;
-      if (Math.abs(check.ratioBps - targetBps) >= DRIFT_ALERT_BPS) {
-        out.push({ packId: pack.id, slug: pack.slug, name: pack.name, level, targetBps, ratioBps: check.ratioBps });
+      const chaseOff = !chaseOddsHold(pack, pool, level);
+      if (chaseOff || Math.abs(check.ratioBps - targetBps) >= DRIFT_ALERT_BPS) {
+        out.push({ packId: pack.id, slug: pack.slug, name: pack.name, level, targetBps, ratioBps: check.ratioBps, chaseOff });
       }
     }
   }
@@ -57,12 +60,12 @@ export async function correctDrift(ctx: CoreContext, actor: Actor): Promise<{ dr
     // A Steady or Wild level that can't reach its target is withdrawn (not offered) rather than pausing the pack.
     const fixed =
       p?.statusAfter !== 'active' ? `now ${p?.statusAfter ?? 'unknown'}${p?.note ? ` (${p.note})` : ''}` : p.levelsBps[d.level] === null ? `${VOLATILITY_LABEL[d.level]} withdrawn (its odds can't reach the target)` : 're-solved';
-    return `"${d.name}" (${d.slug}) ${VOLATILITY_LABEL[d.level]} paid ${pct(d.ratioBps)} against a ${pct(d.targetBps)} target: ${fixed}`;
+    return `"${d.name}" (${d.slug}) ${VOLATILITY_LABEL[d.level]} ${d.chaseOff ? 'was off its published chase odds' : `paid ${pct(d.ratioBps)} against a ${pct(d.targetBps)} target`}: ${fixed}`;
   });
   await ctx.alerts.send({
     severity: 'warning',
     code: 'pack_ev_drift',
-    message: `${packIds.length === 1 ? 'A live pack' : `${packIds.length} live packs`} drifted ${DRIFT_ALERT_BPS / 100}% or more off their payout target, so a price moved without its odds being re-solved. ${lines.join('; ')}. Find what changed the price (audit log, price_quotes).`,
+    message: `${packIds.length === 1 ? 'A live pack' : `${packIds.length} live packs`} drifted ${DRIFT_ALERT_BPS / 100}% or more off their payout target or off their published chase odds, so a price or pool moved without its odds being re-solved. ${lines.join('; ')}. Find what changed the price (audit log, price_quotes).`,
     data: { drifted },
   });
   return { drifted, report };

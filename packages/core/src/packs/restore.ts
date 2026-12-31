@@ -108,7 +108,7 @@ async function restorePack(ctx: CoreContext, actor: Actor, packId: string, dryRu
     }
     const pool = await loadActivePool(tx, packId);
     out.activeAfter = pool.length;
-    // The old weights may put the pool out of band: pause it (as ev_guard, which rebalance lifts)
+    // The old weights may put the pool out of band, or off the chase odds it publishes: pause it (as ev_guard, which rebalance lifts)
     // rather than sell at odds nobody solved.
     const changed = out.reactivated + out.restocked > 0;
     const guard = changed ? await applyEvGuard(tx, pack, pool, 'pools_restore', now) : { alert: null };

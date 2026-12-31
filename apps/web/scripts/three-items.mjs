@@ -63,7 +63,11 @@ export function namedStills(drawn, items) {
   const families = [];
   for (const prefix of Object.values(FAMILIES)) {
     const ids = items.map((i) => i.id).filter((id) => id.startsWith(prefix)).sort();
-    if (!ids.length) continue;
+    // Not in this build. Said so by name: one of its items could share a short key with another's model.
+    if (!ids.length) {
+      families.push({ prefix, hash: '' });
+      continue;
+    }
     const hash = createHash('sha256').update(JSON.stringify(ids.map((id) => [id, drawn[id]?.hash]))).digest('hex').slice(0, 6);
     for (const id of ids) if (drawn[id]) named[id] = { ...drawn[id], hash };
     families.push({ prefix, hash });

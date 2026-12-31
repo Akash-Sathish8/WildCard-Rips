@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { packModels, readModels } from '../src/art/modelIndex';
 import { comesBoxed, FAMILIES, itemFile, namedStills, OFF_BY_DEFAULT, passedItems, shippedItems } from '../scripts/three-items.mjs';
 
 const categoryOf = (id: string) => (JSON.parse(readFileSync(itemFile(`${id}.json`)!, 'utf8')) as { category?: string }).category;
@@ -28,5 +29,15 @@ it("a family's stills share one hash, a new one when any of them changes", () =>
   expect(named['g-b']).toEqual(named['g-a']);
   expect(named.cup).toEqual({ hash: 'ccc' });
   expect(namedStills({ ...drawn, 'g-b': { hash: 'new' } }, items).families[0]!.hash).not.toBe(families[0]!.hash);
-  expect(namedStills(drawn, [{ id: 'cup' }])).toEqual({ named: drawn, families: [] });
+  expect(namedStills(drawn, [{ id: 'cup' }])).toEqual({ named: drawn, families: [{ prefix: 'g-', hash: '' }] });
+});
+
+it('a production build knows no model of a category that is off, even one whose short key is another item\'s', () => {
+  const shipped = shippedItems(true);
+  const { families } = namedStills({}, shipped);
+  const modelOf = readModels(packModels(shipped.map(({ id }) => ({ id, hash: 'aB3' })), families));
+  const off = passedItems().filter((i) => !shipped.includes(i) && !shipped.some((s) => s.id === i.id));
+  expect(off.length).toBeGreaterThan(0);
+  expect(off.filter(({ id }) => modelOf(id))).toEqual([]);
+  expect(shipped.filter(({ id }) => !modelOf(id))).toEqual([]);
 });

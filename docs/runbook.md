@@ -688,6 +688,10 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
   answered, or the API stopped mid-charge). It names each deposit, charge and age, once. Look the deposit up in Whop
   (its id is in the payment's metadata). Paid: `ops deposit:check` (last 48 hours) or `ops deposit:credit <pay_…>`.
   No payment, or a failed one: nothing was taken, and the player can pay again with a new deposit.
+- `DEPOSIT_COST_MISSING` (warning): a credited Whop deposit still has no cost record after 24 hours. Each deposit is
+  listed once. Look up the payment in Whop and check for a USD total and amount after fees, then check for
+  `GET /payments/:id` alerts and `could not record Whop deposit cost` in the API logs. The job keeps trying.
+  For reporting, the deposit cost is the credited amount minus `deposit_costs.after_fees_cents`.
 - `KYC_REVIEW_REQUESTED`: only with `KYC_PROVIDER=manual` (production uses Whop). Follow the steps in the alert.
 - `APPLE_REVOKE_FAILED`: the Apple token of an account that was deleted or moved to a new email wasn't revoked. Nothing for players.
 - `ACCOUNT_NAME_CORRECTED`: someone ran `user:legal-name`. Check it was meant. If not, `ops user:hold <email> <reason>`, then look.

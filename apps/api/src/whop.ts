@@ -549,6 +549,27 @@ export const WHOP_CLEARING_FALLBACK_MS = 5 * 86_400_000;
 
 type PaymentRow = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; total?: Money; refunded_amount?: Money; refundable?: boolean | null };
 
+export interface WhopPaymentCost {
+  chargedCents: Cents;
+  afterFeesCents: Cents;
+  taxCents: Cents | null;
+  method: string | null;
+}
+
+interface WhopPaymentsProvider extends PaymentsProvider {
+  paymentCost(paymentId: string): Promise<WhopPaymentCost>;
+}
+
+/** The payment endpoint sends exact decimal strings. A net amount may go negative after an adjustment. */
+function paymentUsdCents(money: Money, signed = false): Cents | null {
+  if (money?.currency !== 'usd' || typeof money.amount !== 'string') return null;
+  if (signed && money.amount.startsWith('-')) {
+    const cents = centsFromDecimal(money.amount.slice(1));
+    return cents === null ? null : -cents;
+  }
+  return centsFromDecimal(money.amount);
+}
+
 /** How much of a payment Whop shows refunded: 0 when it names none, null when what it names can't be read. */
 function refundedCentsOf(r: PaymentRow): bigint | null {
   if (r.refunded_amount === undefined || r.refunded_amount === null) return 0n;
@@ -579,7 +600,7 @@ function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
   };
 }
 
-export function whopPayments(cfg: WhopConfig): PaymentsProvider {
+export function whopPayments(cfg: WhopConfig): WhopPaymentsProvider {
   const call = whopClient(cfg);
   return {
     name: 'whop',
@@ -653,6 +674,21 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
     async paymentChargedCents(paymentId) {
       const cents = centsFromDecimal((await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`)).total?.amount);
       return cents === null || cents <= 0n ? null : cents;
+    },
+    async paymentCost(paymentId) {
+      const payment = await call<(PaymentRow & { amount_after_fees?: Money; tax_amount?: Money; payment_method_type?: unknown }) | null>(
+        'GET', `/payments/${encodeURIComponent(paymentId)}`,
+      );
+      if (payment?.id !== paymentId || (payment.account_id && payment.account_id !== cfg.accountId)) {
+        throw new Error('Whop did not return the requested payment on our account');
+      }
+      const currencies = [payment.currency, payment.total?.currency, payment.amount_after_fees?.currency, payment.tax_amount?.currency, payment.refunded_amount?.currency];
+      if (currencies.some((currency) => currency != null && currency !== 'usd')) throw new Error('Whop reported a payment cost in a currency other than USD');
+      const chargedCents = paymentUsdCents(payment.total);
+      const afterFeesCents = paymentUsdCents(payment.amount_after_fees, true);
+      if (chargedCents === null || afterFeesCents === null) throw new Error('Whop did not report a readable USD total and amount after fees');
+      // Whop already removes the tax it remits, whether it was included in the price or added on top.
+      return { chargedCents, afterFeesCents, taxCents: paymentUsdCents(payment.tax_amount), method: isText(payment.payment_method_type) ? payment.payment_method_type : null };
     },
     async paymentRefunds(paymentId) {
       const payment = await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`);

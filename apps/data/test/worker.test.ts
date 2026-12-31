@@ -5,6 +5,9 @@ import { sample } from '@rip/data/sample';
 import type { Raw } from '@rip/data/source';
 import { handle, tick, type D1, type Env, type Stand } from '../worker/index';
 
+vi.mock('cloudflare:workers', () => ({ WorkerEntrypoint: class { constructor(protected env: unknown) {} } }));
+const { Visits } = await import('../worker/main');
+
 /** The real Worker, with stand-ins for Cloudflare's database, Access's keys and the main database. */
 const TEAM = 'team.cloudflareaccess.com';
 const AUD = 'aud-tag';
@@ -122,6 +125,38 @@ describe('the numbers', () => {
     expect(await (await visit(env, '/api/status')).text()).not.toContain('secret');
     expect((await visit(env, '/api/overview')).status).toBe(200);
     log.mockRestore();
+  });
+});
+
+describe('costs', () => {
+  const cost = { id: '00000000-0000-4000-8000-000000000001', day: '2026-12-20', kind: 'creator', cents: 5000 };
+  const send = (env: Env, path: string, body: string, headers: Record<string, string> = { 'x-wildcard': '1' }) => visit(env, path, { method: 'POST', headers, body });
+  const profit = async (env: Env) => (await (await visit(env, '/api/profit')).json()) as { costs: { who: string }[] };
+
+  it('are saved under the name of the person signed in, and only from this page', async () => {
+    const env = newEnv();
+    await tick(env, stand());
+    expect((await send(env, '/api/costs', JSON.stringify([cost]), {})).status).toBe(405);
+    expect((await handle(new Request('https://data.ripwildcard.com/api/costs', { method: 'POST', headers: { 'x-wildcard': '1' }, body: JSON.stringify([cost]) }), env, stand())).status).toBe(403);
+    for (const body of ['', '{', 'null', JSON.stringify([{ ...cost, who: 'x', cents: -1 }]), `[${' '.repeat(10_001)}]`]) expect((await send(env, '/api/costs', body)).status, body.slice(0, 20)).toBe(400);
+    expect((await profit(env)).costs).toEqual([]);
+    expect((await send(env, '/api/costs', JSON.stringify([{ ...cost, who: 'someone@else.com' }]))).status).toBe(200);
+    expect((await profit(env)).costs).toEqual([expect.objectContaining({ who: 'one@example.com' })]);
+    expect((await send(env, '/api/costs/remove', JSON.stringify({ id: cost.id }))).status).toBe(200);
+    expect((await profit(env)).costs).toEqual([]);
+  });
+});
+
+describe('visits from the player site', () => {
+  it('are counted through the one method it can call', async () => {
+    const env = { ...newEnv(), PLAYER_KEY_SECRET: 'k' };
+    await tick(env, stand());
+    const site = new (Visits as unknown as new (env: Env) => InstanceType<typeof Visits>)(env);
+    await site.count({ path: '/', referrer: null, creator: null, device: 'mobile', country: 'US', ip: '203.0.113.9', agent: 'Safari' });
+    const { results } = await env.DATA.prepare('SELECT source, people FROM visits').bind().all();
+    expect(results).toEqual([{ source: 'direct', people: 1 }]);
+    const bare = new (Visits as unknown as new (env: Env) => InstanceType<typeof Visits>)(newEnv());
+    await expect(bare.count({ path: '/', referrer: null, creator: null, device: 'mobile', country: 'US', ip: '1', agent: '' })).rejects.toThrow('PLAYER_KEY_SECRET');
   });
 });
 

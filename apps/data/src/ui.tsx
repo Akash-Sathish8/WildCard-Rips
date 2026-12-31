@@ -7,6 +7,7 @@ import { Spark } from './charts';
 const PATHS = {
   overview: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z',
   money: 'M3 7h18v11H3zM3 11h18M7 15h3',
+  profit: 'M4 19h16M7 19v-6M12 19V9M17 19V5',
   packs: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   players: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 6.5M18 14.5c1.900 1 3 3 3 5.500',
   growth: 'M4 17l6-6 4 4 6-7M15 8h5v5',
@@ -108,7 +109,7 @@ export function Table<T>({ rows, columns, id, first = 10, empty = 'Nothing in th
 const TONES: Record<string, 'good' | 'warning' | 'critical' | 'plain'> = {
   succeeded: 'good', arrived: 'good', delivered: 'good', active: 'good',
   pending: 'warning', waiting: 'warning', requested: 'warning', paused: 'warning', cooling: 'warning',
-  failed: 'critical', rejected: 'critical', returned: 'critical',
+  unfinished: 'plain', failed: 'critical', rejected: 'critical', returned: 'critical',
 };
 export const Badge = ({ of, children, tone }: { of?: string | null; children?: ReactNode; tone?: 'good' | 'warning' | 'critical' | 'plain' }) => (
   <span className={`badge ${tone ?? TONES[of ?? ''] ?? 'plain'}`}><i />{children ?? (of ? of.charAt(0).toUpperCase() + of.slice(1).replace(/_/g, ' ') : '–')}</span>

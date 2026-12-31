@@ -69,7 +69,7 @@ async function accessEmail(request: Request, env: Env, keys?: JWTVerifyGetKey): 
   }
 }
 
-const serving = (d1: D1): ServingDb => ({
+export const serving = (d1: D1): ServingDb => ({
   all: async <T>(sql: string, params: (string | number | null)[] = []) => (await d1.prepare(sql).bind(...params).all<T>()).results,
   batch: async (statements) => {
     await d1.batch(statements.map((s) => d1.prepare(s.sql).bind(...(s.params ?? []))));
@@ -135,8 +135,3 @@ export async function tick(env: Env, stand: Stand = {}): Promise<void> {
   const result = await refresh(serving(env.DATA), () => (stand.read ?? readMain)(env), { now: stand.now });
   console.log(`refresh: ${result}`);
 }
-
-export default {
-  fetch: (request: Request, env: Env) => handle(request, env),
-  scheduled: (_event: unknown, env: Env) => tick(env),
-};

@@ -76,7 +76,7 @@ export function sample(opts: { now: number; seed?: number; days?: number }): Raw
       if (p.balance_cents! < price) {
         const amount = [1500, 2500, 5000, 10000, 25000].find((a) => a >= price - p.balance_cents!) ?? price;
         const failed = rand() < 0.08;
-        const deposit = { id: id('d'), player_key: p.player_key, provider: 'whop', amount_cents: amount, status: failed ? 'failed' : 'succeeded', declines: failed ? 1 : 0, created_at: t, updated_at: t + 8000, credited_at: failed ? null : t + 8000 };
+        const deposit = { id: id('d'), player_key: p.player_key, provider: 'whop', amount_cents: amount, status: failed ? 'failed' : 'succeeded', declines: failed ? 1 : 0, charging: 0, after_fees_cents: failed ? null : Math.round(amount * 0.962) - 30, created_at: t, updated_at: t + 8000, credited_at: failed ? null : t + 8000 };
         raw.deposits.push(deposit);
         t += 8000;
         if (failed) return;
@@ -154,6 +154,12 @@ export function sample(opts: { now: number; seed?: number; days?: number }): Raw
       p.balance_cents! -= cash;
       raw.moves.push({ id: ++seq, player_key: p.player_key, kind: 'deposit_reversed', amount_cents: -cash, created_at: r.created_at });
     }
+  }
+  // Checkouts opened and left.
+  for (let k = 0; k < 9; k++) {
+    const p = raw.players[Math.floor(rand() * raw.players.length)]!;
+    const t = between(p.created_at!, opts.now - 2 * 60 * MIN);
+    if (t > p.created_at!) raw.deposits.push({ id: id('d'), player_key: p.player_key, provider: 'whop', amount_cents: 2500, status: 'pending', declines: 0, charging: 0, after_fees_cents: null, created_at: t, updated_at: t, credited_at: null });
   }
   const { unplayed } = recycled(raw);
   for (const p of raw.players) p.unplayed_cents = unplayed.get(p.player_key!) ?? 0;

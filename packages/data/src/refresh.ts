@@ -2,7 +2,7 @@
  * One refresh: read the main database, work out the tables, check them, swap them in. The data
  * Worker runs it every ten minutes and when someone presses Refresh.
  */
-import { easternDay, model } from './model';
+import { addDays, easternDay, model } from './model';
 import { FIXED_TABLES, replaceTables, setFact, type ServingDb } from './serving';
 import type { Raw } from './source';
 
@@ -29,7 +29,8 @@ async function fingerprint(value: unknown): Promise<string> {
 export async function refresh(db: ServingDb, read: () => Promise<Raw>, opts: { now?: () => number; source?: 'live' | 'sample' } = {}): Promise<Refreshed> {
   const now = opts.now ?? Date.now;
   const started = now();
-  await db.batch(FIXED_TABLES);
+  // A visitor's code is kept for its day and the next, never longer.
+  await db.batch([...FIXED_TABLES, { sql: `DELETE FROM visit_seen WHERE day < ?`, params: [addDays(easternDay(started), -1)] }]);
   const mine = `${String(started).padStart(15, '0')}.${crypto.randomUUID()}`;
   const free = String(started - LOCK_MS).padStart(15, '0');
   const got = await db.all(`INSERT INTO facts (key, value) VALUES ('lock', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE facts.value < ? RETURNING value`, [mine, free]);

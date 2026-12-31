@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 /** The dashboard on made-up data (playwright.config.ts): its "now" is Dec 20, 2026, 1 PM Eastern. */
-const PAGES = [['/', 'Overview'], ['/money', 'Money'], ['/packs', 'Packs'], ['/players', 'Players'], ['/growth', 'Growth'], ['/operations', 'Operations'], ['/data', 'Data']] as const;
+const PAGES = [['/', 'Overview'], ['/money', 'Money'], ['/profit', 'Profit'], ['/packs', 'Packs'], ['/players', 'Players'], ['/growth', 'Growth'], ['/operations', 'Operations'], ['/data', 'Data']] as const;
 
 let problems: string[];
 test.beforeEach(({ page }) => {
@@ -157,6 +157,36 @@ test('the refresh button asks properly, and new numbers appear by themselves', a
   await expect(tile(page, 'Pack sales')).toContainText('$1,234');
   await expect(tile(page, 'Pack sales')).toContainText('23% from $1,000');
   expect(asked).toBe(1);
+});
+
+test('a cost is entered, counted and removed', async ({ page }, info) => {
+  await page.goto('/profit?range=7d');
+  const costs = page.getByRole('region', { name: 'Costs entered' });
+  // Both screen sizes write to the same sample database.
+  const [note, amount] = info.project.name === 'desk' ? ['Post desk', '12.34'] : ['Post phone', '56.78'];
+  await page.getByLabel('Amount').fill('nonsense');
+  await page.getByRole('button', { name: 'Add cost' }).click();
+  await expect(page.getByRole('alert')).toHaveText(/Enter an amount/);
+  await page.getByLabel('Amount').fill(amount!);
+  await page.getByLabel('Note').fill(note!);
+  await page.getByRole('button', { name: 'Add cost' }).click();
+  await expect(costs.getByText(note!)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'How profit adds up' })).toContainText('Creator pay');
+  await costs.getByRole('button', { name: `Remove Creator pay $${amount}` }).click();
+  await expect(costs.getByText(note!)).toHaveCount(0);
+});
+
+test('a parcel stops being missing once both its costs are in', async ({ page }, info) => {
+  await page.goto('/profit?range=90d');
+  const missing = page.getByRole('region', { name: 'Parcels with no cost yet' });
+  const [row, shipping] = info.project.name === 'desk' ? [0, '5.11'] : [3, '5.22'];
+  const parcel = missing.getByRole('form').nth(row as number);
+  await parcel.getByLabel('Paid for the prize').fill('20');
+  await parcel.getByLabel('Paid for shipping').fill(shipping as string);
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/costs') && r.request().method() === 'POST');
+  await parcel.getByRole('button', { name: 'Save' }).click();
+  expect((await saved).status()).toBe(200);
+  await expect(page.getByRole('region', { name: 'Costs entered' }).getByText(`$${shipping}`)).toBeVisible();
 });
 
 test('before the first refresh it says so', async ({ page }) => {

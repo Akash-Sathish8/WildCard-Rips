@@ -6,6 +6,7 @@ import { count, day, many, time } from '../format';
 import { Badge, Card, Icon, Ready, Table } from '../ui';
 
 const NAMES: Record<keyof typeof DEFINITIONS, string> = {
+  profit: 'Profit', paymentCosts: 'Payment costs', visits: 'Visits',
   deposits: 'Deposits', sales: 'Pack sales', house: 'House kept', netCash: 'Net cash', activePlayers: 'Active players', newDepositors: 'New depositors', owed: 'Player balances', payback: 'Paid back to players',
 };
 

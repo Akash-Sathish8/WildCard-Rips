@@ -2,9 +2,10 @@
  * The dashboard's API, run by the data Worker in production and by Vite's dev server. Who may call
  * it is decided before this runs.
  */
+import { BadCost, addCosts, removeCost } from './costs';
 import { DATASETS, type DatasetName } from './dictionary';
 import { addDays } from './model';
-import { BadRange, checkRange, csvOf, dataPage, growth, money, operations, overview, packs, player, players, status, type Range } from './queries';
+import { BadRange, checkRange, csvOf, dataPage, growth, money, operations, overview, packs, player, players, profit, status, type Range } from './queries';
 import type { Refreshed } from './refresh';
 import type { ServingDb } from './serving';
 
@@ -32,6 +33,18 @@ export async function handleApi(request: Request, deps: ApiDeps): Promise<Respon
       if (!deps.refresh) return json({ error: 'Nothing to refresh from here' }, 409);
       return json({ result: await deps.refresh() });
     }
+    if (path === '/api/costs' || path === '/api/costs/remove') {
+      if (request.method !== 'POST' || !request.headers.get('x-wildcard')) return json({ error: 'Not allowed' }, 405);
+      const text = await request.text();
+      let body: unknown = null;
+      try {
+        body = text.length <= 10_000 ? JSON.parse(text) : null;
+      } catch { /* Refused below, as anything else unreadable. */ }
+      const now = deps.now?.() ?? new Date();
+      if (path === '/api/costs') await addCosts(db, body, deps.who, now);
+      else await removeCost(db, (body as { id?: unknown } | null)?.id, deps.who, now);
+      return json({ ok: true });
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'Read only' }, 405);
     const s = await status(db);
     if (path === '/api/status') return json(s);
@@ -42,6 +55,7 @@ export async function handleApi(request: Request, deps: ApiDeps): Promise<Respon
     switch (path) {
       case '/api/overview': return json(await overview(db, asked(), s));
       case '/api/money': return json(await money(db, asked(), s));
+      case '/api/profit': return json(await profit(db, asked(), s));
       case '/api/packs': return json(await packs(db, asked(), q.get('category')));
       case '/api/players': return json(await players(db, asked(), s, { sort: q.get('sort'), stage: q.get('stage'), limit: Number(q.get('limit')) }));
       case '/api/growth': return json(await growth(db, asked(), s));
@@ -61,6 +75,7 @@ export async function handleApi(request: Request, deps: ApiDeps): Promise<Respon
     }
     return json({ error: 'Not found' }, 404);
   } catch (err) {
+    if (err instanceof BadCost) return json({ error: err.message }, 400);
     if (err instanceof BadRange) return json({ error: err.message }, 400);
     console.error(`data api ${path}: ${err instanceof Error ? err.message : String(err)}`);
     return json({ error: path === '/api/refresh' ? 'The refresh failed. The numbers below are the last good ones.' : 'Something went wrong' }, 500);

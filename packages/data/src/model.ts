@@ -66,6 +66,13 @@ const inOrder = <R extends { id: string | number | null; created_at: number | nu
 const SITTING_GAP = 30 * 60_000;
 
 /**
+ * Checkout was opened and left: no payment was ever started. The app keeps such a deposit open for
+ * good, in case. A charge that may have gone through is not this (the app's own hasLiveCharge).
+ */
+const UNFINISHED_AFTER = 60 * 60_000;
+const unfinished = (d: RawRow<'deposits'>, now: number): boolean => d.status === 'pending' && d.provider === 'whop' && !d.charging && now - d.created_at! > UNFINISHED_AFTER;
+
+/**
  * How much of each pack was paid with money won back. New deposit money is played first (the app's
  * own rule, users.unplayed_deposit_cents): it goes up with each credited or restored deposit, down
  * with each reversal and each pack, never below zero. Also returns where each player's stands now.
@@ -143,8 +150,8 @@ export function model(raw: Raw, now: number): Built {
       const good = d.status === 'succeeded';
       if (good) depositNo.set(d.player_key!, (depositNo.get(d.player_key!) ?? 0) + 1);
       return {
-        deposit_id: d.id, player_key: d.player_key, at: iso(landed(d)), day: easternDay(landed(d)), amount_cents: d.amount_cents, status: d.status, provider: d.provider, declines: d.declines,
-        reversed_cents: reversedOf.get(d.id) ?? 0, deposit_no: good ? depositNo.get(d.player_key!)! : null, state: player.state, creator: player.creator,
+        deposit_id: d.id, player_key: d.player_key, at: iso(landed(d)), day: easternDay(landed(d)), amount_cents: d.amount_cents, status: unfinished(d, now) ? 'unfinished' : d.status, provider: d.provider, declines: d.declines,
+        cost_cents: good && d.after_fees_cents !== null && !reversedOf.has(d.id) ? d.amount_cents! - d.after_fees_cents : null, reversed_cents: reversedOf.get(d.id) ?? 0, deposit_no: good ? depositNo.get(d.player_key!)! : null, state: player.state, creator: player.creator,
       };
     });
 
@@ -221,7 +228,7 @@ export function model(raw: Raw, now: number): Built {
     if (!p || p.demo) return;
     queue.push({ kind, id: row.id, player_key: row.player_key, staff: p.staff, at: iso(at), amount_cents: cents, item, reason: reason ?? (kind === 'withdrawal' && (p.held || p.blocked) ? 'hold' : null) });
   };
-  for (const d of raw.deposits) if (d.status === 'pending') wait('deposit', d, d.created_at!, d.amount_cents, null);
+  for (const d of raw.deposits) if (d.status === 'pending' && !unfinished(d, now)) wait('deposit', d, d.created_at!, d.amount_cents, null);
   for (const w of raw.withdrawals) {
     if (w.status === 'requested') wait('withdrawal', w, w.created_at!, w.amount_cents, w.waiting_for);
     // Paid by hand or in USDC, there is no provider to say it arrived.

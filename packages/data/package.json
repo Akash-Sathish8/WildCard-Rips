@@ -12,6 +12,8 @@
     "./refresh": "./src/refresh.ts",
     "./queries": "./src/queries.ts",
     "./api": "./src/api.ts",
+    "./visits": "./src/visits.ts",
+    "./costs": "./src/costs.ts",
     "./local": "./src/local.ts",
     "./sample": "./src/sample.ts"
   },

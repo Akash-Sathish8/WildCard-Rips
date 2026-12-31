@@ -8,9 +8,12 @@
  * two runs at once could both bring in the same pack's items (the second then stops at the slug).
  */
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import {
   activatePack,
+  ceilToDollar,
   addToPool,
+  refreshItemPrice,
   repriceAndRebalance,
   createPack,
   formatUsd,
@@ -22,10 +25,14 @@ import {
   solveLevel,
   writeAudit,
   type Actor,
+  type CatalogPackSpec,
+  type CatalogProduct,
   type ChaseGroup,
   type CoreContext,
+  type ItemRow,
+  type Volatility,
 } from '@rip/core';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, notExists } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { loadCatalogs } from './catalog';
 
@@ -102,6 +109,63 @@ export function loadPhotos(base: string | undefined, hidePlaceholderCredit: bool
 
 const offByDefault = (ctx: CoreContext, categoryId: string) => ctx.registry.get(categoryId).defaultEnabled === false;
 
+const bandOf = (spec: CatalogPackSpec) => {
+  const target = spec.targetEvBps ?? 9000;
+  return { priceCents: spec.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
+};
+
+/**
+ * Each level's odds for a new pack; throws when it can't be sold as the catalog has it. Steady or Wild
+ * out of reach is left unsolved (not offered), unless the pack publishes chase odds for that level.
+ */
+function solvePack(spec: CatalogPackSpec, values: readonly bigint[], chase: readonly (ChaseGroup | null)[]) {
+  const band = bandOf(spec);
+  const solve = (level: Volatility) => {
+    const odds = levelChaseOdds(spec.chaseOneIn, level);
+    const solved = solveLevel(values, chase, band, level, level === 'wild' ? 'standard' : spec.classicShape, odds);
+    if (!solved.ok && level === 'classic') throw new Error(`pack ${spec.slug}: its pool can't reach ${band.targetEvBps / 100}% EV (${solved.reason})`);
+    if (!solved.ok && odds && Object.values(odds).some((n) => n != null)) throw new Error(`pack ${spec.slug}: its pool can't carry the chase odds published on ${level} (${solved.reason})`);
+    return solved;
+  };
+  return { classic: solve('classic'), steady: solve('steady'), wild: spec.offerWild === false ? null : solve('wild') };
+}
+
+/** What each product's unit will be worth once taken in: the price feed's quote, else the catalog's value. */
+async function expectedValues(ctx: CoreContext, spec: CatalogPackSpec, pool: readonly CatalogProduct[]): Promise<bigint[]> {
+  const p = schema.productPrices;
+  const fed = spec.tier === 'joker' ? [] : await ctx.db.select({ key: p.productKey, cents: p.retailCents }).from(p).where(inArray(p.productKey, pool.map((c) => c.key)));
+  const quoted = new Map(fed.map((f) => [f.key, ceilToDollar(f.cents)]));
+  return pool.flatMap((c) => Array<bigint>(c.units).fill(quoted.get(c.key) ?? c.valueCents));
+}
+
+/**
+ * Units an earlier run booked for this pack and never pooled (it stopped in between), so running it again
+ * doesn't book them twice. Only asked about products the pack has never had: none of these was ever for sale.
+ */
+async function leftovers(ctx: CoreContext, categoryId: string, slug: string, keys: readonly string[]) {
+  const i = schema.items;
+  const e = schema.poolEntries;
+  const rows = await ctx.db.select().from(i).where(and(
+    eq(i.categoryId, categoryId), like(i.storageLocation, `VAULT-A/${slug.toUpperCase().replace(/[\\%_]/g, '\\$&')}/%`), inArray(i.productKey, [...keys]),
+    eq(i.status, 'available'), isNull(i.ownerUserId), notExists(ctx.db.select({ id: e.id }).from(e).where(eq(e.itemId, i.id))),
+  )).orderBy(asc(i.createdAt), asc(i.id));
+  /** Takes out the unit that is exactly what intake would book now, if there is one. */
+  return (want: { title: string; productKey: string; attributes: unknown; costBasisCents: bigint; photos: string[] }): ItemRow | undefined => {
+    const attributes = ctx.registry.get(categoryId).itemSchema.safeParse(want.attributes);
+    const at = rows.findIndex((r) => attributes.success && r.authenticatedAt && r.fmvOverrideCents === null && r.productKey === want.productKey && r.title === want.title.trim() &&
+      r.costBasisCents === want.costBasisCents && isDeepStrictEqual(r.photos, want.photos) && isDeepStrictEqual(r.attributes, JSON.parse(JSON.stringify(attributes.data))));
+    return at < 0 ? undefined : rows.splice(at, 1)[0];
+  };
+}
+
+/** Take a unit in, or pick up the one an earlier run left (its price read again, as intake does). */
+async function takeIn(ctx: CoreContext, actor: Actor, left: Awaited<ReturnType<typeof leftovers>>, input: Parameters<typeof intakeItem>[2] & { productKey: string; photos: string[] }) {
+  const prior = left(input);
+  if (!prior) return intakeItem(ctx, actor, input);
+  await refreshItemPrice(ctx, prior.id);
+  return { item: await getItem(ctx.db, prior.id), authenticated: true, reasons: [] as string[] };
+}
+
 export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions): Promise<StockReport> {
   const costs = loadCosts();
   const photos = loadPhotos(opts.imageBaseUrl, opts.hidePlaceholderCredit);
@@ -135,6 +199,12 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
   }
   const existing = new Set((await ctx.db.select({ slug: schema.packs.slug }).from(schema.packs)).map((p) => p.slug));
   const report: StockReport = { created: [], skipped: 0 };
+  // Every new pack's odds, before any pack's items are booked (a dry run too).
+  for (const { packs, pools } of catalogs) {
+    for (const spec of packs) {
+      if (!existing.has(spec.slug)) solvePack(spec, await expectedValues(ctx, spec, pools[spec.pool]!), pools[spec.pool]!.flatMap((c) => Array<ChaseGroup | null>(c.units).fill(c.chase ?? null)));
+    }
+  }
 
   for (const catalog of catalogs) {
     for (const spec of catalog.packs) {
@@ -151,6 +221,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         continue;
       }
       const units: Array<{ id: string; fmv: bigint; chase: ChaseGroup | null }> = [];
+      const left = await leftovers(ctx, catalog.categoryId, spec.slug, pool.map((c) => c.key));
       for (const c of pool) {
         for (let u = 0; u < c.units; u++) {
           const storageLocation = `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`;
@@ -171,7 +242,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
               continue;
             }
           }
-          const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
+          const { item, authenticated, reasons } = await takeIn(ctx, actor, left, {
             categoryId: catalog.categoryId,
             title: c.title,
             attributes: c.unitAttributes(u),
@@ -195,17 +266,9 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       if (spec.tier === 'joker' && units.some((unit, index) => unit.fmv !== pool[index]?.valueCents)) {
         throw Error('Joker intake values differ from the scored pool for ' + spec.slug);
       }
-      const target = spec.targetEvBps ?? 9000;
-      const band = { priceCents: spec.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
-      const values = units.map((u) => u.fmv);
-      const chase = units.map((u) => u.chase);
+      const band = bandOf(spec);
       const odds = spec.chaseOneIn ?? null;
-      const solved = solveLevel(values, chase, band, 'classic', spec.classicShape, levelChaseOdds(odds, 'classic'));
-      if (!solved.ok) throw new Error(`pack ${spec.slug}: its pool can't reach ${target / 100}% EV (${solved.reason})`);
-      const weights = solved.weights;
-      // Steady and Wild odds; a level that can't reach its target is left unsolved (not offered).
-      const steady = solveLevel(values, chase, band, 'steady', spec.classicShape, levelChaseOdds(odds, 'steady'));
-      const wild = spec.offerWild === false ? null : solveLevel(values, chase, band, 'wild', 'standard', levelChaseOdds(odds, 'wild'));
+      const { classic, steady, wild } = solvePack(spec, units.map((u) => u.fmv), units.map((u) => u.chase));
       if (spec.tier === 'joker' && (!steady.ok || !wild?.ok)) throw Error('Missing Joker odds for ' + spec.slug);
       const pack = await createPack(ctx, actor, {
         slug: spec.slug,
@@ -231,7 +294,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         ctx,
         actor,
         pack.id,
-        units.map((u, i) => ({ itemId: u.id, weight: weights[i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild?.ok ? wild.weights[i]! : null, chaseGroup: u.chase })),
+        units.map((u, i) => ({ itemId: u.id, weight: classic.weights![i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild?.ok ? wild.weights[i]! : null, chaseGroup: u.chase })),
       );
       if (!draftOnly) await activatePack(ctx, actor, pack.id);
       const evBps = check.ok ? check.ratioBps : null;
@@ -308,10 +371,11 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       report.packs.push({ slug: spec.slug, added: missing.reduce((n, c) => n + c.units, 0), products: missing.map((c) => c.key) });
       opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (opts.dryRun) continue;
+      const left = await leftovers(ctx, catalog.categoryId, spec.slug, missing.map((c) => c.key));
       const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number; chaseGroup: ChaseGroup | null }> = [];
       for (const c of missing) {
         for (let u = 0; u < c.units; u++) {
-          const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
+          const { item, authenticated, reasons } = await takeIn(ctx, actor, left, {
             categoryId: catalog.categoryId,
             title: c.title,
             attributes: c.unitAttributes(u),

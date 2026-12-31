@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { chaseChance, ensureSystemAccounts, loadActivePool, VOLATILITIES, type CoreContext } from '@rip/core';
@@ -111,7 +111,61 @@ it('a category off by default is stocked and restocked only when it is named', a
   const [pack] = await handle.db.select().from(schema.packs).limit(1);
   await handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
   await quiet['catalog:restock']!(images);
-  expect(await units()).toBe(stocked);
+  expect((await loadActivePool(handle.db, pack!.id)).some((p) => p.chaseGroup)).toBe(false);
   await quiet['catalog:restock']!(['--packs', pack!.slug, ...images]);
-  expect(await units()).toBeGreaterThan(stocked);
+  await expectExact(pack!.id);
+  // The units it had were still there, in no pool: taken up again, not booked twice.
+  expect(await units()).toBe(stocked);
+});
+
+it('odds its pool cannot carry are refused before anything is booked, and a failed run is picked up by the next', async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  await handle.db.insert(schema.users).values({ email: 'admin@rip.local', role: 'admin', displayName: 'Admin' });
+  const images = ['--images', 'https://img.example.com/items'];
+  const items = async () => (await handle.db.select({ id: schema.items.id }).from(schema.items)).length;
+  const intakes = async () => (await handle.db.select({ id: schema.auditLog.id }).from(schema.auditLog).where(eq(schema.auditLog.action, 'inventory.intake'))).length;
+
+  // Each in range, together impossible; and possible on Classic, impossible on Steady.
+  for (const bad of [{ steady: 2, classic: 2, wild: 2 }, { steady: 2 }]) {
+    const [n, r] = [{ ...NEW }, { ...RETRO }];
+    Object.assign(NEW, bad);
+    Object.assign(RETRO, bad);
+    try {
+      for (const args of [[...images, '--dry-run'], images, images]) await expect(ops['catalog:stock']!(args)).rejects.toThrow(/can't reach|can't carry/);
+    } finally {
+      Object.assign(NEW, n);
+      Object.assign(RETRO, r);
+    }
+    expect(await items()).toBe(0);
+  }
+
+  // Stopped after intake (the pack itself can't be written): the next run uses the units already booked.
+  await handle.db.execute(sql`ALTER TABLE packs ADD CONSTRAINT test_no_packs CHECK (false) NOT VALID`);
+  try {
+    for (let i = 0; i < 2; i++) await expect(ops['catalog:stock']!(images)).rejects.toThrow();
+  } finally {
+    await handle.db.execute(sql`ALTER TABLE packs DROP CONSTRAINT test_no_packs`);
+  }
+  const booked = await items();
+  expect(booked).toBeGreaterThan(0);
+  await ops['catalog:stock']!(images);
+  expect(await items()).toBe(booked);
+  expect(await intakes()).toBe(booked);
+  const [pack] = await handle.db.select().from(schema.packs).limit(1);
+  expect(pack!.status).toBe('active');
+  expect(await expectExact(pack!.id)).toHaveLength(booked);
+
+  // The same for a restock stopped before its pool is written.
+  await handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
+  await handle.db.execute(sql`ALTER TABLE pool_entries ADD CONSTRAINT test_no_entries CHECK (false) NOT VALID`);
+  try {
+    for (let i = 0; i < 2; i++) await expect(ops['catalog:restock']!(images)).rejects.toThrow();
+  } finally {
+    await handle.db.execute(sql`ALTER TABLE pool_entries DROP CONSTRAINT test_no_entries`);
+  }
+  const again = await items();
+  await ops['catalog:restock']!(images);
+  expect(await items()).toBe(again);
+  await expectExact(pack!.id);
 });

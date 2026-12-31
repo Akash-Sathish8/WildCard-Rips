@@ -63,10 +63,12 @@ async function migrateOnce(rt: Runtime, list: ReturnType<typeof migrations>): Pr
   const ran: string[] = [];
   const run = (text: string, params: unknown[] = []) => rt.route(text, params, 'object');
   await rt.begin('', async () => {
+    // Another process migrating is waited for longer than a table: nobody queues behind this one.
+    await run(`SELECT set_config('lock_timeout', $1, true)`, [`${MIGRATE_TURN_MS}ms`]);
     await run('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
+    await run(`SELECT set_config('lock_timeout', $1, true)`, [`${MIGRATE_LOCK_MS}ms`]);
     await run(`CREATE TABLE IF NOT EXISTS _migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
     const done = new Set(((await run('SELECT name FROM _migrations')) as Array<{ name: string }>).map((r) => r.name));
-    if (list.some((m) => !done.has(m.name))) await run(`SELECT set_config('lock_timeout', $1, true)`, [`${MIGRATE_LOCK_MS}ms`]);
     for (const m of list) {
       if (done.has(m.name)) continue;
       try {
@@ -85,6 +87,7 @@ async function migrateOnce(rt: Runtime, list: ReturnType<typeof migrations>): Pr
 }
 
 const MIGRATION_LOCK = 72_011_955;
+const MIGRATE_TURN_MS = 10_000;
 const MIGRATE_LOCK_MS = 2_000;
 const MIGRATE_ATTEMPTS = 6;
 /** Postgres lock_not_available (lock_timeout ran out) and deadlock_detected. */

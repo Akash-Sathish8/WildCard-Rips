@@ -60,6 +60,7 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   // Retro Fighters: the path keeps the colour (?attribute_pa_color=...).
   retrofighters: { name: 'Retro Fighters', url: (path) => `https://retrofighters.com/${pathOf(path)}` },
   centralcomputer: { name: 'Central Computers', url: (path) => `https://www.centralcomputer.com/${pathOf(path)}` },
+  hyte: { name: 'HYTE', url: (path) => `https://hyte.com/${pathOf(path)}` },
   ultrapro: { name: 'Ultra PRO', url: (sku) => `https://ultrapro.com/search?q=${q(sku)}` },
   miniaturemarket: { name: 'Miniature Market', url: (sku) => `https://www.miniaturemarket.com/search?search=${q(sku)}` },
   microcenter: { name: 'Micro Center', url: (sku) => `https://www.microcenter.com/search/search_results.aspx?Ntt=${q(sku)}` },

@@ -38,7 +38,7 @@ export async function beginCharge(ctx: CoreContext, p: { depositId: string; char
     const [dep] = await tx.select({ status: schema.deposits.status }).from(schema.deposits).where(eq(schema.deposits.id, p.depositId)).for('update');
     if (dep?.status !== 'pending') throw new DomainError('INVALID_STATE', 'This deposit is already settled.');
     if (await hasLiveCharge(tx, p.depositId)) {
-      throw new DomainError('PAYMENT_UNCONFIRMED', "We couldn't confirm that payment yet. If it went through, it's added within 10 minutes.");
+      throw new DomainError('PAYMENT_UNCONFIRMED', "We couldn't confirm that payment yet. If it went through, your balance will update.");
     }
     const [row] = await tx
       .insert(schema.depositCharges)

@@ -571,7 +571,7 @@ import UIKit
             balanceCents: Cents(1_500), withdrawableCents: Cents(1_500), items: 0, shippingItems: 0,
             pendingWithdrawals: [.init(id: "w", amountCents: Cents(1_000))], withdrawalsEnabled: true
         )
-        #expect(DeleteAccountCopy.blocker(pending) == "Your $10.00 withdrawal is on its way. Delete your account once it arrives.")
+        #expect(DeleteAccountCopy.blocker(pending) == "Your $10.00 withdrawal is in progress. Delete your account once it settles.")
     }
 
     @Test func deletingRefusesWhenTheBalanceChanged() async throws {

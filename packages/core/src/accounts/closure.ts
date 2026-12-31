@@ -193,7 +193,7 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   }
   const pending = await tx.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(onTheirWay(userId));
   if (pending.length > 0) {
-    throw new DomainError('WITHDRAW_FIRST', 'Your withdrawal is still on its way. Delete your account once it arrives.', {
+    throw new DomainError('WITHDRAW_FIRST', 'Your withdrawal is in progress. Delete your account once it settles.', {
       pendingWithdrawals: pending.length,
     });
   }

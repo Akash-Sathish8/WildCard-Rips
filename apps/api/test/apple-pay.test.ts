@@ -541,7 +541,7 @@ describe('Apple Pay deposits', () => {
     for (const [trouble, ctok] of [['down', 'ctok_down'], ['slow', 'ctok_slow']] as const) {
       const res = await tryWith(trouble, ctok);
       expect(res.statusCode, trouble).toBe(502);
-      expect(res.json().error).toMatchObject({ code: 'PAYMENT_UNCONFIRMED', message: "We couldn't confirm that payment yet. If it went through, it's added within 10 minutes." });
+      expect(res.json().error).toMatchObject({ code: 'PAYMENT_UNCONFIRMED', message: "We couldn't confirm that payment yet. If it went through, your balance will update." });
     }
   });
 

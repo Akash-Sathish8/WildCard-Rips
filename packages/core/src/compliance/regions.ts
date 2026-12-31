@@ -178,7 +178,7 @@ function regionsToCheck(geo: GeoContext): string[] {
 }
 
 /** What a US player sees when ops switched a feature off for the whole country (a launch-day pause). */
-export const PAUSED_MESSAGE = 'Paused for a few minutes. Your balance is safe.';
+export const PAUSED_MESSAGE = 'Paused right now. Check Wallet for your balance.';
 
 /** Why something is refused, the reason that lasts longest first. (A blocked region comes before all of them.) */
 const OFF_REASONS = ['place', 'account', 'paused'] as const;

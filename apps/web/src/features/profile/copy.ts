@@ -20,7 +20,7 @@ export function deleteAccountMessage(balance: Cents, items: number, noun: Noun, 
 export function deletionBlocker(p: DeletionPreview): string | null {
   if (p.paymentsHold) return 'A payment is under review. Email support@ripwildcard.com for help closing your account.';
   const pending = p.pendingWithdrawals.reduce((sum, w) => sum + BigInt(w.amountCents), 0n);
-  if (pending > 0n) return `Your ${formatMoney(pending)} withdrawal is on its way. Delete your account once it arrives.`;
+  if (pending > 0n) return `Your ${formatMoney(pending)} withdrawal is in progress. Delete your account once it settles.`;
   // Added funds are for rips: the server refuses (RIP_FIRST) while they still buy a pack.
   const ripFirst = BigInt(p.ripFirstCents ?? '0');
   if (ripFirst > 0n) return `Your ${formatMoney(ripFirst)} in added funds is unused. Email support@ripwildcard.com to close without buying a pack.`;

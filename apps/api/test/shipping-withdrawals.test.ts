@@ -679,7 +679,7 @@ describe('No payment processor yet (PAYMENTS_PROVIDER=none)', () => {
     const res = await noProcessor.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '2500' } });
     expect(res.statusCode).toBeGreaterThanOrEqual(400);
     expect(res.json().error.code).toBe('FEATURE_DISABLED');
-    expect(res.json().error.message).toBe('Adding funds opens soon.');
+    expect(res.json().error.message).toBe('Adding funds is closed.');
     expect((await closed.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().depositsEnabled).toBe(true);
   });
 });

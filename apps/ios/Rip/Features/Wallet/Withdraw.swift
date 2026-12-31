@@ -57,7 +57,7 @@ struct WithdrawSheet: View {
                 } else if !text.isEmpty && amount < Cents(1_000) {
                     Text("Minimum $10.00").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 } else if let quote, sent == nil {
-                    Text("\(quote.feeCents.formatted) transfer fee. You receive \(quote.receiveCents.formatted) in 1 to 5 business days.")
+                    Text("\(quote.feeCents.formatted) transfer fee. You receive \(quote.receiveCents.formatted). Usually 1 to 5 business days.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -65,7 +65,7 @@ struct WithdrawSheet: View {
                 if let sent {
                     Text(sent.status != .paid
                         ? "Withdrawal in progress."
-                        : sent.expectedText().map { "On its way. Expected \($0)." } ?? "On its way. Banks take 1 to 5 business days.")
+                        : sent.expectedText().map { "On its way. Expected \($0)." } ?? "On its way. Usually 1 to 5 business days.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)

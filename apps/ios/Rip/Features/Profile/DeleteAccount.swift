@@ -25,7 +25,7 @@ enum DeleteAccountCopy {
     static func blocker(_ preview: DeletionPreview) -> String? {
         if preview.paymentsHold == true { return "A payment is under review. Email support@ripwildcard.com for help closing your account." }
         let pending = preview.pendingWithdrawals.reduce(Cents.zero) { $0 + $1.amountCents }
-        if pending > .zero { return "Your \(pending.formatted) withdrawal is on its way. Delete your account once it arrives." }
+        if pending > .zero { return "Your \(pending.formatted) withdrawal is in progress. Delete your account once it settles." }
         if let unused = preview.ripFirstCents, unused > .zero {
             return "Your \(unused.formatted) in added funds is unused. Email support@ripwildcard.com to close without buying a pack."
         }

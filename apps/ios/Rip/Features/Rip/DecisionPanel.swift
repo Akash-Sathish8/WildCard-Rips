@@ -106,7 +106,7 @@ struct DecisionPanel: View {
         case .vaulted:
             outcome(badge: .vaulted, title: "In your collection", detail: "Sell it back any time.")
         case .shipped:
-            outcome(badge: .shipped, title: "On its way soon", detail: "We'll add tracking when it ships.")
+            outcome(badge: .shipped, title: "Getting ready", detail: "We'll add tracking when it ships.")
         default:
             choices.transition(.blurReplace)
         }

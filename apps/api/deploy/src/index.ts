@@ -42,7 +42,7 @@ async function currentMode(env: Env): Promise<Mode> {
 function maintenance(request: Request, env: Env): Response {
   const headers = errorHeaders(request, env, 60);
   return Response.json(
-    { error: { code: 'MAINTENANCE', message: 'Wildcard is down for a few minutes of maintenance. Your balance and collection are safe.', details: {} } },
+    { error: { code: 'MAINTENANCE', message: 'Wildcard is down for maintenance. Try again later, or email support@ripwildcard.com.', details: {} } },
     { status: 503, headers },
   );
 }
@@ -240,7 +240,7 @@ const catalogAsks = new InFlight<EdgeAnswer>();
 /** The Worker's own BUSY: the API can't be reached, or a crowd is waiting on its first answer. */
 function busy(request: Request, env: Env): Response {
   edgeCounts.busy(Date.now());
-  return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again in a moment.', details: { reason: 'edge' } } }, { status: 503, headers: errorHeaders(request, env, 2) });
+  return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again.', details: { reason: 'edge' } } }, { status: 503, headers: errorHeaders(request, env, 2) });
 }
 
 function cachedCatalog(request: IncomingRequest, env: Env, keyUrl: string, ctx: ExecutionContext): Promise<Response> {

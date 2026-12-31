@@ -193,7 +193,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             .from(schema.withdrawals)
             .where(and(eq(schema.withdrawals.userId, input.userId), eq(schema.withdrawals.status, 'requested'), eq(schema.withdrawals.payoutMethod, 'whop_own')))
             .limit(1);
-          if (open) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again in a few minutes.');
+          if (open) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again later.');
         }
         const [u] = await tx
           .select({
@@ -392,7 +392,7 @@ export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: str
     if (!opts.afterSend) {
       await assertNoHold(tx, row.userId, 'ops');
       if (row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
-        throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
+        throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again later');
       }
       if (row.payoutReturnTransferId) throw new DomainError('INVALID_STATE', `The money (transfer ${row.payoutReturnTransferId}) is back from the player's own account at the provider: reject the withdrawal, which returns it to them`);
       assertNoPayoutOpen(row, opts.bounced);
@@ -439,7 +439,7 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
     // A payout being sent right now may still go out: refunding now could pay the player twice.
     // (The sender itself rejects with duringSend when the provider refuses for good.)
     if (!opts.duringSend && row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
-      throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
+      throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again later');
     }
     assertNoPayoutOpen(row, opts.bounced);
     const deleted = await ownerDeleted(tx, row.userId);

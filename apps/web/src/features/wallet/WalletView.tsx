@@ -208,7 +208,7 @@ export default function WalletView() {
         if (session.verificationUrl) setIdPage(session.verificationUrl);
         else if (wallet?.kycMode === 'manual') setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
         // Whop is checking it, or wants a closer look (ops are alerted): either way, not "a few minutes".
-        else setIdMessage('Your ID is being reviewed. Check back here soon.');
+        else setIdMessage('Your ID is being reviewed. Check back later.');
     }
     await load();
   };

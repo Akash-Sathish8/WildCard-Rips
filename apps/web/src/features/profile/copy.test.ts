@@ -31,14 +31,14 @@ describe('deleting with bottles waiting to ship or money still to withdraw', () 
   it('asks to wait for a withdrawal, or to withdraw first while withdrawals are on', () => {
     expect(deletionBlocker(preview)).toBeNull();
     expect(deletionBlocker({ ...preview, withdrawalsEnabled: true })).toBe('Withdraw your $15.00 first, then delete your account.');
-    expect(deletionBlocker({ ...preview, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is on its way. Delete your account once it arrives.');
+    expect(deletionBlocker({ ...preview, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is in progress. Delete your account once it settles.');
   });
 
   it('added funds that still buy a pack: contact support without another purchase (a withdrawal on its way still comes first)', () => {
     const unspent = { ...preview, withdrawalsEnabled: true, withdrawableCents: '0', ripFirstCents: '2500' };
     expect(deletionBlocker(unspent)).toBe('Your $25.00 in added funds is unused. Email support@ripwildcard.com to close without buying a pack.');
     expect(deletionBlocker({ ...unspent, ripFirstCents: '0' })).toBeNull();
-    expect(deletionBlocker({ ...unspent, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is on its way. Delete your account once it arrives.');
+    expect(deletionBlocker({ ...unspent, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is in progress. Delete your account once it settles.');
   });
 
   it('card money still clearing: says when it can be withdrawn, not "withdraw first" (a withdrawal would refuse it)', () => {

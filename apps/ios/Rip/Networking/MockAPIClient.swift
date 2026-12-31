@@ -161,7 +161,7 @@ final class MockAPIClient: APIClient {
     func deleteAccount(expecting preview: DeletionPreview) async throws {
         let now = try await deletionPreview()
         if !now.pendingWithdrawals.isEmpty {
-            throw APIError.server(status: 409, code: "WITHDRAW_FIRST", message: "Your withdrawal is still on its way. Delete your account once it arrives.")
+            throw APIError.server(status: 409, code: "WITHDRAW_FIRST", message: "Your withdrawal is in progress. Delete your account once it settles.")
         }
         guard now.balanceCents == preview.balanceCents, now.items == preview.items else {
             throw APIError.server(status: 409, code: "BALANCE_CHANGED", message: "Your balance or collection just changed. Check it and try again.")
@@ -430,7 +430,7 @@ final class MockAPIClient: APIClient {
     func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse {
         try await pause()
         if let replay = withdrawn[idempotencyKey] { return replay }
-        guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals aren't open yet.") }
+        guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals are closed.") }
         guard kyc == .verified else { throw APIError.server(status: 403, code: "KYC_REQUIRED", message: "Verify your ID before your first withdrawal.") }
         guard amount >= Cents(1_000) else { throw APIError.server(status: 400, code: "VALIDATION", message: "The minimum withdrawal is $10.") }
         guard amount <= withdrawable else {
@@ -447,7 +447,7 @@ final class MockAPIClient: APIClient {
 
     func startIdentityCheck() async throws -> IdentitySessionResponse {
         try await pause()
-        guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals aren't open yet.") }
+        guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals are closed.") }
         if kyc != .verified {
             // As the API does: sign-up skips these, so the app asks for them first.
             let user = try current()

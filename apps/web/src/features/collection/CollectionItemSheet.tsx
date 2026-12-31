@@ -29,7 +29,7 @@ import { useOfferRefresh } from '../rip/useOfferRefresh';
 const STATUS_TEXT: Record<PullStatus, string> = {
   revealed: 'In your collection',
   vaulted: 'In your collection',
-  ship_requested: 'Shipping soon',
+  ship_requested: 'Getting ready',
   shipped: 'Shipped',
   sold: 'Sold back',
 };

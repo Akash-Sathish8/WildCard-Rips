@@ -69,7 +69,7 @@ describe('what a withdrawal says to do', () => {
   it('paid by hand reads as sent, not arrived: nobody told us', () => {
     const byHand = w({ state: 'sent', arrivedAt: '2026-12-12T04:35:09.000Z' });
     expect(withdrawalStatus(byHand)).toBe('Sent');
-    expect(withdrawalNext(byHand).text).toBe('Banks take 1 to 5 business days. Not there?');
+    expect(withdrawalNext(byHand).text).toBe('Usually 1 to 5 business days. Not there?');
     expect(withdrawalDates(byHand)).toBeNull();
   });
 
@@ -77,11 +77,11 @@ describe('what a withdrawal says to do', () => {
     const sent = w({ id: '1a2b3c4d-0000-4000-8000-000000000000', state: 'sent', expectedAt: '2026-12-15T17:00:00.000Z', expectedBy: '2026-12-19T17:00:00.000Z', arrivedAt: null });
     expect(withdrawalDates(sent)?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
     expect(withdrawalDates({ ...sent, expectedBy: null })).toBe('Dec 15');
-    expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null })).toBe('1–5 business days');
+    expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null })).toBe('Usually 1–5 business days');
     // Late: the days Whop gave stay; with none, not the wait that has already passed.
     expect(withdrawalDates({ ...sent, late: true })?.replace(/\s/g, ' ')).toBe('Dec 15 – 19');
     expect(withdrawalDates({ ...sent, expectedAt: null, expectedBy: null, late: true })).toBeNull();
-    expect(withdrawalDates(w({ state: 'waiting', status: 'requested' }))).toBe('1–5 business days after sending');
+    expect(withdrawalDates(w({ state: 'waiting', status: 'requested' }))).toBe('Usually 1–5 business days after sending');
     expect(withdrawalDates(w({ state: 'held', status: 'requested' }))).toBeNull();
     expect(withdrawalRef(sent)).toBe('1A2B3C4D');
   });
@@ -112,8 +112,8 @@ describe('before a withdrawal', () => {
 
   const state = { depositsEnabled: true, withdrawalsEnabled: true, withdrawable: 0n, unplayed: 0n };
   it('always says why Withdraw is off or what can go', () => {
-    expect(withdrawNote({ ...state, depositsEnabled: false })).toBe('Adding funds opens soon.');
-    expect(withdrawNote({ ...state, withdrawalsEnabled: false })).toBe('Withdrawals open soon.');
+    expect(withdrawNote({ ...state, depositsEnabled: false })).toBe('Adding funds is closed.');
+    expect(withdrawNote({ ...state, withdrawalsEnabled: false })).toBe('Withdrawals are closed.');
     // Money that can go is said, even with unplayed deposits beside it.
     expect(withdrawNote({ ...state, withdrawable: 2500n, unplayed: 1000n })).toBe('$25.00 available to withdraw.');
     expect(withdrawNote({ ...state, withdrawable: 500n, unplayed: 1000n })).toBe('Rip $10.00 more to unlock withdrawals.');
@@ -128,7 +128,7 @@ describe('before a withdrawal', () => {
     expect(nothingToWithdraw(999n, 0n)).toBe('The minimum withdrawal is $10.00.');
     expect(nothingToWithdraw(0n, 5000n)).toMatch(/^Deposits have to be used on rips/);
     // Nothing clearing (wallet money): a sell-back can go at once.
-    expect(nothingToWithdraw(0n, 5000n)).toMatch(/Sell-backs can be withdrawn right away\.$/);
+    expect(nothingToWithdraw(0n, 5000n)).toMatch(/Sell-backs can be withdrawn\.$/);
     // A fresh card deposit is unplayed and clearing: a sell-back waits for it to clear, so don't promise "right away".
     const fresh = nothingToWithdraw(0n, 2500n, 2500n, '2026-12-16T17:00:00.000Z')!;
     expect(fresh).toMatch(/^Deposits have to be used on rips/);

@@ -670,6 +670,23 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
         #expect(launch.contains("ItemStills.shared.start()"))
     }
 
+    /// A launch busy drawing its first screen: the wait is for what can be seen, not used up meanwhile.
+    @Test func aBusyMainThreadDoesNotUseUpTheWait() async throws {
+        let fake = FakeSite(list: some)
+        let s = stills(fake)
+        _ = await s.front(of: [ModelNamed("a-perfume-100")])
+        fake.held = true
+        let screen = try Screen(s)
+        defer { screen.close() }
+        screen.show(item("a-perfume-100"))
+        await until { fake.asked.count == 1 }
+        usleep(250_000)
+        fake.held = false
+        await until { screen.now != nil }
+        #expect(!screen.seen.contains(.gift))
+        #expect(screen.now?.isGift == false)
+    }
+
     @Test func anotherSizeInMemoryStandsInUntilTheRightOneIsIn() async throws {
         let small = UIImage()
         for (has, wants) in [("lego-a-set.Cd34.s.webp", StillList.Size.large), ("lego-a-set.Cd34.b.webp", .large), ("lego-a-set.Cd34.webp", .small), ("lego-a-set.Cd34.s.webp", .boxed)] {

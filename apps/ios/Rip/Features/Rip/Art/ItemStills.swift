@@ -538,7 +538,9 @@ private struct LoadedStill<Item: Pictured, Content: View>: View {
                 }
             }
             .task {
-                try? await Task.sleep(for: patience)
+                // In steps, so only time the screen can draw counts: a launch busy with its first
+                // screen doesn't use it up before anything is seen.
+                for _ in 0..<8 where !Task.isCancelled && shown == nil { try? await Task.sleep(for: patience / 8) }
                 if !Task.isCancelled, shown == nil {
                     shown = stills.ready(item, size) ?? .gift
                     if shown?.isGift == true { stills.standIn(for: item) }

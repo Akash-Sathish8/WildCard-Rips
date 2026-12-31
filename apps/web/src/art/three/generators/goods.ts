@@ -107,14 +107,15 @@ function puffOf(p: NonNullable<Goods['puffs']>[number], frame: { left: number; w
 
 export async function goodsOf(item: GoodsItem): Promise<(host: StageHost) => Item> {
   const { goods } = item;
-  const [base, skin, back, whole] = await Promise.all([leavesOf(item), pictureOf(item.skin.file), pictureOf(item.skin.back), goods.photo ? pictureOf(goods.photo) : null]);
+  const pictures = Promise.all([pictureOf(item.skin.file), pictureOf(item.skin.back)]);
+  const [base, [skin, back], whole] = await Promise.all([leavesOf(item, pictures), pictures, goods.photo ? pictureOf(goods.photo) : null]);
   return (host) => {
     const made = base(host);
     const k = THREE.MathUtils.clamp(item.heightCm ?? 10, 5, 13) / 10 / 4000;
     const all = new THREE.Group();
     all.scale.setScalar(k);
     made.group.add(all);
-    const kept: { dispose(): void }[] = [skin, back, ...(whole ? [whole] : [])];
+    const kept: { dispose(): void }[] = whole ? [whole] : [];
     const keep = <T extends { dispose(): void }>(x: T) => (kept.push(x), x);
     const add = (g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[]) => all.add(new THREE.Mesh(keep(g), m));
     const look = ({ color, metal = 0, rough = 0.5 }: Look) => keep(new THREE.MeshPhysicalMaterial({ color, metalness: metal, roughness: rough, emissive: color, emissiveIntensity: metal ? 0.18 : 0.25, envMapIntensity: metal ? 1 : 0.6 }));

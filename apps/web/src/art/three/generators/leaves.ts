@@ -89,8 +89,9 @@ export async function pictureOf(name: string): Promise<THREE.Texture> {
   return t;
 }
 
-export async function leavesOf(item: Leaved): Promise<(host: StageHost) => Item> {
-  const [photo, leather] = await Promise.all([pictureOf(item.skin.file), pictureOf(item.skin.back)]);
+/** `pictures`: its two, when they are already asked for. The item lets go of them either way. */
+export async function leavesOf(item: Leaved, pictures = Promise.all([pictureOf(item.skin.file), pictureOf(item.skin.back)])): Promise<(host: StageHost) => Item> {
+  const [photo, leather] = await pictures;
   return (host) => build(host, item, photo, leather);
 }
 

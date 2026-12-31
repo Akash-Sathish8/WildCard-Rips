@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants } from 'node:zlib';
 import { defineConfig, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import react from '@vitejs/plugin-react';
-import { itemFile, OWN_FILE, ownFiles, shippedItems } from './scripts/three-items.mjs';
+import { forSite, itemFile, OWN_FILE, ownFiles, shippedItems } from './scripts/three-items.mjs';
 import { INLINED, inlineText, missingHashes } from './scripts/inline.mjs';
 import { packModels } from './src/art/modelIndex.ts';
 
@@ -86,7 +86,7 @@ function threeItems(): Plugin {
       // For previews: what each still is called here (scripts/three-borrow.mjs).
       this.emitFile({ type: 'asset', fileName: 'three-items/_stills.json', source: JSON.stringify(Object.fromEntries(shippedItems(production).flatMap(({ id }) => (drawn[id] ? [[id, { hash: drawn[id].hash, box: drawn[id].box }]] : [])))) });
       for (const { id } of shippedItems(production)) {
-        this.emitFile({ type: 'asset', fileName: `three-items/${id}.json`, source: readFileSync(itemFile(`${id}.json`)!, 'utf8') });
+        this.emitFile({ type: 'asset', fileName: `three-items/${id}.json`, source: forSite(readFileSync(itemFile(`${id}.json`)!, 'utf8')) });
         for (const file of ownFiles(id)) {
           const path = itemFile(file);
           if (path) this.emitFile({ type: 'asset', fileName: `three-items/${file}`, source: readFileSync(path) });

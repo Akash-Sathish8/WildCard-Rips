@@ -11,6 +11,10 @@ export const ITEM_DIRS = readdirSync(WEB)
 /** An item's file: `<id>.json`, or one of its own files below. */
 export const itemFile = (name) => ITEM_DIRS.map((d) => d + name).find((f) => existsSync(f));
 
+/** Notes for whoever fits the item (how it was made, what was guessed, what it was compared with) and links to where: nothing draws them, so the site doesn't carry them. A tube's `guesses` are measures, and are drawn. */
+const NOTES = /^(guess|notes?|photoNote|photoFix|(sideR|r)eferences?|repairs|source|ageSource)$/;
+export const forSite = (json) => JSON.stringify(JSON.parse(json, (key, v) => (NOTES.test(key) || (key === 'guesses' && (Array.isArray(v) || typeof v === 'string')) || (typeof v === 'string' && /^https?:/.test(v)) ? undefined : v)));
+
 /** The skins and meshes an item's JSON names (`<id>….skin.webp`, `<id>….mesh.bin`): beside it, not in git. */
 export function ownFiles(id, json = readFileSync(itemFile(`${id}.json`), 'utf8')) {
   const found = new Set();

@@ -1,7 +1,7 @@
 import groups from '../src/features/three/joker.json';
 import { globSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { ownFiles, itemFile, passedItems } from '../scripts/three-items.mjs';
+import { forSite, itemFile, ownFiles, passedItems } from '../scripts/three-items.mjs';
 
 vi.mock('virtual:models', async () => {
   const { packModels } = await import('../src/art/modelIndex');
@@ -78,6 +78,15 @@ describe('items are seen as their 3D models only', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.filter((id) => !models.has(id))).toEqual([]);
     expect(additions.filter(({ id }) => !ids.includes(id))).toEqual([]);
+  });
+
+  it('every shape has a size, and the site carries no working notes or links', () => {
+    const files = passedItems().map(({ id }) => ({ id, json: readFileSync(itemFile(`${id}.json`)!, 'utf8') }));
+    expect(files.filter(({ json }) => /NaN|Infinity/.test(json)).map((f) => f.id)).toEqual([]);
+    const shipped = files.map(({ id, json }) => ({ id, json: forSite(json) }));
+    expect(shipped.filter(({ json }) => /https?:|"(guess|notes?|photo(Note|Fix)|references?|repairs|source)":|"guesses":["[]/.test(json)).map((f) => f.id)).toEqual([]);
+    // Nothing that is drawn went with them.
+    expect(shipped.filter(({ id, json }) => ownFiles(id, json).join() !== ownFiles(id).join()).map((f) => f.id)).toEqual([]);
   });
 
   // What anyone can own: a product with a picture has a model. Those still being made are listed, and the list only gets shorter.

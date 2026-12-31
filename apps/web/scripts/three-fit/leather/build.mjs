@@ -76,7 +76,9 @@ export function build({ id, title }, raw, s) {
     stroke(back, rear.map(([x, y]) => [x, y + 2]), 0.9, [255, 255, 255], 0.16);
     const half = Math.min(8.56 * cm, (right - left) * 0.88) / 2, mid = (left + right) / 2;
     slots.forEach((edge, i) => {
-      const y = Math.max(...edge.filter((p) => Math.abs(p[0] - mid) < half).map((p) => p[1])) + h * 0.03;
+      // The lowest the edge comes over the card; a straight edge may have no point of its own there.
+      const at = (x) => { const k = Math.max(1, edge.findIndex((p) => p[0] >= x)), [a, b] = [edge[k - 1], edge[k]]; return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]); };
+      const y = Math.max(at(mid - half), at(mid + half), ...edge.filter((p) => Math.abs(p[0] - mid) < half).map((p) => p[1])) + h * 0.03;
       plate(rect(mid - half, y, mid + half, Math.min(foot - h * 0.03, y + 5.4 * cm), 0.3 * cm), 14 + step * i, 11, { round: 4, color: CARDS[i % 4], on: 'cards' });
     });
     Object.assign(spec, { slide: 1500, pull: true });

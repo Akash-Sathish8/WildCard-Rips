@@ -138,6 +138,6 @@ export function lookOf(mat: Mat, wear: Wear, item: BagItem, pictures: Pictures, 
           normal = normalize(normal - clamp(slope.x, -0.5, 0.5) * vx - clamp(slope.y, -0.5, 0.5) * vy);
         }`);
   };
-  m.customProgramCacheKey = () => ['bag', mat.f, tile, photo, rear, !!wear.round, !!wear.near, zones?.length, !!wear.inside].join(' ');
+  m.customProgramCacheKey = () => ['bag', mat.f, tile, photo, rear, !!wear.round, !!wear.under, !!wear.near, zones?.length, !!wear.inside].join(' ');
   return m;
 }

@@ -453,10 +453,13 @@ function leather(mask, w, h, cx, cy, i) {
           next = (j + 1) % 4;
         if (inside[j]) loop.push([u, v, false]);
         if (inside[j] !== inside[next]) {
-          const [a, b] = corners[next];
+          // Both cells sharing this edge must choose the same crossing, even across a narrow seam.
+          const [a, b] = corners[inside[j] ? j : next];
+          const [c, d] = corners[inside[j] ? next : j];
+          const dx = (c - a) / step, dy = (d - b) / step;
           let t = 1;
-          while (t < step && !!at(u + ((a - u) * t) / step, v + ((b - v) * t) / step) === !!inside[j]) t++;
-          loop.push([u + ((a - u) * (t - 0.5)) / step, v + ((b - v) * (t - 0.5)) / step, true]);
+          while (t < step && at(a + dx * t, b + dy * t)) t++;
+          loop.push([a + dx * (t - 0.5), b + dy * (t - 0.5), true]);
         }
       }
       for (const sign of [1, -1]) {

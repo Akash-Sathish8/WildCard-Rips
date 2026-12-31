@@ -117,7 +117,8 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
           highlight: null,
           scale: a.type === 'Console' ? 0.8 : 0.6,
           heightCm: null,
-          art: { kind: 'object', hints: { seed: a.retailerSku } },
+          // No seed: players would see the store's key for it, and the art falls back to brand and name.
+          art: { kind: 'object', hints: {} },
         },
       };
     },

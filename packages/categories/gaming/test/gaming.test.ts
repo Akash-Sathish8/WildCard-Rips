@@ -178,6 +178,11 @@ describe('gaming', () => {
     }
   });
 
+  it('what players are sent about an item names neither the store nor its key', () => {
+    const shown = JSON.stringify(createGamingPlugin().presentItem!({ ...item, retailer: 'stoneage', retailerSku: 'SAG-KEY-1' } as unknown as typeof item));
+    expect(shown).not.toMatch(/SAG-KEY-1|stoneage/);
+  });
+
   it('labels Switch 2 hardware as Switch 2', () => {
     for (const p of Object.values(catalog.pools).flat()) {
       const a = p.unitAttributes(0) as { product: string; platform: string | null };

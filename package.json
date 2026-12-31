@@ -38,7 +38,11 @@
     "overrides": {
       "@typescript-eslint/typescript-estree>minimatch": "^11.0.31",
       "@esbuild-kit/core-utils>esbuild": "^0.25.12",
-      "@mapbox/node-pre-gyp>tar": "^8.2.1"
+      "@mapbox/node-pre-gyp>tar": "^8.2.1",
+      "@vercel/nft>glob": "^15.0.20",
+      "@eslint/eslintrc>js-yaml": "^4.3.3",
+      "neon>ws": "^8.23.4",
+      "miniflare>ws": "^8.23.4"
     }
   }
 }

@@ -13,16 +13,16 @@ test('browse the real pool, save a find and revisit it without paying', async ({
   const name = await first.locator('.pk-row-title').innerText();
   await expect(first.locator('small')).toContainText('%');
   await first.click();
-  await pool.getByRole('button', { name: 'Add to want list' }).click();
+  await pool.getByRole('button', { name: 'Add to favorites' }).click();
   await page.reload();
-  await pool.getByRole('button', { name: 'Want list (1)' }).click();
+  await pool.getByRole('button', { name: 'Favorites (1)' }).click();
   await expect(pool.locator('.pk-row')).toHaveCount(1);
   await expect(first.locator('.pk-row-title')).toHaveText(name);
   await pool.getByRole('searchbox').fill('zzzzzz');
   await expect(pool.getByRole('status')).toContainText('No matching products');
   await pool.getByRole('searchbox').clear();
   await first.click();
-  await pool.getByRole('button', { name: 'Remove from want list' }).click();
+  await pool.getByRole('button', { name: 'Remove from favorites' }).click();
   await expect(pool.locator('.pk-row')).toHaveCount(0);
   expect(purchases).toEqual([]);
 });
@@ -84,13 +84,13 @@ test('a saved model keeps its original key and an unavailable variant stays out 
   await pool.getByRole('searchbox').fill('iPad Pro 13-inch 1TB Silver');
   await expect(pool.locator('.pk-row-title')).toHaveText('Apple iPad Pro 13-inch 1TB Silver');
   await pool.getByRole('searchbox').clear();
-  await pool.getByRole('button', { name: 'Want list (1)' }).click();
+  await pool.getByRole('button', { name: 'Favorites (1)' }).click();
   await expect(pool.locator('.pk-row-title')).toHaveText('Apple Vision Pro');
   await pool.getByRole('searchbox').fill('512GB');
   await expect(pool.getByRole('status')).toContainText('No matching products');
   await expect(pool.locator('.pk-row')).toHaveCount(0);
   await pool.getByRole('searchbox').fill('apple vision pro');
-  await expect(pool.locator('.pk-row-sub')).toHaveText('On your want list. Headset · M5 · 256 GB');
+  await expect(pool.locator('.pk-row-sub')).toHaveText('In your favorites. Headset · M5 · 256 GB');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wildcard.savedProducts.v1')!))).toEqual(saved);
 });
 
@@ -202,17 +202,17 @@ test('a list of the old offer goes as soon as the page has the new one, however 
   await expect(pool.getByRole('status')).toContainText(/\d+ products? · /);
 });
 
-test('the want list has no count until every item is in', async ({ page }) => {
+test('favorites have no count until every item is in', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
   await page.goto('/packs/daily-wear');
   const pool = await settled(page);
   await pool.locator('.pk-row').first().click();
-  await pool.getByRole('button', { name: 'Add to want list' }).click();
+  await pool.getByRole('button', { name: 'Add to favorites' }).click();
   await answers(page, () => false, (ask) => (ask === 'first' ? Promise.resolve() : held));
   await page.reload();
   await expect(pool.locator('.pk-row')).toHaveCount(6);
-  await expect(pool.getByRole('button', { name: /^Want list/ })).toHaveText('Want list');
+  await expect(pool.getByRole('button', { name: /^Favorites/ })).toHaveText('Favorites');
   release();
-  await expect(pool.getByRole('button', { name: /^Want list/ })).toHaveText('Want list (1)');
+  await expect(pool.getByRole('button', { name: /^Favorites/ })).toHaveText('Favorites (1)');
 });

@@ -12,6 +12,7 @@ import { createContext, Suspense, useCallback, useContext, useEffect, useRef, us
 import { api } from '../../api/client';
 import type { PackSummary, User } from '../../api/types';
 import { PackBox } from '../../art/PackBox';
+import { frontOf } from '../../art/items3d';
 import { cents, formatMoney } from '../../lib/money';
 import { useApp } from '../../app/model';
 import { lazyRetry, preloadWhenIdle } from '../../app/recovery';
@@ -238,7 +239,7 @@ function GatePackBar({ pack, step }: { pack: GatePack; step: 0 | 1 | 2 }) {
     <div className="gate-pack">
       <div className="gate-pack-row">
         <span className="gate-pack-box" aria-hidden="true">
-          <PackBox pack={pack} front={pack.topItems[0] ?? null} style={{ width: '100%' }} />
+          <PackBox pack={pack} front={frontOf(pack.topItems)} style={{ width: '100%' }} />
         </span>
         <span className="gate-pack-text">
           <span className="gate-pack-name">{pack.name}</span>

@@ -1,0 +1,13 @@
+{
+  "id": "gold-bullion-10-oz-freedom-silver-bar",
+  "title": "10 oz Freedom Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-bullion-10-oz-freedom-silver-bar.skin.webp",
+  "depth": 0.077,
+  "bar": {
+    "width": 1,
+    "height": 0.517,
+    "radius": 0.07
+  }
+}

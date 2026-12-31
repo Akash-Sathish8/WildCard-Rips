@@ -5,7 +5,7 @@
  * /profile/shipments under its own nav bar and large title.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { stillOf } from '../../art/items3d';
+import { giftHere, stillOf } from '../../art/items3d';
 import { keepUnits } from '../../lib/itemLabel';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
@@ -58,11 +58,10 @@ const monthDay = (iso: string) => {
 const PAGE = 20;
 const pageOf = (r: Awaited<ReturnType<typeof api.shipmentsPage>>): Pages<Shipment> => ({ rows: r.shipments, nextCursor: r.nextCursor });
 
-/** The item's photo; the parcel when there is none, or it won't load. */
+/** The item's picture; the gift box when it won't load. */
 function Photo({ url }: { url?: string | null }) {
   const [failed, setFailed] = useState<string | null>(null);
-  if (!url || failed === url) return <ShippingBoxIcon size={26} strokeWidth={1.3} />;
-  return <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(url)} />;
+  return <img src={url && failed !== url ? url : giftHere} alt="" loading="lazy" decoding="async" onError={() => setFailed(url ?? null)} />;
 }
 
 export default function ShipmentsView() {

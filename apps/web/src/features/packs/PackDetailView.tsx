@@ -110,19 +110,15 @@ export default function PackDetailView() {
   const [resume, setResume] = useState(() => (params.get('resume') === 'open' ? resumeAllowed(`/packs/${slug}`, app.user?.id) : null));
   const [changed, setChanged] = useState<string | null>(null);
 
-  /** Drop a one-shot query parameter once it has done its job. */
+  /** Drop a one-shot query parameter once it has done its job: from the address as it is now (linkedSheet.ts). */
   const clearParam = useCallback(
     (...keys: string[]) => {
-      if (!keys.some((k) => params.has(k))) return;
-      setParams(
-        (p) => {
-          keys.forEach((k) => p.delete(k));
-          return p;
-        },
-        { replace: true },
-      );
+      const now = new URLSearchParams(window.location.search);
+      if (!keys.some((k) => now.has(k))) return;
+      keys.forEach((k) => now.delete(k));
+      setParams(now, { replace: true });
     },
-    [params, setParams],
+    [setParams],
   );
 
   const price = detail ? cents(detail.priceCents) : 0n;

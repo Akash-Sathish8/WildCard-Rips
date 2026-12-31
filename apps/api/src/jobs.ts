@@ -204,6 +204,20 @@ export interface TickResult {
   daily: { ran: boolean; report?: RebalanceReport; error?: string };
 }
 
+const unlessBusy = <T>(run: Promise<T>) => run.catch((err) => {
+  if (err instanceof PricesBusy) return null;
+  throw err;
+});
+
+/**
+ * The tick's price work, in two steps so that neither's failure stops the other, or goes unheard (createJobStepRunner). First, prizes
+ * no recent reading says are in stock leave, where that is the category's rule (soldOutLeaves). Purchases are refused until then.
+ */
+export async function pricingSteps(step: ReturnType<typeof createJobStepRunner>, ctx: CoreContext, config: JobsConfig, feed?: PriceFeed | null): Promise<void> {
+  await step('stock', () => unlessBusy(dropUnprovenStock(ctx, ACTOR)));
+  await step('pricing', () => runTick(ctx, config, feed));
+}
+
 export async function runTick(
   ctx: CoreContext,
   config: JobsConfig,
@@ -211,18 +225,11 @@ export async function runTick(
 ): Promise<TickResult> {
   // 1. Packs the EV guard paused: re-solve on current prices and put them back on sale.
   // Both skipped while another price command runs: the next tick is five minutes away.
-  const unlessBusy = <T>(run: Promise<T>) => run.catch((err) => {
-    if (err instanceof PricesBusy) return null;
-    throw err;
-  });
   const resumed = await unlessBusy(repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true }));
   if (!resumed) await watchPriceLock(ctx);
 
   // 2. Live packs whose payout drifted off target: re-solved, and ops told.
   const drifted = (await unlessBusy(correctDrift(ctx, ACTOR)))?.drifted ?? [];
-
-  // Prizes no recent reading says are in stock leave, where that is the category's rule.
-  await unlessBusy(dropUnprovenStock(ctx, ACTOR));
 
   // 3. Sold-out or stale-stock wins: flag for manual sourcing and shipping.
   const soldOutWins = await watchSoldOutWins(ctx);
@@ -351,11 +358,13 @@ export async function findSoldOutWins(
       inStock: schema.productPrices.inStock,
       source: schema.productPrices.source,
       asOf: schema.productPrices.asOf,
+      stock: schema.stockReadings,
       shipmentId: schema.shipments.id,
     })
     .from(schema.pulls)
     .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
     .leftJoin(schema.productPrices, eq(schema.productPrices.productKey, schema.items.productKey))
+    .leftJoin(schema.stockReadings, eq(schema.stockReadings.productKey, schema.items.productKey))
     .leftJoin(schema.shipments, and(eq(schema.shipments.pullId, schema.pulls.id), eq(schema.shipments.status, 'requested')))
     .where(
       and(
@@ -369,7 +378,9 @@ export async function findSoldOutWins(
     .orderBy(asc(schema.pulls.createdAt), asc(schema.items.productKey), asc(schema.pulls.id));
 
   const flags: SoldOutWinRecord[] = [];
-  for (const r of rows) {
+  for (const { stock, ...price } of rows) {
+    // Where the stock is noted on its own (stock_readings), that is what counts.
+    const r = stock ? { ...price, inStock: stock.inStock, source: stock.source, asOf: stock.readAt } : price;
     if (!r.item.productKey) continue;
     // No price row at all: normal for a category without a store check, unverified for one with.
     const neverRead = r.source === null || r.asOf === null || r.source === CATALOG_PRICE;

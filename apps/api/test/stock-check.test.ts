@@ -230,6 +230,22 @@ describe('the feed', () => {
     expect(buildFeed({ products: lego(10), reads: all(lego(7), ok(1500)) }).rows).toHaveLength(7);
   });
 
+  it('always sends that a product in its packs only while in stock is sold out or gone, and no price it can’t trust', () => {
+    const products: Product[] = lego(10).map((p) => ({ ...p, onlyInStock: true }));
+    const gone: Read = { status: 'notfound', why: '404' };
+    const reads = { p0: ok(1500), p1: ok(1500, false), p2: ok(1500, null), p3: { ...gone, readAfter }, p4: { status: 'error' as const, why: 'timeout', readAfter } };
+    const { rows } = buildFeed({ products, reads });
+    expect(rows).toEqual([
+      { key: 'p1', inStock: false, source: 'store-check:lego', asOf: '+90' },
+      { key: 'p3', inStock: false, gone: true, source: 'store-check:lego', asOf: '+90' },
+    ]);
+    expect(parseFeedCsv(feedCsv(rows, 'id1'), claimed).map((r) => [r.productKey, r.retailCents, r.inStock, r.gone])).toEqual([['p1', 0n, false, undefined], ['p3', 0n, false, true]]);
+    // Read enough: its price too.
+    expect(buildFeed({ products, reads: { ...all(lego(10), ok(1500)), p1: ok(1500, false), p3: { ...gone, readAfter } } }).rows.map((r) => [r.key, r.retailCents, r.inStock]).slice(0, 4)).toEqual([['p0', 1500, true], ['p1', 1500, false], ['p2', 1500, true], ['p3', undefined, false]]);
+    // Everyone else's stay as they were.
+    expect(buildFeed({ products: lego(10), reads }).rows).toEqual([]);
+  });
+
   it("values a sale-priced product at today's price, and always sends the regular one for the API to judge by", () => {
     const golf: Product[] = ['driver', 'bag'].map((key) => ({ key, retailer: 'pgatss', valueCents: 10000, salePriced: key !== 'bag' }));
     const { rows } = buildFeed({ products: golf, reads: { driver: ok(10500, true, 4000), bag: ok(10000, true, 4000) } });
@@ -280,6 +296,8 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
         appendFileSync(process.env.HOME + '/pages', url + '\\n');
         took();
         const part = /apple.com\\/shop\\/product\\/(.+)$/.exec(url)?.[1];
+        // HYTE: every page gone, one way or the other.
+        if (/hyte\\.com/.test(url)) return new Response('', { status: globalThis.gone = globalThis.gone === 404 ? 410 : 404 });
         if (!part) return new Response('', { status: 403 });
         return new Response('<script type="application/ld+json">' + JSON.stringify({ '@type': 'Product', offers: [{ sku: part, price: 100 }] }) + '</script>');
       };
@@ -350,6 +368,16 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
     const rows = parseFeedCsv(readFileSync(/--feed (\S+)/.exec(upload!)![1]!, 'utf8'), { id: 'id1', at: new Date(0) });
     expect(rows.length).toBeGreaterThan(30);
     expect(rows.every((x) => x.source === 'store-check:apple' && x.asOf.getTime() < 60_000)).toBe(true);
+  });
+
+  it('sends what a Gaming store no longer has, though nothing else of it was read', () => {
+    const r = run(`hyte) ${yes} *) ${done}`, '--upload', 'apply');
+    const [upload, ...more] = uploads(r.ops);
+    expect(more).toEqual([]);
+    const rows = parseFeedCsv(readFileSync(/--feed (\S+)/.exec(upload!)![1]!, 'utf8'), { id: 'id1', at: new Date(0) });
+    expect(rows).toHaveLength(3);
+    expect(rows.every((x) => x.gone && x.inStock === false && x.retailCents === 0n && x.source === 'store-check:hyte')).toBe(true);
+    expect(r.out).toContain('LOOK AT hyte');
   });
 
   it('stops well before its claim runs out, asleep or not, and uploads what it has', () => {

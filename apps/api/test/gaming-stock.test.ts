@@ -5,14 +5,16 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
-  ensureSystemAccounts, ensureUserCashAccount, inTransaction, loadActivePool, postDepositSettled, purchasePack, repriceAndRebalance, setPriceOverrides, STOCK_PROOF_MS,
+  ensureSystemAccounts, ensureUserCashAccount, inTransaction, loadActivePool, postDepositSettled, purchasePack, recordStock, repriceAndRebalance, setPriceOverrides, STOCK_PROOF_MS,
   type Alert, type CoreContext, type DomainError,
 } from '@rip/core';
 import type { Env } from '../src/env';
 import { loadCatalogs } from '../src/catalog';
-import { runTick } from '../src/jobs';
+import { createJobStepRunner, findSoldOutWins, pricingSteps } from '../src/jobs';
 import { makeOps } from '../src/ops/commands';
 import { INSTALLED_CATEGORIES, buildRegistry } from '../src/registry';
+import { seedMayAssumeStock } from '../src/stock';
+import definition from '../src/store-check.json' with { type: 'json' };
 
 const handle = createTestDb();
 const HOUR = 3_600_000;
@@ -29,7 +31,7 @@ const run = async (command: string, ...args: string[]) => {
   await ops[command]!(args);
   return out.join('\n');
 };
-const { productPrices: prices, poolEntries: entries, items, packs } = schema;
+const { productPrices: prices, stockReadings: stock, poolEntries: entries, items, packs } = schema;
 
 interface Product { key: string; store: string; cents: bigint; console: boolean }
 let products: Product[] = [];
@@ -38,13 +40,20 @@ const at = (store: string) => products.filter((p) => p.store === store);
 const consoles = () => products.filter((p) => p.console).map((p) => p.key);
 /** What a Mac read at a store, sent as it sends it. */
 async function check(store: string, soldOut: readonly string[] = [], skip: readonly string[] = []) {
+  return send(store, at(store).filter((p) => !skip.includes(p.key)).map((p) => ({ ...p, says: String(!soldOut.includes(p.key)), price: p.cents })));
+}
+/** The same, row by row. `price`: null where it only says the stock. */
+async function send(store: string, rows: Array<{ key: string; says: string; price: bigint | null; after?: number }>, ...args: string[]) {
   const { claim } = JSON.parse(await run('stock:claim', store)) as { claim: string };
-  csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', ...at(store).filter((p) => !skip.includes(p.key)).map((p) => [p.key, p.cents, p.cents, !soldOut.includes(p.key), `store-check:${store}`, `${claim}+0`, p.cents].join(','))].join('\n');
-  return JSON.parse((await run('stock:upload', store, claim, '--feed', 'day.csv')).split('\n').at(-1)!) as { done: boolean; why: string | null };
+  csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', ...rows.map((p) => [p.key, p.price ?? '', p.price ?? '', p.says, `store-check:${store}`, `${claim}+${p.after ?? 0}`, p.price ?? ''].join(','))].join('\n');
+  return JSON.parse((await run('stock:upload', store, claim, '--feed', 'day.csv', ...args)).split('\n').at(-1)!) as { done: boolean; why: string | null };
 }
 /** Every product read as in stock now, without going through ten uploads. */
-const allInStock = () =>
-  handle.db.insert(prices).values(products.map((p) => ({ productKey: p.key, retailCents: p.cents, costCents: p.cents, inStock: true, source: `store-check:${p.store}`, asOf: clock.now, priceSource: `store-check:${p.store}`, priceAsOf: clock.now, updatedAt: clock.now })));
+const allInStock = async () => {
+  await handle.db.insert(prices).values(products.map((p) => ({ productKey: p.key, retailCents: p.cents, costCents: p.cents, inStock: true, source: `store-check:${p.store}`, asOf: clock.now, priceSource: `store-check:${p.store}`, priceAsOf: clock.now, updatedAt: clock.now })));
+  await inStock(products);
+};
+const inStock = (list: Product[], is = true) => recordStock(handle.db, list.map((p) => ({ productKey: p.key, source: `store-check:${p.store}`, inStock: is, readAt: clock.now })), clock.now);
 /** On sale, everything in stock. */
 const open = async () => {
   await allInStock();
@@ -58,7 +67,9 @@ const inPack = async (slug: string) => (await handle.db.select({ key: items.prod
 const buy = async (slug: string) => purchasePack(ctx, { userId: player, packId: (await pack(slug)).id, idempotencyKey: randomUUID(), geo: { ipRegion: 'US-NC', addressRegion: null } });
 const refusal = (slug: string) => buy(slug).then(() => 'bought', (e: DomainError) => e.code);
 const codes = () => alerts.map((a) => a.code);
-const tick = () => runTick(ctx, { repriceHourUtc: 24 } as Parameters<typeof runTick>[1], null);
+const failed: string[] = [];
+const step = createJobStepRunner(ctx.alerts, { error: (o) => void failed.push((o as { step: string }).step) });
+const tick = (repriceHourUtc = 24) => pricingSteps(step, ctx, { priceFeed: undefined, repriceHourUtc }, null);
 const pulls = async () => (await handle.db.select().from(schema.pulls)).length;
 
 /** Tests start from the packs as `catalog:stock` leaves them: copied once, as stocking is slow. */
@@ -89,11 +100,17 @@ afterAll(async () => {
 beforeEach(async () => {
   clock.now = T0;
   alerts.length = 0;
-  await handle.db.execute(sql.raw('delete from product_prices; delete from job_runs; delete from alert_reminders'));
+  failed.length = 0;
+  await handle.db.execute(sql.raw('delete from stock_readings; delete from product_prices; delete from job_runs; delete from alert_reminders'));
   // Only what these tests change: copies handed to the player stay.
   await handle.db.execute(sql.raw('update packs p set status = s.status, paused_reason = s.paused_reason, paused_by = s.paused_by, paused_at = s.paused_at from stocked_packs s where s.id = p.id'));
   await handle.db.execute(sql.raw('update pool_entries p set status = s.status, removed_at = s.removed_at, removed_reason = s.removed_reason, weight = s.weight, weight_steady = s.weight_steady, weight_wild = s.weight_wild from stocked_pool_entries s where s.id = p.id'));
   await handle.db.execute(sql.raw('update items i set oracle_fmv_cents = s.oracle_fmv_cents, fmv_override_cents = s.fmv_override_cents from stocked_items s where s.id = i.id'));
+});
+
+it('the check, the API and the seed agree on where only stock counts', () => {
+  expect(definition.categories.filter((c) => 'onlyInStock' in c && c.onlyInStock).map((c) => c.id)).toEqual(buildRegistry({}).list().filter((c) => c.soldOutLeaves).map((c) => c.id));
+  expect([undefined, '', 'production', 'staging', 'development', 'test'].map(seedMayAssumeStock)).toEqual([false, false, false, false, true, true]);
 });
 
 describe('a Gaming pack sells only what its stores have', () => {
@@ -110,7 +127,7 @@ describe('a Gaming pack sells only what its stores have', () => {
 
   it('can’t be bought on readings we don’t have: no money taken, and ops told once', async () => {
     await open();
-    await handle.db.delete(prices);
+    await handle.db.delete(stock);
     const before = [await pulls(), await handle.db.select().from(schema.ledgerAccounts)];
     expect([await refusal('gaming-15'), await refusal('gaming-15')]).toEqual(['PACK_UNAVAILABLE', 'PACK_UNAVAILABLE']);
     expect([await pulls(), await handle.db.select().from(schema.ledgerAccounts)]).toEqual(before);
@@ -122,17 +139,16 @@ describe('a Gaming pack sells only what its stores have', () => {
   it('stops at once when all its consoles sell out in one evening, and comes back with them', async () => {
     await open();
     clock.now = new Date(T0.getTime() + 24 * HOUR);
-    await handle.db.update(prices).set({ asOf: clock.now });
-    await handle.db.update(prices).set({ asOf: T0, priceAsOf: T0 }).where(inArray(prices.productKey, at('stoneagegamer').map((p) => p.key)));
+    await inStock(products.filter((p) => p.store !== 'stoneagegamer'));
     expect(await check('stoneagegamer', consoles())).toMatchObject({ done: true });
     expect(await statuses()).toEqual(['paused', 'paused']);
-    expect((await handle.db.select().from(prices).where(inArray(prices.productKey, consoles()))).map((p) => p.inStock)).toEqual(Array(5).fill(false));
+    expect((await handle.db.select().from(stock).where(inArray(stock.productKey, consoles()))).map((p) => p.inStock)).toEqual(Array(5).fill(false));
     expect(codes()).toEqual(expect.arrayContaining(['pack_auto_paused', 'prizes_not_in_stock']));
     expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
     await tick();
     expect(await statuses()).toEqual(['paused', 'paused']);
     clock.now = new Date(clock.now.getTime() + 24 * HOUR);
-    await handle.db.update(prices).set({ asOf: clock.now }).where(sql`${prices.source} <> 'store-check:stoneagegamer'`);
+    await inStock(products.filter((p) => p.store !== 'stoneagegamer'));
     expect(await check('stoneagegamer')).toMatchObject({ done: true });
     expect(await statuses()).toEqual(['active', 'active']);
   });
@@ -157,7 +173,7 @@ describe('a Gaming pack sells only what its stores have', () => {
   it('refuses a purchase between a sold-out reading and its pack’s new odds; the next tick takes the prize out', async () => {
     await open();
     const [sold] = consoles();
-    await handle.db.update(prices).set({ inStock: false }).where(eq(prices.productKey, sold!));
+    await inStock(products.filter((p) => p.key === sold), false);
     expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
     await tick();
     expect(await inPack('gaming-25')).not.toContain(sold);
@@ -167,7 +183,7 @@ describe('a Gaming pack sells only what its stores have', () => {
   it('drops a prize no store check reads any more, as one from an earlier catalog', async () => {
     await open();
     const [old] = at('powera').map((p) => p.key);
-    await handle.db.delete(prices).where(eq(prices.productKey, old!));
+    await handle.db.delete(stock).where(eq(stock.productKey, old!));
     expect(await refusal('gaming-15')).toBe('PACK_UNAVAILABLE');
     await tick();
     expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).not.toContain(old);
@@ -178,7 +194,7 @@ describe('a Gaming pack sells only what its stores have', () => {
     const [sold] = consoles();
     const ids = (await handle.db.select({ id: items.id }).from(items).where(and(eq(items.productKey, sold!), eq(items.status, 'available')))).map((r) => r.id);
     await setPriceOverrides(ctx, actor, ids, 6000n, 'test');
-    await handle.db.update(prices).set({ inStock: false }).where(eq(prices.productKey, sold!));
+    await inStock(products.filter((p) => p.key === sold), false);
     await tick();
     expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).not.toContain(sold);
     const rows = products.map((p) => ({ productKey: p.key, retailCents: p.cents, costCents: p.cents, inStock: p.key === sold ? null : true, source: 'feed', asOf: clock.now }));
@@ -190,13 +206,116 @@ describe('a Gaming pack sells only what its stores have', () => {
     await open();
     const silent = at('steelseries').map((p) => p.key);
     clock.now = new Date(T0.getTime() + STOCK_PROOF_MS);
-    await handle.db.update(prices).set({ asOf: clock.now }).where(sql`${prices.source} <> 'store-check:steelseries'`);
+    await inStock(products.filter((p) => p.store !== 'steelseries'));
     await handle.db.delete(prices).where(eq(prices.source, 'store-check:hyte'));
+    await handle.db.delete(stock).where(eq(stock.source, 'store-check:hyte'));
     expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
-    await runTick(ctx, { repriceHourUtc: 0 } as Parameters<typeof runTick>[1], null);
+    await tick(0);
     expect((await inPack('gaming-25')).filter((k) => silent.includes(k))).toEqual([]);
     expect(await refusal('gaming-25')).toBe('bought');
     expect(alerts.find((a) => a.code === 'store_check_stale')?.message).toMatch(/hyte never/);
+  });
+
+  /** In no pack any more, and Gaming still sells. */
+  const isOut = async (...keys: string[]) => {
+    for (const slug of ['gaming-15', 'gaming-25']) expect((await inPack(slug)).filter((k) => keys.includes(k))).toEqual([]);
+    expect(await refusal('gaming-15')).toBe('bought');
+  };
+  const later = (ms: number) => void (clock.now = new Date(clock.now.getTime() + ms));
+
+  it('believes "sold out" from a store read too little, or that blocked us, and nothing else of it', async () => {
+    await open();
+    const [a, b, c] = at('miniaturemarket');
+    later(HOUR);
+    expect(await send('miniaturemarket', [{ ...a!, says: 'false', price: null }])).toMatchObject({ done: false });
+    await isOut(a!.key);
+    later(2 * HOUR);
+    // Half of it and then a block: its "no" counts, and what it didn't say stays.
+    expect(await send('miniaturemarket', [{ ...b!, says: 'false', price: b!.cents }, { ...c!, says: 'true', price: c!.cents }], '--blocked', 'the store refused us')).toMatchObject({ done: false });
+    await isOut(a!.key, b!.key);
+    expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).toContain(c!.key);
+    expect(codes()).not.toContain('store_check_gone');
+  });
+
+  it('a price held for review doesn’t hide "sold out", in a read store or a blocked one', async () => {
+    await open();
+    const [a, b, ...rest] = at('miniaturemarket');
+    later(HOUR);
+    await send('miniaturemarket', [{ ...a!, says: 'false', price: a!.cents * 3n }], '--blocked', 'the store refused us');
+    await isOut(a!.key);
+    later(25 * HOUR);
+    await inStock(products.filter((p) => p.store !== 'miniaturemarket'));
+    await send('miniaturemarket', [{ ...b!, says: 'false', price: b!.cents * 3n }, ...rest.map((p) => ({ ...p, says: 'true', price: p.cents }))]);
+    await isOut(b!.key);
+  });
+
+  it('a price set by hand after "sold out" doesn’t bring the prize back', async () => {
+    await open();
+    const [a] = at('miniaturemarket');
+    later(HOUR);
+    await send('miniaturemarket', [{ ...a!, says: 'false', price: null }]);
+    later(HOUR);
+    for (const inStock of [null, true]) {
+      await repriceAndRebalance(ctx, actor, { feed: { name: 'hand', rows: [{ productKey: a!.key, retailCents: a!.cents, costCents: null, inStock, source: 'manual', asOf: clock.now }] }, onlyListed: true });
+      await isOut(a!.key);
+    }
+  });
+
+  it('a page that is gone takes its prize out at once; most of a store’s gone tells ops too, once', async () => {
+    await open();
+    const [a, b, c] = at('hyte');
+    later(HOUR);
+    await send('hyte', [{ ...a!, says: 'gone', price: null }, { ...b!, says: 'true', price: b!.cents }, { ...c!, says: 'true', price: c!.cents }]);
+    await isOut(a!.key);
+    expect(codes()).not.toContain('store_check_gone');
+    later(24 * HOUR);
+    await inStock(products.filter((p) => p.store !== 'hyte'));
+    const gone = [a!, b!, c!].map((p) => ({ ...p, says: 'gone', price: null }));
+    expect(await send('hyte', gone)).toMatchObject({ done: false });
+    await isOut(a!.key, b!.key, c!.key);
+    expect(codes().filter((x) => x === 'store_check_gone')).toHaveLength(1);
+  });
+
+  it('an old "in stock" that comes in late doesn’t undo a newer "sold out"', async () => {
+    await open();
+    const [a] = at('hyte');
+    later(HOUR);
+    const { claim } = JSON.parse(await run('stock:claim', 'hyte')) as { claim: string };
+    later(HOUR);
+    await inStock([a!], false);
+    csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...at('hyte').map((p) => `${p.key},${p.cents},,true,store-check:hyte,${claim}+5`)].join('\n');
+    await run('stock:upload', 'hyte', claim, '--feed', 'day.csv');
+    await isOut(a!.key);
+  });
+
+  it('a reading sent again after a failure isn’t lost, and a preview notes nothing', async () => {
+    await open();
+    const [a] = at('hyte');
+    later(HOUR);
+    await send('hyte', [{ ...a!, says: 'false', price: null }], '--dry-run');
+    expect([...(await inPack('gaming-15')), ...(await inPack('gaming-25'))]).toContain(a!.key);
+    expect(out.join('\n')).toContain(`Not in stock, would leave their packs: ${a!.key}`);
+  });
+
+  it('flags a win of a prize whose last word was "sold out", whatever its price says since', async () => {
+    await open();
+    await buy('gaming-25');
+    const [won] = (await handle.db.select({ key: items.productKey }).from(schema.pulls).innerJoin(items, eq(items.id, schema.pulls.itemId)).orderBy(sql`${schema.pulls.createdAt} desc`).limit(1)).map((r) => r.key!);
+    await inStock(products.filter((p) => p.key === won), false);
+    expect((await handle.db.select().from(prices).where(eq(prices.productKey, won!)))[0]!.inStock).toBe(true);
+    expect((await findSoldOutWins(ctx, clock.now)).filter((w) => w.productKey === won)).not.toEqual([]);
+  });
+
+  it('a failure to drop them stops nothing else of the tick, and ops hear of it', async () => {
+    await open();
+    // Only that step asks which categories it is for.
+    const broken = { ...ctx, registry: Object.assign(Object.create(ctx.registry) as typeof ctx.registry, { list: () => { throw new Error('broken'); } }) };
+    for (let i = 0; i < 3; i++) await pricingSteps(step, broken, { priceFeed: undefined, repriceHourUtc: 24 }, null);
+    expect(failed).toEqual(['stock', 'stock', 'stock']);
+    expect(alerts.find((a) => a.code === 'JOBS_FAILING')?.message).toMatch(/stock has failed 3 times/);
+    const ran: string[] = [];
+    await pricingSteps(async (name) => void ran.push(name), ctx, { priceFeed: undefined, repriceHourUtc: 24 }, null);
+    expect(ran).toEqual(['stock', 'pricing']);
   });
 
   it('has a pool whose every entry can be won', async () => {

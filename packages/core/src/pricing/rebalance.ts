@@ -11,9 +11,10 @@ import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
 import { levelChaseOdds, solveLevel } from '../packs/chase';
 import type { Volatility } from '../packs/volatility';
-import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STOCK_PROOF_MS, stockProven, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
+import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
 import type { FeedRow } from './feed';
 import { withPriceLock } from './lock';
+import { recordStock, STOCK_PROOF_MS, stockProven, stockReadings } from './stock';
 
 /** A feed must quote at least this share of the products in the packs, or the run aborts. */
 export const MIN_FEED_COVERAGE_BPS = 8_000;
@@ -248,7 +249,10 @@ async function runReprice(ctx: CoreContext, actor: Actor, opts: RebalanceOptions
   }
   // What each product is worth is decided here, once: the packs only take it.
   const decided = opts.feed
-    ? await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => storePrices(tx, ctx.now(), feedRows, opts))
+    ? await inTransactionOrDryRun(ctx.db, !!opts.dryRun, async (tx) => {
+        await noteSoldOut(tx, ctx, feedRows, opts);
+        return storePrices(tx, ctx.now(), feedRows, opts);
+      })
     : { prices: await acceptedPrices(ctx.db), listed: new Set<string>(), held: new Map<string, Held>(), older: [] };
   if (opts.feed) report.older = decided.older;
   report.held = await reviewHeld(ctx, decided, !!opts.dryRun);
@@ -369,6 +373,22 @@ interface Decided {
   /** Those held for review this time. */
   held: Map<string, Held>;
   older: OlderRow[];
+}
+
+/**
+ * Where a category only has what its stores have (soldOutLeaves), a person or a supplier who says "sold out" is believed
+ * too, whatever comes of the price. "In stock" is only a store's to say: its upload notes that (apps/api/src/stock-check.ts).
+ */
+async function noteSoldOut(tx: Tx, ctx: CoreContext, rows: readonly FeedRow[], opts: RebalanceOptions): Promise<void> {
+  const strict = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
+  const out = strict.length ? rows.filter((r) => r.inStock === false) : [];
+  if (!out.length) return;
+  const it = schema.items;
+  const keys = new Set((await tx.selectDistinct({ key: it.productKey }).from(it).where(and(inArray(it.categoryId, strict), inArray(it.productKey, out.map((r) => r.productKey))))).map((r) => r.key));
+  const now = ctx.now();
+  // A price set by hand is dated now (storePrices), and so is what it says of the stock.
+  const readAt = (r: FeedRow) => (opts.onlyListed && !isStoreReading(r.source) ? now : r.asOf);
+  await recordStock(tx, out.filter((r) => keys.has(r.productKey)).map((r) => ({ productKey: r.productKey, source: r.source, inStock: false, readAt: readAt(r) })), now);
 }
 
 /**
@@ -600,6 +620,7 @@ async function rebalancePack(
   const restores: Array<{ entryId: string; itemId: string; productKey: string | null }> = [];
   const heldBack: Held[] = [];
 
+  const stock = soldOutLeaves ? await stockReadings(tx, candidates.flatMap((c) => c.productKey ?? [])) : null;
   for (const c of candidates) {
     const key = c.productKey ?? '';
     const listed = decided.listed.has(key);
@@ -613,7 +634,7 @@ async function rebalancePack(
     // stores have: then no recent reading that says in stock is a reason, whatever else is so.
     const active = c.entryStatus === 'active';
     let want: 'active' | JobRemovalReason;
-    if (soldOutLeaves && !stockProven(known?.row, now)) want = 'out_of_stock';
+    if (stock && !stockProven(stock.get(key), now)) want = 'out_of_stock';
     else if (c.overrideCents !== null) want = 'active';
     // A price of the previous version (`old`) takes nothing out.
     else if (held && !(active && (opts.keepHeld || price?.old))) want = 'held';

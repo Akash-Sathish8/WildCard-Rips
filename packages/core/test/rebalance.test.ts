@@ -23,6 +23,7 @@ import {
   parseFeedCsv,
   pausePack,
   purchasePack,
+  recordStock,
   refreshItemPrice,
   repriceAndRebalance,
   rotateSeed,
@@ -321,8 +322,10 @@ describe('repriceAndRebalance', () => {
       widgetsPlugin.soldOutLeaves = true;
       try {
         const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
-        const read = Object.fromEntries(Object.keys(full).map((k) => [k, { inStock: true, asOf: env.clock.now }]));
-        const soldOut = feedOf(full, { ...read, k3: { inStock: false, asOf: env.clock.now } });
+        const start = env.clock.now;
+        const inStock = (productKey: string) => ({ productKey, source: 'store-check:x', inStock: true, readAt: env.clock.now });
+        await recordStock(env.ctx.db, Object.keys(full).map(inStock), start);
+        const soldOut = feedOf(full, { k3: { inStock: false, asOf: start } });
         const r = await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
         expect(r.packs[0]!.pulled).toEqual([{ itemId: ids[3], productKey: 'k3', reason: 'out_of_stock' }]);
         await expectOnTarget(packId);
@@ -330,7 +333,14 @@ describe('repriceAndRebalance', () => {
         await repriceAndRebalance(env.ctx, env.admin, { feed: null });
         await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
         expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'removed', removedReason: 'out_of_stock' });
-        const back = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf(full, read) });
+        // Nor a supplier's "in stock": only its store's.
+        const known = feedOf(full, { k3: { inStock: true, asOf: start } });
+        await repriceAndRebalance(env.ctx, env.admin, { feed: known });
+        expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
+        env.clock.now = new Date(start.getTime() + 1000);
+        await recordStock(env.ctx.db, [inStock('k3')], env.clock.now);
+        const back = await repriceAndRebalance(env.ctx, env.admin, { feed: known });
+        env.clock.now = start;
         expect(back.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);
         await expectOnTarget(packId);
       } finally {

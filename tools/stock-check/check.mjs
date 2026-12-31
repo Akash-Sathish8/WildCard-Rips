@@ -2,7 +2,7 @@
 /**
  * The daily store check: reads today's price and stock for every product of the store-bought
  * categories (tech, golf, LEGO, makeup, wallets, gaming) from the store itself, and hands each store's to
- * `ops stock:upload`. Sold-out items stay in their packs (a win is bought elsewhere); prices follow the store.
+ * `ops stock:upload`. Sold-out items stay in their packs (a win is bought elsewhere), except Gaming's; prices follow the store.
  *
  *   node tools/stock-check/check.mjs [--upload dry|apply] [--only target,lego] [--limit 5]
  *
@@ -79,9 +79,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
 
 // ---- The products ----------------------------------------------------------------------------
-const products = categories.flatMap(({ catalog, salePriced }) =>
+const products = categories.flatMap(({ catalog, salePriced, onlyInStock }) =>
   Object.entries(JSON.parse(readFileSync(join(ROOT, catalog), 'utf8')).products).map(([key, p]) => {
-    const product = { key, retailer: p.retailer, sku: String(p.retailerSku ?? ''), valueCents: p.valueCents, salePriced };
+    const product = { key, retailer: p.retailer, sku: String(p.retailerSku ?? ''), valueCents: p.valueCents, salePriced, onlyInStock };
     return { ...product, fixed: isFixed(product) };
   }),
 );
@@ -139,7 +139,7 @@ const HTTPS = {
   stoneagegamer: page((html, { option }) => readStoneAge(html, option ?? null)),
   miniaturemarket: page((html, _, p) => readMiniatureMarket(html, p.sku)),
   powera: page((html) => readPowerA(html)),
-  electronicexpress: page((html) => readElectronicExpress(html)),
+  electronicexpress: page((html, { url }) => readElectronicExpress(html, /\/catalog\/(\d+)/.exec(url)?.[1])),
   centralcomputer: fromLd,
   colamco: page((html, ours) => readExact(ldBlocks(html, true), ours)),
   steelseries: fromLd,
@@ -193,7 +193,7 @@ async function readOverHttps(store, list, reads) {
     const again = url === lastUrl;
     const r = again ? lastAnswer : await get(store, url, s.accept, s.agent);
     [lastUrl, lastAnswer] = [url, r];
-    if (r.status === 404) reads[p.key] = dated(store, notFound('the store has no such item'));
+    if (r.status === 404 || r.status === 410) reads[p.key] = dated(store, notFound('the store has no such item'));
     else if (r.status !== 200) reads[p.key] = dated(store, failed(r.error ?? `HTTP ${r.status}`));
     else reads[p.key] = dated(store, s.read(r, p));
     refused = isRefusal(r.status) ? refused + 1 : 0;
@@ -361,11 +361,11 @@ async function check(store) {
   const lines = [
     `read ${s.read}/${s.products - s.fixed}, sold out ${s.soldOut}, gone ${s.notFound}, failed ${s.failed}, in ${((Date.now() - from) / 60_000).toFixed(1)} min`,
     ...s.failures,
-    `sold out: ${rows.filter((r) => r.inStock === false).map((r) => r.key).join(', ') || 'none'}`,
+    `sold out: ${rows.filter((r) => r.inStock === false && !r.gone).map((r) => r.key).join(', ') || 'none'}`,
   ];
   log(`${store}: ${lines.join('\n             ')}`);
   if (blocked) problems[store] = blocked;
-  else if (!s.trusted && upload !== 'none') problems[store] ??= 'TOO FEW READ, nothing uploaded';
+  else if (!s.trusted && upload !== 'none') problems[store] ??= rows.length ? 'TOO FEW READ, only what it no longer has was uploaded' : 'TOO FEW READ, nothing uploaded';
 
   let ended = false;
   if (upload !== 'none' && rows.length) {

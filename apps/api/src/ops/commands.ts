@@ -113,7 +113,8 @@
  *   stock:upload <store> <claim> --feed <csv> [--blocked <why>] [--accept-removals] [--dry-run]
  *                                             what it read there: prices apply; if enough was read the store is done for
  *                                             today and its products not read for 3 days leave. More than 10 out at once, or
- *                                             a pack paused, changes nothing and alerts, unless --accept-removals
+ *                                             a pack paused, changes nothing and alerts, unless --accept-removals.
+ *                                             Gaming: what is sold out or gone always leaves, whatever comes of the rest
  *   stock:blocked <store> <claim> <why...>    the store asked for a human check, refused us or said to slow down: no Mac
  *                                             reads it again that Eastern day, nor within the hour
  *   stock:release <store> <claim>             nothing to upload: it can be read again in an hour
@@ -124,6 +125,7 @@
  *                                             applies price moves over ±50% (otherwise those bottles are held out).
  *                                             --only-listed: products not in the file stay as they are, and a row's
  *                                             price is dated now. With no in_stock, the stock we have stays
+ *                                             (Gaming: "false" takes it out, "true" does nothing: only its store says so)
  *   rebalance [--dry-run]                      re-solve every pack's odds on current prices (no feed)
  *   price:override <product_key> <usd> <reason...>   price every unit of a product by hand (vintage, testers); then rebalance
  *   pools:restore [--dry-run]                  refill pools emptied by the old depleting draw: reactivate pulled entries

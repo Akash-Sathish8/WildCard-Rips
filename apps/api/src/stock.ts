@@ -534,3 +534,6 @@ export async function pruneCatalogPacks(
   }
   return report;
 }
+
+/** May the seed say everything is in stock where only a store check should? Only where this is plainly development or a test: not set means no. */
+export const seedMayAssumeStock = (nodeEnv: string | undefined) => nodeEnv === 'development' || nodeEnv === 'test';

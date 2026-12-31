@@ -40,12 +40,18 @@ the last 36 hours says it is in stock:
   reading that says in stock. Ops get `prizes_not_in_stock`. If a pack's consoles are all gone, or its odds can't be solved, it
   pauses (`pack_auto_paused`) and goes back on sale by itself. An upload is never held back for a person, and a price set by
   hand keeps nothing in.
+- What a store says of its stock is kept on its own (`stock_readings`), whatever comes of the price: "sold out" counts at once even if
+  the price is held, too few products were read, or the store then blocked us. The newest reading wins, by when it was read.
+  "In stock" is only taken from a store read enough. A price sent by hand can say `false`, never `true`.
+- **Gone.** A page that is gone, leads elsewhere, or no longer has our colour or SKU takes the prize out at once too. A timeout, a
+  block or a broken page says nothing: the last reading counts until it is 36 hours old. If more than half of a store's products
+  are gone at once ops also get `store_check_gone`: the store probably changed its site.
 - A purchase checks it again under the pack's lock. If one prize has no such reading the player gets "temporarily
   unavailable", no money is taken, and ops get `pack_stock_unproven` (once a day a pack).
 - New packs start off sale and open once a store check has read their stores. So if the check doesn't run for a day and a
   half, Gaming stops selling: run it.
 - "In stock" has to be plain: a back-order, a pre-order, "limited", a disabled button, a page that leads elsewhere or names
-  another SKU is not. A store never read triggers `store_check_stale` too.
+  another SKU is not. Electronic Express must also ship it, not only hand it over in a shop. A store never read triggers `store_check_stale` too.
 
 ## Running it
 

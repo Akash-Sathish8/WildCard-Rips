@@ -4,9 +4,10 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
-import { inTransaction, parseFeedCsv, repriceAndRebalance, withPriceLock, type Actor, type CoreContext, type FeedRow, type RebalanceReport } from '@rip/core';
+import { dropUnprovenStock, inTransaction, parseFeedCsv, recordStock, repriceAndRebalance, withPriceLock, type Actor, type CoreContext, type FeedRow, type RebalanceReport } from '@rip/core';
 import { schema, type DbOrTx } from '@rip/db';
 import { loadCatalogs } from './catalog';
+import { ONCE_MS, reminderDue, sendReminderAlert } from './reminders';
 import definition from './store-check.json' with { type: 'json' };
 
 const MIN = 60_000;
@@ -132,6 +133,26 @@ type Answer = Result & { report: RebalanceReport | null; notes: string[] };
  */
 export const uploadStore = (ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> => withPriceLock(ctx, () => upload(ctx, actor, u));
 
+/** What a store says of the stock of prizes that may only be won while it has them: noted first, and what it doesn't have leaves. */
+async function takeStock(ctx: CoreContext, actor: Actor, { store, claim, dryRun }: StoreUpload, read: FeedRow[], products: number, notes: string[]) {
+  if (!read.length) return;
+  const now = ctx.now();
+  const no = read.filter((x) => x.inStock === false).map((x) => x.productKey);
+  if (dryRun) return void (no.length && notes.push(`Not in stock, would leave their packs: ${no.join(', ')}`));
+  await recordStock(ctx.db, read.flatMap((x) => (x.inStock === null ? [] : [{ productKey: x.productKey, source: x.source, inStock: x.inStock, readAt: x.asOf }])), now);
+  const gone = read.filter((x) => x.gone).map((x) => x.productKey);
+  const told = `store_check_gone:${claim}`;
+  if (gone.length * 2 > products && (await reminderDue(ctx.db, told, now, ONCE_MS, () => undefined))) {
+    await sendReminderAlert(ctx.db, ctx.alerts, [told], now, {
+      severity: 'critical',
+      code: 'store_check_gone',
+      message: `${gone.length} of the ${products} products we read at ${store} have no page there any more, so they left their packs. The store may have changed its site: check it, and tools/stock-check/gaming-pages.json (docs/stock-check.md). ${gone.slice(0, 10).join(', ')}${gone.length > 10 ? `, and ${gone.length - 10} more` : ''}.`,
+      data: { store, productKeys: gone },
+    }, () => undefined);
+  }
+  await dropUnprovenStock(ctx, actor);
+}
+
 async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> {
   const { store, claim } = u;
   const now = ctx.now();
@@ -158,13 +179,17 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
   note('Ignored, not a product we read there', sent.filter((x) => !here.has(x.productKey)).map((x) => x.productKey));
   note('Ignored, not read under this claim', ours.filter((x) => !isFresh(x)).map((x) => x.productKey));
 
-  // Where only what stores have may be won (soldOutLeaves), "sold out" is always believed: a misread page takes a prize out, never leaves one in.
+  // Where only what stores have may be won (soldOutLeaves), what they say of their stock counts whatever comes of the rest of
+  // this upload, and "sold out" is always believed: a misread page takes a prize out, never leaves one in.
   const strict = new Set(ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id));
   const isStrict = (key: string) => strict.has(here.get(key)!.category);
-  const lenient = fresh.filter((x) => !isStrict(x.productKey));
+  await takeStock(ctx, actor, u, fresh.filter((x) => isStrict(x.productKey)), [...here.keys()].filter(isStrict).length, notes);
+  // One that only says the stock is no price.
+  const priced = fresh.filter((x) => x.retailCents > 0n);
+  const lenient = priced.filter((x) => !isStrict(x.productKey));
   const soldOut = lenient.filter((x) => x.inStock === false).length;
   const misread = soldOut * 100 > lenient.length * MAX_SOLD_OUT;
-  const rows = fresh.map((x) => {
+  const rows = priced.map((x) => {
     const { category, cents } = here.get(x.productKey)!;
     return { ...x, inStock: misread && !isStrict(x.productKey) ? null : x.inStock, catalogCents: CATEGORIES.get(category)!.salePriced ? cents : undefined };
   });

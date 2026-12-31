@@ -5,7 +5,7 @@
     { "id": "lego", "catalog": "packages/categories/retail/data/lego.json", "salePriced": true },
     { "id": "makeup", "catalog": "packages/categories/makeup/data/catalog.json", "salePriced": false },
     { "id": "wallets", "catalog": "packages/categories/bags/data/wallets.json", "salePriced": false },
-    { "id": "gaming", "catalog": "packages/categories/gaming/data/catalog.json", "salePriced": false }
+    { "id": "gaming", "catalog": "packages/categories/gaming/data/catalog.json", "salePriced": false, "onlyInStock": true }
   ],
   "readableSku": { "apple": "/A$" }
 }

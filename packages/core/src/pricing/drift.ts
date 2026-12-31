@@ -3,7 +3,7 @@ import { schema } from '@rip/db';
 import type { Actor, CoreContext } from '../context';
 import { chaseOddsHold, checkLevels, loadActivePool } from '../packs/pool';
 import { bandFor, VOLATILITY_LABEL, type Volatility } from '../packs/volatility';
-import { unprovenStock } from './accepted';
+import { unprovenStock } from './stock';
 import { repriceAndRebalance, type RebalanceReport } from './rebalance';
 
 /**

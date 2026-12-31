@@ -12,7 +12,7 @@ import { lockUserCash } from '../ledger/ledger';
 import { copyItem } from '../inventory/items';
 import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
-import { unprovenStock } from '../pricing/accepted';
+import { unprovenStock } from '../pricing/stock';
 import type { EvCheck } from './ev';
 import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack, recordOddsRevision } from './pool';
 import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
@@ -118,9 +118,10 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
         },
         async () => {
           alerts.length = 0; // a retried transaction starts clean
-          const now = ctx.now();
           // Shared: buyers of one pack don't wait for each other; a reprice or pause still waits for them.
           const pack = await lockPack(tx, input.packId, 'share');
+          // After the lock, which may have taken a while: a reading that ran out meanwhile no longer counts.
+          const now = ctx.now();
           if (pack.status !== 'active') {
             throw new DomainError('PACK_UNAVAILABLE', 'This pack is not on sale right now', { status: pack.status });
           }

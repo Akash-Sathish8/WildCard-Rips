@@ -1130,8 +1130,8 @@
    "platform": "Xbox Series X|S",
    "retailer": "electronicexpress",
    "retailerSku": "catalog/193137/controller-for-xbox-series-x-xbox-series-s-and-xbox-one-blue",
-   "valueCents": 6500,
-   "costCents": 6499,
+   "valueCents": 7000,
+   "costCents": 6999,
    "units": 1
   },
   "g-logitech-c270-hd-webcam": {
@@ -1251,8 +1251,8 @@
    "platform": "Xbox Series X|S",
    "retailer": "electronicexpress",
    "retailerSku": "catalog/570518/xbox-wireless-controller-velocity-green",
-   "valueCents": 6500,
-   "costCents": 6499,
+   "valueCents": 7600,
+   "costCents": 7599,
    "units": 1
   },
   "g-sony-dualsense-wireless-controller-chroma-teal": {
@@ -1262,8 +1262,8 @@
    "platform": "PlayStation 5",
    "retailer": "electronicexpress",
    "retailerSku": "catalog/571420/playstation-5-dualsense-wireless-controller-chroma-teal",
-   "valueCents": 7400,
-   "costCents": 7400,
+   "valueCents": 8000,
+   "costCents": 7999,
    "units": 1
   },
   "g-audio-technica-at2005usb-cardioid-dynamic-usb-xlr-microphone": {
@@ -2894,17 +2894,6 @@
    "costCents": 1499,
    "units": 1
   },
-  "g-powera-duo-charging-station-for-xbox-series-x-s-black": {
-   "brand": "PowerA",
-   "product": "Duo Charging Station for XBOX Series X|S - Black",
-   "type": "Charger",
-   "platform": "Xbox Series X|S",
-   "retailer": "powera",
-   "retailerSku": "p/xbox/xbox-series-xs/charging/duo-charging-station-for-xbox/",
-   "valueCents": 3300,
-   "costCents": 3299,
-   "units": 1
-  },
   "g-powera-enhanced-wireless-controller-for-nintendo-switch-with-lumectra-black": {
    "brand": "PowerA",
    "product": "Enhanced Wireless Controller for Nintendo Switch with Lumectra - Black",
@@ -2914,17 +2903,6 @@
    "retailerSku": "p/nintendo/enhanced-wireless-controller-rechargeable-for-nintendo-switch-with-lumectra-black-led-1522807-01/",
    "valueCents": 7000,
    "costCents": 6999,
-   "units": 1
-  },
-  "g-powera-duo-charging-station-for-xbox-series-x-s-white": {
-   "brand": "PowerA",
-   "product": "Duo Charging Station for XBOX Series X|S - White",
-   "type": "Charger",
-   "platform": "Xbox Series X|S",
-   "retailer": "powera",
-   "retailerSku": "p/xbox/xbox-series-xs/charging/duo-charging-station-for-xbox-white-1524375-01/",
-   "valueCents": 3300,
-   "costCents": 3299,
    "units": 1
   },
   "g-lucidsound-ls10x-wired-gaming-headset-for-xbox-series-x-s-electric-volt": {
@@ -2947,17 +2925,6 @@
    "retailerSku": "p/xbox/xbox-series-xs/controllers/wireless/xp-ultra-wireless-controller-for-xbox-1526788-01/",
    "valueCents": 10000,
    "costCents": 9999,
-   "units": 1
-  },
-  "g-moga-play-and-charge-gaming-clip-for-xbox-wireless-controllers": {
-   "brand": "MOGA",
-   "product": "MOGA Play & Charge Gaming Clip for XBOX Wireless Controllers",
-   "type": "Charger",
-   "platform": null,
-   "retailer": "powera",
-   "retailerSku": "p/moga/clips/moga-play-and-charge-gaming-clip-for-xbox-wireless-controllers-1526790-01/",
-   "valueCents": 3000,
-   "costCents": 2999,
    "units": 1
   },
   "g-powera-lumectra-rgb-led-light-strip-18-ft": {
@@ -3046,17 +3013,6 @@
    "retailerSku": "p/meta-quest/audio/wireless/wireless-earbuds-for-meta-quest-3-3s-mqhs0426-01/",
    "valueCents": 10000,
    "costCents": 9999,
-   "units": 1
-  },
-  "g-powera-charging-station-for-meta-quest-3-3s": {
-   "brand": "PowerA",
-   "product": "Charging Station for Meta Quest 3 / 3S",
-   "type": "Charger",
-   "platform": null,
-   "retailer": "powera",
-   "retailerSku": "p/meta-quest/charging/charging-station-for-meta-quest-3-3s-mqpw0320-01/",
-   "valueCents": 8000,
-   "costCents": 7999,
    "units": 1
   },
   "g-powera-4-port-hi-speed-usb-hub-for-nintendo-switch": {
@@ -3574,17 +3530,6 @@
    "retailerSku": "p/xbox/xbox-series-xs/xbox-series-xs-headsets/wired/lucidsound-ls10x-gen-2-wired-gaming-headset-for-xbox-aqua-wave-xbhs0541-01/",
    "valueCents": 3000,
    "costCents": 2999,
-   "units": 1
-  },
-  "g-powera-solo-charging-stand-for-xbox-series-x-s-white": {
-   "brand": "PowerA",
-   "product": "Solo Charging Stand for XBOX Series X|S - White",
-   "type": "Charger",
-   "platform": "Xbox Series X|S",
-   "retailer": "powera",
-   "retailerSku": "p/xbox/xbox-series-xs/charging/solo-charging-stand-for-xbox-white-xbpw0077-01/",
-   "valueCents": 2300,
-   "costCents": 2299,
    "units": 1
   },
   "g-retro-fighters-bladegc-orange": {
@@ -5878,8 +5823,6 @@
    "g-creative-pebble-v2-usb-c-desktop-speakers-black",
    "g-zygomatic-picture-show-tabletop",
    "g-nintendo-joy-con-2-wheel-set-of-2",
-   "g-powera-duo-charging-station-for-xbox-series-x-s-black",
-   "g-powera-duo-charging-station-for-xbox-series-x-s-white",
    "g-powera-symmetric-wired-controller-for-xbox-series-x-s-blue",
    "g-hyperkin-scout-wireless-controller-for-super-nes",
    "g-blaze-entertainment-activision-collection-2-evercade",
@@ -5900,7 +5843,6 @@
    "g-logitech-c270-hd-webcam",
    "g-hyte-dp900-desk-pad",
    "g-the-op-games-fountains-tabletop",
-   "g-moga-play-and-charge-gaming-clip-for-xbox-wireless-controllers",
    "g-lucidsound-ls10-wired-gaming-headset-ocean-waves",
    "g-lucidsound-ls10-wired-gaming-headset-midnight-surf",
    "g-powera-advantage-wired-controller-for-nintendo-switch-2-black",
@@ -5971,7 +5913,6 @@
    "g-powera-wired-controller-for-nintendo-switch-black",
    "g-powera-wired-controller-for-nintendo-switch-white",
    "g-powera-wired-controller-for-nintendo-switch-grape-purple",
-   "g-powera-solo-charging-stand-for-xbox-series-x-s-white",
    "g-hyperkin-captain-controller-for-nintendo-64-gray",
    "g-hyperkin-captain-controller-for-nintendo-64-atomic-purple",
    "g-hyperkin-captain-controller-for-nintendo-64-turquoise",
@@ -6157,13 +6098,14 @@
    "g-logitech-g325-lightspeed-wireless-gaming-headset-black",
    "g-logitech-g325-lightspeed-wireless-gaming-headset-white",
    "g-thrustmaster-th8s-shifter-add-on",
+   "g-sony-dualsense-wireless-controller-chroma-teal",
    "g-gamegenic-cards-lair-pro-1000-plus-grey-red",
-   "g-powera-charging-station-for-meta-quest-3-3s",
    "g-steelseries-aerox-5",
    "g-hyperkin-retron-77-hd-gaming-console-retro-amber",
    "g-hyperkin-retron-2-hd-2-in-1-gaming-console-space-black",
    "g-audio-technica-at2005usb-cardioid-dynamic-usb-xlr-microphone",
    "g-steelseries-aerox-3-wireless-gaming-mouse-snow",
+   "g-microsoft-xbox-wireless-controller-velocity-green",
    "g-artisan-ninja-fx-key-83-soft-gaming-mouse-pad-xxl-black",
    "g-logitech-g413-tkl-se-mechanical-gaming-keyboard-black",
    "g-hyper-mega-tech-super-pocket-taito-edition",
@@ -6173,7 +6115,6 @@
    "g-sony-dualsense-wireless-controller-white",
    "g-sony-dualsense-wireless-controller-galactic-purple",
    "g-sony-dualsense-wireless-controller-gray-camouflage",
-   "g-sony-dualsense-wireless-controller-chroma-teal",
    "g-gamegenic-games-lair-600-plus-convertible-blue",
    "g-z-man-games-planet-b-tabletop",
    "g-asus-rog-strix-impact-iii-wireless-gaming-mouse-white",
@@ -6192,6 +6133,7 @@
    "g-logitech-brio-305-full-hd-webcam-graphite",
    "g-logitech-z313-speaker-system-with-subwoofer",
    "g-logitech-g-logitech-yeti-orb-gaming-microphone-off-white",
+   "g-microsoft-xbox-wireless-controller-shock-blue",
    "g-elephant-laboratories-sol-last-days-of-a-star-2nd-edition-tabletop",
    "g-gamegenic-dungeon-pro-convertible-black",
    "g-powera-enhanced-wireless-controller-for-nintendo-switch-black",
@@ -6213,8 +6155,6 @@
    "g-gmt-games-1846-the-race-for-the-midwest-2nd-printing-tabletop",
    "g-artisan-ninja-fx-key-83-soft-gaming-mouse-pad-xl-black",
    "g-artisan-ninja-fx-zero-soft-gaming-mouse-pad-xxl-daidai-orange",
-   "g-microsoft-xbox-wireless-controller-shock-blue",
-   "g-microsoft-xbox-wireless-controller-velocity-green",
    "g-powera-advantage-wireless-controller-for-nintendo-switch-2-with-lumectra-black",
    "g-collectorvision-bombn-blast-colecovision",
    "g-collectorvision-hustle-colecovision",
@@ -6390,8 +6330,6 @@
    "g-creative-pebble-v2-usb-c-desktop-speakers-black",
    "g-zygomatic-picture-show-tabletop",
    "g-nintendo-joy-con-2-wheel-set-of-2",
-   "g-powera-duo-charging-station-for-xbox-series-x-s-black",
-   "g-powera-duo-charging-station-for-xbox-series-x-s-white",
    "g-powera-symmetric-wired-controller-for-xbox-series-x-s-blue",
    "g-hyperkin-scout-wireless-controller-for-super-nes",
    "g-blaze-entertainment-activision-collection-2-evercade",
@@ -6412,7 +6350,6 @@
    "g-logitech-c270-hd-webcam",
    "g-hyte-dp900-desk-pad",
    "g-the-op-games-fountains-tabletop",
-   "g-moga-play-and-charge-gaming-clip-for-xbox-wireless-controllers",
    "g-lucidsound-ls10-wired-gaming-headset-ocean-waves",
    "g-lucidsound-ls10-wired-gaming-headset-midnight-surf",
    "g-powera-advantage-wired-controller-for-nintendo-switch-2-black",
@@ -6483,7 +6420,6 @@
    "g-powera-wired-controller-for-nintendo-switch-black",
    "g-powera-wired-controller-for-nintendo-switch-white",
    "g-powera-wired-controller-for-nintendo-switch-grape-purple",
-   "g-powera-solo-charging-stand-for-xbox-series-x-s-white",
    "g-hyperkin-captain-controller-for-nintendo-64-gray",
    "g-hyperkin-captain-controller-for-nintendo-64-atomic-purple",
    "g-hyperkin-captain-controller-for-nintendo-64-turquoise",

@@ -21,7 +21,7 @@ export function readTarget(json: unknown, tcin: string, knownCents: number): Rea
 
 export function readMiniatureMarket(html: string, sku: string): Read;
 export function readPowerA(html: string): Read;
-export function readElectronicExpress(html: string): Read;
+export function readElectronicExpress(html: string, id: string | undefined): Read;
 export function readStoneAge(html: string, option: string | null): Read;
 export function stoneAgeOptions(html: string): Array<{ id: string; label: string }>;
 
@@ -35,14 +35,18 @@ export interface Product {
   fixed?: boolean;
   /** Worth what its store sells it for today (a sale counts), not its regular price. */
   salePriced?: boolean;
+  /** In its packs only while its store has it (Gaming): "sold out" and "gone" are always sent. */
+  onlyInStock?: boolean;
 }
 export interface FeedRow {
   key: string;
-  retailCents: number;
+  /** None on a row that only says the stock. */
+  retailCents?: number;
   /** The store's regular price: above retailCents, a sale. */
-  regularCents: number;
-  costCents: number;
+  regularCents?: number;
+  costCents?: number;
   inStock: boolean | null;
+  gone?: true;
   source: string;
   asOf: string;
 }

@@ -154,7 +154,11 @@ const plainlyInStock = (availability) => /(^|\/)InStock$/i.test(String(availabil
 export function readExact(blocks, { sku, url }) {
   const offers = ldOffers(blocks);
   const mine = offers.filter((o) => (sku ? String(o.sku ?? '') === sku : o.url === url));
-  if (!mine.length) return failed(offers.length ? `the page is for ${offers[0].sku ?? offers[0].url ?? 'something it does not name'}, not ${sku ?? url}` : 'no product data on the page');
+  if (!mine.length) {
+    // The page reads well, and names another: ours is gone. One that names nothing says nothing.
+    const other = offers.map((o) => (sku ? o.sku : o.url)).find(Boolean);
+    return other ? notFound(`the page is for ${other}, not ${sku ?? url}`) : failed(offers.length ? 'the page does not say what it is for' : 'no product data on the page');
+  }
   if (new Set(mine.map((o) => `${o.price}|${o.availability}`)).size > 1) return failed('several offers for our product, and they differ');
   const cents = dollarsToCents(mine[0].price);
   return cents ? ok(cents, cents, plainlyInStock(mine[0].availability)) : failed(`price "${mine[0].price}" unreadable`);
@@ -165,12 +169,13 @@ export function readMiniatureMarket(html, sku) {
   const cents = dollarsToCents(meta(html, 'product:price:amount'));
   if (!cents) return failed('no price on the page');
   const shown = /itemprop="sku"[^>]*>\s*([^<]+?)\s*</.exec(html)?.[1];
-  if (shown?.toUpperCase() !== sku.toUpperCase()) return failed(`the page is for ${shown ?? 'something it does not name'}, not ${sku}`);
+  if (shown?.toUpperCase() !== sku.toUpperCase()) return shown ? notFound(`the page is for ${shown}, not ${sku}`) : failed('the page does not say what it is for');
   return ok(cents, cents, plainlyInStock(meta(html, 'availability')));
 }
 
 const buttonTag = (html, id) => new RegExp(`<button[^>]*\\bid="${id}"[^>]*>`).exec(html)?.[0];
-const isHidden = (tag) => /\bclass="[^"]*(?<![\w-])hidden(?![\w-])/.test(tag);
+/** By its class, or the plain attribute (not "aria-hidden", nor a word in another attribute's value). */
+const isHidden = (tag) => /\sclass="[^"]*(?<![\w-])hidden(?![\w-])/.test(tag) || /\shidden(?=[\s=>/])/.test(tag.replace(/="[^"]*"/g, '=""'));
 
 /**
  * PowerA: its page data says "in_stock": "false" for everything, so its buttons say it: "Add to Cart" shown and
@@ -185,14 +190,20 @@ export function readPowerA(html) {
   return ok(Math.max(cents, ...shown), cents, !!buy && !isHidden(buy) && !/\sdisabled\b/.test(buy) && !!soldOut && isHidden(soldOut));
 }
 
-/** Electronic Express: the product's own sku details come first; the branches' shelves after them. */
-export function readElectronicExpress(html) {
-  const m = /"skuDetails":\{"hasStock":(true|false)[\s\S]{0,200}?"effectivePrice":"\$([\d.,]+)","listPrice":\{"price":"\$([\d.,]+)"/.exec(html);
-  const cents = dollarsToCents(m?.[2]);
+/**
+ * Electronic Express: a page lists every colour, each under its own SKU id, the number in our address. Ours only, and only
+ * one it ships: "shipStatusZone2" is its answer for a customer outside its own states, where a colour may be for pickup alone.
+ */
+export function readElectronicExpress(html, id) {
+  const from = html.indexOf(`"skuId":"${id}"`);
+  if (!id || from < 0) return html.includes('"skuId":"') ? notFound(`no ${id} on its page any more`) : failed('no product data on the page');
+  const next = html.indexOf('"skuId":"', from + 9);
+  const ours = html.slice(from, next < 0 ? undefined : next);
+  const m = /"skuDetails":\{"hasStock":(true|false)[^{}]*?"inventoryStatusLabel":"([^"]*)","price":\{[^{}]*?"effectivePrice":"\$([\d.,]+)","listPrice":\{"price":"\$([\d.,]+)"/.exec(ours);
+  const cents = dollarsToCents(m?.[3]);
   if (!cents) return failed('no price on the page');
-  const stock = /"productInventoryVo":\{([^{}]*)\}/.exec(html)?.[1] ?? '';
-  const says = (k, v) => stock.includes(`"${k}":${v}`);
-  return ok(Math.max(dollarsToCents(m[3]) ?? cents, cents), cents, m[1] === 'true' && says('stockAvailable', true) && says('preOrderable', false) && says('inventoryStatusLabel', '"In Stock"'));
+  const ships = /"shipStatusZone2":"([^"]*)"/.exec(ours)?.[1] ?? '';
+  return ok(Math.max(dollarsToCents(m[4]) ?? cents, cents), cents, m[1] === 'true' && m[2] === 'In Stock' && /^In Stock\b.*\bReady to Ship$/.test(ships) && !ours.includes('"preOrderEnabled":true'));
 }
 
 /**
@@ -202,14 +213,16 @@ export function readElectronicExpress(html) {
  */
 export function readStoneAge(html, option) {
   const cents = dollarsToCents(meta(html, 'product:price:amount'));
-  const has = (k) => new RegExp(`"${k}":(true|false)`).exec(html)?.[1] === 'true';
-  if (!cents || !/"instock":(true|false)/.test(html)) return failed('no product data on the page');
+  const has = (k) => new RegExp(`"${k}"\\s*:\\s*(true|false)`).exec(html)?.[1] === 'true';
+  if (!cents || !/"instock"\s*:\s*(true|false)/.test(html)) return failed('no product data on the page');
   const sells = has('instock') && has('purchasable');
   const options = stoneAgeOptions(html);
   if (!option) return options.length ? failed(`it comes in ${options.map((o) => o.label).join(', ')} and nothing says which is ours`) : ok(cents, cents, sells);
   const mine = options.filter((o) => o.label === option);
-  if (mine.length !== 1) return notFound(`no "${option}" on its page any more`);
-  const lists = (k) => new RegExp(`"${k}":\\[([\\d,]*)\\]`).exec(html)?.[1].split(',').includes(mine[0].id);
+  if (!mine.length) return notFound(`no "${option}" on its page any more`);
+  if (mine.length > 1) return failed(`"${option}" is on its page ${mine.length} times`);
+  // Its ids may be numbers or text, spaced or not.
+  const lists = (k) => new RegExp(`"${k}"\\s*:\\s*\\[([^\\]]*)\\]`).exec(html)?.[1].split(',').map((x) => x.replace(/[\s"]/g, '')).includes(mine[0].id);
   // Some pages leave out which can be bought: then the in-stock list and the page's own "purchasable" say it. One that leaves ours out means no.
   return ok(cents, cents, sells && lists('in_stock_attributes') === true && lists('available_variant_values') !== false && !lists('disabled_option_values'));
 }
@@ -283,7 +296,8 @@ export const MIN_READ_SHARE = 0.7;
  * products: [{ key, retailer, valueCents, fixed?, salePriced? }]; reads: key -> read with `readAfter` (seconds after the claim).
  * A `fixed` product isn't read. A `salePriced` one (golf, LEGO) is worth what its store sells it for
  * today, sale included; any other its regular price. The regular price goes along: the API tells a sale
- * from a misread by it. Nothing is taken from a store read too little (`trusted`).
+ * from a misread by it. Nothing is taken from a store read too little (`trusted`), but that an `onlyInStock` product (Gaming)
+ * is sold out or gone: that is always sent, without a price where there is none to trust.
  */
 export function buildFeed({ products, reads }) {
   const stores = {};
@@ -309,9 +323,13 @@ export function buildFeed({ products, reads }) {
     s.trusted = asked > 0 && s.read / asked >= MIN_READ_SHARE;
   }
   const rows = products
-    .filter((p) => !p.fixed && reads[p.key]?.status === 'ok' && stores[p.retailer].trusted)
-    .map((p) => {
+    .filter((p) => !p.fixed && reads[p.key])
+    .flatMap((p) => {
       const r = reads[p.key];
+      const gone = r.status === 'notfound';
+      if (r.status !== 'ok' || !stores[p.retailer].trusted) {
+        return p.onlyInStock && (gone || (r.status === 'ok' && r.inStock === false)) ? { key: p.key, inStock: false, ...(gone ? { gone } : {}), source: `store-check:${p.retailer}`, asOf: `+${r.readAfter}` } : [];
+      }
       return {
         key: p.key,
         retailCents: p.salePriced ? Math.min(r.currentCents, r.regularCents) : r.regularCents,
@@ -328,5 +346,5 @@ export function buildFeed({ products, reads }) {
 /** Each row names the claim it was read under: the API takes it under no other. */
 export function feedCsv(rows, claim) {
   const cell = (v) => (v === null || v === undefined ? '' : String(v));
-  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', ...rows.map((r) => [r.key, r.retailCents, r.costCents, cell(r.inStock), r.source, `${claim}${r.asOf}`, r.regularCents].map(cell).join(','))].join('\n') + '\n';
+  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', ...rows.map((r) => [r.key, r.retailCents, r.costCents, r.gone ? 'gone' : r.inStock, r.source, `${claim}${r.asOf}`, r.regularCents].map(cell).join(','))].join('\n') + '\n';
 }

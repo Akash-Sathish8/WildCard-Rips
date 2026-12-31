@@ -467,7 +467,7 @@ const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
  * store check gets one email a day, a held price one in all. Apple or Google sign-in failing is already one per kind per 15
  * minutes or 6 hours (app.ts `signinProblem`).
  */
-const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_|SOLD_OUT_WIN$|store_check_(stale|leaving|failed)$|reprice_held$|SHIPMENT_CANCELLED_BY_DELETION$|SIGNIN_UNAVAILABLE$|APPLE_CODE_NOT_EXCHANGED$|APPLE_TOKEN_NOT_SAVED$)/;
+const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_|SOLD_OUT_WIN$|store_check_(stale|leaving|failed|gone)$|reprice_held$|SHIPMENT_CANCELLED_BY_DELETION$|SIGNIN_UNAVAILABLE$|APPLE_CODE_NOT_EXCHANGED$|APPLE_TOKEN_NOT_SAVED$)/;
 
 /** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
 const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);

@@ -176,6 +176,13 @@
       "when": 1798685681610,
       "tag": "0024_store_price_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798740722050,
+      "tag": "0025_stock_readings",
+      "breakpoints": true
     }
   ]
 }

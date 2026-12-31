@@ -394,7 +394,8 @@
    "tint": "#1f2225",
    "product": "iON Elite Golf GPS Watch",
    "type": "GPS",
-   "spec": null
+   "spec": "46 × 53 mm case",
+   "specSource": "https://www.bushnellgolf.com/products/ion-elite"
   },
   "golf-bushnell-launch-pro-circle-b-edition-launch-monitor": {
    "brand": "Bushnell",
@@ -537,7 +538,8 @@
    "tint": "#070707",
    "product": "Chase 14 Golf Cart Bag 2025",
    "type": "Golf bag",
-   "spec": null
+   "spec": "14-way top",
+   "specSource": "https://www.callawaygolf.com/product/bags-2025-chase-14-cart"
   },
   "golf-callaway-chase-golf-stand-bag-2025": {
    "brand": "Callaway",
@@ -550,7 +552,8 @@
    "tint": "#0b0b0b",
    "product": "Chase Golf Stand Bag 2025",
    "type": "Golf bag",
-   "spec": null
+   "spec": "4-way top",
+   "specSource": "https://www.callawaygolf.com/accessories/golf-bags/stand-bags/bags-2025-chase-stand.html"
   },
   "golf-callaway-chrome-soft-360-triple-track-2026-golf-balls": {
    "brand": "Callaway",
@@ -882,7 +885,8 @@
    "tint": "#63696f",
    "product": "Ranger Golf Sunday Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "2-way top",
+   "specSource": "https://corporate.dynamicbrands.com/products/ranger-sunday-bag"
   },
   "golf-divot-board-golf-training-aid": {
    "brand": "Divot Board",
@@ -1355,7 +1359,8 @@
    "tint": "#0b0b0c",
    "product": "Fuse Golf Stand Bag 2026",
    "type": "Golf bag",
-   "spec": null
+   "spec": "4-way top · 36.38 in tall",
+   "specSource": "https://www.ogio.com/golf/ogio-golf-bags-stand-2026-fuse.html"
   },
   "golf-perfect-practice-roll-a-putt-putting-mat": {
    "brand": "Perfect Practice",
@@ -1381,7 +1386,8 @@
    "tint": "#0b0b0b",
    "product": "DLX 2025 Golf Cart Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "15-way top",
+   "specSource": "https://ping.com/en-us/shop/bags/cart-bags/dlx"
   },
   "golf-ping-g440-k-driver": {
    "brand": "Ping",
@@ -1433,7 +1439,8 @@
    "tint": "#080808",
    "product": "Moonlite 2025 Golf Carry Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "2-way top · 8–9 clubs",
+   "specSource": "https://ping.com/en-us/shop/bags/moonlite"
   },
   "golf-ping-s259-chrome-wedge": {
    "brand": "Ping",
@@ -1872,7 +1879,8 @@
    "tint": "#0b0b0b",
    "product": "Eclipse 2.5 Lite Golf Stand Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "7.5-inch 4-way top",
+   "specSource": "https://www.sunmountain.com/products/eclipse-e-2-5-stand-bag"
   },
   "golf-taylormade-milled-grind-2025-wedge": {
    "brand": "TaylorMade",
@@ -2100,7 +2108,8 @@
    "tint": "#373737",
    "product": "2023 Golf Carry Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "7.25-inch 2-way top",
+   "specSource": "https://www.titleist.com/product/carry-bag/23TGB03.html"
   },
   "golf-titleist-avx-2026-golf-balls": {
    "brand": "Titleist",
@@ -2179,7 +2188,8 @@
    "tint": "#0e0e0e",
    "product": "LinksLegend Classic Members Golf Stand Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "8.2-inch 3-way top",
+   "specSource": "https://www.titleist.com/product/linkslegend-classic-members-bag/TB22CC2CL-0.html"
   },
   "golf-titleist-linkslegend-members-golf-stand-bag": {
    "brand": "Titleist",
@@ -2192,7 +2202,8 @@
    "tint": "#3e3b3f",
    "product": "LINKSLEGEND Members Golf Stand Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "8.2-inch 4-way top",
+   "specSource": "https://www.titleist.com/product/linkslegend-members-bag/TB22CC2-14.html"
   },
   "golf-titleist-players-s4-staydry-golf-stand-bag": {
    "brand": "Titleist",
@@ -2205,7 +2216,8 @@
    "tint": "#0c0b0b",
    "product": "Players S4 StayDry Golf Stand Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "8.5-inch 4-way top",
+   "specSource": "https://www.titleist.com/product/players-s4-stadry/TB26SX2-300.html"
   },
   "golf-titleist-premium-2023-golf-carry-bag": {
    "brand": "Titleist",
@@ -2218,7 +2230,8 @@
    "tint": "#38383a",
    "product": "Premium 2023 Golf Carry Bag",
    "type": "Golf bag",
-   "spec": null
+   "spec": "7-inch 3-way top",
+   "specSource": "https://www.titleist.com/product/premium-carry-bag/TB23CY1-400.html"
   },
   "golf-titleist-pro-v1-2025-enhanced-alignment-golf-balls": {
    "brand": "Titleist",

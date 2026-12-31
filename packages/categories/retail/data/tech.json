@@ -636,7 +636,8 @@
    "tint": "#c7c9cb",
    "product": "Magic Keyboard (USB–C) - US English",
    "type": "Keyboard",
-   "spec": null
+   "spec": "10.98 in wide",
+   "specSource": "https://www.apple.com/shop/product/mjlx4ll/a/magic-keyboard-usb-c-us-english"
   },
   "tech-apple-magic-mouse-usbc-white-multi-touch-surface": {
    "brand": "Apple",
@@ -839,7 +840,8 @@
    "tint": "#3a3a3a",
    "product": "Fitbit Edge Fitness Tracker",
    "type": "Wearable",
-   "spec": null
+   "spec": "Small and large bands",
+   "specSource": "https://store.google.com/us/product/google_fitbit_edge_specs?hl=en-US"
   },
   "tech-fitbit-inspire-3-activity-tracker": {
    "brand": "Fitbit",
@@ -852,7 +854,8 @@
    "tint": "#202320",
    "product": "Inspire 3 Activity Tracker",
    "type": "Wearable",
-   "spec": null
+   "spec": "Small and large bands",
+   "specSource": "https://store.google.com/us/product/fitbit_inspire_3_specs?hl=en-US"
   },
   "tech-gamr-active-game-controller": {
    "brand": "GAMR",

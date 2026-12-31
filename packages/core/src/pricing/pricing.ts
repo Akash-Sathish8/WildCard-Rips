@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { schema, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
 import { inTransaction, joinTransaction, type Actor, type CoreContext } from '../context';
@@ -27,6 +27,8 @@ export interface ItemQuote {
   storedFloorCents: Cents | null;
   asOf: Date;
   components: Record<string, unknown>;
+  /** The feed's price it was made from, or null when the feed had none. Not stored. */
+  fedCents: Cents | null;
 }
 
 /** Ask for a unit's value (it may call an outside service, so never inside a transaction). Saves nothing. */
@@ -48,7 +50,23 @@ export async function quoteItem(ctx: CoreContext, item: Item, productKey: string
   return {
     cents: effective, source, floorCents: floor, storedFloorCents: floor ?? quote.floorCents ?? null, asOf: quote.asOf,
     components: { ...(quote.components ?? {}), oracleCents: quote.cents.toString() },
+    fedCents: fed?.retailCents ?? null,
   };
+}
+
+/**
+ * The products whose feed price is no longer what these quotes were made from. Until the caller's transaction
+ * ends no feed can save prices: one that comes after waits, then finds what the caller saved and prices it.
+ * Call it last, with the pack locked. The reprice job saves prices before it locks any pack, so neither
+ * holds what the other is waiting for.
+ */
+export async function feedPricesMoved(tx: Tx, quotes: ReadonlyArray<{ productKey: string; fedCents: Cents | null }>): Promise<string[]> {
+  if (!quotes.length) return [];
+  await tx.execute(sql`LOCK TABLE ${schema.productPrices} IN SHARE MODE`);
+  const p = schema.productPrices;
+  const rows = await tx.select({ productKey: p.productKey, retailCents: p.retailCents }).from(p).where(inArray(p.productKey, [...new Set(quotes.map((q) => q.productKey))]));
+  const now = new Map(rows.map((r) => [r.productKey, r.retailCents]));
+  return [...new Set(quotes.filter((q) => (now.get(q.productKey) ?? null) !== q.fedCents).map((q) => q.productKey))];
 }
 
 /** Save a unit's quote as its value. */

@@ -1206,15 +1206,19 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!imageBaseUrl && env.NODE_ENV === 'production' && !args.includes('--dry-run')) {
         throw new Error('Pass --images <base URL> (e.g. https://img.ripwildcard.com/bottles): new stock would have no photos');
       }
+      const dryRun = args.includes('--dry-run');
       const report = await restockCatalogPacks(ctx, await adminActor(), {
         imageBaseUrl,
         hidePlaceholderCredit: env.NODE_ENV === 'production',
-        dryRun: args.includes('--dry-run'),
+        dryRun,
         slugs,
         keys,
         log: (line) => io.out(line),
       });
-      io.out(`${report.packs.length} pack(s) restocked with ${report.packs.reduce((n, p) => n + p.added, 0)} units.`);
+      const units = report.packs.reduce((n, p) => n + p.added, 0);
+      io.out(dryRun
+        ? `Dry run: ${report.packs.length} pack(s) would get ${units} units. Nothing was saved, and whether their odds can be solved with them was not checked.`
+        : `${report.packs.length} pack(s) restocked with ${units} units.`);
     },
 
     async rebalance(args) {

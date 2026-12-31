@@ -19,6 +19,7 @@ interface Hook {
   state(): Record<string, unknown>;
   where(part: string): Spot;
   opened: boolean;
+  act(id: string): void;
 }
 const live = (page: Page) => page.locator('.live-item[data-ready]');
 const three = <T>(page: Page, fn: (s: Hook) => T) => page.evaluate(`(${fn})(window.__three)`) as Promise<T>;
@@ -69,8 +70,13 @@ test('the pull: a still through the opening, then the item itself in the same pl
   await expect(live(page)).toBeVisible();
   // Out of a rip a LEGO set is still in its box.
   expect(await three(page, (s) => s.opened)).toBe(false);
-  await page.waitForTimeout(600);
+  // Reduced motion: no turn, the cap is simply off. Back on, it is the bottle of the still.
+  await expect.poll(() => three(page, (s) => s.state().cap)).toBe('free');
   await atRest(page);
+  await three(page, (s) => s.act('cap'));
+  await expect.poll(() => three(page, (s) => s.state().cap)).toBe('on');
+  await atRest(page);
+  await page.waitForTimeout(600);
   const a = await inkBox(page, '.vault-bottle .art-layer > div > div > canvas');
   const b = await inkBox(page, '.live-item canvas');
   for (let i = 0; i < 4; i++) expect(Math.abs(a[i]! - b[i]!), `edge ${i}: ${a} ${b}`).toBeLessThan(2.5);
@@ -79,6 +85,189 @@ test('the pull: a still through the opening, then the item itself in the same pl
   // The choice needs no touch of the item.
   await stage.getByRole('button', { name: /^Keep/ }).click();
   await expect(stage.getByText('In your collection')).toBeVisible();
+});
+
+test('a bottle just ripped goes round once, sets its cap down beside it and sprays twice', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-show' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await skipOpening(stage);
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  // Every press of the nozzle, and how far round it went, seen from inside.
+  const seen = await page.evaluate(
+    () =>
+      new Promise<{ far: number; presses: number; drops: number; twice: number }>((done) => {
+        const s = (window as unknown as { __three: Hook & { frames: number; item: { act(id: string, down: boolean): void } } }).__three;
+        const out = { far: 0, presses: 0, drops: 0, twice: 0 };
+        let drawn = s.frames;
+        const act = s.item.act.bind(s.item);
+        s.item.act = (id, down) => {
+          if (id === 'spray' && down) out.presses++;
+          act(id, down);
+        };
+        let began = false;
+        const look = () => {
+          const now = s.state() as { showing: boolean; yaw: number; droplets: number };
+          began ||= now.showing;
+          if (s.frames > drawn + 1) out.twice++;
+          drawn = s.frames;
+          out.far = Math.max(out.far, now.yaw);
+          out.drops = Math.max(out.drops, now.droplets);
+          if (began && !now.showing) done(out);
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+  expect(seen.far).toBeGreaterThan(5.5);
+  expect(seen.presses).toBe(2);
+  expect(seen.drops).toBeGreaterThan(100);
+  // Each picture is drawn once, also when a part moves in the middle of it.
+  expect(seen.twice).toBeLessThan(3);
+  await atRest(page);
+  const end = await three(page, (s) => s.state());
+  expect(end.cap).toBe('free');
+  // Facing front again, the cap standing to its right and on the screen.
+  expect(Math.abs(end.yaw as number)).toBeLessThan(0.3);
+  const [x] = await three(page, (s) => s.where('cap-top'));
+  const box = (await live(page).boundingBox())!;
+  expect(x).toBeGreaterThan(box.x + box.width / 2);
+  expect(x).toBeLessThan(page.viewportSize()!.width);
+  await shot(page, 'pull-shown');
+  await expect(stage.getByRole('button', { name: /^Keep/ })).toBeEnabled();
+});
+
+test('Rip another in the middle of it: the bottle stops there, and the next pack opens', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-again' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await skipOpening(stage);
+  await expect.poll(() => page.evaluate('window.__three?.state().showing'), { timeout: 30_000 }).toBe(true);
+  // While its panel leaves (380 ms), the last quarter of a second before it is gone.
+  const after = page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        const s = (window as unknown as { __three: Hook & { frames: number; canvas: HTMLCanvasElement } }).__three;
+        const drawn: [at: number, frames: number][] = [];
+        const look = () => {
+          const now = performance.now();
+          if (!s.canvas.isConnected) return done(s.frames - drawn.find(([at]) => now - at < 250)![1]);
+          drawn.push([now, s.frames]);
+          requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+  await stage.getByRole('button', { name: /^Rip another, keep this/ }).click();
+  expect(await after).toBe(0);
+  await skipOpening(stage);
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeEnabled();
+});
+
+test('a bottle touched before it is shown off is left to the player', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-first' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  // The moment it is there, before its own timer.
+  await page.evaluate(() => {
+    const look = () => {
+      const s = (window as unknown as { __three?: Hook }).__three;
+      if (s) s.act('cap');
+      else requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  await skipOpening(page.getByRole('dialog', { name: `Opening ${PACK.name}` }));
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(700);
+  expect(await three(page, (s) => s.state().showing)).toBe(false);
+  await atRest(page);
+  expect(await three(page, (s) => s.state().cap)).toBe('free');
+});
+
+test('sold in the middle of it: the bottle neither turns nor sprays on its way', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-sold' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await skipOpening(stage);
+  await expect.poll(() => page.evaluate('window.__three?.state().showing'), { timeout: 30_000 }).toBe(true);
+  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
+  await expect(stage.getByRole('button', { name: /^Rip another ·/ })).toBeVisible();
+  const end = await page.evaluate(() => {
+    const s = (window as unknown as { __three?: Hook }).__three;
+    return s ? s.state().showing : false;
+  });
+  expect(end).toBe(false);
+});
+
+test('sold before the bottle is there: it never comes', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-early' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  // The 3D code arrives only once it is sold.
+  let give = () => {};
+  const sold = new Promise<void>((r) => (give = r));
+  await page.route(/\/LiveItem[^/]*$/, async (route) => {
+    await sold;
+    await route.continue();
+  });
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await skipOpening(stage);
+  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
+  await expect(stage.getByRole('button', { name: /^Rip another ·/ })).toBeVisible();
+  give();
+  await page.waitForTimeout(3_000);
+  await expect(page.locator('.live-item')).toHaveCount(0);
+});
+
+test('out of sight in the middle of a spray: still two sprays', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-away' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  await skipOpening(page.getByRole('dialog', { name: `Opening ${PACK.name}` }));
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  const presses = await page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        const s = (window as unknown as { __three: Hook & { item: { act(id: string, down: boolean): void } } }).__three;
+        let presses = 0;
+        const act = s.item.act.bind(s.item);
+        s.item.act = (id, down) => {
+          act(id, down);
+          if (id !== 'spray' || !down || ++presses > 1) return;
+          setTimeout(() => {
+            Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+            Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+          });
+        };
+        const look = () => (presses > 0 && !s.state().showing ? done(presses) : requestAnimationFrame(look));
+        look();
+      }),
+  );
+  expect(presses).toBe(2);
 });
 
 test('the pull turns under a finger; the vault behind it does not take the drag', async ({ page, context }) => {
@@ -97,6 +286,8 @@ test('the pull turns under a finger; the vault behind it does not take the drag'
   await page.mouse.move(x + 60, y, { steps: 6 });
   await page.mouse.up();
   expect(Math.abs((await three(page, (s) => s.state().yaw)) as number)).toBeGreaterThan(0.2);
+  // It is theirs from the first touch: nothing turns or opens it after that.
+  expect(await three(page, (s) => s.state().showing)).toBe(false);
   await shot(page, 'pull-turned');
 });
 

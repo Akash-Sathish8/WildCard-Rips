@@ -94,6 +94,8 @@ export interface StageHost {
   opened?: boolean;
   /** Something changed that the page shows. */
   changed(): void;
+  /** The turn the view is going round to and will rest at (`present`): what stands beside the item stands there as seen from it. */
+  restingAt?: number | null;
   /** Looks from at least this high, gently (into an open bag). */
   glance(pitch: number): void;
   /** Drag pixels to how far a part has moved along its `path` (world), so it stays under the finger. */
@@ -118,6 +120,16 @@ const EDGE = 0.97;
 const JUMP = 0.04;
 /** Half of the smallest comfortable touch target, pixels. */
 const FINGER = 22;
+
+/** Shown off after a rip (`present`), seconds: once round, the cap away in time to stand beside it as it faces front, then two quick sprays. */
+const ROUND = 2.6;
+const CAP_AT = 1.3;
+const SPRAYS = [
+  [0, 0.1],
+  [0.24, 0.34],
+] as const;
+/** A cap that hasn't come to rest by then isn't waited for. */
+const CAP_WAIT = 0.8;
 
 /** A box in the canvas, as shares of its width and height, from its top left. */
 export interface Place {
@@ -149,6 +161,7 @@ export class Stage implements StageHost {
   private readonly cutout: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null;
 
   readonly alone: boolean;
+  restingAt: number | null = null;
   /** For the next `show` (StageHost). */
   opened: boolean;
   private readonly start: { yaw: number; pitch: number };
@@ -161,6 +174,10 @@ export class Stage implements StageHost {
   private pitchV = 0;
   private turning = false;
   private toPitch: number | null = null;
+  /** Being shown off: how long, from which turn, and since when it sprays. */
+  private shown: { t: number; from: number; uncapped: boolean; still: number | null; spraying: boolean } | null = null;
+  /** The player has had it in hand: it is never shown off or stirred after that. */
+  private touched = false;
   /** The turn as the parts feel it. */
   private readonly was = { yaw: START.yaw, pitch: START.pitch, yawV: 0, pitchV: 0 };
 
@@ -252,6 +269,14 @@ export class Stage implements StageHost {
       e.preventDefault();
       this.zoomBy(Math.exp(-e.deltaY * 0.0022));
     });
+    // Out of sight no picture comes to let go of the nozzle.
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) this.letNozzle();
+      },
+      { signal: this.off.signal },
+    );
     canvas.addEventListener('webglcontextlost', () => onLost(), { signal: this.off.signal });
     this.sizes = new ResizeObserver(() => this.resize());
     this.sizes.observe(canvas);
@@ -324,7 +349,9 @@ export class Stage implements StageHost {
     item.dispose?.();
     disposeObject(this.root);
     this.root.clear();
-    this.item = this.drag = null;
+    this.item = this.drag = this.shown = null;
+    this.touched = false;
+    this.restingAt = null;
     this.turning = false;
   }
 
@@ -549,6 +576,8 @@ export class Stage implements StageHost {
       this.slowFrames = 0;
       this.resize();
     }
+    // A part that moved during the step has asked for the next picture already: a second would draw every one twice.
+    if (this.raf !== 0) return;
     if (settling || this.busy()) this.raf = requestAnimationFrame(this.tick);
     else this.owed = 0;
   };
@@ -556,7 +585,7 @@ export class Stage implements StageHost {
   busy(): boolean {
     const { was } = this;
     const speed = Math.max(Math.abs(this.yawV), Math.abs(this.pitchV), Math.abs(was.yawV), Math.abs(was.pitchV));
-    return !!this.drag || !!this.item?.busy() || this.toPitch !== null || speed > 0.02 || this.pitch < LOW - 0.002 || this.pitch > HIGH + 0.002;
+    return !!this.drag || !!this.shown || !!this.item?.busy() || this.toPitch !== null || speed > 0.02 || this.pitch < LOW - 0.002 || this.pitch > HIGH + 0.002;
   }
 
   draw(): void {
@@ -570,7 +599,8 @@ export class Stage implements StageHost {
   }
 
   private step(item: Item): void {
-    if (!this.turning) {
+    if (this.shown) this.showing(item, this.shown);
+    else if (!this.turning) {
       this.yaw += this.yawV * STEP;
       this.pitch += this.pitchV * STEP;
       this.yawV *= Math.exp(-1.5 * STEP);
@@ -605,10 +635,85 @@ export class Stage implements StageHost {
     item.step(STEP, feel);
   }
 
+  /**
+   * Shows a bottle off, by itself: all the way round, its cap off and beside it by the time it faces
+   * front again, then two quick sprays. The cap stays off. Any touch or key takes over.
+   */
+  present(): void {
+    const { item } = this;
+    if (!item || this.touched || this.shown) return;
+    if (this.reduced) {
+      if (this.can('cap')) item.act('cap', true);
+      if (this.can('spray')) {
+        item.act('spray', true);
+        item.act('spray', false);
+      }
+    } else {
+      this.restingAt = this.yaw;
+      this.shown = { t: 0, from: this.yaw, uncapped: false, still: null, spraying: false };
+    }
+    this.wake();
+  }
+  private can(id: string): boolean {
+    return !!this.item?.actions().some((a) => a.id === id);
+  }
+  private showing(item: Item, s: NonNullable<Stage['shown']>): void {
+    s.t += STEP;
+    // Sets off and arrives gently.
+    const k = Math.min(1, s.t / ROUND);
+    this.yaw = s.from + Math.PI * 2 * (k * k * k * (k * (k * 6 - 15) + 10));
+    if (!s.uncapped && s.t >= CAP_AT) {
+      s.uncapped = true;
+      if (this.can('cap')) item.act('cap', true);
+    }
+    if (k < 1) return;
+    s.still ??= !item.busy() || s.t > ROUND + CAP_WAIT ? s.t : null;
+    if (s.still === null) return;
+    const at = s.t - s.still;
+    const down = SPRAYS.some(([from, to]) => at >= from && at < to);
+    if (down !== s.spraying && this.can('spray')) item.act('spray', (s.spraying = down));
+    // The last one runs out first.
+    if (at > SPRAYS[SPRAYS.length - 1]![1] + 0.1) this.endShow();
+  }
+  /** The player's now. */
+  private take(): void {
+    this.touched = true;
+    this.endShow();
+  }
+  /** Over, or someone took hold of it: it stays as it is. */
+  private endShow(): void {
+    const { shown } = this;
+    if (!shown) return;
+    if (shown.spraying) this.item?.act('spray', false);
+    this.shown = null;
+    this.restingAt = null;
+    // The same way round, counted from where it began: nothing feels a turn.
+    if (this.yaw >= shown.from + Math.PI * 2) {
+      this.yaw -= Math.PI * 2;
+      this.was.yaw -= Math.PI * 2;
+    }
+  }
+
+  /** Stops where it is, mid-turn too, and draws nothing more: it is about to go. */
+  rest(): void {
+    this.endShow();
+    this.drag?.grab?.end?.(false);
+    this.drag = null;
+    this.letNozzle();
+    cancelAnimationFrame(this.raf);
+    this.raf = -1;
+  }
+
+  /** Whoever holds it, the show or a finger. */
+  private letNozzle(): void {
+    if (this.can('spray')) this.item?.act('spray', false);
+  }
+
   // What the player does ---------------------------------------------------------------------------
 
   /** Keyboard: a push. */
   push(turn: number, tilt: number): void {
+    this.take();
     this.toPitch = null;
     if (this.reduced) {
       this.yaw += turn * 0.26;
@@ -621,18 +726,21 @@ export class Stage implements StageHost {
   }
 
   zoomBy(k: number): void {
+    this.take();
     this.zoomTo = clamp(this.zoomTo * k, 0.7, 2.6);
     this.wake();
   }
 
   act(id: string, down = true): void {
+    if (down && this.raf < 0) return;
+    if (down) this.take();
     this.item?.act(id, down);
     this.onChange();
     this.wake();
   }
 
   nudge(): void {
-    if (this.reduced || this.drag) return;
+    if (this.reduced || this.touched || this.shown) return;
     this.item?.nudge();
     this.wake();
   }
@@ -712,9 +820,10 @@ export class Stage implements StageHost {
 
   private down(e: PointerEvent): void {
     const { item } = this;
-    if (!item || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!item || this.raf < 0 || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (this.alone && Math.abs(this.canvas.getBoundingClientRect().width - this.width) > 1) this.resize();
     this.canvas.setPointerCapture(e.pointerId);
+    this.take();
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 2) {
       this.drag?.grab?.end?.(false);
@@ -809,7 +918,7 @@ export class Stage implements StageHost {
   state(): Record<string, unknown> {
     const { item } = this;
     if (!item) return {};
-    return { item: item.name, idle: this.raf === 0, frames: this.frames, yaw: this.yaw, pitch: this.pitch, zoom: this.zoomTo, hint: item.hint(), ...item.state() };
+    return { item: item.name, idle: this.raf === 0, frames: this.frames, yaw: this.yaw, pitch: this.pitch, zoom: this.zoomTo, hint: item.hint(), showing: !!this.shown, ...item.state() };
   }
 
   /** Where a named part is on screen, client pixels. */

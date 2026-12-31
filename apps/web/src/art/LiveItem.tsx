@@ -5,6 +5,7 @@
  * (ItemVisual's `live`). Anything that goes wrong (no WebGL, offline) leaves the still.
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { liveNow } from './liveNow';
 import { StageKeys, stageKey } from './StageKeys';
 import { type Action, type Place, Stage } from './three/stage';
 import { makerOf, type CatalogItem } from './three/generators/catalog';
@@ -78,6 +79,7 @@ export default function LiveItem({
   model,
   title,
   boxed,
+  present,
   spot,
   style,
   reduced,
@@ -89,6 +91,8 @@ export default function LiveItem({
   title: string;
   /** In its box, if it comes in one to be swiped away (LEGO), as after a rip. Otherwise out of it. */
   boxed: boolean;
+  /** Shown off once it is there (a bottle just ripped): once round, cap off, a spray. */
+  present: boolean;
   /** Where the still is, in this element. */
   spot: Place;
   style: CSSProperties;
@@ -113,6 +117,14 @@ export default function LiveItem({
     let nudge = 0;
     let gone = false;
     let shut = boxed;
+    let rested = false;
+    // Still being read or built: it isn't, then.
+    const rest = () => {
+      rested = true;
+      clearTimeout(nudge);
+      s?.rest();
+    };
+    liveNow.rest = rest;
     const end = () => {
       if (gone) return;
       gone = true;
@@ -123,6 +135,7 @@ export default function LiveItem({
       hint.current?.('');
       setStage(null);
       if (window.__three === s) delete window.__three;
+      if (liveNow.rest === rest) liveNow.rest = null;
       s?.canvas.remove();
       s?.dispose();
     };
@@ -131,7 +144,7 @@ export default function LiveItem({
       await settled(el, boxed ? 1 : LANDED);
       // After a rip the offer is just coming in: building the model then costs a weak phone those frames.
       if (boxed) await new Promise((r) => setTimeout(r, AFTER_OFFER_MS));
-      if (gone || !make) return;
+      if (gone || rested || !make) return;
       leave?.();
       leave = end;
       const canvas = document.createElement('canvas');
@@ -154,18 +167,18 @@ export default function LiveItem({
       s.show(make);
       s.standIn(at.current);
       await s.warm();
-      if (gone) return;
+      if (gone || rested) return;
       window.__three = s;
       el.dataset.ready = '';
       setStage(s);
       onReady(true);
       s.changed();
       // The part that moves stirs once, unless the player found it first.
-      nudge = window.setTimeout(() => s?.nudge(), 900);
+      nudge = window.setTimeout(() => (present ? s?.present() : s?.nudge()), present ? 350 : 900);
     };
     begin().catch(end);
     return end;
-  }, [model, boxed, reduced, onReady]);
+  }, [model, boxed, present, reduced, onReady]);
 
   at.current = spot;
   const { x, y, w, h } = spot;

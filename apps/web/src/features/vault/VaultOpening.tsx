@@ -61,7 +61,7 @@ import {
   warmSprites,
   type DoorState,
 } from './draw';
-import { boltLight, Brand, FINISHES, handGlow, kitGlow, revealBox, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
+import { boltLight, Brand, FINISHES, handGlow, kitGlow, rarityGlow, revealBox, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
 import { VaultFlags } from './flags';
 import { Haptics } from './haptics';
 import { Relight, subjectFor } from './relight';
@@ -336,6 +336,11 @@ export function VaultOpening(props: VaultOpeningProps) {
   const onArriveRef = useRef(onArrive);
   onArriveRef.current = onArrive;
   const arrived = useRef(false);
+  /** The bottle on the stage is the live one. Sold before it was, it stays the still. */
+  const liveUp = useRef(false);
+  const onLive = useCallback((on: boolean) => {
+    liveUp.current = on;
+  }, []);
   const probeRef = useRef<HTMLDivElement>(null);
   const bgGlowRef = useRef<HTMLDivElement>(null);
   const bgDimRef = useRef<HTMLDivElement>(null);
@@ -995,13 +1000,15 @@ export function VaultOpening(props: VaultOpeningProps) {
     camera(underEl, UNDER_SPAN);
     put(underEl, 'opacity', String(opacity));
     const underRes = frozen ? dpr * S : dpr;
-    const underKey = [dpr, drawD.toFixed(1), underRes.toFixed(3), hinges.toFixed(3), scorch.toFixed(3), light.toFixed(3), tint.map((c) => c.toFixed(3)).join(','), finish.id, cache.current.key, frozen ? t : ''].join('|');
+    // Its colour in steps too small to see: a repaint of all of it for every picture of a fade is what a phone drops.
+    const inside = tint.map((c) => Math.round(c * 16) / 16) as RGB;
+    const underKey = [dpr, drawD.toFixed(1), underRes.toFixed(3), hinges.toFixed(3), scorch.toFixed(3), light.toFixed(3), inside.join(','), finish.id, cache.current.key, frozen ? t : ''].join('|');
     if (underKey !== underDrawn.current) {
       const under = local(underEl, UNDER_SPAN, underRes);
       if (under) {
         underDrawn.current = underKey;
         drawFrameBody(under, drawD, hinges, scorch, reduced, frozen ? undefined : (cache.current.frame ?? undefined), finish);
-        drawInterior(under, drawD, light, tint);
+        drawInterior(under, drawD, light, inside);
         drawLip(under, drawD);
       }
     }
@@ -1307,7 +1314,7 @@ export function VaultOpening(props: VaultOpeningProps) {
           pings,
           revealAge: revealAt === null ? null : t - revealAt,
           // The reveal's bloom in the vault's light; the tier hairlines keep each rarity's colour.
-          revealColor: rarity ? (hands ? handGlow : kitGlow)(rarityRank(rarity), stageLight) : [1, 1, 1],
+          revealColor: rarity ? (hands ? handGlow : rarityGlow)(rarityRank(rarity), stageLight) : [1, 1, 1],
           rank: rank ?? 0,
           wall,
         });
@@ -1731,7 +1738,7 @@ export function VaultOpening(props: VaultOpeningProps) {
       {byHand && <canvas ref={boltsRef} className="vault-local" aria-hidden="true" />}
       <div ref={haloRef} className="vault-halo" aria-hidden="true" />
       <div ref={bottleRef} className="vault-bottle">
-        {item && <ItemVisual item={item} boxed onUnboxed={onUnboxed} glintRef={glintRef} live={atRest && !loops && !frozen ? LIVE_ROOM : null} style={{ width: '100%', height: '100%' }} />}
+        {item && <ItemVisual item={item} boxed onUnboxed={onUnboxed} glintRef={glintRef} live={atRest && !loops && !frozen && (!exit || liveUp.current) ? LIVE_ROOM : null} onLive={onLive} style={{ width: '100%', height: '100%' }} />}
       </div>
       {settled && (
         <div ref={settledRef} className={`vault-settled ${settled}`} aria-hidden="true">

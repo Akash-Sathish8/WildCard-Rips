@@ -62,9 +62,9 @@ export class Mist {
     this.material.uniforms.scale!.value = scale;
   }
 
-  /** The nozzle is open for `dt` seconds, at `from`, pointing along `dir` (unit length). */
-  spray(from: THREE.Vector3, dir: THREE.Vector3, dt: number, soft = false): void {
-    this.owed += RATE * dt * (soft ? 0.6 : 1);
+  /** The nozzle is open for `dt` seconds, at `from`, pointing along `dir` (unit length); `thick` times as many droplets. */
+  spray(from: THREE.Vector3, dir: THREE.Vector3, dt: number, soft = false, thick = 1): void {
+    this.owed += RATE * dt * (soft ? 0.6 : thick);
     while (this.owed >= 1) {
       this.owed--;
       const i = this.next;
@@ -161,18 +161,20 @@ export class SprayBreath {
       }
       clearTimeout(this.rest);
       void this.ctx.resume().catch(() => {});
+      this.gain!.gain.cancelScheduledValues(this.ctx.currentTime);
       this.gain!.gain.setTargetAtTime(0.09, this.ctx.currentTime, 0.012);
     } catch {
       // No sound here: the spray is silent.
     }
   }
 
-  stop(): void {
+  /** Fades out, `after` seconds from now. */
+  stop(after = 0): void {
     const { ctx, gain } = this;
     if (!ctx || !gain) return;
-    gain.gain.setTargetAtTime(0, ctx.currentTime, 0.045);
+    gain.gain.setTargetAtTime(0, ctx.currentTime + after, 0.045);
     clearTimeout(this.rest);
-    this.rest = window.setTimeout(() => void ctx.suspend().catch(() => {}), 400);
+    this.rest = window.setTimeout(() => void ctx.suspend().catch(() => {}), 400 + after * 1000);
   }
 
   dispose(): void {

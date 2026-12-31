@@ -17,7 +17,7 @@ import {
   timing,
   type Curve,
 } from './curves';
-import { glowFor, handGlow, holdFor, kitGlow, spillFor, vaultLight, type RGB, type StageLight } from './metrics';
+import { glowFor, handGlow, rarityGlow, holdFor, spillFor, vaultLight, type RGB, type StageLight } from './metrics';
 import { Track } from './track';
 
 /** One beat of the opening, as the hand and the ear get it (VaultBeat.swift). */
@@ -83,12 +83,19 @@ export interface HandInputs {
 }
 
 /**
- * Time between blinks as the charges count down. 12/13 (luxury, Akash): the whole opening is
- * about 4 s for a common and about 6 s for a legendary; every beat is still there, only quicker.
+ * Time between blinks as the charges count down. 12/13 (luxury, Akash), and 12/31 for the colours: the whole opening is
+ * about 6 s for a common and about 8 s for a legendary; every beat is still there, only quicker.
  */
 const BLINK_GAPS = [0.2, 0.17, 0.14, 0.12, 0.1, 0.085, 0.07, 0.06, 0.05];
 /** Time the light holds on each tier before it climbs to the next. */
 const CLIMB_GAPS = [0.18, 0.2, 0.22, 0.24];
+/**
+ * Before that the light runs through every colour, up and back down, one melting into the next. The same
+ * for every pull, so it gives nothing away, and it never leaves a common from a legendary's colour.
+ */
+const SWEEP = [1, 2, 3, 4, 3, 2, 1, 0];
+/** Seconds a colour, slow enough never to flicker. */
+const SWEEP_GAP = 0.22;
 /** A repeat by hand: the countdown is five blinks. */
 const QUICK_GAPS = [0.09, 0.07, 0.06, 0.05, 0.05];
 /** How long an epic's bolts take to beat once. */
@@ -311,7 +318,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     if (n > 0) tl.litAt.set(now, now);
   };
   const rank = input.rank ?? 0;
-  const glowAt = (r: number) => (input.hands ? handGlow(r, input.light) : kitGlow(r, input.light));
+  const glowAt = (r: number) => (input.hands ? handGlow : rarityGlow)(r, input.light);
 
   /** Holds the countdown at its fastest until the pull is in. */
   const awaitPull = (letGo = -Infinity) => {
@@ -648,17 +655,24 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     detonate();
 
     // 5. The vault stands open, full of smoke, and its own light comes up behind it.
-    const climb = CLIMB_GAPS.slice(0, rank).reduce((a, b) => a + b, 0);
     anim(easeOut(T(0.6)), { light: 0.62, wash: 0.45, dim: 0.1 });
     pause(0.3);
 
     setLit(0, null);
     set('doorOpacity', 0);
     anim(easeOut(T(0.5)), { silhouette: 1, smoke: 0.62 });
-    anim(easeInOut(T(0.9 + climb)), { push: 1.07 });
+    // The same for every pull: a longer one would give away how far the light has to climb.
+    anim(easeInOut(T(0.9 + SWEEP.length * SWEEP_GAP * (input.quick ? 0.7 : 1))), { push: 1.07 });
     pause(0.42);
 
-    // 6. The light climbs the tiers, one color at a time.
+    // 6. The light runs through every colour...
+    anim(easeOut(T(0.4)), { wash: 0.85, light: 0.8 });
+    const gap = SWEEP_GAP * (input.quick ? 0.7 : 1);
+    for (const step of SWEEP) {
+      tint(easeInOut(T(gap)), glowAt(step));
+      pause(gap);
+    }
+    // ...then climbs to the pull's own, one at a time.
     for (let step = 1; step <= rank; step++) {
       const c = climbStep(step);
       anim(c, { surge: 0.8, smoke: 0.62 - 0.07 * step });

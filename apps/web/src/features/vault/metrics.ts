@@ -96,15 +96,25 @@ export const VanityStage = {
 
 /**
  * The reveal's light on the stage (the wash, the vault's glow and smoke, the bottle's shadow,
- * the panel's glow): the kit's glow, never the rarity's hue. Mint for common, uncommon and rare;
- * Volt for epic and legendary (a For Her pack: rose, then champagne). Rarity colour stays on the
- * chip, the rim's tier climb and the stamp.
+ * the panel's glow) where it isn't the rarity's own (rarityGlow): First Light leans on it.
  */
 export function kitGlow(rank: number, light: StageLight = 'kit'): RGB {
   // Minimal (12/11): a cool white up to rare, a pale gold for epic and legendary; the vault's
   // animation is unchanged, only its light is no longer brand green (or pink).
   void light;
   return rgbOf(rank >= 3 ? '#F2E3C6' : '#E5E7EB');
+}
+
+/**
+ * The vault's light when it opens by itself: the rarity's own colour, as on its chip, with a little
+ * white in it so it reads as light. A common's is plain white. (Akash, 31 Dec 2026: the light runs
+ * through the colours and settles on the pull's own.)
+ */
+export function rarityGlow(rank: number, light: StageLight = 'kit'): RGB {
+  if (rank <= 0) return kitGlow(0, light);
+  const c = vaultLight(rank);
+  const k = 0.1;
+  return [c[0] + (1 - c[0]) * k, c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k];
 }
 
 /**

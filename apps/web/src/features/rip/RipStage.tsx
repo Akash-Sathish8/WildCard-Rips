@@ -32,6 +32,7 @@ import { tierClass } from '../packs/theme';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
 import { useRipModel } from './useRipModel';
+import { liveNow } from '../../art/liveNow';
 import { packKind } from '../packs/choices';
 import { useCategories } from '../../lib/categories';
 import { SLOW_AFTER_MS } from '../../design/SlowNote';
@@ -215,6 +216,8 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
       Sounds.play('land-win', 0.7);
       const r = pillRef.current?.getBoundingClientRect();
       setPillAt(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null);
+      // Sold: it neither turns nor sprays on its way.
+      liveNow.rest?.();
       setExit('toBalance');
       setTimeout(caught, 1500);
     } else {
@@ -274,6 +277,7 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
     if (leavingPanel.current) return;
     if (!el) return reset();
     leavingPanel.current = true;
+    liveNow.rest?.();
     const away = reduced ? { opacity: 0 } : { transform: wide ? 'translateX(100%)' : 'translateY(100%)' };
     const out = el.animate([reduced ? { opacity: 1 } : { transform: 'none' }, away], { ...(reduced ? FADE : EXIT), fill: 'forwards' });
     out.onfinish = reset;

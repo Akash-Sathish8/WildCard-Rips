@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rarityGlow } from '../src/features/vault/metrics';
 import { spring, timing } from '../src/features/vault/curves';
 import { buildTimeline, type VaultInputs } from '../src/features/vault/script';
 
@@ -6,20 +7,21 @@ const base: VaultInputs = { rank: 0, pullAt: null, reduced: false, quick: false,
 const beatsOf = (tl: ReturnType<typeof buildTimeline>, kind: string) => tl.beats.filter((b) => b.beat.kind === kind).map((b) => Math.round(b.at * 1000) / 1000);
 
 describe('vault timeline', () => {
-  // 12/13 (luxury, Akash): the same beats, quicker. About 4 s to a common's name, about 6 s to a legendary's.
+  // 12/13 (luxury, Akash): the same beats, quicker. 12/31 (Akash): 1.76 s more, for the light to run through
+  // every colour first. About 6 s to a common's name, about 8 s to a legendary's.
   it('lands the charges, blows the door and reveals on the beats', () => {
     const tl = buildTimeline({ ...base, rank: 4 });
     expect(beatsOf(tl, 'mine')).toEqual([0.44, 0.77, 1.08]);
     expect(beatsOf(tl, 'hold')).toEqual([2.465]);
     expect(beatsOf(tl, 'blast')).toEqual([2.745]);
-    expect(beatsOf(tl, 'tier')).toEqual([3.621, 3.801, 4.001, 4.221]);
-    expect(beatsOf(tl, 'reveal')).toEqual([4.561]);
-    expect(tl.finishedAt).toBeCloseTo(4.981 + 0.6 + 0.48, 6);
+    expect(beatsOf(tl, 'tier')).toEqual([5.381, 5.561, 5.761, 5.981]);
+    expect(beatsOf(tl, 'reveal')).toEqual([6.321]);
+    expect(tl.finishedAt).toBeCloseTo(6.741 + 0.6 + 0.48, 6);
   });
 
-  it('names a common in about 4 s and a legendary (second vault and all) in about 6 s', () => {
-    expect(buildTimeline(base).labelAt!).toBeLessThan(4.5);
-    expect(buildTimeline({ ...base, rank: 4, secondVault: true }).labelAt!).toBeLessThan(6.6);
+  it('names a common in about 6 s and a legendary (second vault and all) in about 8 s', () => {
+    expect(buildTimeline(base).labelAt!).toBeLessThan(6.3);
+    expect(buildTimeline({ ...base, rank: 4, secondVault: true }).labelAt!).toBeLessThan(8.4);
   });
 
   it('Reduce Motion: a short opening, no countdown, a single blast (chaos-09)', () => {
@@ -29,13 +31,27 @@ describe('vault timeline', () => {
     expect(beatsOf(tl, 'reveal')[0]!).toBeLessThan(2.2);
     expect(beatsOf(tl, 'mine')).toEqual([]);
     // The full opening is untouched.
-    expect(buildTimeline({ ...base, rank: 4 }).finishedAt).toBeCloseTo(4.981 + 0.6 + 0.48, 6);
+    expect(buildTimeline({ ...base, rank: 4 }).finishedAt).toBeCloseTo(6.741 + 0.6 + 0.48, 6);
   });
 
   it('a common reveals without climbing', () => {
     const tl = buildTimeline(base);
     expect(beatsOf(tl, 'tier')).toEqual([]);
-    expect(beatsOf(tl, 'reveal')).toEqual([3.841]);
+    expect(beatsOf(tl, 'reveal')).toEqual([5.601]);
+  });
+
+  it('the light runs through every colour, the same for every pull, and settles on its own', () => {
+    const light = (tl: ReturnType<typeof buildTimeline>, t: number) => (['tintR', 'tintG', 'tintB'] as const).map((k) => tl.tracks[k].value(t));
+    const near = (a: number[], b: number[]) => a.forEach((x, i) => expect(x).toBeCloseTo(b[i]!, 2));
+    const all = [0, 1, 2, 3, 4].map((rank) => buildTimeline({ ...base, rank }));
+    for (const [rank, tl] of all.entries()) {
+      [1, 2, 3, 4, 3, 2, 1, 0].forEach((r, i) => near(light(tl, 3.621 + 0.22 * (i + 1)), rarityGlow(r)));
+      for (let t = 0; t < 5.38; t += 0.05) expect(light(tl, t)).toEqual(light(all[0]!, t));
+      near(light(tl, 9), rarityGlow(rank));
+    }
+    // Skipped, or with Reduce Motion: straight to its own.
+    near(light(buildTimeline({ ...base, rank: 3, skipAt: 2 }), 4), rarityGlow(3));
+    near(light(buildTimeline({ ...base, rank: 3, reduced: true }), 4), rarityGlow(3));
   });
 
   it('holds the countdown at its fastest until the pull lands', () => {

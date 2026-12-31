@@ -8,6 +8,7 @@
  * what makes a phone slow instead (round trips, KB, processor time, painted pixels), which come out the
  * same on any machine. The seconds and frames a second are only reported.
  */
+import { existsSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
 import { browserProcessor, cheapPhone, firstVisit, fixedFrame, serveBuilt, type BuiltSite } from './support/built';
@@ -146,6 +147,14 @@ test('the opening stays light on a phone that can’t keep up', async ({ page, c
   await page.getByRole('button', { name: /^Keep/ }).click();
   // It knows the phone now: this one is drawn for it from the start, on any machine.
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  // The bottle before it has been shown off (a turn, a spray): its 3D is not the opening's to pay for.
+  // CI has no models, so no bottle there.
+  if (existsSync(new URL('../three-stills/_index.json', import.meta.url))) {
+    await expect(page.locator('.live-item[data-ready]')).toBeVisible({ timeout: 30_000 });
+    const idle = () => page.evaluate(() => (window as unknown as { __three: { state(): { idle: boolean } } }).__three.state().idle);
+    await page.waitForTimeout(500);
+    await expect.poll(idle, { timeout: 60_000 }).toBe(true);
+  }
   await page.evaluate(() => Object.assign((window as unknown as { seen: object }).seen, { frames: 0, painted: 0, now: 0, most: 0 }));
   const before = await spent();
   const from = Date.now();

@@ -24,8 +24,10 @@ const BUDGET = {
   /**
    * From the link to a button that takes a tap: 3 trips, 259 and 270 KB, 125 to 156 ms of processor. On slow
    * 4G and a processor four times slower, all of this budget is about 3 s (0.45 + 1.5 + 1), about what it takes now.
+   * 290 KB until 2026-12-31: the list of which items have a 3D model (art/modelIndex.ts) then took in every
+   * product anyone can own, 1,230 more, for 3 KB.
    */
-  tappable: { trips: 3, kb: 290, cpuMs: 250 },
+  tappable: { trips: 3, kb: 295, cpuMs: 250 },
   layoutShift: 0.05,
   /**
    * Canvas pixels repainted by an opening on a phone that can't keep up, in millions. The heaviest frame

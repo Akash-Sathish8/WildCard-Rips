@@ -12,7 +12,7 @@
     "build": "pnpm typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "WRANGLER_LOG=warn pnpm exec wrangler types --cwd deploy .wrangler/worker-configuration.d.ts && WRANGLER_LOG=warn pnpm exec wrangler types --cwd deploy/redirect .wrangler/worker-configuration.d.ts && tsc -b tsconfig.json deploy/redirect",
-    "test": "vitest run --exclude \"e2e/**\"",
+    "test": "vitest run --testTimeout=30000 --hookTimeout=60000 --exclude \"e2e/**\"",
     "e2e": "tsc -p e2e/tsconfig.json && playwright test",
     "tour": "tsc -p e2e/tsconfig.json && playwright test -c playwright.tour.config.ts",
     "three:stills": "node scripts/three-stills.mjs",

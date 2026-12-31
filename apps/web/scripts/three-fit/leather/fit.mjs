@@ -30,6 +30,7 @@ for (const [n, { id, title }] of items.entries()) {
   if (!SPECS[key] || (only.length && !only.includes(id) && !only.includes(String(n)))) continue;
   const { json, pictures } = build({ id, title }, shot(`${dir}/${id}.webp`), SPECS[key]);
   const text = JSON.stringify(json);
+  if (/NaN|Infinity/.test(text)) throw new Error(`${id}: a shape has no size`);
   const sizes = [];
   for (const [name, img] of Object.entries(pictures)) { const b = await webp(img, name.includes('-back') ? 0.72 : 0.86); writeFileSync(OUT + name, b); sizes.push(Math.round(b.length / 1024)); }
   writeFileSync(`${OUT}${id}.json`, text);

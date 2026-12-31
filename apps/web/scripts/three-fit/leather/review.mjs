@@ -12,7 +12,7 @@ const WEB = fileURLToPath(new URL('../../../', import.meta.url));
 const args = process.argv.slice(2);
 const front = args.includes('--front');
 const [dir, out, ...ids] = args.filter((a) => a !== '--front');
-const server = await createServer({ root: WEB, logLevel: 'error', cacheDir: 'node_modules/.vite-leather', server: { port: 5391, hmr: false, watch: null } });
+const server = await createServer({ root: WEB, logLevel: 'error', cacheDir: 'node_modules/.vite-leather', server: { port: 5391, strictPort: false, hmr: false, watch: null } });
 await server.listen();
 const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1000, height: 1000 } });
@@ -31,9 +31,11 @@ await page.evaluate(async () => {
     await stage.item.ready;
     const pics = [];
     const { shape } = stage;
-    for (const [yaw, pitch, act] of list) {
+    const seen = stage.item.view ?? { yaw: 0, pitch: 0 };
+    for (const [i, [turn, tilt, act]] of list.entries()) {
+      const [yaw, pitch] = i ? [turn, tilt] : [seen.yaw, seen.pitch];
       stage.face(yaw, pitch);
-      const flat = !yaw && !pitch;
+      const flat = !i;
       Object.assign(canvas.style, flat ? { width: `${640 * Math.min(1, shape)}px`, height: `${640 / Math.max(1, shape)}px` } : { width: '640px', height: '640px' });
       stage.standIn(flat ? { x: 0, y: 0, w: 1, h: 1 } : shape > 1 ? { x: 0.07, y: 0.5 - 0.43 / shape, w: 0.86, h: 0.86 / shape } : { x: 0.5 - 0.43 * shape, y: 0.07, w: 0.86 * shape, h: 0.86 });
       if (act) for (const a of stage.item.actions()) stage.item.act(a.id, true);

@@ -79,20 +79,32 @@ export function printed(map: THREE.Texture, over: THREE.MeshPhysicalMaterialPara
   return new THREE.MeshPhysicalMaterial({ map, color: 0x383838, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.8, roughness: 0.6, specularIntensity: 0.25, envMapIntensity: 0.4, ...over });
 }
 
-export async function pictureOf(name: string): Promise<THREE.Texture> {
+async function imageOf(name: string): Promise<HTMLImageElement> {
   if (!/^[\w-]+\.skin\.webp$/.test(name)) throw new Error('Invalid item skin');
   const image = new Image();
   image.src = '/three-items/' + name;
   await image.decode();
+  return image;
+}
+
+/** An item's pictures. All are in before any becomes a texture: when one fails there is nothing to let go of. */
+export async function picturesOf(...names: string[]): Promise<THREE.Texture[]> {
+  return (await Promise.all(names.map(imageOf))).map(textureOf);
+}
+
+function textureOf(image: HTMLImageElement): THREE.Texture {
   const t = new THREE.Texture(image);
   Object.assign(t, { colorSpace: THREE.SRGBColorSpace, anisotropy: 4, wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, needsUpdate: true });
   return t;
 }
 
 export async function leavesOf(item: Leaved): Promise<(host: StageHost) => Item> {
-  const [photo, leather] = await Promise.all([pictureOf(item.skin.file), pictureOf(item.skin.back)]);
-  return (host) => build(host, item, photo, leather);
+  const [photo, leather] = await picturesOf(item.skin.file, item.skin.back);
+  return leavesWith(item, photo!, leather!);
 }
+
+/** With its two pictures already here: the item lets go of them. */
+export const leavesWith = (item: Leaved, photo: THREE.Texture, leather: THREE.Texture) => (host: StageHost): Item => build(host, item, photo, leather);
 
 function build(host: StageHost, item: Leaved, photo: THREE.Texture, leather: THREE.Texture): Item {
   const spec = item.leaves;

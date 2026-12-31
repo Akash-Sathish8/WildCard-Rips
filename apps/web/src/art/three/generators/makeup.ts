@@ -34,7 +34,13 @@ export interface MakeupPart extends Finish {
   edge?: [number, number];
   /** Or soft, like a cushion: how square its swell is. */
   puff?: number;
-  facets?: number;
+  /** A section with corners (across, toward the viewer, both -1 to 1), in place of the round one. A row's squareness then says how far its front corners stand out. */
+  section?: number[];
+  /** A cord or strap along a line: its points (across, down, toward), and half its width and depth. */
+  cord?: number[];
+  thick?: [number, number];
+  /** A round part whose picture turns with it: what is inside it is seen, not only light. */
+  still?: boolean;
   /** Where the middle of a turned part, or the front of a flat one, stands toward the viewer. */
   z?: number;
   /** Turned about a point: across, down, toward the viewer, then the angles (x, y, z). The picture lies on it as it stands after. */
@@ -47,7 +53,9 @@ export interface MakeupPart extends Finish {
 export interface MakeupItem {
   v: 1; id: string; title: string; category: 'makeup'; brand: string;
   skin: { file: string; width: number; height: number };
-  parted: { size: [number, number]; pics: Record<string, Picture>; parts: MakeupPart[]; view?: [number, number]; tall?: number };
+  parted: { size: [number, number]; pics: Record<string, Picture>; parts: MakeupPart[]; view?: [number, number]; tall?: number;
+    /** Where the eye stood for the pictures: what it looked at (across, down, toward), and how far off it was. */
+    lens?: [number, number, number, number] };
 }
 
 const vertex = /* glsl */ `
@@ -74,7 +82,7 @@ void main() {
   float light = clamp(1.0 + 0.7 * (lamp(n) - lamp(o)), 0.6, 1.15);
   vec3 plain = mix(side, rear, smoothstep(0.6, 0.9, -o.z)) * lamp(n) * 1.03, c;
   if (vCover.a > 1.5) c = texture2D(skin, vSpot.xy).rgb * light + vec3(gloss * 0.6) * max(panel(n) - panel(o), 0.0);
-  else if (vCover.a > 0.5) c = vCover.rgb * lamp(n) * 1.03 + vec3(gloss * 0.5) * panel(n);
+  else if (vCover.a > 0.5) c = vCover.rgb * lamp(n) * 1.03 + vec3(gloss * 0.2) * panel(n);
   else if (!pictured) c = plain + vec3(gloss) * panel(n);
   else {
     vec3 ink = texture2D(skin, vSpot.xy).rgb, bare = texture2D(skin, vSpot.zw).rgb;
@@ -82,7 +90,7 @@ void main() {
       vec3 a = normalize(vAxis), h = n - a * dot(n, a);
       float u = dot(h / max(length(h), 0.001), normalize(cross(a, e)));
       c = texture2D(skin, vec2(vSpan.x + clamp(u, -0.97, 0.97) * vSpan.y, vSpot.w)).rgb;
-      if (cleaned) c += (ink - bare) * smoothstep(0.02, 0.3, vHome.z);
+      if (cleaned) c = mix(c, ink, smoothstep(0.05, 0.17, distance(ink, bare)) * smoothstep(0.02, 0.3, vHome.z));
     } else {
       c = mix(bare, ink, smoothstep(-0.02, 0.05, vHome.z)) * light;
       if (sided) c = mix(plain, c, smoothstep(0.03, 0.2, cleaned ? abs(vHome.z) : vHome.z));
@@ -94,11 +102,11 @@ void main() {
 }`;
 
 /** One ring of a turned part, between a circle and a rounded square. */
-function ring(a: number, b: number, square: number, facets: number): P2[] {
-  if (facets) return Array.from({ length: facets * 6 }, (_, i) => {
-    const t = (i / 6) | 0, f = (i % 6) / 6, at = (j: number) => ((j + 0.5) / facets) * Math.PI * 2;
-    return [a * (Math.cos(at(t)) * (1 - f) + Math.cos(at(t + 1)) * f), b * (Math.sin(at(t)) * (1 - f) + Math.sin(at(t + 1)) * f)];
-  });
+function ring(a: number, b: number, square: number, section?: number[]): P2[] {
+  if (section) {
+    const n = section.length / 2, at = (i: number) => [a * (square && Math.abs(section[(i % n) * 2]!) < 1 ? square * Math.sign(section[(i % n) * 2]!) : section[(i % n) * 2]!), b * section[(i % n) * 2 + 1]!] as const;
+    return Array.from({ length: n * 6 }, (_, i) => { const [p, q, f] = [at((i / 6) | 0), at(((i / 6) | 0) + 1), (i % 6) / 6]; return [p[0] * (1 - f) + q[0] * f, p[1] * (1 - f) + q[1] * f]; });
+  }
   if (!square) return Array.from({ length: 72 }, (_, i) => [a * Math.cos((i / 36) * Math.PI), b * Math.sin((i / 36) * Math.PI)]);
   return rrect(2 * a, 2 * b, Math.min(a, b) * (1 - square), 17);
 }
@@ -107,9 +115,9 @@ function shapeOf(p: MakeupPart, H: number): { g: T.BufferGeometry; mid?: (y: num
   const z = p.z ?? 0;
   if (p.rows) {
     const rows = p.rows.map(([y, l, r, d = 1, s = 0, tilt = 0]) => ({ y: H - y, c: (l + r) / 2, a: Math.max((r - l) / 2, 0.02), d, s, tilt })).reverse();
-    const list = rows.map((r) => ring(r.a, r.a * r.d, r.s, p.facets ?? 0).map(([x, w]) => [r.c + x, r.y + x * r.tilt, z + w] as P3));
+    const list = rows.map((r) => ring(r.a, r.a * r.d, r.s, p.section).map(([x, w]) => [r.c + x, r.y + x * r.tilt, z + w] as P3));
     return {
-      g: rings(list), crease: p.facets ? 0.25 : 0.62,
+      g: rings(list), crease: p.section ? 0.45 : 0.62,
       mid: (y) => {
         let i = rows.findIndex((r) => r.y >= y - 1e-4);
         if (i < 0) i = rows.length - 1;
@@ -117,6 +125,13 @@ function shapeOf(p: MakeupPart, H: number): { g: T.BufferGeometry; mid?: (y: num
         return [a.c + (b.c - a.c) * t, a.a + (b.a - a.a) * t];
       },
     };
+  }
+  if (p.cord) {
+    const c = p.cord, m = c.length / 3, [a, b] = p.thick ?? [4, 4], pt = (i: number) => [c[i * 3]!, H - c[i * 3 + 1]!, c[i * 3 + 2]!] as P3;
+    return { crease: 1.2, g: rings(Array.from({ length: m }, (_, i) => {
+      const o = pt(i), u = pt(Math.max(0, i - 1)), v = pt(Math.min(m - 1, i + 1)), l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1, [nx, ny] = [-(v[1] - u[1]) / l, (v[0] - u[0]) / l];
+      return Array.from({ length: 16 }, (_, j) => { const t = (j / 8) * Math.PI; return [o[0] + nx * a * Math.cos(t), o[1] + ny * a * Math.cos(t), o[2] + b * Math.sin(t)] as P3; });
+    })) };
   }
   const D = p.deep ?? 10, list: P3[][] = [];
   let shape: (inset: number) => P2[], mx = 0, my = 0, small = 1;
@@ -151,10 +166,10 @@ function shapeOf(p: MakeupPart, H: number): { g: T.BufferGeometry; mid?: (y: num
 const WALLS = { l: [-1, 0, 0], r: [1, 0, 0], t: [0, 1, 0], f: [0, -1, 0], b: [0, 0, -1] } as const;
 
 function build(p: MakeupPart, item: MakeupItem, film: T.Texture): T.Mesh {
-  const { size: [, H], pics } = item.parted, { width: W, height: S } = item.skin;
-  const made = shapeOf(p, H), g = creased(made.g, made.crease), at = g.attributes.position!, nor = g.attributes.normal!, n = at.count;
+  const { size: [, H], pics, lens } = item.parted, { width: W, height: S } = item.skin;
+  const made = shapeOf(p, H), g = creased(made.g, made.crease), at = g.attributes.position!, n = at.count;
   const spot = new Float32Array(n * 4), span = new Float32Array(n * 2), cover = new Float32Array(n * 4), axis = new Float32Array(n * 3);
-  const before = Float32Array.from(at.array), flat = Float32Array.from(nor.array);
+  const before = Float32Array.from(at.array);
   const turn = new T.Matrix4();
   if (p.pose) {
     const [x, y, z, a, b, c] = p.pose;
@@ -171,16 +186,28 @@ function build(p: MakeupPart, item: MakeupItem, film: T.Texture): T.Mesh {
   let [lo, hi] = [Infinity, -Infinity];
   for (let i = 0; i < n; i++) { lo = Math.min(lo, before[i * 3 + 1]!); hi = Math.max(hi, before[i * 3 + 1]!); }
   const box = p.walls && [0, 1, 2].map((k) => { let [a, b] = [Infinity, -Infinity]; for (let i = 0; i < n; i++) { a = Math.min(a, before[i * 3 + k]!); b = Math.max(b, before[i * 3 + k]!); } return [a, b - a] as const; });
+  const deep = p.rows?.some((v) => (v[4] ?? 0) > 0.5) && !p.section && !p.side ? (y: number) => {
+    const v = p.rows!, j = Math.max(1, v.findIndex((q) => H - q[0] <= y + 1e-4)), a = v[j - 1]!, b = v[j]!, t = T.MathUtils.clamp((H - a[0] - y) / (b[0] - a[0] || 1), 0, 1);
+    return (a[3] ?? 1) * (1 - t) + (b[3] ?? 1) * t;
+  } : null;
+  // Which way each triangle looks: its three corners take the same picture.
+  const faces = new Float32Array(n * 3), look = new T.Vector3();
+  for (let i = 0; i < n; i += 3) {
+    const [a, b, c] = [0, 3, 6].map((k) => new T.Vector3().fromArray(before, i * 3 + k)) as [T.Vector3, T.Vector3, T.Vector3];
+    b.sub(a).cross(c.sub(a)).normalize();
+    for (const k of [0, 3, 6]) b.toArray(faces, i * 3 + k);
+  }
   for (let i = 0; i < n; i++) {
     const [bx, by] = [before[i * 3]!, before[i * 3 + 1]!];
     up.toArray(axis, i * 3);
-    const face = ends?.[flat[i * 3 + 1]! > 0 ? 0 : 1];
-    if (face && Math.abs(flat[i * 3 + 1]!) > 0.9 && (flat[i * 3 + 1]! > 0 ? hi - by : by - lo) < (hi - lo) * 0.5) {
+    look.fromArray(faces, i * 3);
+    const face = ends?.[look.y > 0 ? 0 : 1];
+    if (face && Math.abs(look.y) > 0.9 && (look.y > 0 ? hi - by : by - lo) < (hi - lo) * 0.5) {
       cover.set([face.r, face.g, face.b, 1], i * 4);
       continue;
     }
     if (!pic) continue;
-    const wall = p.walls && (Object.keys(WALLS) as (keyof typeof WALLS)[]).find((k) => { const w = WALLS[k]; return p.walls![k] && w[0] * flat[i * 3]! + w[1] * flat[i * 3 + 1]! + w[2] * flat[i * 3 + 2]! > 0.8; });
+    const wall = p.walls && (Object.keys(WALLS) as (keyof typeof WALLS)[]).find((k) => { const w = WALLS[k]; return p.walls![k] && w[0] * look.x + w[1] * look.y + w[2] * look.z > Math.SQRT1_2 - 1e-3; });
     if (wall) {
       const r = pics[p.walls![wall]!]!, [X, Y, Z] = box!, x = (bx - X![0]) / X![1], y = 1 - (by - Y![0]) / Y![1], z = (before[i * 3 + 2]! - Z![0]) / Z![1];
       const [u, v] = wall === 'l' ? [z, y] : wall === 'r' ? [1 - z, y] : wall === 't' ? [x, z] : wall === 'f' ? [x, 1 - z] : [1 - x, y];
@@ -189,7 +216,18 @@ function build(p: MakeupPart, item: MakeupItem, film: T.Texture): T.Mesh {
       cover[i * 4 + 3] = 2;
       continue;
     }
+    // A bottle with flat sides shows the same from there: its glass and what is in it, without the lettering.
+    if (deep && Math.abs(look.x) > 0.72) {
+      const [c, a] = made.mid!(by), d = deep(by), uv = lay(clean!, c + ((before[i * 3 + 2]! - (p.z ?? 0)) / (a * d)) * a * -Math.sign(look.x), H - by);
+      spot.set([...uv, ...uv], i * 4);
+      cover[i * 4 + 3] = 2;
+      continue;
+    }
     q.set(p.own ? bx : at.getX(i), p.own ? by : at.getY(i), 0);
+    if (lens && !p.own) {
+      const near = lens[3] / (lens[3] + lens[2] - at.getZ(i));
+      q.set(lens[0] + (q.x - lens[0]) * near, H - lens[1] + (q.y - H + lens[1]) * near, 0);
+    }
     spot.set([...lay(pic, q.x, H - q.y), ...lay(clean!, q.x, H - q.y)], i * 4);
     if (made.mid) {
       const [c, a] = made.mid(by);
@@ -200,7 +238,7 @@ function build(p: MakeupPart, item: MakeupItem, film: T.Texture): T.Mesh {
   g.setAttribute('span', new T.BufferAttribute(span, 2));
   g.setAttribute('cover', new T.BufferAttribute(cover, 4));
   g.setAttribute('axis', new T.BufferAttribute(axis, 3));
-  const turned = !!p.rows && !p.facets && !p.rows.some((r) => r[4] || (r[3] ?? 1) !== 1) && (!p.pose || !!p.own);
+  const turned = !!p.rows && !p.section && !p.still && !p.rows.some((r) => r[4] || (r[3] ?? 1) !== 1) && (!p.pose || !!p.own);
   const mesh = new T.Mesh(g, new T.ShaderMaterial({
     vertexShader: vertex, fragmentShader: fragment, ...(p.clear ? { transparent: true, depthWrite: false } : {}),
     uniforms: {

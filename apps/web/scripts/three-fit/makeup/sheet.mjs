@@ -58,7 +58,7 @@ for (const [n, id] of items) {
   }, [id, VIEWS]);
   rows.push(`<div style="display:flex;align-items:center;gap:8px;border-bottom:1px solid #aaa;position:relative;min-height:${front ? 310 : 410}px"><b style="position:absolute;left:2px;top:0">${n} ${id.slice(7, front ? 45 : 90)}</b><img style="max-width:${front ? 170 : 400}px;max-height:${front ? 280 : 400}px;margin-top:14px" src="data:image/webp;base64,${readFileSync(`${src}/photos/${id}.webp`).toString('base64')}">${got.map((p, i) => `<img style="margin-top:14px;${front && !i ? 'max-width:200px' : ''}" src="${p}">`).join('')}</div>`);
 }
-await page.setViewportSize({ width: cols * (front ? 460 : 1900) + 10, height: 500 });
+await page.setViewportSize({ width: cols * (front ? 460 : 2300) + 10, height: 500 });
 await page.setContent(`<body style="margin:0;background:#ddd;font:11px sans-serif"><div id="s" style="display:grid;grid-template-columns:repeat(${cols},1fr)">${rows.join('')}</div>`);
 await page.waitForTimeout(300);
 writeFileSync(out, await page.locator('#s').screenshot());

@@ -122,6 +122,16 @@ export function pictureOf(photos: Map<string, Photo>, categoryId: string, key: s
   return categoryId === 'gaming' && base ? { url: `${base.replace(/\/+$/, '')}/gaming/${key}.webp`, credit: null } : null;
 }
 
+/**
+ * The picture a product goes into a pack with. It names the product's 3D model (test/picture.test.ts: every one has
+ * its model), so with somewhere to serve pictures from, a product without one isn't stocked: it would be a gift box.
+ */
+const pictureFor = (photos: Map<string, Photo>, categoryId: string, base: string | undefined) => (key: string): Photo | null => {
+  const picture = pictureOf(photos, categoryId, key, base);
+  if (base && !picture) throw new Error(`${key} has no picture, so players would see a gift box instead of its 3D model. Nothing was stocked with it: add its picture and model first.`);
+  return picture;
+};
+
 const offByDefault = (ctx: CoreContext, categoryId: string) => ctx.registry.get(categoryId).defaultEnabled === false;
 
 const bandOf = (spec: CatalogPackSpec) => {
@@ -267,7 +277,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       }
       const pool = catalog.pools[spec.pool]!;
       const prepare = async () => {
-        const units = await prepareUnits(ctx, catalog.categoryId, pool, costs, (key) => pictureOf(photos, catalog.categoryId, key, opts.imageBaseUrl), (n) => `VAULT-A/${spec.slug.toUpperCase()}/${String(n).padStart(3, '0')}`);
+        const units = await prepareUnits(ctx, catalog.categoryId, pool, costs, pictureFor(photos, catalog.categoryId, opts.imageBaseUrl), (n) => `VAULT-A/${spec.slug.toUpperCase()}/${String(n).padStart(3, '0')}`);
         // The normal feed rounds prices up to dollars and omits standalone vials: Joker units are pinned to the exact values its odds use.
         const values = units.map((u) => (spec.tier === 'joker' ? u.product.valueCents : u.intake.quote!.cents));
         const chase = units.map((u) => u.product.chase ?? null);
@@ -381,8 +391,7 @@ export interface RestockReport {
  * Bring packs on sale up to the catalog: their description, and catalog products a pack doesn't have yet (in any state: a product taken out by
  * hand or by the price job is never added back here). Each new product is taken in like
  * stockCatalogPacks does, added to the pool, and the pack's odds are re-solved, all at once: a pack on sale
- * whose odds can't be solved with them is left as it was. `keys`: only these products (the catalog also lists
- * some with no 3D model yet, which no pack on sale should get).
+ * whose odds can't be solved with them is left as it was. `keys`: only these products.
  */
 export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions & { slugs?: readonly string[]; keys?: readonly string[] }): Promise<RestockReport> {
   const costs = loadCosts();
@@ -425,7 +434,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       }
       if (missing.length) opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (!missing.length && !newText) continue;
-      const prepare = async () => ({ units: await prepareUnits(ctx, catalog.categoryId, missing, costs, (key) => pictureOf(photos, catalog.categoryId, key, opts.imageBaseUrl), (n) => `VAULT-A/${spec.slug.toUpperCase()}/R${String(n).padStart(3, '0')}`) });
+      const prepare = async () => ({ units: await prepareUnits(ctx, catalog.categoryId, missing, costs, pictureFor(photos, catalog.categoryId, opts.imageBaseUrl), (n) => `VAULT-A/${spec.slug.toUpperCase()}/R${String(n).padStart(3, '0')}`) });
       const first = await prepare().catch((err: unknown) => {
         throw stopped(err, spec.slug);
       });

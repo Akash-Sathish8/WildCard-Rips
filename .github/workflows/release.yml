@@ -103,6 +103,7 @@ jobs:
       - run: pnpm --filter @rip/web three:assets pull "$RUNNER_TEMP/store"
       - run: pnpm --filter @rip/web paycheck
       - run: pnpm --filter @rip/web early-boxes
+      - run: pnpm --filter @rip/web three:coverage --shelf
       - name: Build the site
         env:
           SKIP_KEEP_PREVIOUS: ${{ inputs.skip_keep_previous && '1' || '0' }}
@@ -203,6 +204,7 @@ jobs:
           done
           [[ $status == 200 ]] || { echo "::error::Site did not answer 200"; exit 1; }
           node apps/web/paycheck/live-assets.mjs
+          node apps/web/scripts/three-coverage.mjs --live
           node apps/web/paycheck/live-headers.mjs
       - name: Sign in on the live site
         id: live

@@ -42,6 +42,8 @@ fi
 pnpm --filter @rip/web early-boxes || { echo "Refusing to deploy: the first packs couldn't be drawn from the live shelf (above)." >&2; exit 1; }
 # The exact skins, meshes and stills the commit lists (not in git): older ones left on this Mac don't ship.
 pnpm --filter @rip/web three:assets check || { echo "Refusing to deploy: the 3D files here aren't the ones this commit lists. Get them: pnpm --filter @rip/web three:assets pull <store>" >&2; exit 1; }
+# Everything players can pull right now has its 3D model in this build.
+pnpm --filter @rip/web three:coverage --shelf || { echo "Refusing to deploy: something on sale has no 3D model in this build (above)." >&2; exit 1; }
 pnpm --filter @rip/web build
 # Only when a broken site blocks its own repair: SKIP_KEEP_PREVIOUS=1 still publishes the new list.
 SKIP_KEEP_PREVIOUS="${SKIP_KEEP_PREVIOUS:-0}" node apps/web/scripts/deploy-assets.mjs
@@ -63,6 +65,8 @@ live_ok() {
   node "$ROOT/apps/web/paycheck/live-assets.mjs" || { echo "The live site is not serving this whole build." >&2; return 1; }
   # What players get must be what the pay check passed under.
   node "$ROOT/apps/web/paycheck/live-headers.mjs" || { echo "The live site's headers are not the ones the pay check passed." >&2; return 1; }
+  # Every item on sale has its 3D model there: its description, skins, mesh and stills.
+  node "$ROOT/apps/web/scripts/three-coverage.mjs" --live || { echo "The live site is missing 3D models of items on sale." >&2; return 1; }
   # And people can sign in on it.
   signin_check_live "$ROOT" || { echo "The live site fails the sign-in check." >&2; return 1; }
 }

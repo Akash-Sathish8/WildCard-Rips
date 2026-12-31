@@ -43,9 +43,10 @@ describe('ops catalog:stock', () => {
     expect(item!.photos[0] ?? '').toMatch(/^(https:\/\/img\.example\.com\/bottles\/|$)/);
 
     out.length = 0;
-    await ops['catalog:stock']!([]);
+    await expect(ops['catalog:stock']!([])).rejects.toThrow('Pass --images');
+    await ops['catalog:stock']!(['--images', 'https://img.example.com/bottles']);
     expect(await handle.db.select().from(schema.packs)).toHaveLength(4);
-    expect(out.at(-1)).toMatch(/^Stocked 0 pack\(s\); 4 already there\./);
+    expect(out.at(-1)).toBe('Stocked 0 pack(s); 4 already there.');
   });
 
   it('accepts every seeded level and flags only the pack and level with a distorted weight', async () => {

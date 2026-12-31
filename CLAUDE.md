@@ -45,6 +45,17 @@ passed, because tests run without the worker, on one origin, in today's WebKit. 
 - `e2e/old-safari.spec.ts` plays the app as Safari before 17.2: no `linear()` easing in
   `element.animate()` (use `waapiEasing`/`curveTiming` from `design/motion.ts`).
 
+## 3D models
+
+Everything a player can pull, whatever its odds, has its own 3D model. Add a product and its model together.
+
+- `apps/api/test/picture.test.ts` fails if any product in any pack has none, and stocking refuses it.
+- `three:coverage --live` checks the real site: every item in every pack on sale, and every file its
+  model needs. The web deploy runs it, and GitHub every 6 hours (`three-live.yml`).
+- Before switching a hidden category on: `three:coverage --live --all`. The site must have its models first.
+- After changing models or `src/art/three`: `pnpm --filter @rip/web three:turn` builds each one and
+  looks at it from four sides.
+
 ## Everything else
 
 - Copy stays short on every screen. No spending or deposit limits, ever.

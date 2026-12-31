@@ -313,9 +313,15 @@ it('a restock that would take a pack off sale adds nothing and leaves it on sale
   await ops['catalog:stock']!(images);
   const [pack] = await handle.db.select().from(schema.packs);
   // One more product, and the pack's target moved out of the pool's reach.
-  const key = 'tech-made-up-extra';
-  const extra = Object.assign(everyday(pool[0]!), { key, title: 'Made-up extra' });
-  installed = [{ ...tech, catalog: async () => ({ ...catalog, packs: [plain], pools: { [spec.pool]: [...pool, extra] } }) }];
+  const real = Object.values((await tech.catalog!()).pools).flat().find((p) => !pool.some((had) => had.key === p.key))!;
+  const extra = Object.assign(everyday(pool[0]!), { key: real.key, title: 'Made-up extra' });
+  const withExtra = (more: typeof extra): InstalledCategory => ({ ...tech, catalog: async () => ({ ...catalog, packs: [plain], pools: { [spec.pool]: [...pool, more] } }) });
+  // One without a picture has no 3D model to be shown as: it is refused before anything else.
+  installed = [withExtra(Object.assign(everyday(extra), { key: 'tech-made-up-extra' }))];
+  const whole = await booked();
+  await expect(ops['catalog:restock']!(images)).rejects.toThrow(/tech-made-up-extra has no picture/);
+  expect(await booked()).toEqual(whole);
+  installed = [withExtra(extra)];
   await handle.db.update(schema.packs).set({ priceCents: 1n });
   const before = await booked();
   try {

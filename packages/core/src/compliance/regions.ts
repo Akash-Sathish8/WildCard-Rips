@@ -38,7 +38,7 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   withdrawals: true,
   deposits: true,
   battles: false,
-  /** The Vault tab (every category in one place, filtered For Him / For Her). */
+  /** The Vault tab (every pack in one place). */
   vault: true,
 };
 

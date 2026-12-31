@@ -30,11 +30,11 @@ for (const [category, json] of [[TECH, tech], [GOLF, golf], [LEGO, lego]] as con
 }
 
 describe('retail categories', () => {
-  it('sit on the Vault shelf with their own nouns, all three open', () => {
+  it('each have their own tab, with their own nouns, all three open', () => {
     for (const c of [TECH, GOLF, LEGO]) {
       const plugin = createRetailPlugin(c);
       expect(plugin.rippable).toBe(true);
-      expect(categoryManifest(plugin).shelves).toEqual([{ id: 'vault', label: 'Vault' }]);
+      expect(categoryManifest(plugin).shelves).toEqual([{ id: 'vault', label: plugin.displayName }]);
     }
     expect(categoryManifest(createRetailPlugin(LEGO)).noun).toEqual({ one: 'set', many: 'sets' });
   });

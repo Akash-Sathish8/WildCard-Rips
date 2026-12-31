@@ -14,8 +14,7 @@ test('standard seeding omits Joker and the explicit Joker seed charges $5 per ri
   expect(jokers.map((p) => p.slug).sort()).toEqual(['golf-joker', 'her-joker', 'joker']);
   expect(packs.filter((p) => p.tier === 'minis').length).toBeGreaterThanOrEqual(4);
   await page.goto('/');
-  await expect(page.getByRole('radio', { name: 'For Him' })).toBeChecked();
-  await expect(page.getByRole('radio', { name: 'Fragrances' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Colognes' })).toBeChecked();
   for (const slug of ['joker', 'her-joker']) {
     await page.goto('/packs/' + slug);
     await expect(page.locator('.pk-steps')).toContainText('vial or mini');

@@ -146,6 +146,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [phase]);
 
   const clearSession = useCallback(() => {
+    userRef.current = null;
     setUser(null);
     setBalanceState(0n);
     setFairness(null);
@@ -157,6 +158,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Asked for without the cookie, and this account has a catalog of its own: again, with it. The
       // other way round (a first visit, asked with it) the answer was already the shared one.
       if (setCatalogShared(me.catalogShared === true) && me.catalogShared !== true) for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
+      // At once, not at the next draw: an answer about the last one's money can land in between.
+      userRef.current = me.user;
       setUser(me.user);
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);
@@ -212,6 +215,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // (12 Dec 2026 user test, chaos-07).
     setUnauthenticatedHandler(() => {
       setPhase((p) => (p === 'signedIn' || p === 'onboarding' || p === 'unreachable' ? 'signedOut' : p));
+      userRef.current = null;
       setUser(null);
       setBalanceState(0n);
     });
@@ -322,6 +326,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (now.me) applyMe(now.me);
         } catch {
           // Couldn't check (offline, busy): in on the user the sign-in returned; the next refresh catches up.
+          userRef.current = u;
           setUser(u);
           setPhase(phaseFor(u));
           return;

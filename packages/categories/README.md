@@ -23,7 +23,7 @@ That copies `_template/` to `packages/categories/watches`, renames everything, a
    strings; weights and sizes are integers in small units. No floats.
 2. **Manifest** (how the apps show it; all optional):
    - `noun`: what one item is called in copy ("watch" / "watches").
-   - `shelves`: tabs on the Packs screen, e.g. `[{ id: 'him', label: 'For Him' }, { id: 'her', label: 'For Her', palette: 'rose' }]`.
+   - `shelves`: tabs on the Packs screen, e.g. `[{ id: 'him', label: 'Colognes' }, { id: 'her', label: 'Perfumes', palette: 'rose' }]`.
      Leave empty for one tab named after the category.
    - `art`: what's drawn until an item has a photo: `watch`, `bag`, `lipstick`, `compact`, `sneaker`,
      `ring`, `bottle` (adds glass and liquid; fragrance) or `object` (a neutral block).

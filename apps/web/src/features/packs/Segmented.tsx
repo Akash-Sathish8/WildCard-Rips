@@ -8,7 +8,7 @@ export interface SegmentedTab {
 
 /**
  * Picker(.segmented): a capsule track with a sliding thumb (packs.css .pk-segmented). Used for
- * the Packs shelves and the pack page's Steady / Classic / Wild. Keyboard: arrows move between
+ * the pack page's Steady / Classic / Wild. Keyboard: arrows move between
  * enabled tabs.
  */
 export function Segmented({ tabs, value, onChange, label, className }: { tabs: SegmentedTab[]; value: string; onChange: (key: string) => void; label: string; className?: string }) {

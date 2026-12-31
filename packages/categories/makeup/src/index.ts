@@ -1,6 +1,6 @@
 /**
  * The Makeup category: sealed, new makeup from authorized retailers (Sephora, Ulta), drugstore to
- * luxury, dropshipped to the winner. Shelved under For Her and hidden until launched
+ * luxury, dropshipped to the winner. Hidden until launched
  * (`ops flag:set category:makeup '*' on`). See packages/categories/README.md.
  */
 import { z } from 'zod';
@@ -121,7 +121,7 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
 
     manifest: {
       noun: { one: 'product', many: 'products' },
-      shelves: [{ id: 'her', label: 'For Her', palette: 'rose' }],
+      shelves: [{ id: 'her', label: 'Makeup', palette: 'rose' }],
       art: 'lipstick',
     },
 

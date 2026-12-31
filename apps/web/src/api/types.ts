@@ -207,7 +207,7 @@ export interface PackSummary {
   tier: string;
   /** The Packs-screen tab: one of its category's shelf ids, or '' for a one-shelf category. */
   shelf: string;
-  /** The shelf's label ("For Her"), or the category's name for a one-shelf category. */
+  /** The shelf's label ("Perfumes"), or the category's name for a one-shelf category. */
   shelfLabel: string;
   /** Pack box colours for its shelf. */
   palette: PackPalette;

@@ -206,7 +206,7 @@ function MainTabs() {
     const pack = qc.getQueryData<{ packs: PackSummary[] }>(['packs'])?.packs.find((p) => shelfKey(p) === key);
     return pack ? (isVanity(pack.palette) ? 'vanity' : 'dark') : null;
   };
-  /** A tab that changes the look (into or out of For Her): the old screen cross-fades into the new one. */
+  /** A tab that changes the look (into or out of Perfumes): the old screen cross-fades into the new one. */
   const tabLook = (to: string) => (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const look = lookOf(to);
@@ -334,7 +334,7 @@ function MainTabs() {
 }
 
 /** A shared shelves link, ripwildcard.com/u/<name>: that collector's shelves on Collection. */
-/** The bare domain opens the packs on For Him - Fragrances, keeping the link's query (a creator's tracked link) and hash. */
+/** The bare domain opens the packs on Colognes, keeping the link's query (a creator's tracked link) and hash. */
 function ToPacks() {
   const { search, hash } = useLocation();
   const linked = namesShelf(search);

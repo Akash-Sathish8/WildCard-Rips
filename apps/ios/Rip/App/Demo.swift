@@ -14,7 +14,7 @@ import Foundation
 ///   DEMO_EXPLAINER_PAGE   0-4: which explainer page to open on
 ///   DEMO_ADDRESS      search | manual: open the address step searching or with fields filled;
 ///                     named: the mock address has a recipient, so Ship goes straight to confirm
-///   DEMO_PACK         pack slug for pack/rip (her-daily-wear etc. switch to the For Her shelf)
+///   DEMO_PACK         pack slug for pack/rip (her-daily-wear etc. switch to the Perfumes tab)
 ///   DEMO_SHELF        categoryId:shelf, e.g. fragrances:her: which shelf the Packs tab shows
 ///   DEMO_AUDIENCE     him | her (legacy alias for DEMO_SHELF=fragrances:<value>)
 ///   DEMO_VOLATILITY   steady | classic | wild: the odds picked on the pack page

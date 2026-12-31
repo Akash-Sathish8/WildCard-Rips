@@ -695,22 +695,6 @@
   outline-offset: 2px;
 }
 
-.chip-divider {
-  flex: none;
-  align-self: center;
-  margin-inline: 6px 2px;
-  padding-left: 12px;
-  border-left: 1px solid var(--line);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-}
-.chip[data-muted][aria-checked='false'] {
-  color: var(--text-tertiary);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
 /* Minimal pass: status badges drop the brand green. */
 .kit-badge-mono {
   filter: grayscale(1) brightness(1.15) contrast(1.1);

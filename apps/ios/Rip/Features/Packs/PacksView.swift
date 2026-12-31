@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Packs tab: one shelf (For Him, For Her, or a whole category; from the category
+/// The Packs tab: one kind of item (Colognes, Perfumes, Makeup, …; from the category
 /// manifests) shown a pack at a time. The pack in the
 /// middle is large; its neighbours peek in at the edges. Swipe, or tap a neighbour, to bring
 /// it to the middle; tap the middle pack to open it.
@@ -24,68 +24,29 @@ struct PacksView: View {
     /// The Vault tab is on for this viewer (GET /packs -> features).
     @State private var vaultFeature = false
     @State private var loading: Task<Void, Never>?
-    /// `packs.shelf` value for the Vault tab, and the unisex shelf id it folds in.
+    /// `packs.shelf` value for the Vault tab, which has every pack.
     static let vault = "vault"
 
     private var tabs: [ShelfTab] { ShelfTab.tabs(categories: app.categories, packs: packs) }
-    /// Every pack lives in the Vault tab; the unisex Vault shelf has no top tab of its own.
-    private var vaultOn: Bool { vaultFeature || tabs.contains { $0.shelf == Self.vault } }
+    private var vaultOn: Bool { vaultFeature }
     private var inVault: Bool { vaultOn && shelfKey == Self.vault }
     /// The tab on show: the remembered one if it's still there, else the first.
-    private var tab: ShelfTab? {
-        if inVault { return nil }
-        return tabs.first { $0.key == shelfKey && $0.shelf != Self.vault } ?? groups.first?.tabs.first
-    }
+    private var tab: ShelfTab? { inVault ? nil : tabs.first { $0.key == shelfKey } ?? tabs.first }
     private var shelf: [PackSummary] { packs.filter { $0.shelfKey == tab?.key } }
-    /// The top switch: one tab per shelf (For Him, For Her) plus Vault; a shared shelf adds a category row.
-    private var groups: [ShelfGroup] { ShelfGroup.groups(tabs).filter { $0.id != Self.vault } }
-    private var group: ShelfGroup? { groups.first { g in g.tabs.contains { $0.key == tab?.key } } }
-    /// The category last picked on each shared shelf.
-    static func categoryKey(_ group: String) -> String { "packs.category.\(group)" }
-
-    /// Shows shelf `key`.
-    private func pick(_ key: String) {
-        shelfKey = key
-        if let g = groups.first(where: { g in g.tabs.contains { $0.key == key } }), g.tabs.count > 1 {
-            UserDefaults.standard.set(key, forKey: Self.categoryKey(g.id))
-        }
-    }
     private var current: PackSummary? { shelf.first { $0.id == focused } ?? shelf.first }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 0) {
-                    if groups.count + (vaultOn ? 1 : 0) > 1, group != nil || inVault {
-                        Picker("Shelf", selection: Binding(get: { inVault ? Self.vault : (group?.id ?? "") }, set: { id in
-                            if id == Self.vault {
-                                shelfKey = Self.vault
-                                return
-                            }
-                            guard let next = groups.first(where: { $0.id == id }) else { return }
-                            // Back to the category last picked on that shelf.
-                            let remembered = UserDefaults.standard.string(forKey: Self.categoryKey(next.id))
-                            pick((next.tabs.first { $0.key == remembered } ?? next.tabs[0]).key)
-                        })) {
-                            ForEach(groups) { g in
-                                Text(g.label).tag(g.id)
-                            }
-                            if vaultOn { Text("Vault").tag(Self.vault) }
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, Theme.margin)
-                        .padding(.top, 4)
-                    }
-                    // A shelf several categories share (For Her: Fragrances, Makeup, Bags).
-                    if !inVault, let group, group.tabs.count > 1 {
-                        CategoryTabs(tabs: group.tabs.map { ($0.key, $0.category) }, selection: tab?.key ?? "", pick: pick)
-                            .padding(.horizontal, Theme.margin)
-                            .padding(.top, 6)
-                            .accessibilityIdentifier("packs.categories")
+                    if tabs.count + (vaultOn ? 1 : 0) > 1 {
+                        ShelfTabs(tabs: tabs, vault: vaultOn, selection: inVault ? Self.vault : (tab?.key ?? "")) { shelfKey = $0 }
+                            .padding(.top, 4)
+                            .accessibilityIdentifier("packs.tabs")
                     }
 
                     if inVault {
-                        VaultView(packs: packs, categories: app.categories, open: open)
+                        VaultView(packs: packs, tabs: tabs, open: open) { shelfKey = $0 }
                     } else if let error, packs.isEmpty {
                         ErrorState(message: error) { Task { await load() } }
                     } else if let current {
@@ -106,7 +67,7 @@ struct PacksView: View {
                 }
                 .padding(.bottom, 24)
                 .animation(Motion.standard, value: tab?.key)
-                // One tick per shelf or category change (both pickers write shelfKey).
+                // One tick per tab change.
                 .hapticFeedback(.selection, trigger: shelfKey)
             }
             .demoScrollAnchor()
@@ -174,13 +135,13 @@ struct PacksView: View {
             app.route = nil
             if packs.isEmpty { await load() }
             path = NavigationPath()
-            if let shelf, let p = packs.first(where: { $0.shelf == shelf || $0.shelfKey == shelf }) { pick(p.shelfKey) }
+            if let shelf, let p = packs.first(where: { $0.shelf == shelf || $0.shelfKey == shelf }) { shelfKey = p.shelfKey }
         case let .pack(slug, sheet):
             app.route = nil
             if packs.isEmpty { await load() }
             path = NavigationPath()
             if let p = packs.first(where: { $0.slug == slug || $0.id == slug }) {
-                pick(p.shelfKey)
+                shelfKey = p.shelfKey
                 focused = p.id
                 path.append(PackLink(id: p.id, sheet: sheet))
             } else {
@@ -448,42 +409,81 @@ struct PackLink: Hashable {
 }
 
 
-/// The category row on a shared shelf (For Him: Fragrances, Wallets): text tabs under the shelf
-/// switch, not a second segmented control, so the two rows read as shelf, then category.
-private struct CategoryTabs: View {
-    let tabs: [(key: String, label: String)]
+/// The Packs screen's tabs: one per kind of item, in a row that scrolls sideways, and the Vault, which
+/// has everything, always in view at the end of it. Port of apps/web ShelfTabs.tsx.
+private struct ShelfTabs: View {
+    let tabs: [ShelfTab]
+    let vault: Bool
     let selection: String
     let pick: (String) -> Void
     @Namespace private var underline
 
     var body: some View {
-        HStack(spacing: 28) {
-            ForEach(tabs, id: \.key) { t in
-                let on = t.key == selection
-                Button { pick(t.key) } label: {
-                    Text(t.label)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(on ? Theme.textPrimary : Theme.textTertiary)
-                        .padding(.horizontal, 2)
-                        .frame(height: 34)
-                        .overlay(alignment: .bottom) {
-                            if on {
-                                Capsule()
-                                    .fill(Theme.textPrimary)
-                                    .frame(height: 2)
-                                    .padding(.bottom, 3)
-                                    .matchedGeometryEffect(id: "underline", in: underline)
-                            }
+        // Centred while they fit (iPad); more tabs than the screen is wide scroll.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 26) {
+                row
+                if vault { vaultTab }
+            }
+            .padding(.horizontal, Theme.margin)
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        row.padding(.leading, Theme.margin).padding(.trailing, 20)
+                    }
+                    .scrollIndicators(.hidden)
+                    .mask {
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 20)
                         }
-                        .contentShape(.rect)
+                    }
+                    .onChange(of: selection, initial: true) { old, new in
+                        withAnimation(old == new ? nil : Motion.snappy) { proxy.scrollTo(new, anchor: .center) }
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
+                if vault {
+                    Rectangle().fill(Theme.line).frame(width: 1, height: 16).padding(.trailing, 14)
+                    vaultTab.padding(.trailing, Theme.margin)
+                }
             }
         }
         .frame(maxWidth: .infinity)
         .animation(Motion.snappy, value: selection)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Category")
+        .accessibilityLabel("Shelf")
+    }
+
+    private var row: some View {
+        // 26: on a phone the fourth name is cut by the edge, so the row is seen to go on.
+        HStack(spacing: 26) {
+            ForEach(tabs) { t in button(t.key, t.label).id(t.key) }
+        }
+    }
+
+    private var vaultTab: some View { button(PacksView.vault, "Vault") }
+
+    private func button(_ key: String, _ label: String) -> some View {
+        let on = key == selection
+        return Button { pick(key) } label: {
+            Text(label)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(on ? Theme.textPrimary : Theme.textTertiary)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    if on {
+                        Capsule()
+                            .fill(Theme.textPrimary)
+                            .frame(height: 2)
+                            .padding(.bottom, 6)
+                            .matchedGeometryEffect(id: "underline", in: underline)
+                    }
+                }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

@@ -33,20 +33,20 @@ Categories are plug-ins (`packages/categories/*`, registered in `apps/api/src/re
 category has four tiers: Deuce, Jack, King, Ace. The six rippable categories have 28 regular packs.
 `GET /packs` shows what is available to the caller.
 
-| Category | Shelf | Deuce | Jack | King | Ace |
+| Category | Tab | Deuce | Jack | King | Ace |
 |---|---|---|---|---|---|
-| Fragrances | For Him | $15 · 88.4% | $25 · 89.4% | $100 · 90% | $250 · 90% |
-| Fragrances | For Her | $15 · 88.4% | $25 · 89.4% | $100 · 90% | $250 · 90% |
-| Makeup | For Her | $15 · 88.4% | $25 · 87.2% | $50 · 90% | $100 · 90% |
-| Wallets | For Him | $75 · 90% | $150 · 90% | $300 · 87.5% | $600 · 86% |
-| Tech | Vault | $50 · 90% | $200 · 89% | $500 · 86.2% | $1,500 · 85% |
-| Golf | Vault | $50 · 85.8% | $150 · 88.7% | $500 · 86.2% | $2,000 · 85% |
-| LEGO | Vault | $25 · 89.4% | $75 · 90.3% | $250 · 88% | $750 · 85.6% |
+| Fragrances | Colognes | $15 · 88.4% | $25 · 89.4% | $100 · 90% | $250 · 90% |
+| Fragrances | Perfumes | $15 · 88.4% | $25 · 89.4% | $100 · 90% | $250 · 90% |
+| Makeup | Makeup | $15 · 88.4% | $25 · 87.2% | $50 · 90% | $100 · 90% |
+| Wallets | Wallets | $75 · 90% | $150 · 90% | $300 · 87.5% | $600 · 86% |
+| Tech | Tech | $50 · 90% | $200 · 89% | $500 · 86.2% | $1,500 · 85% |
+| Golf | Golf | $50 · 85.8% | $150 · 88.7% | $500 · 86.2% | $2,000 · 85% |
+| LEGO | LEGO | $25 · 89.4% | $75 · 90.3% | $250 · 88% | $750 · 85.6% |
 
 The percentage is the pack's payout target (expected value over price, Classic odds), as set
-in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Fragrances For Her King).
+in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Perfumes King).
 
-- **Shelves:** For Him and For Her on the Packs tab; Tech, Golf and LEGO on the Vault tab (`vault` flag, on).
+- **Tabs:** one per kind of item on the Packs screen (Colognes, Perfumes, Makeup, Wallets, Tech, Golf, LEGO), and the Vault with everything (`vault` flag, on). Packs keep their stored shelf ids (`him`, `her`, `vault`).
 - **Off:** Bags and Gold & Silver exist as plug-ins (`packages/categories/bags`, `gold`) but have
   `rippable: false` and are switched off, so `/categories` does not list them.
 - **No fit items:** no product has to fit its winner. No foundations, concealers or skin-tone powders,

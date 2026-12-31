@@ -9,7 +9,7 @@ import { API_PORT } from './env';
 import { apiCall, createSession, createUser, deposit, revokeSession, ripPack, signIn, sql, type TestUser } from './support/backend';
 import { hear, skipOpening, taken } from './support/ui';
 
-/** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
+/** The $25 Jack (Colognes): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
 
 test.beforeEach(() => {
@@ -570,6 +570,42 @@ test.describe('someone else signs in meanwhile', () => {
       expect([await balance(a), await balance(b)]).toEqual([1_500, 1_000]);
     });
   }
+
+  test('an answer between hearing of the switch and drawing it leaves their balance alone', async ({ page }) => {
+    // Slow CI machines hit that instant by themselves (31 Dec 2026): the new one saw the last one's balance.
+    await page.addInitScript(() => {
+      const real = window.fetch.bind(window);
+      let heard = () => {};
+      const switched = new Promise<void>((r) => (heard = r));
+      window.fetch = async (...args) => {
+        const res = await real(...args);
+        const path = new URL(res.url).pathname;
+        if (!path.endsWith('/purchase') && path !== '/me') return res;
+        const text = await res.text();
+        const body = async () => {
+          if (path === '/me') {
+            if ((window as unknown as { switching?: boolean }).switching) heard();
+          } else {
+            await switched;
+            // After the page has taken in who is here, before it draws: no more than promises in between.
+            for (let i = 0; i < 40; i++) await null;
+          }
+          return text;
+        };
+        return new Proxy(res, { get: (r, k) => (k === 'text' ? body : typeof r[k as 'clone'] === 'function' ? r[k as 'clone'].bind(r) : r[k as 'clone']) });
+      };
+    });
+    const [b, a] = [await ready('swap-between-b', 40, page), await ready('swap-between-a', 100, page)];
+    await openPack(page);
+    await ripButton(page).click();
+    await expect.poll(() => pulls(a)).toBe(1);
+    await signIn(page.context(), b);
+    await page.evaluate(() => ((window as unknown as { switching: boolean }).switching = true));
+    await hear(page);
+    await taken(page);
+    await expect(page.getByRole('button', { name: /^Balance \$40\.00/ })).toBeVisible();
+    expect([pulls(a), pulls(b)]).toEqual([1, 0]);
+  });
 
   test('an answer that comes after the switch opens nothing and leaves their balance alone', async ({ page }) => {
     const [b, a] = [await ready('swap-late-b', 40, page), await ready('swap-late-a', 100, page)];

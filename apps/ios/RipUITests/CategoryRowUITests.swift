@@ -1,15 +1,14 @@
 import XCTest
 
-/// Every category against a real local API (the mock only knows fragrances): For Her gets a
-/// category row, each category its own shelf of boxes, the Vault tab lists everything, and a
-/// makeup pack says "Not available yet" (only fragrances open so far).
+/// Every category against a real local API (the mock only knows fragrances): each has its own tab of
+/// boxes, the Vault tab has everything, and a bags pack says "Not available yet".
 ///
 ///   TEST_RUNNER_RIP_LIVE_API=http://localhost:4420 xcodebuild test ... -only-testing:RipUITests/CategoryRowUITests
 ///
 /// Skipped without TEST_RUNNER_RIP_LIVE_API. Screenshots are kept as attachments.
 @MainActor
 final class CategoryRowUITests: XCTestCase {
-    func testForHerCategoryRowAndMakeupNotAvailable() throws {
+    func testATabForEachCategoryAndTheVault() throws {
         guard let api = ProcessInfo.processInfo.environment["RIP_LIVE_API"] else {
             throw XCTSkip("Set TEST_RUNNER_RIP_LIVE_API to a seeded local API")
         }
@@ -27,49 +26,36 @@ final class CategoryRowUITests: XCTestCase {
             notNow.tap()
         }
 
-        // For Him: one category, no row.
-        XCTAssertTrue(app.buttons["For Her"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Makeup"].exists)
-        app.buttons["For Her"].tap()
-        XCTAssertTrue(app.buttons["Makeup"].waitForExistence(timeout: 5), "For Her has a category row")
-        XCTAssertTrue(app.buttons["Bags"].exists)
-        keep(app, "for-her-fragrances")
+        // Tabs in a horizontal scroll inside the page's scroll report not hittable to XCUITest: tap
+        // where they are drawn (a missed tap fails the check after it). The row centres each pick,
+        // so the next one along is always in view.
+        func tab(_ name: String) {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), name)
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 5), "\(name) is picked")
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        XCTAssertTrue(app.buttons["Colognes"].waitForExistence(timeout: 10))
+        for gone in ["For Him", "For Her", "Fragrances"] { XCTAssertFalse(app.buttons[gone].exists, gone) }
+        for (name, first) in [("Perfumes", "$15.00"), ("Makeup", "$15.00"), ("Wallets", "$75.00"), ("Tech", "$50.00"), ("Golf", "$50.00"), ("LEGO", "$25.00"), ("Bags", "$100.00")] {
+            tab(name)
+            XCTAssertTrue(app.buttons["Deuce, \(first)"].waitForExistence(timeout: 5), "\(name): its boxes")
+            keep(app, "tab-\(name.lowercased())")
+        }
 
-        app.buttons["Makeup"].tap()
-        XCTAssertTrue(app.buttons["Deuce, $15.00"].waitForExistence(timeout: 5))
-        keep(app, "makeup-shelf")
-
-        app.buttons["Bags"].tap()
-        XCTAssertTrue(app.buttons["Deuce, $100.00"].waitForExistence(timeout: 5))
-        keep(app, "bags-shelf")
-
-        // The Vault tab: every category, a For Him filter, one category's packs.
-        app.buttons["Vault"].tap()
-        // A previous run may have left a category picked: start from All.
-        // The look cross-fades (For Her -> Vault) under a snapshot window: wait until it's gone.
-        let all = app.scrollViews.buttons["All"]
-        XCTAssertTrue(all.waitForExistence(timeout: 5))
-        Thread.sleep(forTimeInterval: 1.5)
-        // Chips in a horizontal scroll inside the page's scroll report not hittable to XCUITest;
-        // tap where they are drawn (a missed tap fails the checks below).
-        all.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["Golf"].waitForExistence(timeout: 5), "Vault lists every category")
-        XCTAssertTrue(app.staticTexts["Gold & Silver"].exists || app.buttons["Gold & Silver"].exists)
-        keep(app, "vault-all")
-        app.scrollViews.buttons["Golf"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Golf Deuce'")).firstMatch.waitForExistence(timeout: 5))
-        keep(app, "vault-golf")
-        // Men's wallets sit under For Him.
-        app.buttons["For Him"].tap()
-        XCTAssertTrue(app.buttons["Wallets"].waitForExistence(timeout: 5))
-        app.buttons["For Her"].tap()
-
-        // A makeup Deuce: its page, where Rip pack is "Not available yet".
-        app.buttons["Makeup"].tap()
-        app.buttons["Deuce, $15.00"].waitAndTap()
+        // A bags Deuce: its page, where Rip pack is "Not available yet".
+        app.buttons["Deuce, $100.00"].firstMatch.waitAndTap()
         XCTAssertTrue(app.staticTexts["Not available yet"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Rip'")).firstMatch.exists)
-        keep(app, "makeup-pack")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // The Vault: always in view, every tab's packs.
+        tab("Vault")
+        for name in ["Colognes", "Perfumes", "Makeup"] {
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name) Deuce")).firstMatch.waitForExistence(timeout: 5), "Vault has \(name)")
+        }
+        keep(app, "vault")
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {

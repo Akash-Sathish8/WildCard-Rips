@@ -103,8 +103,8 @@
   position: relative;
   z-index: 1;
 }
-/* The shelf switch's tap area hangs a little over the shelf below it, so it goes on top. */
-.pk-shelf-page > .pk-segmented {
+/* Over the boxes, which reach up past their row. */
+.pk-shelf-page > .pk-tabs {
   z-index: 2;
 }
 @media (max-width: 767px) {
@@ -215,70 +215,100 @@
 .pk-segmented button:focus-visible {
   outline-offset: -2px;
 }
-/* The category row on a shared shelf (For Him: Fragrances, Wallets): text tabs under the shelf
-   switch, not a second capsule, so the two rows read as shelf, then category. */
-.pk-segmented.pk-categories {
-  /* Over the boxes (the middle one is at 1), for the same reason. */
-  z-index: 2;
+/* The Packs screen's tabs (ShelfTabs.tsx): text tabs, centred while they fit, scrolling sideways under
+   the pinned Vault when they don't. */
+.pk-tabs {
   display: flex;
   justify-content: center;
-  gap: 28px;
-  height: 34px;
-  margin-top: 6px;
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
+  height: 44px;
+  margin-top: 4px;
 }
-.pk-categories .pk-segmented-thumb {
+.pk-tabs-row {
+  /* The picked tab's offsetLeft is measured from here. */
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  gap: 20px;
+  min-width: 0;
+  /* From the screen's edge, not the column's, and faded out just before the Vault. */
+  margin-left: calc(-1 * var(--margin, 16px));
+  padding: 0 20px 0 var(--margin, 16px);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 20px), transparent);
+}
+/* Between the words that scroll and the one that doesn't. */
+.pk-tabs-rule {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  margin-right: 14px;
+  background: var(--line);
+}
+.pk-tabs-row::-webkit-scrollbar {
   display: none;
 }
-/* 44px to tap. */
-.pk-categories button::after {
-  content: '';
-  position: absolute;
-  inset: -5px -8px;
-}
-.pk-segmented.pk-categories button {
+.pk-tabs button {
+  position: relative;
+  flex: none;
+  height: 44px;
+  padding: 0;
   border-radius: 4px;
-  padding: 0 2px;
-  font-size: 13.5px;
+  font-size: 15px;
+  line-height: 20px;
   font-weight: 600;
-  letter-spacing: 0;
+  white-space: nowrap;
   color: var(--text-tertiary);
   transition: color var(--dur-snappy) var(--ease-press);
 }
-/* Its 44px tap area reaches down, off the shelf switch's own just above. */
-.pk-segmented.pk-categories button::after {
-  top: 0;
-  bottom: -10px;
+.pk-tabs button:focus-visible {
+  outline-offset: -4px;
 }
-/* The picked category: bright text over an accent underline (::before; ::after is the 44pt hit area in base.css). */
-.pk-segmented.pk-categories button::before {
+/* The picked tab: bright text over an accent underline. */
+.pk-tabs button::before {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 3px;
+  bottom: 6px;
   height: 2px;
   border-radius: 1px;
   background: var(--accent);
   transform: scaleX(0);
   transition: transform var(--dur-snappy) var(--ease-press);
 }
-.pk-segmented.pk-categories button[aria-checked='true'] {
+/* 44px to tap where the word is shorter (Golf), within the gaps either side. */
+.pk-tabs button::after {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+}
+.pk-tabs button[aria-checked='true'] {
   color: var(--text-primary);
 }
-.pk-segmented.pk-categories button[aria-checked='true']::before {
+.pk-tabs button[aria-checked='true']::before {
   transform: scaleX(1);
 }
 @media (hover: hover) and (pointer: fine) {
-  .pk-segmented.pk-categories button[aria-checked='false']:hover {
+  .pk-tabs button[aria-checked='false']:hover {
     color: var(--text-secondary);
   }
 }
+@media (min-width: 768px) {
+  .pk-tabs-row {
+    gap: 28px;
+    margin-left: 0;
+    padding: 0 28px 0 16px;
+  }
+  .pk-tabs-rule {
+    margin-right: 28px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .pk-segmented.pk-categories button::before {
+  .pk-tabs button::before {
     transition: none;
   }
 }
@@ -757,10 +787,6 @@
   .pk-shelf-page > .pk-stage > .pk-layer[data-top] {
     align-content: start;
   }
-  /* A flex item with auto side margins would shrink to its labels: keep the switch its width. */
-  .pk-shelf-page > .pk-segmented {
-    width: 100%;
-  }
 }
 /*
  * A phone on its side (data-landscape: wide, at most 520 tall): the title on the account pill's
@@ -776,7 +802,7 @@
     font-size: var(--text-title1);
     line-height: var(--lh-title1);
   }
-  .pk-shelf-page[data-landscape] .pk-segmented {
+  .pk-shelf-page[data-landscape] .pk-tabs {
     margin-top: 0;
   }
   .pk-shelf-page[data-landscape] .pk-shelf-row {
@@ -823,11 +849,8 @@
     height: 40px;
     margin: 0;
   }
-  .pk-shelf-page[data-side] .pk-segmented:not(.pk-categories) {
-    margin-top: 6px;
-  }
-  .pk-shelf-page[data-side] .pk-segmented.pk-categories {
-    margin-top: 2px;
+  .pk-shelf-page[data-side] .pk-tabs {
+    margin-top: 0;
   }
   .pk-shelf-page[data-side] .pk-shelf-row {
     display: grid;
@@ -1365,7 +1388,7 @@
 }
 
 /*
- * For Her (the vanity look, design/tokens.css data-look="vanity"): the same boxes as For Him, in
+ * Perfumes and Makeup (the vanity look, design/tokens.css data-look="vanity"): the same boxes as Colognes, in
  * blush (art/packTheme.ts vanityTheme). The box's shadow on the ground is berry, not black.
  */
 :root[data-look='vanity'] .pk-ground {
@@ -1419,7 +1442,7 @@
 
 /* desktop-08: the switch, the arrows and the boxes answer a mouse. */
 @media (hover: hover) and (pointer: fine) {
-  .pk-segmented:not(.pk-categories) button[aria-checked='false']:hover {
+  .pk-segmented button[aria-checked='false']:hover {
     background: rgb(255 255 255 / 0.07);
   }
   .pk-carousel-arrow:hover:not(:disabled) {

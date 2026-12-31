@@ -36,7 +36,7 @@ export function createTemplatePlugin(_deps: TemplatePluginDeps = {}): CategoryPl
     manifest: {
       noun: { one: 'item', many: 'items' }, // app copy: "3 items", "Ship an item"
       // Tabs on the Packs screen; leave empty for one tab named after displayName.
-      // e.g. [{ id: 'him', label: 'For Him' }, { id: 'her', label: 'For Her', palette: 'rose' }]
+      // e.g. [{ id: 'him', label: 'Colognes' }, { id: 'her', label: 'Perfumes', palette: 'rose' }]
       shelves: [],
       // What's drawn until an item has a photo: 'watch', 'bag', 'lipstick', 'compact', 'sneaker',
       // 'ring', 'bottle' (fragrance, adds glass and liquid) or 'object' (a neutral block).

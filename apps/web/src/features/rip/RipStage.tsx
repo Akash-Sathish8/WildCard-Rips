@@ -32,7 +32,7 @@ import { tierClass } from '../packs/theme';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
 import { useRipModel } from './useRipModel';
-import { packKindShort } from '../packs/choices';
+import { packKind } from '../packs/choices';
 import { useCategories } from '../../lib/categories';
 import { SLOW_AFTER_MS } from '../../design/SlowNote';
 import './rip.css';
@@ -107,7 +107,7 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
   const vanity = isVanity(pack.palette);
   /** The share sheet is over the stage: the panel's keys (S sells) wait. */
   const sharing = useRef(false);
-  const kind = packKindShort(pack, useCategories().data);
+  const kind = packKind(pack, useCategories().data);
   // The answer can come after someone else signed in: it is not their balance.
   const applyBalance = (b: Cents) => {
     if (userId === null || app.user?.id === userId) app.applyBalance(b);
@@ -119,7 +119,7 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
   // Only read here, counted once it's bought: a busy phone can draw a new screen several times before
   // showing it, and their very first pack went by as if it were the third (2026-12-28).
   const [practised] = useState(() => opens >= 2);
-  const quick = run > 0 || practised;
+  const quick = run > 0 || (VaultFlags.firstLight && practised);
   const [showPanel, setShowPanel] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [valueReady, setValueReady] = useState(false);
@@ -226,11 +226,13 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
   const keep = useCallback(async () => {
     const d = await model.keep();
     if (d.kind === 'vaulted') {
-      // Heard and felt as it touches the shelf (VaultOpening `settled`), not as it's picked up.
-      setTimeout(() => {
+      const landed = () => {
         Haptics.keep();
         Sounds.play('land-even', 0.8);
-      }, reduced ? 0 : 320);
+      };
+      // First Light: heard and felt as it touches the shelf (VaultOpening `settled`), not as it's picked up.
+      if (VaultFlags.firstLight && !reduced) setTimeout(landed, 320);
+      else landed();
       // The bottle stays on the stage: it used to drop out of sight, which read as the bottle
       // vanishing (12 Dec 2026 user test, iphone-02). Only a sale sends it somewhere you can see.
     }
@@ -402,7 +404,7 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
           exit={exit}
           exitTo={pillAt}
           onArrive={caught}
-          settled={chaining ? null : model.decision.kind === 'vaulted' ? 'kept' : model.decision.kind === 'shipped' ? 'boxed' : null}
+          settled={!VaultFlags.firstLight || chaining ? null : model.decision.kind === 'vaulted' ? 'kept' : model.decision.kind === 'shipped' ? 'boxed' : null}
           onRevealed={() => setRevealed(true)}
           onOpened={opened}
           panelUp={showPanel}
@@ -425,12 +427,13 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
         <StagePill ref={pillRef} balance={app.balance} hold={holdBalance} catchAt={pillCatch} reduced={reduced} />
       </div>
 
-      {/* Once the pull is in there is something to skip to. */}
+      {/* Once the pull is in there is something to skip to. A tap anywhere skips; the button is for the keyboard and
+          screen readers, seen only with the keyboard on it. (By hand a tap is the door's: there it is always seen.) */}
       {pull && !revealed && !showPanel && !error && (
         <div className="rip-skip-wrap">
           <button
             type="button"
-            className="rip-skip pressable"
+            className={`rip-skip pressable${VaultFlags.firstLight ? '' : ' unseen'}`}
             onClick={() => {
               vault.current?.skip();
               // The button goes with the opening: the keyboard stays on the stage.
@@ -482,7 +485,7 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
           <DecisionPanel
             pull={pull}
             decision={chaining ? { kind: 'working', what: 'again' } : model.decision}
-            quick={quick}
+            quick={VaultFlags.firstLight && quick}
             onKeepAndAgain={short ? undefined : () => void keepAndAgain()}
             onSell={() => void sell()}
             onVault={() => void keep()}

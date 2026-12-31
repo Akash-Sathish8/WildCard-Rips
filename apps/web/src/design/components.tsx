@@ -711,7 +711,7 @@ export function GlassButton({
 }
 
 /**
- * A row of filter chips, one selected (iOS FilterChipRow): Vault categories, wallet activity,
+ * A row of filter chips, one selected (iOS FilterChipRow): wallet activity,
  * collection. The capsule is 32px, the hit area 44px.
  */
 export function ChipRow<T extends string>({
@@ -721,7 +721,7 @@ export function ChipRow<T extends string>({
   label,
   className,
 }: {
-  options: readonly { id: T; label: string; divider?: string; muted?: boolean }[];
+  options: readonly { id: T; label: string }[];
   value: T;
   onChange: (id: T) => void;
   label: string;
@@ -763,21 +763,18 @@ export function ChipRow<T extends string>({
       }}
     >
       {options.map((o, i) => (
-        <Fragment key={o.id}>
-          {o.divider && <span className="chip-divider" aria-hidden="true">{o.divider}</span>}
-          <button
-            ref={selected === i ? active : undefined}
-            type="button"
-            role="radio"
-            aria-checked={value === o.id}
-            tabIndex={selected === i ? 0 : -1}
-            className="chip"
-            data-muted={o.muted || undefined}
-            onClick={() => onChange(o.id)}
-          >
-            {o.label}
-          </button>
-        </Fragment>
+        <button
+          key={o.id}
+          ref={selected === i ? active : undefined}
+          type="button"
+          role="radio"
+          aria-checked={value === o.id}
+          tabIndex={selected === i ? 0 : -1}
+          className="chip"
+          onClick={() => onChange(o.id)}
+        >
+          {o.label}
+        </button>
       ))}
     </div>
   );

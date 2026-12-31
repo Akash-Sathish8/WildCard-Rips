@@ -5,6 +5,7 @@
  */
 
 import { feedbackEnabled } from '../profile/settings';
+import { VaultFlags } from './flags';
 
 export type Sound =
   | 'mine1' | 'mine2' | 'mine3'
@@ -20,7 +21,7 @@ const ALL: Sound[] = [
   'mine1', 'mine2', 'mine3', 'tick0', 'tick1', 'tick2', 'tick3', 'drone', 'charge', 'blast',
   'tier1', 'tier2', 'tier3', 'tier4', 'reveal0', 'reveal1', 'reveal2', 'reveal3', 'reveal4',
   'count0', 'count1', 'count2', 'count3', 'count4', 'land-win', 'land-even',
-  'light-hum', 'bolt-on', 'heartbeat', 'lamp', 'ignition',
+  ...(VaultFlags.firstLight ? (['light-hum', 'bolt-on', 'heartbeat', 'lamp', 'ignition'] as const) : []),
 ];
 
 interface Voice {

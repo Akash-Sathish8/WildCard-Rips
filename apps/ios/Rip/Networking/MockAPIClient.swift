@@ -781,7 +781,7 @@ final class MockAPIClient: APIClient {
     }
 
     /// Top pulls as the server picks them (core `showcase`): one per product, most valuable first,
-    /// led by the bottles only this shelf has, so For Him and For Her don't show the same three.
+    /// led by the bottles only this shelf has, so Colognes and Perfumes don't show the same three.
     private func showcase(pack: MockCatalog.Pack, odds: [OddsRow]) -> [ItemCard] {
         let elsewhere = Set(catalog.filter { $0.audience != pack.audience }.flatMap { $0.pool.map { $0.item.title } })
         var seen = Set<String>()
@@ -836,7 +836,7 @@ final class MockAPIClient: APIClient {
         }
         return PackDetail(
             id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "fragrances", tier: pack.tier,
-            shelf: pack.audience, shelfLabel: pack.audience == "her" ? "For Her" : "For Him", palette: pack.audience == "her" ? "rose" : "standard",
+            shelf: pack.audience, shelfLabel: pack.audience == "her" ? "Perfumes" : "Colognes", palette: pack.audience == "her" ? "rose" : "standard",
             priceCents: price, imageUrl: nil, status: .active, evCents: ev, evRatioBps: evBps, poolSize: pack.pool.count,
             chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: showcase(pack: pack, odds: odds),
             totalWeight: String(total), evBand: EvBand(targetBps: pack.targetBps, lowBps: pack.targetBps - 500, highBps: pack.targetBps + 500),

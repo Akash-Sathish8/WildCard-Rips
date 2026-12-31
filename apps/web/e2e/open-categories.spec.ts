@@ -38,7 +38,7 @@ test('the newly opened categories rip, and a pull leaves the pool as it was', as
     expect(after.volatilities.map((v) => v.oddsVersion), slug).toEqual(before!.volatilities.map((v) => v.oddsVersion));
   }
 
-  // From the page: a golf pack in the Vault has Rip pack, not "Not available yet".
+  // From the page: a golf pack has Rip pack, not "Not available yet".
   await signIn(context, user);
   await page.goto('/packs/golf-jack');
   await expect(page.getByRole('heading', { name: 'Jack', level: 2 })).toBeVisible();
@@ -48,7 +48,7 @@ test('the newly opened categories rip, and a pull leaves the pool as it was', as
 
 /** Every category from its page to the parcel: what it is and the exact version that ships. */
 for (const [slug, kind] of [
-  ['daily-wear', 'Fragrances · For Him'],
+  ['daily-wear', 'Colognes'],
   ['lego-deuce', 'LEGO'],
   ['tech-deuce', 'Tech'],
   ['golf-king', 'Golf'],

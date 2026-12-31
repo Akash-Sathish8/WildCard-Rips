@@ -15,7 +15,7 @@ import { createUser, deposit, ripPack, signIn } from './support/backend';
 import { API_PORT } from './env';
 import { gate, openEmailSignIn, skipOpening } from './support/ui';
 
-/** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
+/** The $25 Jack (Colognes): cheap, and its pool stays in band after a few pulls. */
 const JACK = { slug: 'daily-wear', name: 'Jack' };
 const KING = { slug: 'designer-edit', name: 'King' };
 
@@ -183,7 +183,7 @@ test('each page has its own tab title', async ({ page }) => {
   await page.goto('/packs');
   await expect(page).toHaveTitle('Packs · Wildcard');
   await page.goto(`/packs/${KING.slug}`);
-  await expect(page).toHaveTitle('King · Fragrances · For Him · Wildcard');
+  await expect(page).toHaveTitle('King · Colognes · Wildcard');
   await page.getByRole('button', { name: 'Back to packs' }).click();
   await expect(page).toHaveTitle('Packs · Wildcard');
   await page.goto('/collection');
@@ -237,12 +237,12 @@ test.describe(DESK, () => {
     await expect(page).toHaveURL(/\/packs$/);
   });
 
-  test('tabs, the switch and the arrows answer a hover', async ({ page }) => {
+  test('both rows of tabs and the arrows answer a hover', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/packs');
     await expect(page.locator('.pk-box-btn[tabindex="0"]')).toBeVisible();
     const look = (sel: string) => page.locator(sel).first().evaluate((el) => `${getComputedStyle(el).backgroundColor}|${getComputedStyle(el).color}|${getComputedStyle(el).filter}`);
-    for (const sel of ['.tab:not([aria-current="page"])', '.pk-segmented button[aria-checked="false"]', '.pk-carousel-arrow.next', '.sign-in-pill']) {
+    for (const sel of ['.tab:not([aria-current="page"])', '.pk-tabs button[aria-checked="false"]', '.pk-carousel-arrow.next', '.sign-in-pill']) {
       await page.mouse.move(0, 0);
       await page.waitForTimeout(250);
       const before = await look(sel);

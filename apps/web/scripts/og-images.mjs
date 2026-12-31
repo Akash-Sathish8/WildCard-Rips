@@ -94,7 +94,7 @@ function card(pack, categoryName) {
   const tier = String(pack.tier).toLowerCase();
   const light = (LIGHT[pack.palette] ?? LIGHT.standard)[tier] ?? LIGHT.standard.starter;
   const name = TIER_NAME[tier] ?? pack.name;
-  const sub = pack.shelfLabel && pack.shelfLabel !== 'Vault' ? `${categoryName} · ${pack.shelfLabel}` : categoryName;
+  const sub = pack.shelfLabel || categoryName;
   // The best item in the middle, the next two either side.
   const [a, b, c] = pack.topItems.map(stillOf).filter(Boolean);
   if (!a) throw new Error(`${pack.slug}: none of its top items has a model on ${SITE}`);

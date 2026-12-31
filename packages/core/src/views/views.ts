@@ -124,7 +124,7 @@ export interface PackSummaryDto {
   tier: string;
   /** The Packs-screen tab: a shelf id from the category's manifest, or '' for a one-shelf category. */
   shelf: string;
-  /** That shelf's label ("For Her"), or the category's name for a one-shelf category ("Watches"). */
+  /** That shelf's label ("Perfumes"), or the category's name for a one-shelf category ("Watches"). */
   shelfLabel: string;
   /** Pack box colours, from the shelf: 'standard' unless the manifest says otherwise ('rose'). */
   palette: string;
@@ -321,7 +321,7 @@ function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): RarityOddsDto[] 
 /**
  * The pack's showcase ("Top pulls" and the bottle on the box): its most valuable items, one per
  * product (a pool holds several copies of a bottle), led by the items only this shelf has, so
- * For Him and For Her don't show the same unisex bottles side by side.
+ * Colognes and Perfumes don't show the same unisex bottles side by side.
  * `elsewhere` holds the titles found on the category's other shelves.
  *
  * However rare: the chase items are what a pack is sold on (Akash, 2026-12-28, in place of the

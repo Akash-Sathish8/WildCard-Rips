@@ -36,7 +36,7 @@ const FragranceCatalogPack = z.object({
   slug: z.string().min(1),
   name: z.string().min(1),
   tier: z.string().min(1),
-  /** The shelf (For Him / For Her). Called audience in catalog v2. */
+  /** The shelf (Colognes / Perfumes). Called audience in catalog v2. */
   audience: z.enum(['him', 'her']),
   price: z.number().int().positive(), // whole dollars
   pool: z.string().min(1),

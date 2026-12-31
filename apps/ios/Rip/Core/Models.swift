@@ -249,7 +249,7 @@ struct PackSummary: Codable, Hashable, Sendable, Identifiable {
     let tier: String
     /// The Packs-screen tab: one of its category's shelf ids, or "" for a one-shelf category.
     var shelf: String? = nil
-    /// That shelf's label ("For Her"), or the category's name.
+    /// That shelf's label ("Perfumes"), or the category's name.
     var shelfLabel: String? = nil
     /// Pack box colours for its shelf ("standard", "rose").
     var palette: String? = nil

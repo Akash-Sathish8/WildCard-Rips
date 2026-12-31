@@ -92,7 +92,7 @@ export function createGoldPlugin(deps: GoldPluginDeps): CategoryPlugin<GoldAttri
     rippable: false,
     livePrices: deps.spot !== null,
 
-    manifest: { noun: { one: 'piece', many: 'pieces' }, shelves: [{ id: 'vault', label: 'Vault' }], art: 'compact' },
+    manifest: { noun: { one: 'piece', many: 'pieces' }, shelves: [{ id: 'vault', label: 'Gold & Silver' }], art: 'compact' },
 
     async authenticate({ attributes: a }) {
       const reasons: string[] = [];

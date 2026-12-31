@@ -299,7 +299,7 @@
   background: #fff7f5;
   box-shadow: inset 0 0 0 1px #ebcfcb;
 }
-:root[data-look='vanity'] .pk-segmented:not(.vb-seg, .pk-categories) {
+:root[data-look='vanity'] .pk-segmented:not(.vb-seg) {
   background: #efd9d5;
   box-shadow: none;
 }

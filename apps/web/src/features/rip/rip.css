@@ -142,6 +142,10 @@
   color: var(--stage-secondary);
   pointer-events: auto;
 }
+.rip-skip.unseen:not(:focus-visible) {
+  opacity: 0;
+  cursor: inherit;
+}
 
 /* The purchase failed. */
 /* Where Skip will be, once there is a pull to skip to. */

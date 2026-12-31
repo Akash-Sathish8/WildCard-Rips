@@ -167,6 +167,29 @@ describe('Postgres runtime', () => {
       expect(await count()).toBe(before + 1);
     });
 
+    it('gives back what was saved when the lock is lost after its last write', async () => {
+      const before = await count();
+      const drop = () => db.execute(sql`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+      // In the transaction, before its COMMIT; and after it.
+      expect(await rt.withLock('t', 0, () => inTransaction(other.db, async () => {
+        await user('five@synthetic.test');
+        await drop();
+        await new Promise((r) => setTimeout(r, 50));
+        return 'saved';
+      }))).toBe('saved');
+      expect(await rt.withLock('t', 2_000, async () => {
+        await user('six@synthetic.test');
+        await drop();
+        return 'saved';
+      })).toBe('saved');
+      expect(await count()).toBe(before + 2);
+      // What `fn` itself throws still comes out as it was thrown.
+      await expect(rt.withLock('t', 2_000, async () => {
+        await drop();
+        throw new Error('its own');
+      })).rejects.toThrow('its own');
+    });
+
     it('the one before is shut out even if its connection still answers', async () => {
       await rt.withLock('t', 0, async () => {
         await db.execute(sql`UPDATE job_runs SET attempts = attempts + 1 WHERE job = 'lock:t'`);

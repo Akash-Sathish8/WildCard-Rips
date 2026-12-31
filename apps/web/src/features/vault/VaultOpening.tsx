@@ -1775,7 +1775,7 @@ export function VaultOpening(props: VaultOpeningProps) {
         <div ref={captionRef} className="vault-caption" style={{ '--hl': rgba(highlight, 0.85) } as CSSProperties} aria-hidden="true">
           {brand && (
             <div ref={captionBrandRef} className="vault-caption-brand">
-              {brand.toUpperCase()}
+              {brand}
             </div>
           )}
           <FitName ref={captionNameRef} text={nameOf(item)} />

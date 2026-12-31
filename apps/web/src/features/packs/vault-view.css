@@ -30,8 +30,6 @@
 }
 .vv-heading {
   font-size: 13px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--text-secondary);
   margin: 0 0 10px;
 }
@@ -94,8 +92,6 @@
   border-radius: 6px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   white-space: nowrap;
   color: var(--text-secondary);
   background: var(--surface-pressed);

@@ -5,6 +5,8 @@ import { checkLedgerInvariants, inTransaction, lockPack, lockUserCash, parseFeed
 import { createActivePack, createItems, createUser, GEO_NC, idem, makeEnv, resetData, widgetsPlugin } from './helpers';
 
 const env = makeEnv();
+/** In this test's own database: others run beside it. */
+const WAITING = 'select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid) where not l.granted and a.datname = current_database()';
 afterAll(() => env.handle.close());
 beforeEach(async () => {
   await resetData(env);
@@ -106,7 +108,7 @@ describe('a purchase', () => {
       });
       await locked;
       const waiting = buy().then(() => 'bought', (e: Error & { code?: string }) => e.code ?? e.message);
-      const queued = async () => (await env.ctx.db.execute<{ n: number }>('select count(*)::int as n from pg_locks where not granted'))[0]!.n;
+      const queued = async () => (await env.ctx.db.execute<{ n: number }>(WAITING))[0]!.n;
       for (let i = 0; i < 100 && !(await queued()); i++) await new Promise((r) => setTimeout(r, 20));
       expect(await queued()).toBeGreaterThan(0);
       env.clock.now = new Date(start.getTime() + STOCK_PROOF_MS + 1000);
@@ -135,7 +137,7 @@ describe('a sellout while a buyer waits', () => {
     const buy = (userId = user) => purchasePack(env.ctx, { userId, packId, idempotencyKey: idem(), geo: GEO_NC }).then(() => 'bought', (e: Error & { code?: string }) => e.code ?? e.message);
     return { packId, user, buy, say };
   }
-  const waiters = async () => (await env.ctx.db.execute<{ n: number }>('select count(*)::int as n from pg_locks where not granted'))[0]!.n;
+  const waiters = async () => (await env.ctx.db.execute<{ n: number }>(WAITING))[0]!.n;
   const untilWaiting = async (n = 1) => {
     for (let i = 0; i < 100 && (await waiters()) < n; i++) await new Promise((r) => setTimeout(r, 20));
     expect(await waiters()).toBeGreaterThanOrEqual(n);
@@ -200,9 +202,8 @@ describe('a sellout while a buyer waits', () => {
     await holding((tx) => tx.execute(sql`SELECT 1 FROM ledger_accounts WHERE code = 'system:inventory' FOR UPDATE`), async () => {
       first = buy();
       await untilWaiting();
-      const started = Date.now();
+      // Had it to wait for that sale, it would never end here.
       await say(false);
-      expect(Date.now() - started).toBeLessThan(1000);
       expect((await stockReadings(env.ctx.db, ['k0'])).get('k0')).toMatchObject({ inStock: false });
       expect(await waiters()).toBe(1);
       refused = await Promise.all(later.map((u) => buy(u)));

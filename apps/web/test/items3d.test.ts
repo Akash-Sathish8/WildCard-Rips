@@ -90,6 +90,12 @@ describe('items are seen as their 3D models only', () => {
     expect([...ids].filter((id) => !have.has(id))).toEqual([]);
   });
 
+  it('a bottle cut from its own measures names its skin, so that it ships', () => {
+    const cut = passedItems().filter(({ id }) => 'chisel' in JSON.parse(readFileSync(itemFile(`${id}.json`)!, 'utf8')));
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.filter(({ id }) => !ownFiles(id).includes(`${id}.skin.webp`))).toEqual([]);
+  });
+
   it('every item that passed has its file, once', () => {
     const ids = passedItems().map((i) => i.id);
     expect(new Set(ids).size).toBe(ids.length);

@@ -934,7 +934,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     const again = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': idem }), payload: { amountCents: '1000' } });
     expect(again.json().withdrawal.id).toBe(first.json().withdrawal.id);
     const second = await withdraw(token, '1000');
-    expect(second.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again in a few minutes.' });
+    expect(second.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again later.' });
   });
 
   it('one account looping on withdrawals or ID checks can\'t use up Whop for everyone', async () => {
@@ -967,7 +967,7 @@ describe('Withdrawals to a bank linked with Plaid', () => {
       .where(and(eq(schema.withdrawals.userId, userId), eq(schema.withdrawals.status, 'requested')));
     expect(open).toHaveLength(1);
     const refused = [a, b].find((r) => r.statusCode !== 200)!;
-    expect(refused.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again in a few minutes.' });
+    expect(refused.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again later.' });
     await ledgerOk();
   });
 

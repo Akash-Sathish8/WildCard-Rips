@@ -844,7 +844,7 @@ describe('Deleting an account while a Whop payout is on its way, or a prize is t
     const body = { expectedBalanceCents: '0', expectedItems: 0 };
     const refused = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: body });
     expect(refused.statusCode).toBe(409);
-    expect(refused.json().error).toMatchObject({ code: 'WITHDRAW_FIRST', message: 'Your withdrawal is still on its way. Delete your account once it arrives.' });
+    expect(refused.json().error).toMatchObject({ code: 'WITHDRAW_FIRST', message: 'Your withdrawal is in progress. Delete your account once it settles.' });
     expect((await userRow(u.id)).deletedAt).toBeNull();
 
     // Arrived: deleting goes ahead.

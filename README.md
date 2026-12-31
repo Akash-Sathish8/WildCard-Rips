@@ -110,9 +110,14 @@ For parallel full runs, give each checkout an isolated Postgres instance and lea
 per suite and checkout, for example
 `TEST_DATABASE_URL=postgres://localhost:5432/rip_test_second_api pnpm --filter @rip/api test`.
 
-For a second dev server, create a separate database, change `DATABASE_URL`, `API_PORT` (say
-4001) and `WEB_ORIGINS` (`http://localhost:5174`) in that checkout's `.env` before seeding.
-Start the API as above and run `VITE_API_BASE_URL=http://localhost:4001 pnpm --filter @rip/web dev --port 5174`.
+For a second dev server, create a separate database and change `DATABASE_URL`, `API_PORT` (say
+4001) and `WEB_ORIGINS` (`http://127.0.0.1:5174`) in that checkout's `.env` before seeding.
+Start the API as above, run this, and open http://127.0.0.1:5174, not `localhost`: a browser shares
+cookies between ports, so signing in on one `localhost` server would sign you out of the other.
+
+```sh
+VITE_API_BASE_URL=http://127.0.0.1:4001 pnpm --filter @rip/web dev --host 127.0.0.1 --port 5174
+```
 
 Playwright starts its own servers and resets its own database. Pick two unused ports and a
 different disposable database for each checkout.

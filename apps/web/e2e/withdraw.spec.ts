@@ -97,7 +97,7 @@ test('one speed: the fee and 1 to 5 days before the tap, and the withdrawal asks
   const quote = sheet.getByTestId('withdraw-quote');
   await expect(quote).toContainText('Transfer fee−$2.70');
   await expect(quote).toContainText('You receive$17.30');
-  await expect(quote).toContainText('Arrives in 1 to 5 business days.');
+  await expect(quote).toContainText('Usually 1 to 5 business days.');
   await expect(sheet.getByRole('radiogroup', { name: 'Speed' })).toHaveCount(0);
   await expect(sheet).not.toContainText(/instant|in minutes/i);
   await sheet.screenshot({ path: test.info().outputPath('withdraw-sheet.png') });
@@ -284,7 +284,7 @@ test('Bank account: Plaid opens with the token from our API, and the linked bank
   expect(await page.evaluate(() => (window as unknown as { __plaidToken: string }).__plaidToken)).toBe('link-production-abc');
   expect(saved).toEqual({ publicToken: 'public-production-11111111-2222-4333-8444-555555555555', userId: user.id });
   await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
-  await expect(sheet.getByTestId('withdraw-quote')).toContainText('Arrives in 1 to 5 business days.');
+  await expect(sheet.getByTestId('withdraw-quote')).toContainText('Usually 1 to 5 business days.');
 });
 
 test('Bank account: closing Plaid says nothing; Plaid failing says so and leaves the other ways open', async ({ page }) => {

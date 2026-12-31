@@ -548,7 +548,7 @@ describe('compliance', () => {
     // Ops pausing rips for the whole US (the launch-day switch) is a pause, not "your state".
     await env.ctx.db.update(schema.featureFlags).set({ enabled: false }).where(and(eq(schema.featureFlags.flag, 'packs'), eq(schema.featureFlags.region, 'US')));
     const paused = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }).catch((e: unknown) => e);
-    expect(paused).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Paused for a few minutes. Your balance is safe.' });
+    expect(paused).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Paused right now. Check Wallet for your balance.' });
     await env.ctx.db.update(schema.featureFlags).set({ enabled: true }).where(and(eq(schema.featureFlags.flag, 'packs'), eq(schema.featureFlags.region, 'US')));
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
     await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
@@ -561,7 +561,7 @@ describe('compliance', () => {
     await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: 'US-TX', enabled: false });
     expect(await rip('US-TX')).toMatchObject({ code: 'FEATURE_DISABLED', message: expect.stringContaining('not available in your region') });
     await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: '*', enabled: false });
-    expect(await rip('US-NC')).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Paused for a few minutes. Your balance is safe.' });
+    expect(await rip('US-NC')).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Paused right now. Check Wallet for your balance.' });
     expect(await rip('CA-QC')).toMatchObject({ code: 'FEATURE_DISABLED', message: expect.stringContaining('not available in your region') });
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
   });
@@ -574,7 +574,7 @@ describe('compliance', () => {
       'Wildcard is only available in the US.': 'place',
       'Widgets is not available in your region': 'place',
       'Widgets is not available on your account': 'account',
-      'Paused for a few minutes. Your balance is safe.': 'paused',
+      'Paused right now. Check Wallet for your balance.': 'paused',
     };
     // What each switch's rows mean in each place (null: on). US-WA is blocked and CA-QC restricted for widgets, whatever they say.
     const places = ['US-NC', 'US-TX', 'CA-QC', 'US-WA', 'GB'] as const;
@@ -640,7 +640,7 @@ describe('compliance', () => {
       { flag: 'packs', region: 'US', enabled: false },
       { flag: 'packs', region: 'US-TX', enabled: false },
     ]);
-    expect(await why('US-NC', null)).toBe('Paused for a few minutes. Your balance is safe.');
+    expect(await why('US-NC', null)).toBe('Paused right now. Check Wallet for your balance.');
     expect(await why('US-NC', 'US-TX')).toBe('Not available in your state yet.');
     expect(await why('US-NC', 'GB')).toBe('Wildcard is only available in the US.');
     expect(await why('US-NC', 'US-WA')).toBe('This service is not available in your region');

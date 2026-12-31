@@ -90,7 +90,7 @@ test.describe('double taps', () => {
     await page.goto(`/collection?pull=${id}&sheet=ship`);
     await expect(page.getByRole('dialog', { name: 'Ship to me' }).getByText('$9.99', { exact: true })).toBeVisible();
     await doubleTap(page, 'Ship it', 'Ship to me');
-    await expect(page.getByRole('dialog', { name: 'Ship to me' }).getByText('On its way soon')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Ship to me' }).getByText('Getting ready')).toBeVisible();
     expect(count('shipments', user)).toBe(1);
     expect(await balance(user)).toBe(10_000 - PACK.price - 999);
   });
@@ -240,7 +240,7 @@ test.describe('the answer is lost everywhere else', () => {
     net.restore();
     await page.getByRole('button', { name: 'Ship it' }).click();
     await sheet.getByRole('button', { name: 'Ship it' }).click();
-    await expect(sheet.getByText('On its way soon')).toBeVisible();
+    await expect(sheet.getByText('Getting ready')).toBeVisible();
     expect(count('shipments', user)).toBe(1);
     expect(await balance(user)).toBe(10_000 - PACK.price - 999);
   });
@@ -720,7 +720,7 @@ test.describe('the pack moves while it is open', () => {
     await stageOf(page).getByRole('button', { name: /^Ship it/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Ship to me' });
     await sheet.getByRole('button', { name: 'Ship it' }).click();
-    await expect(sheet.getByText('On its way soon')).toBeVisible();
+    await expect(sheet.getByText('Getting ready')).toBeVisible();
   });
 });
 

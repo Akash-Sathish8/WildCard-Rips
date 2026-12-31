@@ -86,8 +86,16 @@ jobs:
         run: |
           gh run download "$CI_RUN" --name "api-$GITHUB_SHA" --dir "$RUNNER_TEMP/image"
           docker load -i "$RUNNER_TEMP/image/api.tar"
-          docker inspect --type image "$IMAGE" | jq -e '.[0].Config.Env | index("RELEASE_SHA=" + env.GITHUB_SHA) != null'
-          echo "CI run $CI_RUN, image $(docker image inspect -f '{{.Id}}' "$IMAGE")" >> "$GITHUB_STEP_SUMMARY"
+          image=$(docker inspect --type image "$IMAGE" | jq -er '.[0] | select(.Config.Env | index("RELEASE_SHA=" + env.GITHUB_SHA)) | .Id')
+          migration=$(jq -er '.entries[-1].tag' packages/db/migrations/meta/_journal.json)
+          {
+            echo "### Release inputs"
+            echo "- Revision $GITHUB_SHA (CI run $CI_RUN)"
+            echo "- Tested API image $image"
+            echo "- Migration target $migration (applied at API startup)"
+            echo "- Release secrets managed by the release owner in GitHub production"
+            echo "- API runtime secrets managed by the wildcard-api owner in Cloudflare"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fetch the store for this manifest
         env:

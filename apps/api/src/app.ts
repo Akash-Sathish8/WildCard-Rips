@@ -78,8 +78,9 @@ export interface AppDeps {
   /**
    * `tick`: the jobs nothing may hold up (the money watches, the ledger check). `lanes`: jobs that
    * can be slow (payout retries), each run beside the tick and never in its way.
+   * `after`: a lane that waits for the tick and the other lanes, while later ticks can start.
    */
-  jobs?: { secret: string; tick: () => Promise<unknown>; lanes?: Record<string, () => Promise<unknown>> };
+  jobs?: { secret: string; tick: () => Promise<unknown>; lanes?: Record<string, () => Promise<unknown>>; after?: { name: string; run: () => Promise<unknown> } };
   /**
    * The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. `actor` is the
    * admin the secret acts as, the only one `run` audits its changes under.
@@ -282,7 +283,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // The tick, and each lane beside it, run one at a time each and apart from each other: a lane
     // that is slow or stuck (payout retries against a struggling provider) never makes the cron's
     // next call skip the others. Before, one serial tick held every job behind its slowest part.
-    const lanes = Object.entries({ tick: jobs.tick, ...jobs.lanes }).map(([name, run]) => ({ name, run, running: false, startedAt: 0 }));
+    const laneState = (name: string, run: () => Promise<unknown>) => ({ name, run, pending: null as Promise<unknown> | null, startedAt: null as number | null });
+    const primary = Object.entries({ tick: jobs.tick, ...jobs.lanes }).map(([name, run]) => laneState(name, run));
+    const after = jobs.after && laneState(jobs.after.name, jobs.after.run);
+    const lanes = after ? [...primary, after] : primary;
     // The API Worker's cron calls this; the Worker refuses /internal/* from the internet, and the
     // secret proves the caller. It answers at once and runs the tick in the background.
     app.post('/internal/jobs/tick', async (req, reply) => {
@@ -293,20 +297,32 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const started: string[] = [];
       const stuck: string[] = [];
       for (const lane of lanes) {
-        if (lane.running) {
+        if (lane.pending) {
           // A lane that never ends would stop its jobs while each cron call got "already running".
           // Past 15 minutes, say so: the Worker emails ops. The other lanes are still started.
-          const minutes = Math.floor((Date.now() - lane.startedAt) / 60_000);
-          if (minutes >= 15) stuck.push(lane.name === 'tick' ? `The jobs tick has been running for ${minutes} minutes` : `The jobs tick's ${lane.name} has been running for ${minutes} minutes`);
+          if (lane.startedAt !== null) {
+            const minutes = Math.floor((Date.now() - lane.startedAt) / 60_000);
+            if (minutes >= 15) stuck.push(lane.name === 'tick' ? `The jobs tick has been running for ${minutes} minutes` : `The jobs tick's ${lane.name} has been running for ${minutes} minutes`);
+          }
           continue;
         }
-        lane.running = true;
-        lane.startedAt = Date.now();
-        const startedAt = deps.ctx.now();
+        const preceding = lane === after ? primary.map((job) => job.pending) : null;
+        let startedAt = deps.ctx.now();
         started.push(lane.name);
-        void Promise.resolve()
-          .then(() => lane.run())
-          .finally(() => (lane.running = false))
+        lane.pending = Promise.resolve()
+          .then(async () => {
+            if (preceding) {
+              await Promise.allSettled(preceding);
+              startedAt = deps.ctx.now();
+            }
+            lane.startedAt = Date.now();
+            return lane.run();
+          })
+          .finally(() => {
+            lane.pending = null;
+            lane.startedAt = null;
+          });
+        void lane.pending
           .then(
             () => recordLaneCompletion(deps.ctx, lane.name, startedAt),
             (err: unknown) => req.log.error({ err, lane: lane.name }, 'job tick failed'),

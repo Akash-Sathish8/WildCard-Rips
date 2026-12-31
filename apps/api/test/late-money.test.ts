@@ -14,7 +14,7 @@ import { emailAlerts } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { handleWhopEvent } from '../src/whop-webhook';
 import { whopClient, whopErrorAlerts, whopPayments, whopPayouts, type WhopConfig } from '../src/whop';
-import { withWhopContract, type WhopFault } from './whop-contract';
+import { whopUsd, withWhopContract, type WhopFault } from './whop-contract';
 
 const MIN = 60_000;
 const OURS = 'biz_ours';
@@ -85,7 +85,12 @@ async function withdrawal() {
 }
 const whopPaid = (depositId: string, amount: string) => {
   const at = new Date().toISOString();
-  const p = { id: `pay_${randomBytes(6).toString('hex')}`, account_id: OURS, status: 'paid', currency: 'usd', paid_at: at, created_at: at, metadata: { deposit_id: depositId }, subtotal: { amount, currency: 'usd' }, refunded_amount: { amount: '0.00', currency: 'usd' } };
+  const p = {
+    id: `pay_${randomBytes(6).toString('hex')}`, account_id: OURS, status: 'paid', currency: 'usd', paid_at: at, created_at: at,
+    metadata: { deposit_id: depositId }, subtotal: whopUsd(amount), total: whopUsd(amount),
+    amount_after_fees: whopUsd((Number(amount) - 0.85).toFixed(2)), tax_amount: whopUsd('0.00'),
+    refunded_amount: whopUsd('0.00'), tax_behavior: 'exclusive', payment_method_type: 'card',
+  };
   paid.push(p);
   return p.id;
 };

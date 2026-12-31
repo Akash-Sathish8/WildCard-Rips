@@ -15,6 +15,8 @@
  */
 import { WHOP_API_VERSION, WHOP_IDEMPOTENCY_KEY_MAX_BYTES } from '../src/whop';
 
+export const whopUsd = (amount: string) => ({ currency: 'usd', amount, decimals: 2, display_decimals: 2 });
+
 export interface WhopContractOptions {
   apiKey: string;
   primaryAccountId: string;

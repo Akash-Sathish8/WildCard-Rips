@@ -397,6 +397,17 @@ export const deposits = pgTable(
   ],
 );
 
+/** Whop's last readable settlement amounts. The deposit's cost is its credit minus afterFeesCents. */
+export const depositCosts = pgTable('deposit_costs', {
+  depositId: uuid('deposit_id').primaryKey().references(() => deposits.id),
+  paymentId: text('payment_id').notNull(),
+  chargedCents: money('charged_cents').notNull(),
+  afterFeesCents: money('after_fees_cents').notNull(),
+  taxCents: money('tax_cents'),
+  method: text('method'),
+  readAt: ts('read_at').notNull(),
+});
+
 /**
  * Every transaction that touched Wildcard's USDC account on Solana (the Altitude vault's token
  * account), recorded by the watcher before anything is credited. One row per transaction.

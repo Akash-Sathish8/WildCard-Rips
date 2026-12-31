@@ -377,9 +377,8 @@ struct VaultOpeningView: View {
         let rise = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.55)
         return VStack(spacing: 8) {
             if let brand = item.display.brand {
-                Text(brand.uppercased())
+                Text(brand)
                     .font(.ripCaption)
-                    .tracking(1.4)
                     .foregroundStyle(rarity.highlight.opacity(0.85))
                     .opacity(up ? 1 : 0)
                     .offset(y: up || reduceMotion ? 0 : 8)

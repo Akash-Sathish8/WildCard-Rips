@@ -508,8 +508,8 @@ private struct ActionTile: View {
 
 // MARK: - Badges
 
-/// The kit's hit stamp for a pull (06_Stamps_Submarks/Hits): BIG W in volt on a rare, BIG W in
-/// holo on an epic, KING PULL on a legendary. None below rare. Decorative: the rarity chip and
+/// The kit's hit stamp for a pull (06_Stamps_Submarks/Hits): Big W in volt on a rare, Big W in
+/// holo on an epic, King pull on a legendary. None below rare. Decorative: the rarity chip and
 /// the value already say it.
 struct HitStamp: View {
     let asset: String

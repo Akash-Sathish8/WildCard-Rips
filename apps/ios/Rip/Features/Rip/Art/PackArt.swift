@@ -436,7 +436,7 @@ private struct PackFace: View {
             }
 
             let nameSize = f.width * (hero == nil ? 0.1 : 0.088)
-            Text(name.uppercased())
+            Text(name)
                 .font(Font(Brand.displayFont(nameSize)))
                 .tracking(nameSize * Brand.Tracking.packName)
                 .foregroundStyle(t.nameStyle)

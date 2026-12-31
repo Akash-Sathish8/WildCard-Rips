@@ -130,9 +130,8 @@ struct SharePullCard: View {
 
             VStack(spacing: 6) {
                 if let brand = pull.item.display.brand {
-                    Text(brand.uppercased())
+                    Text(brand)
                         .font(.system(size: 12, weight: .semibold))
-                        .tracking(1.6)
                         .foregroundStyle(Theme.stageSecondary)
                 }
                 Text(pull.item.display.name)

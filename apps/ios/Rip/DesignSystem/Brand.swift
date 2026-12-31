@@ -59,7 +59,7 @@ enum Brand {
     // MARK: Type
 
     /// Inter Tight (variable, Resources/Fonts/InterTight-OFL.txt): one face for the display type
-    /// (titles, pack names, static prices, buttons, nav; always caps) and the stamps.
+    /// (titles, pack names, static prices, buttons, nav; never all caps) and the stamps.
     static let face = "InterTight-Regular"
     /// The display weight (--font-display-weight on the web): Bold.
     static let displayWeight: CGFloat = 700

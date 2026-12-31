@@ -75,9 +75,8 @@ struct ItemFrontCard: View {
 
                 // Label
                 VStack(alignment: .leading, spacing: h * 0.004) {
-                    Text((item.display.brand ?? "").uppercased())
+                    Text(item.display.brand ?? "")
                         .font(.system(size: w * 0.04, weight: .semibold))
-                        .tracking(w * 0.008)
                         .foregroundStyle(Color(hex: 0xA1A1AA))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)

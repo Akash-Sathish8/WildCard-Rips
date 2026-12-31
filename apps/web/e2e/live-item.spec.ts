@@ -1,7 +1,7 @@
 /**
  * An item is only ever seen as its 3D model: live where one is shown large (the pull once the
- * opening is over, the item's sheet, the open item in a pack), its still everywhere else, a plain
- * tile with its name where there is no model yet. No product photo is ever asked for.
+ * opening is over, the item's sheet, the open item in a pack), its still everywhere else, a gift
+ * box where there is no model yet. No product photo is ever asked for.
  */
 import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
@@ -154,14 +154,12 @@ test('a pack: stills in the list, the open row live, one at a time', async ({ pa
   await expect(page.locator('.live-item canvas')).toHaveCount(1);
 });
 
-test('no model: a plain tile with the name, and nothing else', async ({ page }) => {
+test('no model: the gift box, in 3D', async ({ page }) => {
   await giveModels(page, () => null);
   await page.goto(`/packs/${PACK.slug}`);
   await page.locator('.pk-pool-list .pk-row').first().click();
-  const none = page.locator('.item-stage .art-none');
-  await expect(none).toBeVisible();
-  await expect(none).not.toBeEmpty();
-  await expect(page.locator('.pk-pool-list canvas, .pk-pool-list img, .live-item')).toHaveCount(0);
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.art-none')).toHaveCount(0);
   await shot(page, 'no-model');
 });
 

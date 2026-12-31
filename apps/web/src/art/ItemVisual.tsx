@@ -1,8 +1,9 @@
 /**
  * OWNER: art. An item, as its own 3D model shows it (art/items3d.ts): the model's still, fitted and
  * standing on the foot of its box, and with `live` the model itself in the same place, to turn and
- * open by hand (LiveItem.tsx, three.js, loaded only then). An item with no model yet is a plain tile
- * with its name. The still arrives with a short fade from its foot. Bottom-aligned in its box.
+ * open by hand (LiveItem.tsx, three.js, loaded only then). An item with no model is a gift
+ * box, in 3D too, and so is one whose still can't be fetched; its name alone only when neither can.
+ * The still arrives with a short fade from its foot. Bottom-aligned in its box.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import { fullItemLabel } from '../lib/itemLabel';
@@ -10,7 +11,7 @@ import type { ItemCard } from '../api/types';
 import { alpha, WHITE } from './color';
 import { cx, drawPhoto, useImage, useReducedMotion, useSize } from './images';
 import { fitPhoto } from './fit';
-import { modelOf, stillOf } from './items3d';
+import { giftStill, shownModel, stillOf } from './items3d';
 import { liveModule, loadLive, prepareLive } from './live';
 import { linear, prepare } from './paths';
 import './art.css';
@@ -56,8 +57,10 @@ export interface GlintHandle {
 const ZERO = { x: 0, y: 0 };
 
 export function ItemVisual({ item, tilt = ZERO, reflection = 0, glintRef, small = false, boxed = false, minWidth = 0, live = null, onLive, onHint, onUnboxed, className, style }: ItemVisualProps) {
-  const { image, missing, instant } = useImage(stillOf(item, small ? 'small' : boxed ? 'boxed' : undefined));
-  const model = modelOf(item);
+  const own = useImage(stillOf(item, small ? 'small' : boxed ? 'boxed' : undefined));
+  const gift = useImage(own.missing ? giftStill(small) : null);
+  const { image, missing, instant } = own.missing ? gift : own;
+  const model = shownModel(item);
   // Its model from now on, not from when the still is in.
   const wanted = live ? model : null;
   useEffect(() => {

@@ -5,7 +5,7 @@ import { ownFiles, itemFile, passedItems } from '../scripts/three-items.mjs';
 
 vi.mock('virtual:models', async () => {
   const { packModels } = await import('../src/art/modelIndex');
-  return { default: packModels([{ id: 'a-perfume-100', hash: 'Ab12' }, { id: 'lego-a-set', hash: 'Cd34', box: true }]) };
+  return { default: packModels([{ id: 'a-perfume-100', hash: 'Ab12' }, { id: 'lego-a-set', hash: 'Cd34', box: true }, { id: 'wildcard-gift', hash: 'Ef56' }]) };
 });
 const { packModels, readModels } = await import('../src/art/modelIndex');
 const { frontOf, modelOf, stillOf } = await import('../src/art/items3d');
@@ -29,13 +29,18 @@ describe('items are seen as their 3D models only', () => {
     expect(paths.filter((p) => !p.replaceAll('\\', '').endsWith('.skin.webp') && !p.startsWith('/img/brand/'))).toEqual([]);
   });
 
-  it('an address names its model; one without a model has no picture', () => {
+  it('an address names its model; an item without one is the gift box', () => {
     const item = { imageUrl: 'https://img.example/bottles/dev/a-perfume-100.0123456789.webp' };
     expect(modelOf(item)).toBe('a-perfume-100');
     expect(stillOf(item)).toBe('/assets/stills/a-perfume-100.Ab12.webp');
     expect(stillOf(item, 'small')).toBe('/assets/stills/a-perfume-100.Ab12.s.webp');
     expect(stillOf(item, 'boxed')).toBe(stillOf(item));
-    for (const none of [null, undefined, { imageUrl: null }, { imageUrl: 'https://img.example/dev/other.0123456789.webp' }]) expect(stillOf(none)).toBeNull();
+    for (const none of [null, undefined]) expect(stillOf(none)).toBeNull();
+    for (const other of [{ imageUrl: null }, { imageUrl: 'https://img.example/dev/other.0123456789.webp' }]) {
+      expect(modelOf(other)).toBeNull();
+      expect(stillOf(other)).toBe('/assets/stills/wildcard-gift.Ef56.webp');
+    }
+    expect(passedItems().some(({ id }) => id === 'wildcard-gift')).toBe(true);
     expect(frontOf([{ imageUrl: null }, item])).toBe(item);
   });
 
@@ -73,6 +78,16 @@ describe('items are seen as their 3D models only', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.filter((id) => !models.has(id))).toEqual([]);
     expect(additions.filter(({ id }) => !ids.includes(id))).toEqual([]);
+  });
+
+  // What anyone can own: a product with a picture has a model. Those still being made are listed, and the list only gets shorter.
+  it('every product in the catalog has a model', () => {
+    const { images } = JSON.parse(readFileSync(new URL('../../../docs/bottle-images.json', import.meta.url), 'utf8')) as { images: Record<string, unknown> };
+    const waiting = JSON.parse(readFileSync(new URL('./models-to-make.json', import.meta.url), 'utf8')) as string[];
+    const have = new Set([...passedItems().map((i) => i.id), ...waiting]);
+    const ids = new Set(JSON.stringify(images).match(/[\w-]+(?=\.[0-9a-f]{10}\.webp)/g));
+    expect(ids.size).toBeGreaterThan(1500);
+    expect([...ids].filter((id) => !have.has(id))).toEqual([]);
   });
 
   it('every item that passed has its file, once', () => {

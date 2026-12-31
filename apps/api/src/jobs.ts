@@ -8,11 +8,12 @@
  *     (pack_ev_drift): every price change re-solves, so drift means one didn't.
  *  3. Once a day, after REPRICE_HOUR_UTC, reprices every bottle from PRICE_FEED (rounded up to the
  *     dollar) and re-solves every pack's odds. A job_runs row is the lease: one run per day, never
- *     two at once, and a failed run is retried by the next tick.
+ *     two at once, and a failed run is retried by the next tick, and so is one that left a pack undone.
  */
-import { and, asc, eq, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
+  CATALOG_PRICE,
   compactAllPullSnapshots,
   itemCard,
   correctDrift,
@@ -20,18 +21,26 @@ import {
   DEMO_ACCOUNT_FLAG,
   pruneExpired,
   formatUsd,
+  PRICE_LOCK,
+  PricesBusy,
   repriceAndRebalance,
+  RepriceFailed,
   skuFeed,
   STORE_CHECK_STALE_MS,
+  isStoreReading,
   type Actor,
+  type Alert,
   type AlertSink,
   type CoreContext,
   type PackDrift,
   type PriceFeed,
+  type PackReport,
   type RebalanceReport,
+  withPriceLock,
 } from '@rip/core';
+import { STORE_CHECK_CATEGORIES } from './stock-check';
 import { UNAVAILABLE_ITEM } from './shipment-watch';
-import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertDelivered, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /**
  * One part of the jobs tick. Its failure doesn't stop the rest, and is logged; failing three ticks
@@ -147,19 +156,22 @@ export async function recordLaneCompletion(ctx: CoreContext, lane: string, start
     });
 }
 
-/** Take today's lease for `job`, or return null if it already ran today or is running. */
-async function takeLease(ctx: CoreContext, job: string, runDate: string): Promise<string | null> {
+/** `told`: the holds and failures in the last summary sent. */
+type RepriceLease = RebalanceReport & { told?: string };
+
+/** Take that day's lease for `job`, or return null if it already ran or is running. `report`: a run that stopped half way, which is tried again however often. */
+async function takeLease(ctx: CoreContext, job: string, runDate: string): Promise<{ id: string; report: RepriceLease | null } | null> {
   const now = ctx.now();
   const staleBefore = new Date(now.getTime() - STALE_RUN_MS).toISOString();
-  const rows = await ctx.db.execute<{ id: string }>(sql`
+  const rows = await ctx.db.execute<{ id: string; report: RepriceLease | null }>(sql`
     INSERT INTO job_runs (job, run_date, status, started_at)
     VALUES (${job}, ${runDate}::date, 'running', ${now.toISOString()}::timestamptz)
     ON CONFLICT (job, run_date) DO UPDATE
       SET status = 'running', attempts = job_runs.attempts + 1, started_at = excluded.started_at, finished_at = NULL, error = NULL
-      WHERE (job_runs.status = 'failed' AND job_runs.attempts < ${MAX_ATTEMPTS})
+      WHERE (job_runs.status = 'failed' AND (job_runs.attempts < ${MAX_ATTEMPTS} OR job_runs.report IS NOT NULL))
          OR (job_runs.status = 'running' AND job_runs.started_at < ${staleBefore}::timestamptz)
-    RETURNING id`);
-  return rows[0]?.id ?? null;
+    RETURNING id, report`);
+  return rows[0] ?? null;
 }
 
 async function finishLease(ctx: CoreContext, id: string, status: 'succeeded' | 'failed' | 'aborted', report: RebalanceReport | null, error: string | null) {
@@ -184,7 +196,8 @@ export interface SoldOutWinFlag {
 }
 
 export interface TickResult {
-  resumed: RebalanceReport;
+  /** Null: another price command was running. */
+  resumed: RebalanceReport | null;
   drifted: PackDrift[];
   soldOutWins: SoldOutWinFlag[];
   daily: { ran: boolean; report?: RebalanceReport; error?: string };
@@ -196,54 +209,115 @@ export async function runTick(
   feed: PriceFeed | null = feedFromConfig(config.priceFeed, fetch, config.keysBySku, () => ctx.now()),
 ): Promise<TickResult> {
   // 1. Packs the EV guard paused: re-solve on current prices and put them back on sale.
-  const resumed = await repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true });
+  // Both skipped while another price command runs: the next tick is five minutes away.
+  const unlessBusy = <T>(run: Promise<T>) => run.catch((err) => {
+    if (err instanceof PricesBusy) return null;
+    throw err;
+  });
+  const resumed = await unlessBusy(repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true }));
+  if (!resumed) await watchPriceLock(ctx);
 
   // 2. Live packs whose payout drifted off target: re-solved, and ops told.
-  const { drifted } = await correctDrift(ctx, ACTOR);
+  const drifted = (await unlessBusy(correctDrift(ctx, ACTOR)))?.drifted ?? [];
 
   // 3. Sold-out or stale-stock wins: flag for manual sourcing and shipping.
   const soldOutWins = await watchSoldOutWins(ctx);
 
   // 4. The daily reprice.
   const now = ctx.now();
-  if (now.getUTCHours() < config.repriceHourUtc) return { resumed, drifted, soldOutWins, daily: { ran: false } };
+  // Before today's hour, the last run goes on if it isn't finished. Then today's replaces it.
+  const isHour = now.getUTCHours() >= config.repriceHourUtc;
+  const runs = schema.jobRuns;
+  const day = isHour ? now.toISOString().slice(0, 10) : (await ctx.db.select({ day: runs.runDate }).from(runs).where(eq(runs.job, 'reprice')).orderBy(desc(runs.runDate)).limit(1))[0]?.day;
   // Check the evening upload independently of supplier feed retries.
-  const day = now.toISOString().slice(0, 10);
-  await checkStoreCheck(ctx, now, day);
-  const lease = await takeLease(ctx, 'reprice', day);
+  if (day && isHour) await checkStoreCheck(ctx, now, day);
+  const lease = day ? await takeLease(ctx, 'reprice', day) : null;
   if (!lease) return { resumed, drifted, soldOutWins, daily: { ran: false } };
+  const { id, report: before } = lease;
+  const failedIn = (r: RebalanceReport) => r.packs.filter((p) => p.outcome === 'error');
+  // A pack that fails (a purchase held it) is tried again by every tick, with all the others: they share products,
+  // and the feed may have moved. Ops hear if it lasts, and that it was refused only once.
+  const quiet = before ? ['rebalance_pack_failed', 'reprice_aborted'] : ['rebalance_pack_failed'];
+  const sendDelivered = async (a: Alert) => quiet.includes(a.code) || sendAlertDelivered(ctx.alerts, a);
+  const own: CoreContext = { ...ctx, alerts: { sendDelivered, send: async (a) => void (await sendDelivered(a)) } };
+  // A retry sends its summary only if it changed something, or its holds or failures are others.
+  let told = before?.told;
+  const summarise = async (r: RebalanceReport) => {
+    const { changed, text } = summarize(r);
+    const news = JSON.stringify([r.aborted, failedIn(r).map((p) => [p.slug, p.failure]), r.held.map((h) => [h.productKey, h.toCents])]);
+    if (!changed || (news === told && !r.packs.some(packMoved))) return;
+    if (await sendAlertSafely(ctx.alerts, { severity: 'warning', code: 'daily_reprice', message: text }, () => undefined)) told = news;
+  };
+  const again = async (last: RebalanceReport, message: string) => {
+    const left = { ...last, startedAt: before?.startedAt ?? last.startedAt, told };
+    await finishLease(ctx, id, 'failed', left, message);
+    const packs = failedIn(left).map((p) => p.slug).join(', ');
+    const key = `daily_reprice_left:${day}`;
+    if (now.getTime() - new Date(left.startedAt).getTime() < STALE_RUN_MS || !(await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined))) return;
+    await sendReminderAlert(ctx.db, ctx.alerts, [key], now, {
+      severity: 'critical',
+      code: 'daily_reprice_failed',
+      message: `The daily reprice still hasn't ${packs ? `done ${packs}` : 'finished'} after 30 minutes (it retries every 5): ${message}`,
+    });
+  };
   try {
     // Prices must move with the supplier every day: no feed is never silent.
-    if (!feed) {
+    if (!feed && !before) {
       await sendAlertSafely(
         ctx.alerts,
         { severity: 'warning', code: 'prices_not_refreshed', message: 'No PRICE_FEED is set, so bottle prices were not refreshed today (odds were re-solved on current prices). Set it to the supplier feed: docs/fragrance-prices.md.' },
         () => undefined,
       );
     }
+    const askedAt = ctx.now();
     const rows = feed ? await feed.load() : null;
-    const report = await repriceAndRebalance(ctx, ACTOR, { feed: feed && rows ? { name: feed.name, rows, categories: feed.categories } : null });
+    // Worth a longer wait: once a day.
+    const report = await withPriceLock(own, () => repriceAndRebalance(own, ACTOR, { feed: feed && rows ? { name: feed.name, rows, categories: feed.categories, askedAt } : null }), Math.max(PRICE_LOCK.waitMs, 120_000));
+    await summarise(report);
+    const error = report.aborted ?? failedIn(report).map((p) => `${p.slug} ${p.note}`).join('; ');
+    if (error && (before || !report.aborted)) {
+      await again(before && report.aborted ? before : report, error);
+      return { resumed, drifted, soldOutWins, daily: { ran: true, report, error } };
+    }
     // An abort is a data problem (the feed covers too little, bottles aren't linked): retrying won't help, and it already alerted.
-    await finishLease(ctx, lease, report.aborted ? 'aborted' : 'succeeded', report, report.aborted);
-    const summary = summarize(report);
-    if (summary.changed) await sendAlertSafely(ctx.alerts, { severity: 'warning', code: 'daily_reprice', message: summary.text }, () => undefined);
+    await finishLease(ctx, id, report.aborted ? 'aborted' : 'succeeded', report, report.aborted);
     return { resumed, drifted, soldOutWins, daily: { ran: true, report } };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await finishLease(ctx, lease, 'failed', null, message);
-    await sendAlertSafely(
-      ctx.alerts,
-      { severity: 'critical', code: 'daily_reprice_failed', message: `The daily reprice failed (it retries every 5 minutes, up to ${MAX_ATTEMPTS} times a day): ${message}` },
-      () => undefined,
-    );
+    const partial = err instanceof RepriceFailed ? err.report : null;
+    if (partial) await summarise(partial);
+    if (before) await again(partial ?? before, message);
+    else {
+      await finishLease(ctx, id, 'failed', partial && ({ ...partial, told } as RepriceLease), message);
+      await sendAlertSafely(
+        ctx.alerts,
+        { severity: 'critical', code: 'daily_reprice_failed', message: `The daily reprice failed (it retries every 5 minutes${partial ? '' : `, up to ${MAX_ATTEMPTS} times`}): ${message}` },
+        () => undefined,
+      );
+    }
     return { resumed, drifted, soldOutWins, daily: { ran: true, error: message } };
   }
+}
+
+/** One price command has kept all others waiting for 30 minutes: it may be frozen. Ops are told once. */
+async function watchPriceLock(ctx: CoreContext) {
+  const [held] = await ctx.db.execute<{ turn: number }>(sql`SELECT attempts AS turn FROM job_runs WHERE job = 'lock:prices' AND started_at < now() - interval '30 minutes'`);
+  if (!held) return;
+  const now = ctx.now();
+  const key = `prices_busy:${held.turn}`;
+  if (!(await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined))) return;
+  await sendReminderAlert(ctx.db, ctx.alerts, [key], now, {
+    severity: 'critical',
+    code: 'prices_busy',
+    message: 'One price command has been running for over 30 minutes, and no other can start: prices, odds and paused packs wait for it. If it is stuck, restart the API: it then stops before its next write.',
+  });
 }
 
 /** Age at which a product's stock needs manual verification, independent of missed runs. */
 export { STORE_CHECK_STALE_MS };
 
 const SOLD_OUT_WIN_LISTED = 20;
+const NEVER_READ = 'never read at its store';
 const REASON_LABEL: Record<SoldOutWinReason, string> = {
   sold_out: 'out of stock at its store',
   stale_stock: 'stale stock check',
@@ -257,7 +331,7 @@ export interface SoldOutWinRecord extends SoldOutWinFlag {
 /**
  * List active (unsold, unshipped) wins whose latest product_prices row shows the product is sold
  * out, stale (>= STORE_CHECK_STALE_MS for a store-check source), or has unverified store-check
- * stock. Shared by `watchSoldOutWins` and `ops launch` so alerts and ops reporting never drift.
+ * stock, or that a store check should read and never has. Shared by `watchSoldOutWins` and `ops launch` so alerts and ops reporting never drift.
  */
 export async function findSoldOutWins(
   ctx: CoreContext,
@@ -277,7 +351,7 @@ export async function findSoldOutWins(
     })
     .from(schema.pulls)
     .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
-    .innerJoin(schema.productPrices, eq(schema.productPrices.productKey, schema.items.productKey))
+    .leftJoin(schema.productPrices, eq(schema.productPrices.productKey, schema.items.productKey))
     .leftJoin(schema.shipments, and(eq(schema.shipments.pullId, schema.pulls.id), eq(schema.shipments.status, 'requested')))
     .where(
       and(
@@ -293,12 +367,17 @@ export async function findSoldOutWins(
   const flags: SoldOutWinRecord[] = [];
   for (const r of rows) {
     if (!r.item.productKey) continue;
-    const asOfDate = new Date(r.asOf);
-    const isStoreCheck = r.source.startsWith('store-check:');
+    // No price row at all: normal for a category without a store check, unverified for one with.
+    const neverRead = r.source === null || r.asOf === null || r.source === CATALOG_PRICE;
+    if (neverRead && !STORE_CHECK_CATEGORIES.includes(r.item.categoryId)) continue;
+    const asOfDate = new Date(r.asOf ?? 0);
+    const isStoreCheck = isStoreReading(r.source ?? '');
     let reason: SoldOutWinReason | null = null;
-    if (r.inStock === false) reason = 'sold_out';
+    if (neverRead) reason = 'unverified_stock';
+    else if (r.inStock === false) reason = 'sold_out';
     else if (isStoreCheck && now.getTime() - asOfDate.getTime() >= STORE_CHECK_STALE_MS) reason = 'stale_stock';
-    else if (isStoreCheck && r.inStock === null) reason = 'unverified_stock';
+    // A price set by hand on a product no store check has read says nothing of its stock.
+    else if ((isStoreCheck || (r.source === 'manual' && STORE_CHECK_CATEGORIES.includes(r.item.categoryId))) && r.inStock === null) reason = 'unverified_stock';
     if (!reason) continue;
     const stage: 'won' | 'ship_requested' = r.pullStatus === 'ship_requested' ? 'ship_requested' : 'won';
     flags.push({
@@ -309,8 +388,8 @@ export async function findSoldOutWins(
       title: itemCard(ctx, r.item).display.fullLabel,
       reason,
       stage,
-      source: r.source,
-      asOf: asOfDate.toISOString().slice(0, 10),
+      source: neverRead ? NEVER_READ : r.source!,
+      asOf: neverRead ? '' : asOfDate.toISOString().slice(0, 10),
       createdAt: new Date(r.createdAt),
     });
   }
@@ -320,7 +399,7 @@ export async function findSoldOutWins(
 /**
  * Flag active (unsold, unshipped) wins whose latest product_prices row shows the product is sold
  * out, stale (>= STORE_CHECK_STALE_MS for a store-check source), or has unverified store-check
- * stock. Ops look for the same product at another store. Alerts once when won and once if shipment is
+ * stock, or that a store check should read and never has. Ops look for the same product at another store. Alerts once when won and once if shipment is
  * requested, deduplicated in alert_reminders. Demo accounts' wins are left out.
  */
 export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag[]> {
@@ -341,12 +420,12 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
   if (due.length) {
     const lines = due.map((f) => {
       const stageNote = f.stage === 'ship_requested' ? `shipment requested${f.shipmentId ? ` (${f.shipmentId})` : ''}` : 'won (in vault, not yet requested to ship)';
-      return `${f.title} [${f.productKey}] — ${REASON_LABEL[f.reason]} (${f.source}, checked ${f.asOf}) · ${stageNote}\n  pull ${f.pullId}`;
+      return `${f.title} [${f.productKey}] — ${REASON_LABEL[f.reason]} (${f.source}${f.asOf && `, checked ${f.asOf}`}) · ${stageNote}\n  pull ${f.pullId}`;
     });
     const hasShip = due.some((f) => f.stage === 'ship_requested');
     const message =
       due.length === 1
-        ? `Sold-out or stale-stock win needs manual sourcing: ${due[0]!.title} (${REASON_LABEL[due[0]!.reason]})`
+        ? `Sold-out or stale-stock win needs manual sourcing: ${due[0]!.title} (${due[0]!.source === NEVER_READ ? NEVER_READ : REASON_LABEL[due[0]!.reason]})`
         : `${due.length} sold-out or stale-stock wins need manual sourcing`;
     await sendReminderAlert(ctx.db, ctx.alerts, told, now, {
       severity: 'warning',
@@ -394,7 +473,7 @@ async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
     ctx.db
       .select({ productKey: schema.productPrices.productKey, source: schema.productPrices.source, asOf: schema.productPrices.asOf })
       .from(schema.productPrices)
-      .where(and(sql`${schema.productPrices.source} LIKE 'store-check:%'`, lte(schema.productPrices.asOf, cutoff)))
+      .where(and(sql`${schema.productPrices.source} LIKE 'store-check:%' AND ${schema.productPrices.source} NOT LIKE '%-fixed'`, lte(schema.productPrices.asOf, cutoff)))
       .orderBy(asc(schema.productPrices.asOf), asc(schema.productPrices.productKey)),
   ]).catch(async (err) => {
     await forgetReminders(ctx.db, due, now);
@@ -425,13 +504,15 @@ async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
     await sendReminderAlert(ctx.db, ctx.alerts, [productsKey], now, {
       severity: 'warning',
       code: 'store_check_stale_products',
-      message: `${staleProducts.length} store-check ${staleProducts.length === 1 ? 'product has' : 'products have'} stale readings (3+ days old): ${listed}${staleProducts.length > 10 ? `, and ${staleProducts.length - 10} more` : ''}. They stay winnable and wins are flagged for manual sourcing: docs/stock-check.md.`,
+      message: `${staleProducts.length} store-check ${staleProducts.length === 1 ? 'product has' : 'products have'} stale readings (3+ days old): ${listed}${staleProducts.length > 10 ? `, and ${staleProducts.length - 10} more` : ''}. They leave their packs when the rest of their store is read, and wins are flagged for manual sourcing: docs/stock-check.md.`,
       data: { products: staleProducts.map((r) => ({ productKey: r.productKey, source: r.source, asOf: new Date(r.asOf).toISOString().slice(0, 10) })) },
     }, () => undefined);
   }
 }
 
 const pct = (bps: number | null) => (bps === null ? '—' : `${(bps / 100).toFixed(2)}%`);
+
+const packMoved = (p: PackReport) => p.pricesChanged + p.pulled.length + p.restored.length + p.weightsChanged > 0 || p.statusAfter !== p.statusBefore;
 
 /** A plain-text summary for the console and the alert email. */
 export function summarize(report: RebalanceReport): { changed: boolean; text: string } {
@@ -443,8 +524,7 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
   }
   let changed = false;
   for (const p of report.packs) {
-    const moved = p.pricesChanged + p.pulled.length + p.restored.length + p.weightsChanged > 0 || p.statusAfter !== p.statusBefore;
-    changed ||= moved || p.outcome === 'error';
+    changed ||= packMoved(p) || p.outcome === 'error';
     const status = p.statusAfter === p.statusBefore ? p.statusAfter : `${p.statusBefore} → ${p.statusAfter}`;
     const counts = [
       p.pricesChanged ? `${p.pricesChanged} prices` : '',
@@ -462,6 +542,7 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
     lines.push(`Held for review (moved over ±50%; rerun with --accept-moves to apply): ${report.held.map((h) => `${h.productKey} ${formatUsd(BigInt(h.fromCents))} → ${formatUsd(BigInt(h.toCents))}`).join(', ')}`);
     changed = true;
   }
+  for (const o of report.older ?? []) lines.push(`NOT APPLIED ${o.productKey}: its row (${o.source}) is dated ${o.asOf}, older than the price we hold, from ${o.heldAsOf}.`);
   if (report.otherItemsRepriced) lines.push(`Also repriced ${report.otherItemsRepriced} bottles outside packs (collections).`);
   return { changed, text: lines.join('\n') };
 }
@@ -508,12 +589,12 @@ export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ 
   }
   try {
     const r = await verify();
-    await finishLease(ctx, lease, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : r.problems.join('; ').slice(0, 1000));
+    await finishLease(ctx, lease.id, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : r.problems.join('; ').slice(0, 1000));
     if (!r.ok) await sendLedgerDriftAlert(ctx, runDate, now, r.problems);
     return { ran: true, ok: r.ok };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await finishLease(ctx, lease, 'failed', null, message);
+    await finishLease(ctx, lease.id, 'failed', null, message);
     // A check that can't run is not a check that passed (it used to fail without a word).
     await sendAlertSafely(
       ctx.alerts,
@@ -536,11 +617,11 @@ export async function runMaintenanceTick(ctx: CoreContext, hourUtc: number): Pro
   try {
     const compacted = await compactAllPullSnapshots(ctx);
     const pruned = await pruneExpired(ctx);
-    await finishLease(ctx, lease, 'succeeded', { compacted, pruned } as unknown as RebalanceReport, null);
+    await finishLease(ctx, lease.id, 'succeeded', { compacted, pruned } as unknown as RebalanceReport, null);
     return { ran: true, compacted, pruned };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await finishLease(ctx, lease, 'failed', null, message);
+    await finishLease(ctx, lease.id, 'failed', null, message);
     await sendAlertSafely(ctx.alerts, { severity: 'warning', code: 'maintenance_failed', message: `The nightly housekeeping failed; the next tick retries: ${message}` }, () => undefined);
     return { ran: true };
   }

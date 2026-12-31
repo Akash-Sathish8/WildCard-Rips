@@ -13,8 +13,10 @@ export interface FeedRow {
   inStock: boolean | null;
   source: string;
   asOf: Date;
-  /** The store started or ended a sale (its regular price is about what it was): a move over ±50% is applied, not held. */
-  saleMove?: boolean;
+  /** The store's regular price, when the feed gives it. Above retailCents: a sale. */
+  regularCents?: Cents;
+  /** The catalog's regular price, for a product worth its store's sale price: what a sale is judged by. Never from a feed. */
+  catalogCents?: Cents;
 }
 
 /** Where the daily job gets prices. A supplier adapter implements this and emits FeedRows. */
@@ -64,11 +66,12 @@ const INT = /^\d+$/;
  *   product_key,retail_cents,cost_cents,in_stock,source,as_of
  *   creed-aventus-edp-100,70999,,true,fragrancenet,2026-11-09
  *
- * cost_cents and in_stock may be empty. An optional sale_move column (true or empty) marks a sale
- * starting or ending. Throws FeedError naming the line on anything malformed,
+ * cost_cents and in_stock may be empty. An optional regular_cents column has the store's regular price. With
+ * `claim` (a store's readings), as_of is seconds after that claim, "<claim id>+90": the machine that read them
+ * needs no right clock, and a file read under another claim is refused. Throws FeedError naming the line on anything malformed,
  * so a bad file never reaches prices.
  */
-export function parseFeedCsv(text: string): FeedRow[] {
+export function parseFeedCsv(text: string, claim?: { id: string; at: Date }): FeedRow[] {
   const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lines.length === 0) throw new FeedError('Price feed is empty');
   const header = splitCsvLine(lines[0]!).map((h) => h.toLowerCase());
@@ -95,12 +98,14 @@ export function parseFeedCsv(text: string): FeedRow[] {
     const source = cells[col('source')] ?? '';
     if (!source) throw new FeedError(`${at}: source is empty`);
     const asOfText = cells[col('as_of')] ?? '';
-    const asOf = new Date(asOfText);
+    const seconds = claim && asOfText.startsWith(`${claim.id}+`) ? asOfText.slice(claim.id.length + 1) : '';
+    if (claim && !INT.test(seconds)) throw new FeedError(`${at}: as_of "${asOfText}" was not read under the claim ${claim.id}`);
+    const asOf = claim ? new Date(claim.at.getTime() + Number(seconds) * 1000) : new Date(asOfText);
     if (!asOfText || Number.isNaN(asOf.getTime())) throw new FeedError(`${at}: as_of "${asOfText}" is not a date`);
 
-    const saleAt = header.indexOf('sale_move');
-    const sale = (saleAt < 0 ? '' : (cells[saleAt] ?? '')).toLowerCase();
-    if (!['', 'true', 'false'].includes(sale)) throw new FeedError(`${at}: sale_move "${sale}" must be true, false or empty`);
+    const regularAt = header.indexOf('regular_cents');
+    const regular = regularAt < 0 ? '' : (cells[regularAt] ?? '');
+    if (regular !== '' && !INT.test(regular)) throw new FeedError(`${at}: regular_cents "${regular}" is not a whole number of cents`);
 
     rows.push({
       productKey: key,
@@ -109,7 +114,7 @@ export function parseFeedCsv(text: string): FeedRow[] {
       inStock: stock === '' ? null : ['true', '1', 'yes'].includes(stock),
       source,
       asOf,
-      ...(sale === 'true' ? { saleMove: true } : {}),
+      ...(regular !== '' ? { regularCents: BigInt(regular) } : {}),
     });
   }
   return rows;

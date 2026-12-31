@@ -1,24 +1,24 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
-import { schema, type Tx } from '@rip/db';
+import { and, asc, eq, inArray, isNotNull, isNull, like, ne, sql, type SQL } from 'drizzle-orm';
+import { DbUnavailable, LockLost, pgCode, schema, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
-import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreContext } from '../context';
+import { inTransaction, inTransactionOrDryRun, isUniqueViolation, type Actor, type Alert, type CoreContext } from '../context';
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { DomainError } from '../errors';
-import { activateLocked, activatePack, loadActivePool, lockPack, packChaseGroups, recordOddsRevision, type PackRow } from '../packs/pool';
+import { activateLocked, loadActivePool, lockPack, packChaseGroups, recordOddsRevision, type PackRow } from '../packs/pool';
 import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
 import { levelChaseOdds, solveLevel } from '../packs/chase';
 import type { Volatility } from '../packs/volatility';
+import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
 import type { FeedRow } from './feed';
+import { withPriceLock } from './lock';
 
-/** A price may move at most this much (in bps of the current value) in one run without review. */
-export const MAX_MOVE_BPS = 5_000;
-/** A store-check reading this old is not trusted (the evening check drops it from the feed too). */
-export const STORE_CHECK_STALE_MS = 3 * 24 * 60 * 60 * 1000;
 /** A feed must quote at least this share of the products in the packs, or the run aborts. */
 export const MIN_FEED_COVERAGE_BPS = 8_000;
+/** The source of a price no store or person gave: the catalog's, of a product whose first reading is held. */
+export const CATALOG_PRICE = 'catalog';
 /**
  * Pool entries the job took out and may put back. A null reason is a manual removal. 'out_of_stock'
  * is no longer written (sold-out items stay winnable); entries removed with it before come back.
@@ -33,17 +33,25 @@ export interface RebalanceOptions {
    * Quotes from the price feed. Null: rebalance on current prices only, and pull nothing as unpriced.
    * `categories` limits the feed to those categories' packs (a supplier that only sells makeup);
    * packs of other categories are re-solved on current prices, as with no feed. Omitted: every pack.
+   * `askedAt`: just before it was asked for. A product whose price was set or held since keeps that one.
    */
-  feed: { name: string; rows: readonly FeedRow[]; categories?: readonly string[] } | null;
+  feed: { name: string; rows: readonly FeedRow[]; categories?: readonly string[]; askedAt?: Date } | null;
   /** Run everything, then roll each pack back. No alerts. */
   dryRun?: boolean;
   /** Apply price moves beyond ±50% (once, after correcting made-up prices). */
   acceptMoves?: boolean;
   /**
-   * The feed is a few corrections, not everything on sale: products it doesn't list keep their value
-   * and their place. Without it they are taken out as unpriced, and a feed quoting too few is refused.
+   * The feed is what was read or corrected, not everything on sale: products it doesn't list keep their
+   * value and their place. Without it they are taken out as unpriced, and a feed quoting too few is refused.
+   * A store reading older than the price we hold is ignored. Any other row is a person's price: dated now.
    */
   onlyListed?: boolean;
+  /** The feed is all we could read at this store, enough of it: what it lacks may now be too old (acceptedPrices). */
+  storeRead?: StoreRead;
+  /** A held price (over ±50%) isn't applied, and its product stays in its packs. */
+  keepHeld?: boolean;
+  /** Put these packs on sale if their odds can be solved: drafts too. */
+  activate?: boolean;
   /** Only these packs. */
   packIds?: readonly string[];
   /** Only packs the EV guard or this job paused (the frequent tick). */
@@ -68,6 +76,8 @@ export interface PackReport {
   name: string;
   outcome: 'rebalanced' | 'unchanged' | 'paused' | 'skipped' | 'error';
   note?: string;
+  /** What kind of error it was: its code, or its class. */
+  failure?: string;
   statusBefore: string;
   statusAfter: string;
   ratioBpsBefore: number | null;
@@ -86,6 +96,13 @@ export interface PackReport {
   levelsBps: Record<Volatility, number | null>;
 }
 
+export interface OlderRow {
+  productKey: string;
+  source: string;
+  asOf: string;
+  heldAsOf: string;
+}
+
 export interface RebalanceReport {
   feed: string | null;
   dryRun: boolean;
@@ -95,12 +112,24 @@ export interface RebalanceReport {
   coverageBps: number | null;
   aborted: string | null;
   packs: PackReport[];
-  /** Price moves over ±50% that were not applied (the bottles are held out of their packs). */
-  held: Array<{ productKey: string; fromCents: string; toCents: string }>;
+  /** Price moves over ±50% that were not applied. The product is out of its packs, unless it `stays` at the old price. */
+  held: Array<{ productKey: string; fromCents: string; toCents: string; stays?: true }>;
+  /** Quotes ignored: we hold a newer price. */
+  older?: OlderRow[];
   /** Items outside any pool (owned by users, or unpooled) whose value changed. */
   otherItemsRepriced: number;
   /** Units of live-priced categories (bullion) requoted from their oracle this run. */
   liveRepriced?: number;
+}
+
+/** A run that stopped half way, and what it did until then. */
+export class RepriceFailed extends Error {
+  constructor(
+    readonly report: RebalanceReport,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
 }
 
 class DryRunRollback extends Error {
@@ -120,12 +149,6 @@ function isPerPackConflict(err: unknown): boolean {
   return false;
 }
 
-function movedTooFar(from: Cents | null, to: Cents): boolean {
-  if (from === null || from <= 0n) return false;
-  const diff = to > from ? to - from : from - to;
-  return diff * 10_000n > from * BigInt(MAX_MOVE_BPS);
-}
-
 function weightsHash(rows: ReadonlyArray<{ entryId: string; weight: number; weightSteady?: number | null; weightWild?: number | null }>): string {
   const h = createHash('sha256');
   for (const r of [...rows].sort((a, b) => (a.entryId < b.entryId ? -1 : 1))) h.update(`${r.entryId}:${r.weight}:${r.weightSteady ?? ''}:${r.weightWild ?? ''};`);
@@ -140,48 +163,64 @@ const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
  * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price or whose price moved over
  * ±50% are taken out of their pack (and put back on a later run once that's resolved). A bottle
  * its store says is sold out stays in at its last good price: a win is bought elsewhere and shipped. Packs paused by the EV guard or by this job are resumed when back in band;
- * packs paused by an admin are left alone.
+ * packs paused by an admin are left alone. One price command runs at a time (withPriceLock).
  */
-export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
-  const startedAt = ctx.now();
-  // A row without a positive price is no quote at all (a sold-out page that shows no price): it is
-  // dropped here, so it can never set a value of $0 anywhere below.
-  const feedRows = opts.feed ? opts.feed.rows.filter((r) => r.retailCents > 0n) : [];
-  const feed = opts.feed ? new Map(feedRows.map((r) => [r.productKey, r])) : null;
-  const report: RebalanceReport = {
-    feed: opts.feed?.name ?? null,
-    dryRun: !!opts.dryRun,
-    startedAt: startedAt.toISOString(),
-    finishedAt: startedAt.toISOString(),
-    coverageBps: null,
-    aborted: null,
-    packs: [],
-    held: [],
-    otherItemsRepriced: 0,
-  };
+export function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
+  return withPriceLock(ctx, () => repriceLocked(ctx, actor, opts));
+}
+
+async function repriceLocked(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
+  const startedAt = ctx.now().toISOString();
+  const report: RebalanceReport = { feed: opts.feed?.name ?? null, dryRun: !!opts.dryRun, startedAt, finishedAt: startedAt, coverageBps: null, aborted: null, packs: [], held: [], otherItemsRepriced: 0 };
   const alerts: Alert[] = [];
+  // Whatever stops it: what it did until then is reported, and ops are told of it.
   const finish = async () => {
     report.finishedAt = ctx.now().toISOString();
     if (!opts.dryRun) for (const a of alerts) await ctx.alerts.send(a);
-    return report;
   };
+  try {
+    await runReprice(ctx, actor, opts, report, alerts);
+  } catch (err) {
+    await finish();
+    throw new RepriceFailed(report, err);
+  }
+  await finish();
+  return report;
+}
+
+async function runReprice(ctx: CoreContext, actor: Actor, opts: RebalanceOptions, report: RebalanceReport, alerts: Alert[]): Promise<void> {
+  // A row without a positive price is no quote at all (a sold-out page that shows no price): it is
+  // dropped here, so it can never set a value of $0 anywhere below.
+  let feedRows = opts.feed ? opts.feed.rows.filter((r) => r.retailCents > 0n) : [];
+  // Nor is another category's product in a feed for some categories.
+  const feedScope = opts.feed?.categories ? new Set(opts.feed.categories) : null;
+  if (feedScope && feedRows.length) {
+    const it = schema.items;
+    const foreign = new Set((await ctx.db.select({ key: it.productKey }).from(it).where(inArray(it.productKey, feedRows.map((r) => r.productKey))).groupBy(it.productKey).having(sql`NOT bool_or(${inArray(it.categoryId, [...feedScope])})`)).map((r) => r.key));
+    feedRows = feedRows.filter((r) => !foreign.has(r.productKey));
+  }
+  const quoted = new Set(feedRows.map((r) => r.productKey));
 
   // The frequent tick only touches packs the EV guard or this job paused: a live pack is never
   // locked (it would hold up every purchase of it) just to be skipped. Drifted live packs are found
   // without a lock and re-solved by name (correctDrift).
+  // A partial feed only touches the packs that hold (or held) what it lists, or what is too old by it.
+  const pe = schema.poolEntries;
+  const old = opts.storeRead ? [...(await acceptedPrices(ctx.db, undefined, opts.storeRead))].filter(([, price]) => price.tooOld).map(([key]) => key) : [];
+  const listed = opts.onlyListed ? [...quoted, ...old] : null;
   const packFilter = and(
+    listed ? inArray(schema.packs.id, ctx.db.select({ id: pe.packId }).from(pe).innerJoin(schema.items, eq(schema.items.id, pe.itemId)).where(inArray(schema.items.productKey, listed))) : undefined,
     opts.packIds?.length ? inArray(schema.packs.id, [...opts.packIds]) : undefined,
     opts.onlyAutoPaused ? and(eq(schema.packs.status, 'paused'), inArray(schema.packs.pausedBy, [...AUTO_PAUSES])) : undefined,
   );
   const packs = await ctx.db.select().from(schema.packs).where(packFilter).orderBy(asc(schema.packs.slug));
 
   // Which packs the feed prices: all of them, or only its categories' (the others re-solve on current prices).
-  const feedScope = opts.feed?.categories ? new Set(opts.feed.categories) : null;
-  const priced = (pack: PackRow) => !!feed && (!feedScope || feedScope.has(pack.categoryId));
+  const priced = (pack: PackRow) => !!opts.feed && (!feedScope || feedScope.has(pack.categoryId));
   const pricedPacks = packs.filter(priced);
 
   // Rails, before anything is written.
-  if (feed && pricedPacks.length) {
+  if (opts.feed && pricedPacks.length) {
     const pooled = await ctx.db
       .select({ productKey: schema.items.productKey, status: schema.poolEntries.status })
       .from(schema.poolEntries)
@@ -196,28 +235,32 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     if (unmapped > 0) {
       report.aborted = `${unmapped} bottles in packs aren't linked to a catalog product (run ops catalog:link)`;
       alerts.push({ severity: 'critical', code: 'reprice_aborted', message: report.aborted });
-      return finish();
+      return;
     }
     const keys = new Set(pooled.map((p) => p.productKey!));
-    const covered = [...keys].filter((k) => feed.has(k)).length;
+    const covered = [...keys].filter((k) => quoted.has(k)).length;
     report.coverageBps = keys.size === 0 ? 10_000 : Math.floor((covered * 10_000) / keys.size);
     if (report.coverageBps < MIN_FEED_COVERAGE_BPS && !opts.onlyListed) {
       report.aborted = `The ${opts.feed!.name} feed quotes only ${(report.coverageBps / 100).toFixed(1)}% of products in packs (minimum ${MIN_FEED_COVERAGE_BPS / 100}%). Nothing was changed.`;
       alerts.push({ severity: 'critical', code: 'reprice_aborted', message: report.aborted });
-      return finish();
+      return;
     }
   }
-  if (feed && !opts.dryRun) await upsertProductPrices(ctx, feedRows);
+  // What each product is worth is decided here, once: the packs only take it.
+  const decided = opts.feed
+    ? await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => storePrices(tx, ctx.now(), feedRows, opts))
+    : { prices: await acceptedPrices(ctx.db), listed: new Set<string>(), held: new Map<string, Held>(), older: [] };
+  if (opts.feed) report.older = decided.older;
+  report.held = await reviewHeld(ctx, decided, !!opts.dryRun);
 
   // Live-priced categories (bullion) follow their oracle: every unit in stock or owned is requoted
   // first, so the odds below are solved on today's prices.
-  const live = opts.livePrices ?? (!opts.onlyAutoPaused && !opts.packIds?.length);
+  const live = opts.livePrices ?? (!opts.onlyAutoPaused && !opts.packIds?.length && !opts.onlyListed);
   if (live && !opts.dryRun) {
     const liveIds = ctx.registry.list().filter((p) => p.livePrices).map((p) => p.id);
     if (liveIds.length) report.liveRepriced = await refreshLivePrices(ctx, liveIds, alerts);
   }
 
-  const heldKeys = new Map<string, { productKey: string; fromCents: string; toCents: string }>();
   for (const pack of packs) {
     // Nothing to do for this pack (archived, a draft, paused by an admin): reported without taking its
     // lock. A pack that changes after this read is checked again under the lock.
@@ -228,7 +271,7 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     }
     try {
       const { packReport, packAlerts } = await inTransaction(ctx.db, async (tx) => {
-        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, priced(pack) ? feed : null, opts, heldKeys);
+        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, priced(pack), ctx.registry, decided, opts);
         if (opts.dryRun) throw new DryRunRollback(out.packReport);
         return out;
       });
@@ -240,37 +283,34 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
         continue;
       }
       const note = isPerPackConflict(err) ? `skipped this run: ${(err as Error).message}` : `failed: ${(err as Error).message}`;
-      report.packs.push(emptyPackReport(pack, 'error', note));
+      report.packs.push({ ...emptyPackReport(pack, 'error', note), failure: pgCode(err) ?? (err instanceof DomainError ? err.code : (err as Error).constructor.name) });
       alerts.push({ severity: 'critical', code: 'rebalance_pack_failed', message: `Rebalancing "${pack.name}" (${pack.slug}) ${note}`, data: { packId: pack.id } });
+      // The next packs go on, but not without the database or the lock, nor for an upload that is sent again whole.
+      if (opts.onlyListed || err instanceof LockLost || err instanceof DbUnavailable) {
+        throw new Error(`"${pack.name}" (${pack.slug}) ${note}`, { cause: err });
+      }
     }
   }
-  report.held = [...heldKeys.values()];
-  if (report.held.length && !opts.acceptMoves) {
-    alerts.push({
-      severity: 'warning',
-      code: 'reprice_held',
-      message: `${report.held.length} bottles moved more than ±${MAX_MOVE_BPS / 100}% and were taken out of their packs until reviewed: ${report.held.slice(0, 5).map((h) => `${h.productKey} ${formatUsd(BigInt(h.fromCents))} → ${formatUsd(BigInt(h.toCents))}`).join(', ')}${report.held.length > 5 ? ', …' : ''}`,
-    });
+  if (opts.feed && !opts.packIds?.length && !opts.onlyAutoPaused) {
+    report.otherItemsRepriced = await repriceUnpooledItems(ctx, decided, opts);
   }
-
-  if (feed && !opts.packIds?.length && !opts.onlyAutoPaused) {
-    report.otherItemsRepriced = await repriceUnpooledItems(ctx, feed, opts);
-  }
-  return finish();
-}
-
-/** One pack re-solved on its current prices, as part of the caller's transaction: what it throws undoes the caller's work too. */
-export function rebalanceWithin(tx: Tx, ctx: CoreContext, actor: Actor, packId: string): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
-  return rebalancePack(tx, ctx.now(), actor, packId, null, { feed: null }, new Map());
 }
 
 /**
- * Put a paused pack back on sale with its odds re-solved on today's prices, in one step: the pause is
- * handed to the rebalance, which re-solves and reactivates under the pack lock, so nobody rips the odds
- * it was paused with (the daily reprice skips an admin-paused pack, so its prices may have moved). A
- * draft is activated as it is. Refused, and left paused, when the odds can't reach the target.
+ * One pack re-solved on the prices we hold (and with `activate` put on sale), as part of the caller's transaction:
+ * what it throws undoes the caller's work too. The caller has the price lock.
  */
-export async function resumePack(ctx: CoreContext, actor: Actor, packId: string): Promise<PackRow> {
+export async function rebalanceWithin(tx: Tx, ctx: CoreContext, actor: Actor, packId: string, activate = false): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
+  const decided: Decided = { prices: await acceptedPrices(tx), listed: new Set(), held: new Map(), older: [] };
+  return rebalancePack(tx, ctx.now(), actor, packId, false, ctx.registry, decided, { feed: null, activate });
+}
+
+/**
+ * Put a paused pack or a draft on sale at today's prices with its odds re-solved, in one step under the pack
+ * lock, so nobody rips the odds it was paused with (a reprice skips a pack that isn't on sale). Refused, and
+ * left as it was, when the odds can't reach the target.
+ */
+export const resumePack = (ctx: CoreContext, actor: Actor, packId: string): Promise<PackRow> => withPriceLock(ctx, async () => {
   const pack = await inTransaction(ctx.db, async (tx) => {
     const p = await lockPack(tx, packId);
     if (p.status !== 'paused' || AUTO_PAUSES.has(p.pausedBy ?? '')) return p;
@@ -279,17 +319,16 @@ export async function resumePack(ctx: CoreContext, actor: Actor, packId: string)
     await writeAudit(tx, { actor, action: 'pack.resume_requested', entityType: 'pack', entityId: packId, before: { status: p.status, pausedBy: p.pausedBy, pausedReason: p.pausedReason } });
     return p;
   });
-  if (pack.status === 'draft') return activatePack(ctx, actor, packId);
   if (pack.status === 'active') return pack;
-  if (pack.status !== 'paused') throw new DomainError('INVALID_STATE', `Pack is ${pack.status}`);
-  const report = await repriceAndRebalance(ctx, actor, { feed: null, packIds: [packId] });
+  if (pack.status === 'archived') throw new DomainError('INVALID_STATE', `Pack is ${pack.status}`);
+  const report = await repriceAndRebalance(ctx, actor, { feed: null, packIds: [packId], activate: true });
   const [after] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
   if (after!.status !== 'active') {
     const note = report.packs[0]?.note ?? after!.pausedReason ?? '';
-    throw new DomainError('INVALID_STATE', `Still paused: its odds can't reach the target${note ? ` (${note})` : ''}`, { pausedReason: after!.pausedReason });
+    throw new DomainError('INVALID_STATE', `Still ${after!.status === 'draft' ? 'a draft' : 'paused'}: its odds can't reach the target${note ? ` (${note})` : ''}`, { pausedReason: after!.pausedReason });
   }
   return after!;
-}
+});
 
 function emptyPackReport(pack: PackRow, outcome: PackReport['outcome'], note?: string): PackReport {
   return {
@@ -314,31 +353,181 @@ function emptyPackReport(pack: PackRow, outcome: PackReport['outcome'], note?: s
   };
 }
 
-async function upsertProductPrices(ctx: CoreContext, rows: readonly FeedRow[]): Promise<void> {
-  for (let i = 0; i < rows.length; i += 500) {
-    const chunk = rows.slice(i, i + 500);
-    await ctx.db
-      .insert(schema.productPrices)
-      .values(chunk.map((r) => ({ productKey: r.productKey, retailCents: r.retailCents, costCents: r.costCents, inStock: r.inStock, source: r.source, asOf: r.asOf, updatedAt: ctx.now() })))
-      .onConflictDoUpdate({
-        target: schema.productPrices.productKey,
-        set: {
-          retailCents: sql`excluded.retail_cents`,
-          costCents: sql`excluded.cost_cents`,
-          inStock: sql`excluded.in_stock`,
-          source: sql`excluded.source`,
-          asOf: sql`excluded.as_of`,
-          updatedAt: sql`excluded.updated_at`,
-        },
-      });
+/** A sale is believed while the regular price is within half of the catalog's... */
+const nearCatalog = (cents: Cents, catalog: Cents) => (cents > catalog ? cents - catalog : catalog - cents) * 2n <= catalog;
+/** ...and the sale price is at least a quarter of it (a $3 driver is a misread). */
+const isSale = (r: FeedRow) => !!r.catalogCents && !!r.regularCents && r.regularCents > r.retailCents && nearCatalog(r.regularCents, r.catalogCents) && r.retailCents * 4n >= r.regularCents;
+
+/** The regular price a sale ends at, give or take a tenth. */
+const nearRegular = (cents: Cents, regular: Cents) => (cents > regular ? cents - regular : regular - cents) * 10n <= regular;
+
+type Held = RebalanceReport['held'][number];
+interface Decided {
+  prices: Map<string, AcceptedPrice>;
+  /** What the feed quoted, and we took or held. */
+  listed: Set<string>;
+  /** Those held for review this time. */
+  held: Map<string, Held>;
+  older: OlderRow[];
+}
+
+/**
+ * Judge each quote once, by the product's last accepted price, and write what is accepted to product_prices.
+ *
+ * Listed rows (onlyListed): a store reading older than the price we hold is ignored. A person's price is
+ * dated now. A row that doesn't say the stock changes only the price. A supplier's quote is ignored if the
+ * product was priced or held after we asked for it: it counts as quoted, at the price we hold.
+ *
+ * What a full feed leaves out is noted on the product (omitted_at), until a price is accepted: it is out of every
+ * pack, those not on sale now too. Not if it was priced after we asked.
+ *
+ * One held for review changes nothing we hold, not even a date: it is noted (held_cents) until a person, or a
+ * quote near the last accepted price, ends it. A sale doesn't. A store's rise on a row of the previous version
+ * (`old`) may be the end of a sale, so it takes nothing out, and the row stays as old until a price is accepted.
+ */
+async function storePrices(tx: Tx, now: Date, rows: readonly FeedRow[], opts: RebalanceOptions): Promise<Decided> {
+  const p = schema.productPrices;
+  const quoted = new Set(rows.map((r) => r.productKey));
+  const omitted = opts.onlyListed ? [] : (await feedProducts(tx, opts)).filter((key) => !quoted.has(key));
+  const last = await acceptedPrices(tx, [...quoted, ...omitted]);
+  const askedAt = opts.onlyListed ? undefined : opts.feed?.askedAt;
+  const listed = new Set<string>();
+  const held = new Map<string, Held>();
+  const older: OlderRow[] = [];
+  const values: Array<typeof p.$inferInsert> = [];
+  for (const row of rows) {
+    const known = last.get(row.productKey);
+    const before = known?.row;
+    const priced = before && pricedBy(before);
+    const since = before && changedAt(before);
+    if (since && askedAt && since > askedAt) {
+      older.push({ productKey: row.productKey, source: row.source, asOf: askedAt.toISOString(), heldAsOf: since.toISOString() });
+      listed.add(row.productKey);
+      continue;
+    }
+    const reading = isStoreReading(row.source);
+    const r = opts.onlyListed && !reading ? { ...row, asOf: now } : row;
+    // Nor is one older than a reading held, or a whole list without it, since. As old, from the same store: the same upload sent again, after
+    // some packs failed.
+    const newest = priced && [before.heldAsOf, before.omittedAt].reduce<Date>((a, b) => (b && b > a ? b : a), priced.at);
+    if (opts.onlyListed && reading && newest && (r.asOf < newest || (r.asOf.getTime() === priced.at.getTime() && r.source !== priced.source))) {
+      older.push({ productKey: r.productKey, source: r.source, asOf: r.asOf.toISOString(), heldAsOf: newest.toISOString() });
+      continue;
+    }
+    listed.add(r.productKey);
+    const to = ceilToDollar(r.retailCents);
+    const sale = isSale(r);
+    const saleEnded = !!known && !!priced?.regular && to > known.cents && nearRegular(r.retailCents, priced.regular);
+    if (known && movedTooFar(known.cents, to) && !opts.acceptMoves && ((known.held !== null && !known.old) || !(sale || saleEnded))) {
+      const stays = !!known.old && reading && to > known.cents;
+      held.set(r.productKey, { productKey: r.productKey, fromCents: known.cents.toString(), toCents: to.toString(), ...(stays ? { stays } : {}) });
+      if (opts.keepHeld && !stays) {
+        // As if it wasn't read: it stays where it is.
+        listed.delete(r.productKey);
+        continue;
+      }
+      // Never priced before: at what it is worth, as never read.
+      const kept = before ?? neverPriced(r.productKey);
+      values.push({ ...kept, retailCents: priced?.accepted ? before!.retailCents : known.cents, ...(stays ? {} : { priceSource: priced?.source ?? kept.source, priceAsOf: priced?.at ?? kept.asOf }), heldCents: r.retailCents, heldAsOf: r.asOf, updatedAt: now });
+      continue;
+    }
+    const keepStock = !!opts.onlyListed && r.inStock === null && !!before;
+    values.push({
+      productKey: r.productKey,
+      retailCents: r.retailCents,
+      costCents: r.costCents,
+      inStock: keepStock ? before.inStock : r.inStock,
+      source: keepStock ? before.source : r.source,
+      // Never after the price, which would then look older than its row (pricedBy).
+      asOf: keepStock && before.asOf < r.asOf ? before.asOf : r.asOf,
+      priceSource: r.source,
+      priceAsOf: r.asOf,
+      regularCents: sale ? r.regularCents : null,
+      heldCents: null,
+      heldAsOf: null,
+      omittedAt: null,
+      updatedAt: now,
+    });
   }
+  for (const key of omitted) {
+    const known = last.get(key);
+    if (!known || (known.row && askedAt && changedAt(known.row) > askedAt)) continue;
+    values.push({ ...(known.row ?? { ...neverPriced(key), retailCents: known.cents, priceSource: CATALOG_PRICE, priceAsOf: new Date(0), updatedAt: now }), omittedAt: askedAt ?? now });
+  }
+  const names = ['retailCents', 'costCents', 'inStock', 'source', 'asOf', 'priceSource', 'priceAsOf', 'regularCents', 'heldCents', 'heldAsOf', 'omittedAt', 'updatedAt'] as const;
+  const set = Object.fromEntries(names.map((n) => [n, sql`excluded.${sql.identifier(p[n].name)}`]));
+  for (let i = 0; i < values.length; i += 500) await tx.insert(p).values(values.slice(i, i + 500)).onConflictDoUpdate({ target: p.productKey, set });
+  // A hold that ended is over: the next one is news, at the same price too.
+  const told = schema.alertReminders.key;
+  const ended = values.filter((v) => !v.heldCents && !v.omittedAt).map((v) => v.productKey);
+  if (ended.length) await tx.delete(schema.alertReminders).where(and(like(told, `${HELD_TOLD}%`), inArray(sql`split_part(${told}, ':', 2)`, ended)));
+  return { prices: await acceptedPrices(tx, undefined, opts.storeRead), listed, held, older };
+}
+
+/** A store-check reading too old to bring anything back. */
+const isStale = (row: StoredPrice | undefined, now: Date) => {
+  if (!row) return false;
+  const { at, source } = pricedBy(row);
+  return source.startsWith('store-check:') && now.getTime() - at.getTime() >= STORE_CHECK_STALE_MS;
+};
+/** When we last changed what we hold of it. */
+const changedAt = (row: StoredPrice) => (row.omittedAt && row.omittedAt > row.updatedAt ? row.omittedAt : row.updatedAt);
+const neverPriced = (productKey: string) => ({ productKey, costCents: null, inStock: null, source: CATALOG_PRICE, asOf: new Date(0) });
+
+/** The products a full feed should quote: those of its categories. */
+async function feedProducts(tx: Tx, { feed }: RebalanceOptions): Promise<string[]> {
+  const it = schema.items;
+  const rows = await tx.selectDistinct({ key: it.productKey }).from(it).where(and(isNotNull(it.productKey), isNull(it.fmvOverrideCents), feed?.categories ? inArray(it.categoryId, [...feed.categories]) : undefined));
+  return rows.map((r) => r.key!);
+}
+
+const HELD_TOLD = 'reprice_held:';
+
+const heldAlert = (held: readonly Held[], staying: boolean): Alert => ({
+  severity: 'warning',
+  code: 'reprice_held',
+  message: `${held.length} bottles moved more than ±${MAX_MOVE_BPS / 100}% and ${staying ? 'stay in their packs at the old price' : 'are out of their packs'} until reviewed: ${held.map((h) => `${h.productKey} ${formatUsd(BigInt(h.fromCents))} → ${formatUsd(BigInt(h.toCents))}`).join(', ')}`,
+});
+
+/**
+ * This run's held prices of products in the packs, for its report. And tell ops of every one we hold, once per
+ * product and price, and once more if it then leaves its packs. At once, whatever stops this run later or stopped
+ * the one before. Noted as told only once the alert was taken for sending: otherwise the next run tells it.
+ */
+async function reviewHeld(ctx: CoreContext, { prices, held }: Decided, dryRun: boolean): Promise<Held[]> {
+  const { poolEntries: pe, items: it, alertReminders: r } = schema;
+  const all = new Map([...prices].flatMap(([key, p]) => (p.held === null ? [] : [[key, { productKey: key, fromCents: p.cents.toString(), toCents: ceilToDollar(p.held).toString() }]])));
+  for (const [key, h] of held) all.set(key, h);
+  if (!all.size) return [];
+  const packed = await ctx.db
+    .select({ key: it.productKey, some: sql<boolean>`bool_or(${pe.status} = 'active')`, every: sql<boolean>`bool_and(${pe.status} = 'active')` })
+    .from(pe)
+    .innerJoin(it, eq(it.id, pe.itemId))
+    .where(and(inArray(it.productKey, [...all.keys()]), isNull(it.fmvOverrideCents), sql`(${pe.status} = 'active' OR (${pe.status} = 'removed' AND ${pe.removedReason} IS NOT NULL))`))
+    .groupBy(it.productKey);
+  // It stays where it is if we didn't note this one (keepHeld), or if its price is from before this version.
+  const stays = new Map(packed.map(({ key, some, every }) => [key!, (prices.get(key!)?.held ?? null) === null ? some : every && !!prices.get(key!)!.old]));
+  const report = [...held.values()].filter((h) => stays.has(h.productKey));
+  if (dryRun) return report;
+  for (const staying of [true, false]) {
+    const keys = new Map([...stays].filter(([, s]) => s === staying).map(([key]) => [`${HELD_TOLD}${key}:${all.get(key)!.toCents}${staying ? ':stays' : ''}`, all.get(key)!]));
+    if (!keys.size) continue;
+    // If the database can't say, tell: twice beats never.
+    const told = await ctx.db.select({ key: r.key }).from(r).where(inArray(r.key, [...keys.keys()])).catch(() => []);
+    const due = [...keys.keys()].filter((key) => !told.some((x) => x.key === key));
+    if (!due.length) continue;
+    const alert = heldAlert(due.map((key) => keys.get(key)!), staying);
+    const send = async () => (ctx.alerts.sendDelivered ? ctx.alerts.sendDelivered(alert) : (await ctx.alerts.send(alert), true));
+    if (await send().catch(() => false)) await ctx.db.insert(r).values(due.map((key) => ({ key, toldAt: ctx.now() }))).onConflictDoNothing().catch(() => undefined);
+  }
+  return report;
 }
 
 const isAutoPaused = (pack: PackRow) => pack.status === 'paused' && AUTO_PAUSES.has(pack.pausedBy ?? '');
 
 /** Why the rebalance leaves this pack alone, or null if it has work to do. */
 function skipReason(pack: PackRow, opts: RebalanceOptions): string | null {
-  if (pack.status === 'archived' || pack.status === 'draft') return `pack is ${pack.status}`;
+  if (pack.status === 'archived' || (pack.status === 'draft' && !opts.activate)) return `pack is ${pack.status}`;
   const autoPaused = isAutoPaused(pack);
   if (pack.status === 'paused' && !autoPaused) return `paused by ${pack.pausedBy ?? 'an admin'}: ${pack.pausedReason ?? ''}`.trim();
   if (opts.onlyAutoPaused && !autoPaused) return 'not paused by the EV guard';
@@ -361,11 +550,15 @@ async function rebalancePack(
   now: Date,
   actor: Actor,
   packId: string,
-  feed: Map<string, FeedRow> | null,
+  /** The feed prices this pack: what it doesn't list has no price. */
+  fed: boolean,
+  registry: CoreContext['registry'],
+  decided: Decided,
   opts: RebalanceOptions,
-  heldKeys: Map<string, { productKey: string; fromCents: string; toCents: string }>,
 ): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
   const pack = await lockPack(tx, packId);
+  // Its prices are the oracle's of the moment (bullion), not those we store.
+  const live = !!registry.get(pack.categoryId).livePrices;
   const packAlerts: Alert[] = [];
   const autoPaused = isAutoPaused(pack);
   const skip = skipReason(pack, opts);
@@ -400,56 +593,46 @@ async function rebalancePack(
       : [],
   );
 
-  // With no feed, the store's last price for a bottle an earlier run took out as sold out: that run
-  // may have left it at an old value while the store's price moved past the hold.
-  const soldOutKeys = feed ? [] : candidates.filter((c) => c.entryStatus === 'removed' && c.removedReason === 'out_of_stock' && c.productKey).map((c) => c.productKey!);
-  const lastStorePrice = new Map(
-    soldOutKeys.length
-      ? (await tx.select({ productKey: schema.productPrices.productKey, retailCents: schema.productPrices.retailCents, source: schema.productPrices.source, asOf: schema.productPrices.asOf }).from(schema.productPrices).where(inArray(schema.productPrices.productKey, soldOutKeys))).map((r) => [r.productKey, r] as const)
-      : [],
-  );
-
   const priceChanges: Array<PriceChange & { asOf: Date }> = [];
   const pulls: Array<{ entryId: string; itemId: string; productKey: string | null; reason: JobRemovalReason }> = [];
   const reasonChanges: Array<{ entryId: string; reason: JobRemovalReason }> = [];
   const restores: Array<{ entryId: string; itemId: string; productKey: string | null }> = [];
+  const heldBack: Held[] = [];
 
   for (const c of candidates) {
-    const quote = feed && c.productKey ? feed.get(c.productKey) : undefined;
-    const target = quote ? ceilToDollar(quote.retailCents) : null;
-    const held = target !== null && !opts.acceptMoves && !quote!.saleMove && movedTooFar(c.oracleCents, target);
-    if (target !== null && !held && target !== c.oracleCents) {
-      priceChanges.push({ itemId: c.itemId, productKey: c.productKey, fromCents: c.oracleCents?.toString() ?? null, toCents: target.toString(), asOf: quote!.asOf });
-    }
-    if (held && c.productKey) heldKeys.set(c.productKey, { productKey: c.productKey, fromCents: c.oracleCents!.toString(), toCents: target!.toString() });
+    const key = c.productKey ?? '';
+    const listed = decided.listed.has(key);
+    const known = decided.prices.get(key);
+    const price = live && !listed ? undefined : known;
+    const held = !!price?.row && price.held !== null;
 
     // Where this bottle should be: in the pack, or out for a reason. Sold out at its store is not a
     // reason (decision 2026-12-27): it stays winnable at its last good price, and a win is bought
     // from another site and shipped (SOLD_OUT_WIN).
-    const usablePrice = c.overrideCents !== null || (c.oracleCents !== null && c.oracleCents > 0n);
+    const active = c.entryStatus === 'active';
     let want: 'active' | JobRemovalReason;
-    if (!feed) {
-      // No feed: keep everything as it is, except that a bottle someone has priced by hand comes
-      // back, and so does one an earlier run took out as sold out while it still has a price.
-      // One whose store price has since moved too far from its value is held instead (accepting a
-      // move needs a feed to price it from).
-      const store = c.productKey ? lastStorePrice.get(c.productKey) : undefined;
-      const storeTarget = store && store.retailCents > 0n ? ceilToDollar(store.retailCents) : null;
-      // A store-check reading too old to trust doesn't bring it back: it waits for a feed.
-      const staleReading = !!store && store.source.startsWith('store-check:') && now.getTime() - new Date(store.asOf).getTime() >= STORE_CHECK_STALE_MS;
-      if (c.entryStatus === 'active') want = 'active';
-      else if (c.overrideCents !== null) want = 'active';
-      else if (c.removedReason === 'out_of_stock' && staleReading) want = 'out_of_stock';
-      else if (c.removedReason === 'out_of_stock' && usablePrice && storeTarget !== null && movedTooFar(c.oracleCents, storeTarget)) {
+    if (c.overrideCents !== null) want = 'active';
+    // A price of the previous version (`old`) takes nothing out.
+    else if (held && !(active && (opts.keepHeld || price?.old))) want = 'held';
+    else if (known ? known.omitted || price?.tooOld : fed && !opts.onlyListed) want = 'unpriced';
+    else if (active || listed) want = 'active';
+    // Out, and nothing above says so any more: back. Sold out is no reason by itself, unless the last reading is
+    // 3 days old; one worth over 50% more or less than the stored price is held. One out as unpriced or held needs
+    // a price accepted by this version.
+    else if (c.removedReason === 'out_of_stock' && c.oracleCents) {
+      want = isStale(price?.row, now) ? 'out_of_stock' : 'active';
+      if (want === 'active' && price?.row && movedTooFar(c.oracleCents, price.cents)) {
         want = 'held';
-        heldKeys.set(c.productKey!, { productKey: c.productKey!, fromCents: c.oracleCents!.toString(), toCents: storeTarget.toString() });
-      } else if (c.removedReason === 'out_of_stock' && usablePrice) want = 'active';
-      else want = c.removedReason as JobRemovalReason;
-    } else if (c.overrideCents !== null) want = 'active';
-    else if (!quote && opts.onlyListed) want = c.entryStatus === 'active' ? 'active' : (c.removedReason as JobRemovalReason);
-    else if (!quote) want = 'unpriced';
-    else if (held) want = 'held';
-    else want = 'active';
+        heldBack.push({ productKey: key, fromCents: c.oracleCents.toString(), toCents: price.cents.toString() });
+      }
+    } else if (price?.row && pricedBy(price.row).accepted) want = 'active';
+    else want = c.removedReason as JobRemovalReason;
+
+    // A price of its own stays. So does one from before this version, of a unit already in, until a new one is
+    // accepted. One that comes back takes the stored price.
+    if (price?.row && !(price.old && active) && c.overrideCents === null && price.cents !== c.oracleCents && (listed || want === 'active')) {
+      priceChanges.push({ itemId: c.itemId, productKey: c.productKey, fromCents: c.oracleCents?.toString() ?? null, toCents: price.cents.toString(), asOf: pricedBy(price.row).at });
+    }
 
     if (c.entryStatus === 'active' && want !== 'active') pulls.push({ entryId: c.entryId, itemId: c.itemId, productKey: c.productKey, reason: want });
     else if (c.entryStatus === 'removed' && want === 'active') {
@@ -457,8 +640,10 @@ async function rebalancePack(
     } else if (c.entryStatus === 'removed' && want !== 'active' && want !== c.removedReason) reasonChanges.push({ entryId: c.entryId, reason: want });
   }
 
+  if (heldBack.length) packAlerts.push(heldAlert(heldBack, false));
+
   if (priceChanges.length) {
-    const source = `feed:${feed ? opts.feed!.name : 'none'}`;
+    const source = `feed:${fed ? opts.feed!.name : 'none'}`;
     await tx.execute(sql`
       UPDATE items SET oracle_fmv_cents = v.cents, oracle_fmv_source = ${source}, oracle_fmv_at = v.as_of, updated_at = ${now.toISOString()}::timestamptz
       FROM (VALUES ${valuesSql(priceChanges.map((p) => sql`(${p.itemId}::uuid, ${p.toCents}::bigint, ${p.asOf.toISOString()}::timestamptz)`))}) AS v(id, cents, as_of)
@@ -494,6 +679,7 @@ async function rebalancePack(
   const solved = priced ? solveLevel(pool.map((p) => p.fmvCents!), chaseFlags, pack, 'classic', pack.classicShape, levelChaseOdds(chaseOdds, 'classic')) : null;
   let weightsChanged = 0;
   let statusAfter = pack.status;
+  let note: string | undefined;
   let afterRatio: number | null = beforeCheck.ratioBps;
   let finalPool = pool;
   const levelsBps: Record<Volatility, number | null> = { steady: null, classic: null, wild: null };
@@ -524,13 +710,14 @@ async function rebalancePack(
     levelsBps.classic = solved.check.ratioBps;
     levelsBps.steady = steady.ok ? steady.check.ratioBps : null;
     levelsBps.wild = wild?.ok ? wild.check.ratioBps : null;
-    if (autoPaused) {
-      await activateLocked(tx, { type: 'system', name: 'rebalance' }, pack, finalPool, now);
+    if (autoPaused || (opts.activate && pack.status !== 'active')) {
+      await activateLocked(tx, opts.activate ? actor : { type: 'system', name: 'rebalance' }, pack, finalPool, now);
       statusAfter = 'active';
     }
   } else {
     const reason = `rebalance:${!priced ? 'unpriced_item' : chaseGone ? 'chase_unavailable' : solved && !solved.ok ? solved.reason : 'empty_pool'}`;
     afterRatio = solved?.check?.ratioBps ?? null;
+    if (opts.activate) note = reason;
     if (pack.status === 'active') {
       await tx.update(schema.packs).set({ status: 'paused', pausedReason: reason, pausedBy: 'rebalance', pausedAt: now, updatedAt: now }).where(eq(schema.packs.id, packId));
       await writeAudit(tx, {
@@ -554,14 +741,14 @@ async function rebalancePack(
   const threshold = (pack.priceCents * BigInt(pack.targetEvBps)) / 10_000n;
   const headroom = finalPool.filter((p) => (p.fmvCents ?? 0n) >= threshold).length;
   let marginBps: number | null = null;
-  if (feed && finalPool.length) {
+  if (fed && finalPool.length) {
     let total = 0n;
     let cost = 0n;
     let known = true;
     const keyOf = new Map(candidates.map((c) => [c.itemId, c.productKey]));
     for (const p of finalPool) {
       const key = keyOf.get(p.itemId);
-      const q = key ? feed.get(key) : undefined;
+      const q = key && decided.listed.has(key) ? decided.prices.get(key)?.row : undefined;
       if (!q?.costCents) {
         known = false;
         break;
@@ -604,6 +791,7 @@ async function rebalancePack(
       slug: pack.slug,
       name: pack.name,
       outcome: statusAfter === 'paused' && pack.status !== 'paused' ? 'paused' : changedSomething ? 'rebalanced' : 'unchanged',
+      note,
       statusBefore: pack.status,
       statusAfter,
       ratioBpsBefore: beforeCheck.ratioBps,
@@ -625,14 +813,14 @@ async function rebalancePack(
  * Items outside any active pool (in users' collections, or unpooled) still show a live value (vault
  * totals, the shipping fee threshold), so they follow the feed too. Locked in id order, in chunks.
  */
-async function repriceUnpooledItems(ctx: CoreContext, feed: Map<string, FeedRow>, opts: RebalanceOptions): Promise<number> {
+async function repriceUnpooledItems(ctx: CoreContext, { prices, listed }: Decided, opts: RebalanceOptions): Promise<number> {
   const it = schema.items;
   const rows = await ctx.db
     .select({ id: it.id, productKey: it.productKey, oracleCents: it.oracleFmvCents })
     .from(it)
     .where(
       and(
-        inArray(it.productKey, [...feed.keys()]),
+        inArray(it.productKey, [...listed].filter((k) => !prices.get(k)!.old)),
         inArray(it.status, ['available', 'owned', 'ship_requested', 'shipped']),
         sql`NOT EXISTS (SELECT 1 FROM pool_entries pe WHERE pe.item_id = ${it.id} AND pe.status = 'active')`,
       ),
@@ -640,11 +828,10 @@ async function repriceUnpooledItems(ctx: CoreContext, feed: Map<string, FeedRow>
     .orderBy(asc(it.id));
   const changes = rows
     .map((r) => {
-      const q = feed.get(r.productKey!)!;
-      const to = ceilToDollar(q.retailCents);
-      return { ...r, to, asOf: q.asOf, saleMove: q.saleMove };
+      const price = prices.get(r.productKey!)!;
+      return { ...r, to: price.cents, asOf: pricedBy(price.row!).at };
     })
-    .filter((r) => r.to !== r.oracleCents && (opts.acceptMoves || r.saleMove || !movedTooFar(r.oracleCents, r.to)));
+    .filter((r) => r.to !== r.oracleCents);
   if (opts.dryRun) return changes.length;
   const source = `feed:${opts.feed!.name}`;
   for (let i = 0; i < changes.length; i += 500) {

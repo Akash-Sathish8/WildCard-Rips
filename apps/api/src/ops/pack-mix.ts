@@ -96,7 +96,7 @@ export async function collectPackMix(ctx: CoreContext, now: Date) {
     slug: p.slug, priceCents: p.priceCents, targetEvBps: p.targetEvBps, evBandLowBps: p.evBandLowBps, evBandHighBps: p.evBandHighBps,
     itemId: i.id, productKey: i.productKey, title: i.title, categoryId: i.categoryId, attributes: i.attributes,
     weight: e.weight, weightSteady: e.weightSteady, weightWild: e.weightWild, fmvCents: i.fmvCents,
-    asOf: q.asOf, costCents: q.costCents, source: q.source, override: i.fmvOverrideCents,
+    asOf: q.asOf, priceAsOf: q.priceAsOf, costCents: q.costCents, source: q.source, override: i.fmvOverrideCents,
     intakeAt: i.oracleFmvAt, intakeCost: i.costBasisCents,
   }).from(p)
     .innerJoin(e, and(eq(e.packId, p.id), eq(e.status, 'active')))
@@ -111,7 +111,7 @@ export async function collectPackMix(ctx: CoreContext, now: Date) {
       // The monthly FragranceNet file covers both shelves. A store check or automated supplier feed has its own source.
       manualFeed: row.categoryId === 'fragrances' && (!row.source || row.source === 'fragrancenet') ? 'FragranceNet' : null,
       pinned: row.override !== null || !!row.source?.endsWith('-fixed'),
-      asOf: row.asOf ?? row.intakeAt, costCents: row.source === null ? row.intakeCost : row.costCents,
+      asOf: row.priceAsOf && row.asOf && row.priceAsOf > row.asOf ? row.priceAsOf : (row.asOf ?? row.intakeAt), costCents: row.source === null ? row.intakeCost : row.costCents,
     });
     pools.set(row.slug, pool);
   }

@@ -40,9 +40,16 @@ export class LedgerUnbalanced extends Error {
   readonly code = 'LEDGER_UNBALANCED';
 }
 
+/** The lock this run held is gone, or someone else's: it writes nothing more. */
+export class LockLost extends Error {
+  readonly code = 'DB_LOCK_LOST';
+}
+
 interface TxState {
   sql: postgres.TransactionSql;
   open: boolean;
+  /** Set inside withLock: throws LockLost unless the lock is still ours. Runs in every transaction. */
+  fence?: () => Promise<void>;
 }
 
 export interface RuntimeOptions {
@@ -164,13 +171,15 @@ export class Runtime {
 
   /** Every statement goes through here, and leaves as rows or as an error without values (`mapError`). */
   async statement<T>(text: string, params: unknown[], read: (q: postgres.PendingQuery<(postgres.Row & Iterable<postgres.Row>)[]>) => Promise<T>): Promise<T> {
+    const st = this.als.getStore();
+    // Under a lock, a write of its own is a transaction too: it has to prove the lock first.
+    if (st?.fence && !st.open && !/^\s*select\b/i.test(text)) return this.transaction(() => this.statement(text, params, read));
     // Behind the pooler a statement outside a transaction has no server-side timeout (the timeouts
     // are set per transaction), and postgres.js queues reads without one: a slow or cold database
     // would pile reads up on every connection. Bounded here instead, waiting included.
     const ms = this.opts.statementTimeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const st = this.als.getStore();
       const conn: postgres.Sql | postgres.TransactionSql = st?.open ? st.sql : this.sql;
       const q = conn.unsafe(text, params.map(toParam) as postgres.ParameterOrJSON<never>[]);
       if (st?.open || !this.pooled || !ms) return await read(q);
@@ -236,6 +245,7 @@ export class Runtime {
   /** Run `fn` as one transaction: all of it commits, or none of it does. */
   async transaction<T>(fn: () => Promise<T>, retries = 3): Promise<T> {
     if (this.als.getStore()?.open) throw new Error('transactions do not nest: this code is already inside one');
+    const fence = this.als.getStore()?.fence;
     if (this.inFlight >= this.max + this.maxWaiting) {
       this.stats.busy++;
       throw new DbBusy(`the database is busy (${this.inFlight} transactions in flight)`);
@@ -245,7 +255,7 @@ export class Runtime {
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await this.once(fn);
+          return await this.once(fn, fence);
         } catch (err) {
           const code = pgCode(err);
           if (attempt < retries && code && RETRYABLE.has(code)) {
@@ -261,7 +271,7 @@ export class Runtime {
     }
   }
 
-  private async once<T>(fn: () => Promise<T>): Promise<T> {
+  private async once<T>(fn: () => Promise<T>, fence?: () => Promise<void>): Promise<T> {
     let started = 0;
     const timeout = this.opts.busyTimeoutMs ?? 10_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -280,6 +290,7 @@ export class Runtime {
       started = performance.now();
       clearTimeout(timer);
       await this.setTimeouts();
+      await fence?.();
       return fn();
     }).finally(() => {
       clearTimeout(timer);
@@ -291,6 +302,50 @@ export class Runtime {
       }
     });
     return (await Promise.race([run, waited])) as T;
+  }
+
+  /**
+   * `fn` while this process alone holds the named lock, or undefined if another kept it for `waitMs`. The lock
+   * lives in a transaction of its own on one connection (behind the pooler a session can't hold one); what
+   * `fn` does runs on the others.
+   *
+   * That connection can drop while `fn` still runs. So each holder takes the next number (`attempts` of
+   * the lock's job_runs row), and every transaction and every write of `fn` first checks that the lock still
+   * answers and the number is still its own, keeping the row from the next holder until it ends.
+   */
+  async withLock<T>(name: string, waitMs: number, fn: () => Promise<T>): Promise<T | undefined> {
+    if (this.inTransaction()) throw new Error(`the ${name} lock is taken outside a transaction`);
+    if (this.max < 2) throw new Error(`the ${name} lock needs a connection of its own: DB_POOL_MAX must be 2 or more`);
+    const row = `lock:${name}`;
+    const lost = (cause?: unknown) => new LockLost(`the ${name} lock was lost: stopped, and nothing more was written`, { cause });
+    for (const from = performance.now(); ; ) {
+      const got = await this.begin('', async () => {
+        await this.setTimeouts();
+        const [lock] = (await this.route(`SELECT set_config('idle_in_transaction_session_timeout', '0', true), pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS ok`, [name], 'object')) as Array<{ ok: boolean }>;
+        if (!lock!.ok) return undefined;
+        const { sql } = this.als.getStore()!;
+        // Committed at once, on another connection. Waits for the last holder's open transaction, if it has one.
+        const [mine] = (await this.als.run({ sql, open: false }, () =>
+          this.route(
+            `INSERT INTO job_runs (job, run_date, status, attempts) VALUES ($1, '1970-01-01', 'running', 1)
+             ON CONFLICT (job, run_date) DO UPDATE SET attempts = job_runs.attempts + 1, started_at = now() RETURNING attempts`,
+            [row],
+            'object',
+          ),
+        )) as Array<{ attempts: number }>;
+        const fence = async () => {
+          await this.als.run({ sql, open: true }, () => this.route('SELECT 1', [], 'array')).catch((err) => {
+            throw lost(err);
+          });
+          const [now] = (await this.route('SELECT attempts FROM job_runs WHERE job = $1 FOR SHARE', [row], 'object')) as Array<{ attempts: number }>;
+          if (now?.attempts !== mine!.attempts) throw lost();
+        };
+        return { value: await this.als.run({ sql, open: false, fence }, fn) };
+      });
+      if (got) return got.value;
+      if (performance.now() - from >= waitMs) return undefined;
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   async close(): Promise<void> {

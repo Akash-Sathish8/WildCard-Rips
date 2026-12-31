@@ -1,0 +1,234 @@
+/**
+ * The API's side of the evening store check (tools/stock-check): who may read a store and when, and
+ * what an upload may change. It checks what it is told itself. docs/stock-check.md.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import { and, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
+import { inTransaction, parseFeedCsv, repriceAndRebalance, withPriceLock, type Actor, type CoreContext, type FeedRow, type RebalanceReport } from '@rip/core';
+import { schema, type DbOrTx } from '@rip/db';
+import { loadCatalogs } from './catalog';
+import definition from './store-check.json' with { type: 'json' };
+
+const MIN = 60_000;
+/** A store read twice within the hour blocks us (Nordstrom does): counted from the end of the last reading. */
+const CLAIM_GAP_MS = 60 * MIN;
+/** A claim nobody ended is over after this. */
+const CLAIM_HELD_MS = 180 * MIN;
+const DAY_MS = 24 * 60 * MIN;
+/** More than this many products out at once is a problem to look at, not a normal evening. */
+const MAX_REMOVED = 10;
+/** A store counts as read when this share (%) of its products in packs got a price. */
+const MIN_READ = 80;
+/** A store saying more than this share (%) is sold out is not believed for stock (a misread page). */
+const MAX_SOLD_OUT = 40;
+
+/**
+ * What the check reads: store-check.json, which the check itself reads too. Golf and LEGO are worth what
+ * their store sells them for today; the rest, its regular price (decided 2026-12-30). `readableSku`: that store's
+ * other products have no page we can read (Apple's listed by page name): a person checks them.
+ */
+const CATEGORIES = new Map(definition.categories.map((c) => [c.id, c]));
+export const STORE_CHECK_CATEGORIES = [...CATEGORIES.keys()];
+const READABLE_SKU: Record<string, string | undefined> = definition.readableSku;
+
+const utc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+const { jobRuns: r, productPrices: p, items: i, poolEntries: e, packs } = schema;
+const job = (store: string, claim: string) => `store_check:${store}:${claim}`;
+const easternDay = (t: Date) => t.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+
+type Result = { done: boolean; why: string | null };
+/** A claim is a job_runs row: running, then succeeded (done today), released (not), held (too many out) or failed (it blocked us). */
+type Ended = 'succeeded' | 'released' | 'held' | 'failed';
+/** `feed`: the one file sent under it. `until`: a held one can be accepted. `readAt`: enough of the store was read, by then: acceptedPrices judges by it what is too old. */
+type Report = { feed?: string; result?: Result; until?: string; readAt?: string };
+
+async function newestClaim(db: DbOrTx, name: ReturnType<typeof eq>) {
+  const [row] = await db.select().from(r).where(name).orderBy(desc(r.startedAt)).limit(1);
+  return row && { ...row, report: (row.report ?? {}) as Report, endedAt: row.finishedAt ?? new Date(row.startedAt.getTime() + CLAIM_HELD_MS) };
+}
+
+/** `done`: not today, by any machine. `claim`: the id its upload must give. */
+export type Claim = Result & { claimed: boolean; claim: string | null };
+
+/** May this store be read now? A yes holds it until it is ended (or 3 hours). */
+export async function claimStore(ctx: CoreContext, store: string): Promise<Claim> {
+  const no = (why: string, done = false): Claim => ({ claimed: false, why, done, claim: null });
+  return inTransaction(ctx.db, async (tx) => {
+    if (!/^[a-z]{2,20}$/.test(store)) throw new Error(`"${store}" is not a store`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${job(store, '')}, 0))`);
+    const now = ctx.now();
+    const runDate = easternDay(now);
+    const last = await newestClaim(tx, like(r.job, job(store, '%')));
+    if (last) {
+      const minutes = (since: Date) => Math.floor((now.getTime() - since.getTime()) / MIN);
+      const tooSoon = now.getTime() - last.endedAt.getTime() < CLAIM_GAP_MS;
+      if (last.status === 'failed' && (tooSoon || easternDay(last.endedAt) === runDate)) return no(`left alone today: ${last.error}`, true);
+      if (last.status === 'succeeded' && last.runDate === runDate) return no('already read today', true);
+      if (last.endedAt > now) return no(`being read since ${minutes(last.startedAt)} min ago`);
+      if (tooSoon) return no(`read ${minutes(last.endedAt)} min ago (an hour apart at least)`);
+    }
+    const claim = randomUUID();
+    await tx.insert(r).values({ job: job(store, claim), runDate, status: 'running', startedAt: now });
+    return { claimed: true, why: null, done: false, claim };
+  });
+}
+
+const notOpen = (store: string, claim: string) => new Error(`"${claim}" is not the open claim on ${store} (ops stock:claim ${store}). Nothing was changed.`);
+
+/** End the reading. `failed`: the store asked for a human check, refused us or said to slow down, so nobody reads it again today. */
+export async function endClaim(ctx: CoreContext, store: string, claim: string, status: Ended, why: string | null, report: Report = {}): Promise<void> {
+  const now = ctx.now();
+  const ended = await ctx.db
+    .update(r)
+    .set({ status, finishedAt: now, error: why?.slice(0, 200) ?? null, report })
+    .where(and(eq(r.job, job(store, claim)), report.result ? inArray(r.status, ['running', 'held']) : and(eq(r.status, 'running'), sql`${r.startedAt} > ${new Date(now.getTime() - CLAIM_HELD_MS).toISOString()}::timestamptz`)))
+    .returning({ id: r.id });
+  if (!ended.length) throw notOpen(store, claim);
+}
+
+/** Every product the check reads at this store, by key: its category and the catalog's regular price. And all it reads anywhere: key to store. */
+async function readProducts(ctx: CoreContext, store: string) {
+  const here = new Map<string, { category: string; cents: bigint }>();
+  const stores = new Map<string, string>();
+  for (const catalog of await loadCatalogs(ctx.registry, undefined, (id) => CATEGORIES.has(id))) {
+    for (const c of Object.values(catalog.pools).flat()) {
+      const { retailer, retailerSku } = c.unitAttributes(0) as { retailer: string; retailerSku: string };
+      const sku = READABLE_SKU[retailer];
+      if (sku && !new RegExp(sku).test(retailerSku)) continue;
+      stores.set(c.key, retailer);
+      if (retailer === store) here.set(c.key, { category: catalog.categoryId, cents: c.valueCents });
+    }
+  }
+  return { here, stores };
+}
+
+/** Those of them in packs on sale, with the price we hold. Not one priced by a person's override. */
+const onSale = (ctx: CoreContext, keys: string[]) =>
+  ctx.db
+    .selectDistinctOn([i.productKey], { key: i.productKey, price: p })
+    .from(i)
+    .innerJoin(e, and(eq(e.itemId, i.id), eq(e.status, 'active')))
+    .innerJoin(packs, and(eq(packs.id, e.packId), eq(packs.status, 'active')))
+    .leftJoin(p, eq(p.productKey, i.productKey))
+    .where(and(isNull(i.fmvOverrideCents), inArray(i.productKey, keys)))
+    .orderBy(i.productKey);
+
+export interface StoreUpload {
+  store: string;
+  claim: string;
+  /** What was read: a feed whose as_of is its claim and the seconds since ("<claim>+90"), so the Mac's clock doesn't matter. */
+  csv: string;
+  /** The store then blocked us, and how: prices apply, nothing leaves, and it is left alone today. */
+  blocked?: string;
+  acceptRemovals?: boolean;
+  dryRun?: boolean;
+}
+type Answer = Result & { report: RebalanceReport | null; notes: string[] };
+
+/**
+ * Take what one Mac read at one store. Its prices apply. If enough of the store was read, products whose
+ * own price is too old leave their packs and the store is done for today. Safe to send again: the claim
+ * stays open until every pack succeeded, and is answered the same after that.
+ */
+export const uploadStore = (ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> => withPriceLock(ctx, () => upload(ctx, actor, u));
+
+async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> {
+  const { store, claim } = u;
+  const now = ctx.now();
+  const run = await newestClaim(ctx.db, eq(r.job, job(store, claim)));
+  if (!run) throw notOpen(store, claim);
+  const feed = createHash('sha256').update(u.csv).digest('hex');
+  if (run.report.feed && run.report.feed !== feed) throw new Error(`This claim on ${store} already sent a different file. Nothing was changed.`);
+  const { result, until } = run.report;
+  if (result && !(until && u.acceptRemovals)) return { ...result, report: null, notes: ['Already uploaded.'] };
+  if (until && now > new Date(until)) throw new Error(`This upload could be accepted until ${utc(until)}. Nothing was changed.`);
+  if (!result && (run.status !== 'running' || run.endedAt <= now)) throw notOpen(store, claim);
+
+  const sent = parseFeedCsv(u.csv, { id: claim, at: run.startedAt });
+  const { here, stores } = await readProducts(ctx, store);
+  const foreign = sent.filter((x) => x.source !== `store-check:${store}` || (stores.get(x.productKey) ?? store) !== store);
+  if (foreign.length) throw new Error(`These rows are not ${store}'s: ${foreign.map((x) => x.productKey).join(', ')}. Nothing was changed.`);
+  if (!u.dryRun && !run.report.feed) await ctx.db.update(r).set({ report: { feed } }).where(eq(r.id, run.id));
+
+  const isFresh = (x: FeedRow) => x.asOf.getTime() >= now.getTime() - DAY_MS && x.asOf <= now;
+  const ours = sent.filter((x) => here.has(x.productKey));
+  const fresh = ours.filter(isFresh);
+  const notes: string[] = [];
+  const note = (what: string, keys: string[]) => void (keys.length && notes.push(`${what}: ${keys.join(', ')}`));
+  note('Ignored, not a product we read there', sent.filter((x) => !here.has(x.productKey)).map((x) => x.productKey));
+  note('Ignored, not read under this claim', ours.filter((x) => !isFresh(x)).map((x) => x.productKey));
+
+  const soldOut = fresh.filter((x) => x.inStock === false).length;
+  const misread = soldOut * 100 > fresh.length * MAX_SOLD_OUT;
+  const rows = fresh.map((x) => {
+    const { category, cents } = here.get(x.productKey)!;
+    return { ...x, inStock: misread ? null : x.inStock, catalogCents: CATEGORIES.get(category)!.salePriced ? cents : undefined };
+  });
+
+  const asked = await onSale(ctx, [...here.keys()]);
+  const listed = new Set(rows.map((x) => x.productKey));
+  /** Not read enough of (`partly`): nothing leaves, for any reason. */
+  const reprice = async (partly: boolean, dryRun: boolean) => {
+    const done = await repriceAndRebalance(ctx, actor, { feed: { name: `store-check-${store}`, rows }, onlyListed: true, dryRun, ...(partly ? { keepHeld: true } : { storeRead: { store, at: now } }) });
+    const failed = done.packs.filter((x) => x.outcome === 'error').map((x) => `${x.slug} (${x.note})`);
+    if (done.aborted || failed.length) throw new Error(done.aborted ?? `these packs failed: ${failed.join(', ')}`);
+    return done;
+  };
+  /** Why the store doesn't count as read, or null. */
+  const unread = (plan: RebalanceReport, heldCounts: boolean) => {
+    if (u.blocked) return u.blocked;
+    if (misread) return `${soldOut} of ${fresh.length} read as sold out: stock not believed`;
+    const refused = new Set([...(heldCounts ? [] : plan.held.filter((x) => !x.stays)), ...(plan.older ?? [])].map((x) => x.productKey));
+    const read = asked.filter((x) => listed.has(x.key!) && !refused.has(x.key!)).length;
+    return rows.length && read * 100 >= asked.length * MIN_READ ? null : `only ${read} of its ${asked.length} products in packs got a price`;
+  };
+  const removed = (plan: RebalanceReport) => [...new Set(plan.packs.flatMap((x) => x.pulled.map((y) => y.productKey!)))];
+  const paused = (plan: RebalanceReport) => plan.packs.filter((x) => x.statusAfter === 'paused' && x.statusBefore !== 'paused').map((x) => x.slug);
+  const isTooMany = (plan: RebalanceReport) => !u.acceptRemovals && (removed(plan).length > MAX_REMOVED || paused(plan).length > 0);
+
+  // Run it dry first: what would leave, for any reason?
+  let plan: RebalanceReport;
+  let why: string | null;
+  let partly = false;
+  try {
+    plan = await reprice(false, true);
+    why = unread(plan, true);
+    // Many held at once is for a person to see, not a store read too little.
+    if (!why && !u.acceptRemovals && !isTooMany(plan)) why = unread(plan, false);
+    if (why) plan = await reprice((partly = true), true);
+  } catch (err) {
+    const message = `The ${store} upload was not applied, its preview failed: ${(err as Error).message}. Nothing was changed.`;
+    // Once: the check sends it again.
+    if (!u.dryRun && !run.error) {
+      await ctx.alerts.send({ severity: 'warning', code: 'store_check_failed', message });
+      await ctx.db.update(r).set({ error: message.slice(0, 200) }).where(eq(r.id, run.id));
+    }
+    throw new Error(message);
+  }
+  const out = removed(plan);
+  const pausing = paused(plan);
+  if (isTooMany(plan)) {
+    why = `it would ${[out.length > MAX_REMOVED && `take ${out.length} products out of their packs`, pausing.length && `pause ${pausing.join(', ')}`].filter(Boolean).join(' and ')}`;
+    // Its oldest reading is a day old then.
+    const until = u.blocked ? undefined : new Date(Math.min(...rows.map((x) => x.asOf.getTime())) + DAY_MS).toISOString();
+    notes.push(`NOTHING WAS CHANGED: ${why}${out.length ? ` (${out.join(', ')})` : ''}.${until ? ` If that is right, until ${utc(until)}: ops stock:upload ${store} ${claim} --feed <the Mac's feeds/<day>-${store}.csv> --accept-removals` : ''}`);
+    const answer = { done: false, why };
+    if (!u.dryRun) {
+      await ctx.alerts.send({ severity: 'warning', code: 'store_check_leaving', message: `The ${store} upload was not applied. ${notes.at(-1)}` });
+      await endClaim(ctx, store, claim, u.blocked ? 'failed' : 'held', u.blocked ?? why, { feed, result: answer, until });
+    }
+    return { ...answer, report: plan, notes };
+  }
+  if (!why) note('In packs but never read, still at their catalog price', asked.filter((x) => !x.price && !listed.has(x.key!)).map((x) => x.key!));
+  const answer = { done: !why, why };
+  if (u.dryRun) return { ...answer, report: plan, notes };
+
+  const readAt = why ? undefined : now.toISOString();
+  // Before the packs: should one fail, what is too old is so for all of them all the same.
+  if (readAt) await ctx.db.update(r).set({ report: { ...run.report, feed, readAt } }).where(eq(r.id, run.id));
+  const report = await reprice(partly, false).catch((err: Error) => {
+    throw new Error(`${err.message}. The claim is still open: send the same upload again.`);
+  });
+  await endClaim(ctx, store, claim, u.blocked ? 'failed' : why ? 'released' : 'succeeded', u.blocked ?? why, { feed, result: answer, readAt });
+  return { ...answer, report, notes };
+}

@@ -7,19 +7,18 @@ wallet product from the store that sells it, and the site follows:
   won (decided 2026-12-27). A win of it, or of an item whose stock reading is stale or unverified,
   triggers a `SOLD_OUT_WIN` alert so ops can buy that exact item from another site and ship it (last
   resort: [runbook 5.2](runbook.md)). An item an earlier run took out as sold out comes back on the next reprice if it
-  still has a price.
+  still has a price: at that price, or held (ops are told) if its value is more than 50% away from it.
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
   Golf and LEGO follow what the store sells it for today, sale included (decided 2026-12-30). A sale
-  starting or ending is applied however big, as long as the regular price is about what it was.
-  A move over 50% is held for a person (`reprice_held`), not applied.
+  starting or ending is applied however big. Any other move over 50% is held for a person
+  (`reprice_held`), not applied.
 - Odds are re-solved so every pack keeps its numbers.
 
-Being sold out is the only one of these that keeps an item in. It still leaves its packs when it has
-no price in the feed (`unpriced`), when its price moved over 50% (`held`), when its reading is over 3
-days old (it drops out of the feed), and when the product is gone for good or its page was removed
-(`tools/catalog/apply_check.py`, `ops pool:remove`: never put back). A sold-out page that shows no
-price is unreadable: the item keeps its last reading, and a feed row without a positive price is
-ignored, so a value is never set to zero.
+Being sold out is the only one of these that keeps an item in. It still leaves its packs when its price
+moved over 50% (`held`), when its last reading is over 3 days old though the rest of its store was read
+(`unpriced`), and when the product is gone for good or its page was removed (`tools/catalog/apply_check.py`,
+`ops pool:remove`: never put back). A sold-out page that shows no price is unreadable: the item keeps its
+last reading.
 
 Fragrances follow [their own refresh](fragrance-prices.md). Apple parts like `MD4A4LL/A` are read
 on their own pages. Check the eight page names like `imac` and `iphone-air` by hand when Apple
@@ -30,9 +29,8 @@ For a confirmed permanent removal, get owner approval and run
 
 ## Running it
 
-Run `tools/stock-check/install.sh` on the stock Mac to install the 6:05 PM launchd job
-(`tools/stock-check/install.sh remove` stops it). Leave the Mac plugged in and signed in. Deploy freezes have
-no effect. `ops pack:pause <slug> <reason>` stops sales of a pack while prices keep updating.
+Run `tools/stock-check/install.sh` on the stock Mac to install the 6:05 PM launchd job (`install.sh 16:05`
+for another time, `install.sh remove` stops it). Deploy freezes have no effect. `ops pack:pause <slug> <reason>` stops sales of a pack while prices keep updating.
 
 If the Mac sleeps, the backup operator should wake it and check today's run log. Let launchd
 catch up. If the job didn't start or setup failed, run it on that Mac.
@@ -41,35 +39,105 @@ catch up. If the job didn't start or setup failed, run it on that Mac.
 ~/Code/wildcard/rip-platform-stockcheck/tools/stock-check/evening.sh
 ```
 
-It updates its own checkout, refuses overlap and skips a second upload that day. Leave Chrome
+It updates its own checkout and refuses overlap on that Mac. Leave Chrome
 open for Ekster, Ulta, Sephora, Nordstrom and LEGO. Target, PGA TOUR Superstore and Apple use HTTPS.
 Failures and skips show a Mac notification. Check each store's last stock date (UTC) in `ops launch`
-before retrying a failed upload.
+before retrying. A run where no store finished can be run again that day: the API says which stores it may read.
 
-For diagnostics, `node tools/stock-check/check.mjs` only writes local files. `--upload dry`
-previews the upload. `--only lego --limit 5` tries five products and cannot upload.
+For diagnostics, `node tools/stock-check/check.mjs --only lego --limit 5` tries five products and cannot
+upload. `--upload dry` previews the upload. Both claim the stores they read, so those can't be read again for an hour.
 
-To correct a few prices by hand without a full read, put them in a feed file and run `ops reprice --feed <csv>
---category <id> --only-listed` (products not in the file stay as they are).
+## What is uploaded
+
+Each store on its own, as soon as it is read (`ops stock:upload <store> <claim> --feed <csv>`): only what was
+read, each with the time it was read. The API keeps the last price, stock and date of everything else, so
+nothing is saved on the Mac and any Mac can run it. The API checks all of this itself:
+
+- **Claims.** Before reading a store the check runs `ops stock:claim <store>` and gets an id. The claim is held until
+  its upload, a block (`stock:blocked`), a release (`stock:release`: a dry run, a diagnostic, too few read) or 3
+  hours; the check stops reading a store after 2.5, also when the Mac slept. The next one waits 60 minutes from that end, and until tomorrow (Eastern) if the store was read. A store
+  that asked for a human check, refused us or said to slow down is left alone by every Mac for the rest of that day,
+  and an hour at least. No answer, or an API that doesn't know the command, is a no: deploy the API before the check.
+- **Rows.** All must be that store's products. One counts only if it was read under this claim, in the last 24 hours,
+  and is newer than the price we hold. Others are listed and change nothing. Each row says its claim and how many
+  seconds after it was read, so the Mac's clock doesn't matter and a file from another claim is refused.
+- **Read enough.** At least 80% of the store's products in packs on sale got a price, counting only those the check
+  reads (`apps/api/src/store-check.json`, shared with the check). Then the store is done for the day, and its
+  products whose own price is over 3 days old by then leave their packs until they're read again. That holds in every
+  pack, one put back on sale later too, until the store is next read enough: days when nobody could read it make
+  nothing older. Otherwise, or if the store
+  blocked us, prices apply and nothing leaves: a held price isn't applied, and its product stays at the old one.
+- **Too many out.** If more than 10 products would leave (too old or held), or a pack would pause, the upload changes
+  nothing and ops get `store_check_leaving`. If it is right, run the command in the alert before the time it
+  gives (a day after the oldest reading), even if the store was read again since. If the preview itself fails, the
+  same: nothing changes, and ops get `store_check_failed`.
+- **Held.** Each product has one price, the last accepted one (`product_prices.retail_cents`), and every pack takes it.
+  A reading over 50% away from it is held: it waits in `held_cents`, changes nothing else, and the product is out of
+  every pack until a person accepts it or a reading is near the accepted price again. A sale doesn't end it.
+  Ops get `reprice_held` once per product and price, as soon as it is held.
+  A pack also keeps the value it has from before this version until a price is accepted; then every pack takes that.
+  Prices from before this version have no regular price, so a big rise may be a sale that ended: that product stays in
+  its packs at the old price, and ops get `reprice_held`, until a person accepts it (`--accept-moves`) or it is read on sale.
+  It is a golf or LEGO sale, not held, if the store shows a higher regular price that is near the
+  catalog's. Going back up to about that regular price (within 10%) is not held. To accept a held price, upload it by hand with `--accept-moves`.
+- **Again.** An upload that fails half way can be sent again: the claim stays open until every pack succeeded. A claim takes one
+  file: a different one is refused.
+- **One at a time.** Price commands (`ops stock:upload`, `reprice`, `price:override`, `catalog:restock`, `pack:price`...)
+  and the API's own reprice take turns. One that waits 20 seconds says another is running, and changes nothing. One
+  that loses its turn (its database connection dropped) stops at its next write. `pack:pause` and `flag:set` never wait.
+- **Packs not on sale** are skipped. Putting one back (`ops pack:activate`, a draft too) takes the prices we hold and
+  re-solves its odds first. A product held or too old then comes back if it was priced meanwhile, and one that is now
+  held or too old leaves, as in the other packs. One removed by hand stays out.
+- **Left out of a whole feed** (a supplier's daily list, or `ops reprice --feed` without `--only-listed`): the product is
+  out of every pack, those not on sale too (`product_prices.omitted_at`), until a price is accepted for it after that.
+- Apple's eight products listed by page aren't read or uploaded. They keep their price and never go stale.
+
+## Deploying a change to this
+
+Deploy the API first, then the Macs' checkouts. Run no price commands during the deploy: the old API doesn't write
+a price's own date or a sale's regular price, so a price set through it can be judged by the one before.
+
+## Which Mac runs it
+
+Any Mac can, and two can have the job: whichever claims a store first reads it, the other skips it. If one dies
+mid-run, the other can read its stores 4 hours after it claimed them.
+
+The Mac needs:
+
+- Chrome, Node 22+, pnpm, git access to the repo, and a signed-in desktop (the check opens a Chrome window).
+- `OPS_SECRET` in `~/.config/wildcard/prod.env` (mode 600). Nothing else from that file is used.
+- To be awake at that time: plugged in, `pmset -g | grep ' sleep'` says 0, or `sudo pmset repeat wakeorpoweron
+  MTWRFSU 16:00:00`. The run keeps itself awake once started.
+
+To stop it on the old Mac, run `tools/stock-check/install.sh remove` there. Without a checkout:
+`launchctl bootout gui/$(id -u)/com.ripwildcard.stock-check; rm ~/Library/LaunchAgents/com.ripwildcard.stock-check.plist`.
+
+## Correcting prices by hand
+
+Put them in a feed file with the source `manual` and run `ops reprice --feed <csv> --category <id> --only-listed`.
+Products not in the file stay as they are. A manual price is dated when it is uploaded and stays until the store
+is next read. Leave `in_stock` empty unless you checked it: the stock then keeps its own date, and its alerts.
+Rows with a `store-check:` source are refused.
 
 ## When a store can't be read
 
 - A product its store didn't give (while giving the rest) keeps its last reading for 3 days, then
-  leaves its packs until it's read again. Individual readings 3+ days old also trigger
-  `store_check_stale_products`, and any active win triggers `SOLD_OUT_WIN` for manual sourcing.
-- A store it read less than 70% of is treated as unread for the day (a changed or blocked site), and
-  keeps all its readings, however old: emptying a category would be worse than old prices.
-- Above 40% sold out, prices can update but stock keeps its previous date.
-- Both are printed in capitals at the end and in the notification. If a store stays that way for
+  leaves its packs until it's read again (above). Readings 3+ days old also trigger
+  `store_check_stale_products`, and any active win triggers `SOLD_OUT_WIN` for manual sourcing. So does a win of a product never read, which has no date to
+  go stale by: the upload lists those.
+- A store it read less than 70% of is treated as unread for the day (a changed or blocked site): nothing from it is
+  uploaded and none of its products leave, however old: emptying a category would be worse than old prices.
+- Above 40% sold out, prices apply but the stock and its date stay as they were, and nothing leaves.
+- Both are printed at the end (`LOOK AT`) and in the notification. If a store stays that way for
   two evenings, its pages changed: fix its reader in `tools/stock-check/lib.mjs` (tests:
   `apps/api/test/stock-check.test.ts`).
-- If a store asks for a human check, the check leaves that store for the day. Never work around one.
+- If a store asks for a human check, every Mac leaves that store for the day. Never work around one.
 - Target says "slow down" (HTTP 435) when read too fast; the check waits and, if it keeps saying it,
   leaves Target for the day.
-- Nordstrom sends a second read within the hour to its block page (`siteclosed.nordstrom.com`). Once
-  a day is fine; don't rerun it by hand the same evening.
+- Any store refusing three products in a row (HTTP 403 or 429) is left for the day too.
+- Nordstrom sends a second read within the hour to its block page (`siteclosed.nordstrom.com`). The claim prevents it.
 - A sold-out Nordstrom page doesn't say which colour is ours. When its colours have different regular
-  prices the read fails (never another colour's price) and the last good reading is carried.
+  prices the read fails (never another colour's price) and the API keeps the last good reading.
 - "Sold out" means we can't order it from that store today (we buy a win elsewhere). A LEGO back-order counts as in stock (LEGO takes the
   order and ships when it's back); a pre-order or in-store-only item doesn't.
 
@@ -81,6 +149,5 @@ win or shipment request for a sold-out, stale, or unverified product triggers `S
 
 ## Files
 
-In `~/.config/wildcard/stock-check/`: `runs/<day>.log` (the 6 PM run's output), `state.json` (each product's last good reading; it moves on only
-after an upload), `feeds/<day>.csv` (what was uploaded), `runs/<day>.json` (what every page said),
+In `~/.config/wildcard/stock-check/`: `runs/<day>.log` (the 6 PM run's output), `feeds/<day>-<store>.csv` (what was uploaded), `runs/<day>.json` (what every page said),
 `chrome/` (the browser profile).

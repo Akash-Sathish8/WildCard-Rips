@@ -1,6 +1,11 @@
 // The daily store check's readers and feed (tools/stock-check/lib.mjs). The pages here are cut down
 // from real ones saved on 2026-12-19; the feed it writes must be one `ops reprice` takes.
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
 import { parseFeedCsv } from '@rip/core';
 import {
   buildFeed,
@@ -16,7 +21,6 @@ import {
   schemaInStock,
   type Product,
   type Read,
-  type Reading,
 } from '../../../tools/stock-check/lib.mjs';
 
 const ld = (offers: unknown, sku?: string) => JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: 'x', sku, offers });
@@ -185,125 +189,216 @@ describe('page readers', () => {
   });
 });
 
-describe('the feed', () => {
-  const products: Product[] = [
-    { key: 'a', retailer: 'lego', valueCents: 1000 },
-    { key: 'b', retailer: 'lego', valueCents: 2000 },
-    { key: 'c', retailer: 'lego', valueCents: 3000 },
-    { key: 'mac', retailer: 'apple', valueCents: 99900 },
-  ];
-  const ok = (regularCents: number, inStock: boolean | null = true, currentCents = regularCents): Read => ({ status: 'ok', regularCents, currentCents, inStock });
-  const today = new Date('2026-12-20T23:00:00Z');
-
-  it("writes today's readings, keeps fixed stores as they are, and is a feed ops reprice takes", () => {
-    const { rows, stores, changes } = buildFeed({ products, reads: { a: ok(1100, true, 900), b: ok(2000, false), c: ok(3000) }, state: {}, today, fixed: ['apple'] });
-    expect(rows).toEqual([
-      { key: 'a', retailCents: 1100, costCents: 900, inStock: true, source: 'store-check:lego', asOf: '2026-12-20' },
-      { key: 'b', retailCents: 2000, costCents: 2000, inStock: false, source: 'store-check:lego', asOf: '2026-12-20' },
-      { key: 'c', retailCents: 3000, costCents: 3000, inStock: true, source: 'store-check:lego', asOf: '2026-12-20' },
-      { key: 'mac', retailCents: 99900, costCents: 99900, inStock: true, source: 'store-check:apple', asOf: '2026-12-20' },
-    ]);
-    expect(stores.lego).toMatchObject({ products: 3, read: 3, soldOut: 1, trusted: true, stockTrusted: true });
-    expect(changes).toMatchObject({ soldOut: ['b'], prices: [{ key: 'a', from: 1000, to: 1100 }] });
-
-    const parsed = parseFeedCsv(feedCsv(rows));
-    expect(parsed.map((r) => [r.productKey, r.retailCents, r.costCents, r.inStock])).toEqual([
-      ['a', 1100n, 900n, true],
-      ['b', 2000n, 2000n, false],
-      ['c', 3000n, 3000n, true],
-      ['mac', 99900n, 99900n, true],
-    ]);
-  });
-
-  it('values a sale-priced product at what it sells for, and marks a sale starting or ending', () => {
-    const golf: Product[] = ['driver', 'watch', 'bag', 'new'].map((key) => ({ key, retailer: 'pgatss', valueCents: 60000, salePriced: true }));
-    const was = (regularCents: number, currentCents: number): Reading => ({ regularCents, currentCents, inStock: true, readAt: '2026-12-19T23:00:00Z' });
-    const state = { driver: was(62000, 62000), watch: was(30000, 9999), bag: was(18000, 18000) };
-    const { rows, changes } = buildFeed({ products: golf, reads: { driver: ok(62000, true, 29998), watch: ok(30000), bag: ok(180000, true, 179999), new: ok(60000, true, 40000) }, state, today });
-    expect(rows.map((r) => [r.key, r.retailCents, r.costCents, r.saleMove])).toEqual([
-      ['driver', 29998, 29998, true],
-      ['watch', 30000, 30000, true],
-      // The regular price itself jumped tenfold: a misread, left for the reprice to hold.
-      ['bag', 179999, 179999, undefined],
-      ['new', 40000, 40000, undefined],
-    ]);
-    expect(changes.prices.map((c) => [c.key, c.from, c.to])).toEqual([['driver', 62000, 29998], ['watch', 9999, 30000], ['bag', 18000, 179999], ['new', 60000, 40000]]);
-    expect(parseFeedCsv(feedCsv(rows)).map((r) => r.saleMove)).toEqual([true, true, undefined, undefined]);
-    // A price under a quarter of the regular one isn't believed as a sale.
-    expect(buildFeed({ products: golf.slice(0, 1), reads: { driver: ok(62000, true, 999) }, state, today }).rows[0]!.saleMove).toBeUndefined();
-  });
-
+describe('the iPhone page', () => {
   it('reads an iPhone unlocked, not at a carrier price', () => {
     const page = (skus: Array<[string, number]>) => [ld(skus.map(([sku, price]) => ({ '@type': 'Offer', priceCurrency: 'USD', price, sku })))];
     expect(readApple(page([['MG494LL/A+tmobile', 899], ['MG494LL/A+unlocked', 929], ['MG494LL/A+att', 899]]), 'MG494LL/A')).toEqual({ status: 'ok', regularCents: 92900, currentCents: 92900, inStock: true });
     expect(readApple(page([['MG494LL/A+tmobile', 899]]), 'MG494LL/A').status).toBe('error');
   });
+});
 
-  it('reads the Apple products it can and keeps the others, judging the store by those it asked for', () => {
-    const apple: Product[] = [{ key: 'imac', retailer: 'apple', valueCents: 149900, fixed: true }, { key: 'ipad', retailer: 'apple', valueCents: 44900 }];
-    const read = buildFeed({ products: apple, reads: { ipad: ok(49900, true) }, state: {}, today });
-    expect(read.rows.map((r) => [r.key, r.retailCents, r.inStock])).toEqual([['imac', 149900, true], ['ipad', 49900, true]]);
-    expect(read.stores.apple).toMatchObject({ products: 2, fixed: 1, read: 1, trusted: true });
-    // The unread one is dated today every day: under its own source, it can't hide a store that stopped answering.
-    expect(read.rows.map((r) => r.source)).toEqual(['store-check:apple-fixed', 'store-check:apple']);
-    expect(read.changes.prices).toEqual([{ key: 'ipad', from: 44900, to: 49900 }]);
-    // Apple unreadable: the store is said to be, and both keep their value.
-    const blocked = buildFeed({ products: apple, reads: { ipad: { status: 'error', why: 'HTTP 503' } }, state: {}, today });
-    expect(blocked.stores.apple).toMatchObject({ failed: 1, trusted: false });
-    expect(blocked.rows.map((r) => r.retailCents)).toEqual([149900, 44900]);
-  });
+describe('the feed', () => {
+  /** Seconds after the claim. */
+  const readAfter = 90;
+  const claimed = { id: 'id1', at: new Date('2026-12-20T23:07:00Z') };
+  const ok = (regularCents: number, inStock: boolean | null = true, currentCents = regularCents) => ({ status: 'ok' as const, regularCents, currentCents, inStock, readAfter });
+  const lego = (n: number): Product[] => Array.from({ length: n }, (_, i) => ({ key: `p${i}`, retailer: 'lego', valueCents: 1000 }));
+  const all = (list: Product[], read: Read) => Object.fromEntries(list.map((p) => [p.key, read]));
 
-  it('carries a product its store left out for 3 days, then leaves it out', () => {
-    const many = Array.from({ length: 10 }, (_, i): Product => ({ key: `p${i}`, retailer: 'lego', valueCents: 1000 }));
-    const state: Record<string, Reading> = {
-      p0: { regularCents: 1200, currentCents: 1200, inStock: false, readAt: '2026-12-18T23:00:00Z' },
-      p1: { regularCents: 2000, currentCents: 2000, inStock: true, readAt: '2026-12-16T22:00:00Z' },
-    };
-    const reads = Object.fromEntries(many.slice(2).map((p) => [p.key, ok(1000)]));
-    const { rows, changes } = buildFeed({ products: many, reads: { ...reads, p0: { status: 'error', why: 'timeout' } }, state, today });
-    // Read 8 of 10: the store is trusted, so p0 (2 days old) stays with its old date, p1 (4 days) goes.
-    expect(rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1200, inStock: false, asOf: '2026-12-18' });
-    expect(rows.find((r) => r.key === 'p1')).toBeUndefined();
-    expect(rows.find((r) => r.key === 'p2')).toMatchObject({ asOf: '2026-12-20' });
-    expect(changes.dropped).toEqual(['p1']);
-  });
-
-  it("keeps every reading of a store it couldn't read, however old, dated when it was read", () => {
-    const state: Record<string, Reading> = {
-      a: { regularCents: 1200, currentCents: 1200, inStock: false, readAt: '2026-12-18T23:00:00Z' },
-      b: { regularCents: 2000, currentCents: 2000, inStock: true, readAt: '2026-12-10T22:00:00Z' },
-    };
-    const { rows, changes } = buildFeed({ products: products.slice(0, 3), reads: { c: ok(3000), a: { status: 'error', why: 'blocked' } }, state, today });
-    // Only 1 of 3 read: below the 70% bar, so the store keeps its readings (c from its catalog value).
-    expect(rows.map((r) => [r.key, r.retailCents, r.inStock, r.asOf])).toEqual([
-      ['a', 1200, false, '2026-12-18'],
-      ['b', 2000, true, '2026-12-10'],
-      ['c', 3000, null, '2026-12-20'],
+  it('holds only what was read, dated when it was read, and is a feed ops reprice takes', () => {
+    const products = [...lego(4), { key: 'imac', retailer: 'apple', valueCents: 149900, fixed: true }, { key: 'ipad', retailer: 'apple', valueCents: 44900 }];
+    const { rows, stores } = buildFeed({ products, reads: { p0: ok(1100, true, 900), p1: ok(2000, false), p2: ok(3000), p3: { status: 'error', why: 'timeout' }, ipad: ok(49900) } });
+    // p3 wasn't read and imac never is: neither is in the feed, at any price or date.
+    expect(rows).toEqual([
+      { key: 'p0', retailCents: 1100, regularCents: 1100, costCents: 900, inStock: true, source: 'store-check:lego', asOf: '+90' },
+      { key: 'p1', retailCents: 2000, regularCents: 2000, costCents: 2000, inStock: false, source: 'store-check:lego', asOf: '+90' },
+      { key: 'p2', retailCents: 3000, regularCents: 3000, costCents: 3000, inStock: true, source: 'store-check:lego', asOf: '+90' },
+      { key: 'ipad', retailCents: 49900, regularCents: 49900, costCents: 49900, inStock: true, source: 'store-check:apple', asOf: '+90' },
     ]);
-    expect(changes.dropped).toEqual([]);
+    expect(stores.lego).toMatchObject({ products: 4, read: 3, soldOut: 1, failed: 1, trusted: true });
+    expect(stores.apple).toMatchObject({ products: 2, fixed: 1, read: 1, trusted: true });
+    expect(parseFeedCsv(feedCsv(rows, 'id1'), claimed).map((r) => [r.productKey, r.retailCents, r.inStock, r.asOf.toISOString()])).toEqual([
+      ['p0', 1100n, true, '2026-12-20T23:08:30.000Z'], ['p1', 2000n, false, '2026-12-20T23:08:30.000Z'], ['p2', 3000n, true, '2026-12-20T23:08:30.000Z'], ['ipad', 49900n, true, '2026-12-20T23:08:30.000Z'],
+    ]);
   });
 
-  it('a store read too little keeps yesterday; one with too many sold out keeps yesterday’s stock', () => {
-    const many = Array.from({ length: 10 }, (_, i): Product => ({ key: `p${i}`, retailer: 'ulta', valueCents: 1000 }));
-    const state = Object.fromEntries(many.map((p) => [p.key, { regularCents: 1000, currentCents: 1000, inStock: true, readAt: '2026-12-19T23:00:00Z' }]));
-    // 6 of 10 read: below 70%.
-    const few = buildFeed({ products: many, reads: Object.fromEntries(many.slice(0, 6).map((p) => [p.key, ok(1500, false)])), state, today });
-    expect(few.stores.ulta!.trusted).toBe(false);
-    expect(few.rows.every((r) => r.retailCents === 1000 && r.inStock === true)).toBe(true);
-    // All read, half sold out: prices taken, stock not believed.
-    const sold = buildFeed({ products: many, reads: Object.fromEntries(many.map((p, i) => [p.key, ok(1100, i % 2 === 0)])), state, today });
-    expect(sold.stores.ulta).toMatchObject({ trusted: true, stockTrusted: false });
-    expect(sold.rows.every((r) => r.retailCents === 1100 && r.inStock === true)).toBe(true);
-    expect(sold.changes.soldOut).toEqual([]);
-    // Another day of usable prices alone still doesn't confirm stock.
-    const again = buildFeed({ products: many, reads: Object.fromEntries(many.map((p) => [p.key, ok(1200, false)])), state: sold.state, today: '2026-12-21T23:00:00Z' });
-    expect(again.rows[0]).toMatchObject({ retailCents: 1200, inStock: true, asOf: '2026-12-19' });
-    expect(again.state.p0!.readAt).toBe('2026-12-21T23:00:00.000Z');
+  it('takes nothing from a store read too little: one product read and 80 missing is not a read store', () => {
+    const products = lego(81);
+    expect(buildFeed({ products, reads: { p0: ok(1000) } })).toMatchObject({ rows: [], stores: { lego: { read: 1, trusted: false } } });
+    expect(buildFeed({ products, reads: {} })).toMatchObject({ rows: [], stores: { lego: { trusted: false } } });
+    expect(buildFeed({ products: lego(10), reads: all(lego(6), ok(1500)) }).rows).toEqual([]);
+    expect(buildFeed({ products: lego(10), reads: all(lego(7), ok(1500)) }).rows).toHaveLength(7);
   });
 
-  it('notices an item coming back', () => {
-    const state: Record<string, Reading> = { a: { regularCents: 1000, currentCents: 1000, inStock: false, readAt: '2026-12-19T23:00:00Z' } };
-    const { changes } = buildFeed({ products: products.slice(0, 1), reads: { a: ok(1000) }, state, today });
-    expect(changes.back).toEqual(['a']);
+  it("values a sale-priced product at today's price, and always sends the regular one for the API to judge by", () => {
+    const golf: Product[] = ['driver', 'bag'].map((key) => ({ key, retailer: 'pgatss', valueCents: 10000, salePriced: key !== 'bag' }));
+    const { rows } = buildFeed({ products: golf, reads: { driver: ok(10500, true, 4000), bag: ok(10000, true, 4000) } });
+    expect(rows.map((r) => [r.key, r.retailCents, r.regularCents])).toEqual([['driver', 4000, 10500], ['bag', 10000, 10000]]);
+    expect(parseFeedCsv(feedCsv(rows, 'id1'), claimed).map((r) => r.regularCents)).toEqual([10500n, 10000n]);
+  });
+});
+
+describe('the run (check.mjs), with a stand-in for ops and no network', () => {
+  const check = fileURLToPath(new URL('../../../tools/stock-check/check.mjs', import.meta.url));
+  let home = '';
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+  /** `claims`: a shell `case` body answering `ops stock:claim <store>`; `upload`: the answer to an upload. Apple answers each part's page; every other page is refused. */
+  function run(claims: string | { claims: string; upload: string; minutesAPage?: number; page?: string; asleep?: number }, ...args: string[]) {
+    const answers: { claims: string; upload: string; minutesAPage?: number; page?: string; asleep?: number } = typeof claims === 'string' ? { claims, upload: `echo '{"done":true,"why":null}'` } : claims;
+    home = mkdtempSync(join(tmpdir(), 'stock-check-'));
+    mkdirSync(join(home, '.config/wildcard'), { recursive: true });
+    mkdirSync(join(home, 'bin'));
+    writeFileSync(join(home, '.config/wildcard/prod.env'), 'OPS_SECRET=test\n');
+    const bin = (name: string, body: string) => {
+      writeFileSync(join(home, 'bin', name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(home, 'bin', name), 0o755);
+    };
+    bin('osascript', 'exit 0');
+    bin('pnpm', `shift 4; echo "$*" >> "$HOME/ops"; case "$1" in stock:claim) case "$2" in ${answers.claims} esac;; stock:upload) ${answers.upload};; esac`);
+    writeFileSync(join(home, 'offline.mjs'), `
+      import { appendFileSync, existsSync } from 'node:fs';
+      import Module from 'node:module';
+      let late = 0;
+      // The clock that counts sleep. The Mac's own is an hour wrong.
+      const clock = process.hrtime.bigint;
+      process.hrtime.bigint = () => clock() + BigInt(late + (existsSync(process.env.HOME + '/slept') ? ${(answers.asleep ?? 0) * 60_000} : 0)) * 1_000_000n;
+      const now = Date.now;
+      Date.now = () => now() - 3_600_000;
+      const took = () => void (late += ${(answers.minutesAPage ?? 0) * 60_000});
+      // A browser whose every page is Nordstrom's block page, or the page asked for.
+      const tab = {
+        goto: async (url) => { appendFileSync(process.env.HOME + '/pages', url + '\\n'); took(); return { status: () => 200 }; },
+        evaluate: async () => ({ ld: [], linkStore: null, html: '' }),
+        url: () => '${answers.page ?? 'https://siteclosed.nordstrom.com/'}', title: async () => '', close: async () => {},
+        waitForTimeout: async () => {}, waitForFunction: async () => {},
+      };
+      const load = Module._load;
+      Module._load = (name, ...a) => name === '@playwright/test' ? { chromium: { launchPersistentContext: async () => ({ newPage: async () => tab, close: async () => {} }) } } : load(name, ...a);
+      const wait = globalThis.setTimeout;
+      globalThis.setTimeout = (f, ms, ...a) => wait(f, 0, ...a);
+      globalThis.fetch = async (url) => {
+        appendFileSync(process.env.HOME + '/pages', url + '\\n');
+        took();
+        const part = /apple.com\\/shop\\/product\\/(.+)$/.exec(url)?.[1];
+        if (!part) return new Response('', { status: 403 });
+        return new Response('<script type="application/ld+json">' + JSON.stringify({ '@type': 'Product', offers: [{ sku: part, price: 100 }] }) + '</script>');
+      };
+    `);
+    const r = spawnSync(process.execPath, ['--import', join(home, 'offline.mjs'), check, ...args], { encoding: 'utf8', env: { HOME: home, PATH: `${join(home, 'bin')}:/usr/bin:/bin` } });
+    const lines = (f: string) => (existsSync(join(home, f)) ? readFileSync(join(home, f), 'utf8').trim().split('\n') : []);
+    return { code: r.status, out: r.stdout + r.stderr, ops: lines('ops'), pages: lines('pages') };
+  }
+  const yes = `echo '{"claimed":true,"why":null,"claim":"id1"}';;`;
+  const done = `echo '{"claimed":false,"why":"already read today","done":true}';;`;
+  const busy = `echo '{"claimed":false,"why":"being read","done":false}';;`;
+  const uploads = (ops: string[]) => ops.filter((l) => l.startsWith('stock:upload'));
+
+  it('reads nothing when the API does not answer or does not know the claim', () => {
+    const r = run('*) echo "unknown command stock:claim" >&2; exit 1;;', '--upload', 'apply');
+    expect(r).toMatchObject({ code: 1, pages: [] });
+    expect(r.ops).toHaveLength(8);
+    expect(r.ops.every((l) => l.startsWith('stock:claim '))).toBe(true);
+  });
+
+  it('asks again when another ops command is running, a few times', () => {
+    const other = 'echo "another ops command is running" >&2; exit 1';
+    const r = run(`apple) [ -e "$HOME/asked" ] || { touch "$HOME/asked"; ${other}; }; ${yes} *) ${done}`, '--upload', 'apply');
+    expect(r.code).toBe(0);
+    expect(uploads(r.ops)).toHaveLength(1);
+    rmSync(home, { recursive: true });
+    const never = run(`apple) ${other};; *) ${done}`, '--upload', 'apply');
+    expect(never).toMatchObject({ code: 1, pages: [] });
+    expect(never.ops.filter((l) => l === 'stock:claim apple')).toHaveLength(7);
+  });
+
+  it('ends well, reading nothing, when every store was already read today', () => {
+    expect(run(`*) ${done}`, '--upload', 'apply')).toMatchObject({ code: 0, pages: [] });
+  });
+
+  it('claims for a diagnostic too, and gives the claim back', () => {
+    const r = run(`*) ${yes}`, '--only', 'apple', '--limit', '2');
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.pages).toHaveLength(2);
+    expect(r.ops).toEqual(['stock:claim apple', 'stock:release apple id1']);
+  });
+
+  it('tells the API of a refusal, even at the end of a short list; nothing read is not a finished day', () => {
+    const diagnostic = run(`*) ${yes}`, '--only', 'pgatss', '--limit', '2');
+    expect(diagnostic.ops).toEqual(['stock:claim pgatss', 'stock:blocked pgatss id1 the store refused us (HTTP 403)']);
+    rmSync(home, { recursive: true });
+    const refused = run(`pgatss) ${yes} *) ${done}`, '--upload', 'apply');
+    expect(refused).toMatchObject({ code: 1 });
+    expect(refused.pages).toHaveLength(3);
+    expect(refused.ops.at(-1)).toBe('stock:blocked pgatss id1 the store refused us (HTTP 403)');
+    expect(uploads(refused.ops)).toEqual([]);
+  });
+
+  it('leaves a store at its first human check, and tells the API', () => {
+    const r = run(`nordstrom) ${yes} *) ${done}`, '--upload', 'apply');
+    expect(r.code).toBe(1);
+    expect(r.pages).toHaveLength(1);
+    expect(r.ops.at(-1)).toBe('stock:blocked nordstrom id1 the store asked for a human check');
+  });
+
+  it('uploads each store under its own claim, and only what it read there', () => {
+    const r = run(`apple|pgatss) ${yes} *) ${done}`, '--upload', 'apply');
+    // Apple finished, PGA refused us: a day done, with something to look at.
+    expect(r.code).toBe(2);
+    const [upload, ...more] = uploads(r.ops);
+    expect(more).toEqual([]);
+    expect(upload).toMatch(/^stock:upload apple id1 --feed \S+-apple\.csv$/);
+    const rows = parseFeedCsv(readFileSync(/--feed (\S+)/.exec(upload!)![1]!, 'utf8'), { id: 'id1', at: new Date(0) });
+    expect(rows.length).toBeGreaterThan(30);
+    expect(rows.every((x) => x.source === 'store-check:apple' && x.asOf.getTime() < 60_000)).toBe(true);
+  });
+
+  it('stops well before its claim runs out, asleep or not, and uploads what it has', () => {
+    // Each page takes the store 5 minutes: 2.5 hours is 30 pages.
+    const r = run({ claims: `apple) ${yes} *) ${done}`, upload: `echo '{"done":true,"why":null}'`, minutesAPage: 5 }, '--upload', 'apply');
+    expect(r.pages.length).toBeGreaterThan(25);
+    expect(r.pages.length).toBeLessThanOrEqual(31);
+    expect(r.out).toContain('LOOK AT apple: its claim is running out');
+    expect(uploads(r.ops)).toHaveLength(1);
+    rmSync(home, { recursive: true });
+    // Asleep for 4 hours after the first page: not one more.
+    const slept = run({ claims: `apple) ${yes} *) ${done}`, upload: 'exit 1', minutesAPage: 240 }, '--upload', 'apply');
+    expect(slept.pages).toHaveLength(1);
+    rmSync(home, { recursive: true });
+    const browser = run({ claims: `nordstrom) ${yes} *) ${done}`, upload: 'exit 1', minutesAPage: 240, page: 'https://www.nordstrom.com/s/1' }, '--upload', 'apply');
+    expect(browser.pages).toHaveLength(1);
+    rmSync(home, { recursive: true });
+    // Asleep while it waited for the claim: not even the first.
+    const asking = run({ claims: `apple) touch "$HOME/slept"; ${yes} *) ${done}`, upload: 'exit 1', asleep: 240 }, '--upload', 'apply');
+    expect(asking).toMatchObject({ code: 1, pages: [] });
+    expect(asking.ops.at(-1)).toBe('stock:release apple id1');
+  });
+
+  it('sends one ops command at a time: the API takes no two', () => {
+    const r = run({ claims: `apple|target) ${yes} *) ${done}`, upload: `mkdir "$HOME/one" || touch "$HOME/two"; sleep 0.2; rmdir "$HOME/one"; echo '{"done":true,"why":null}'` }, '--upload', 'apply');
+    expect(r.ops.length).toBeGreaterThan(8);
+    expect(existsSync(join(home, 'two'))).toBe(false);
+  });
+
+  it('sends a failed upload again, and is not done when it never goes through', () => {
+    const lost = run({ claims: `apple) ${yes} *) ${done}`, upload: `[ -e "$HOME/tried" ] || { touch "$HOME/tried"; exit 1; }; echo summary; echo '{"done":true,"why":null}'` }, '--upload', 'apply');
+    expect(lost.code).toBe(0);
+    expect(new Set(uploads(lost.ops)).size).toBe(1);
+    expect(uploads(lost.ops)).toHaveLength(2);
+    rmSync(home, { recursive: true });
+    const never = run({ claims: `apple) ${yes} *) ${done}`, upload: 'exit 1' }, '--upload', 'apply');
+    expect(never.code).toBe(1);
+    expect(uploads(never.ops)).toHaveLength(3);
+  });
+
+  it('is not a finished day when the API says no store was read', () => {
+    const r = run({ claims: `apple) ${yes} *) ${busy}`, upload: `echo '{"done":false,"why":"it would take 12 products out"}'` }, '--upload', 'apply');
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('it would take 12 products out');
+  });
+
+  it('gives the claim back after a dry run', () => {
+    const r = run(`apple) ${yes} *) ${done}`, '--upload', 'dry');
+    expect(r.code).toBe(0);
+    expect(r.ops.slice(-2)).toEqual([expect.stringMatching(/^stock:upload apple id1 .*--dry-run$/), 'stock:release apple id1']);
   });
 });

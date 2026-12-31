@@ -400,10 +400,6 @@
   "title": "Chessex 12mm d6 Set: Opaque - Black w/Red (36)"
  },
  {
-  "id": "g-miniaturemarket-cmm200",
-  "title": "Change My Mind: For the Family"
- },
- {
   "id": "g-miniaturemarket-cmntad001",
   "title": "Ta-Da!"
  },
@@ -660,8 +656,8 @@
   "title": "Undo: Cherry Blossom Festival"
  },
  {
-  "id": "g-miniaturemarket-peg51247e",
-  "title": "Port Royal: The Dice Game"
+  "id": "g-miniaturemarket-peg18172e",
+  "title": "Undo: Curse from the Past"
  },
  {
   "id": "g-miniaturemarket-peg57821",
@@ -1916,6 +1912,10 @@
   "title": "PATCHCRAFT™ ALCOVE® Flip DECK BOX® Black"
  },
  {
+  "id": "g-videogamesnewyork-a-bgen-bpms",
+  "title": "BrawlerGen USB Gamepad - Black"
+ },
+ {
   "id": "g-videogamesnewyork-andro-dunos-2-3ds",
   "title": "Andro Dunos 2 - Nintendo 3DS"
  },
@@ -1934,6 +1934,10 @@
  {
   "id": "g-videogamesnewyork-hyper-sentinel-switch",
   "title": "Hyper Sentinel - Nintendo Switch"
+ },
+ {
+  "id": "g-videogamesnewyork-ng-sys-conb",
+  "title": "Neo Geo Mini Controller - Black"
  },
  {
   "id": "g-videogamesnewyork-risk-system-switch",

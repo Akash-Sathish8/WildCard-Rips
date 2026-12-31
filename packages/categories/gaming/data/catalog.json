@@ -1264,17 +1264,6 @@
    "costCents": 599,
    "units": 1
   },
-  "g-miniaturemarket-cmm200": {
-   "brand": "Change My Mind",
-   "product": "Change My Mind: For the Family",
-   "type": "Game",
-   "platform": "Tabletop",
-   "retailer": "miniaturemarket",
-   "retailerSku": "CMM200",
-   "valueCents": 1200,
-   "costCents": 1199,
-   "units": 1
-  },
   "g-miniaturemarket-cmntad001": {
    "brand": "Cool Mini or Not",
    "product": "Ta-Da!",
@@ -1979,15 +1968,15 @@
    "costCents": 1199,
    "units": 1
   },
-  "g-miniaturemarket-peg51247e": {
+  "g-miniaturemarket-peg18172e": {
    "brand": "Pegasus Spiele",
-   "product": "Port Royal: The Dice Game",
+   "product": "Undo: Curse from the Past",
    "type": "Game",
    "platform": "Tabletop",
    "retailer": "miniaturemarket",
-   "retailerSku": "PEG51247E",
-   "valueCents": 2800,
-   "costCents": 2799,
+   "retailerSku": "PEG18172E",
+   "valueCents": 1200,
+   "costCents": 1199,
    "units": 1
   },
   "g-miniaturemarket-peg57821": {
@@ -5438,6 +5427,17 @@
    "costCents": 2999,
    "units": 1
   },
+  "g-videogamesnewyork-a-bgen-bpms": {
+   "brand": "Retro Fighters",
+   "product": "BrawlerGen USB Gamepad - Black",
+   "type": "Controller",
+   "platform": "Sega Genesis Mini, Switch, PC",
+   "retailer": "videogamesnewyork",
+   "retailerSku": "brawlergen-usb-gamepad-black-genesis-mini-pc-mac-switch/",
+   "valueCents": 2000,
+   "costCents": 1999,
+   "units": 1
+  },
   "g-videogamesnewyork-andro-dunos-2-3ds": {
    "brand": "PixelHeart",
    "product": "Andro Dunos 2 - Nintendo 3DS",
@@ -5491,6 +5491,17 @@
    "retailerSku": "hyper-sentinel-nintendo-switch/",
    "valueCents": 3500,
    "costCents": 3499,
+   "units": 1
+  },
+  "g-videogamesnewyork-ng-sys-conb": {
+   "brand": "SNK",
+   "product": "Neo Geo Mini Controller - Black",
+   "type": "Controller",
+   "platform": "Neo Geo Mini, PC",
+   "retailer": "videogamesnewyork",
+   "retailerSku": "neogeo-mini-controller-black/",
+   "valueCents": 3000,
+   "costCents": 2999,
    "units": 1
   },
   "g-videogamesnewyork-risk-system-switch": {
@@ -5727,6 +5738,7 @@
    "g-ultrapro-074427164935",
    "g-ultrapro-074427166403",
    "g-videogamesnewyork-g-darius-hd-switch",
+   "g-videogamesnewyork-ng-sys-conb",
    "g-miniaturemarket-usopa206964",
    "g-centralcomputer-51mf1725aa000",
    "g-miniaturemarket-csgmw01",
@@ -5809,6 +5821,7 @@
    "g-stoneagegamer-saglegacygc-black",
    "g-stoneagegamer-sagrfrtvstd-hb-k6",
    "g-ultrapro-074427112370",
+   "g-videogamesnewyork-a-bgen-bpms",
    "g-miniaturemarket-ggs60061ml",
    "g-stoneagegamer-sag013500",
    "g-stoneagegamer-sag013500-black",
@@ -6191,11 +6204,11 @@
    "g-ultrapro-074427166014",
    "g-ultrapro-074427166403",
    "g-videogamesnewyork-g-darius-hd-switch",
+   "g-videogamesnewyork-ng-sys-conb",
    "g-miniaturemarket-usopa206964",
    "g-centralcomputer-51mf1725aa000",
    "g-miniaturemarket-csgmw01",
    "g-miniaturemarket-lkybae-r01-en",
-   "g-miniaturemarket-peg51247e",
    "g-miniaturemarket-rebsf01",
    "g-ultrapro-074427153373",
    "g-miniaturemarket-rgs2035",
@@ -6285,6 +6298,7 @@
    "g-stoneagegamer-sagrfrtvstd-hb-k6",
    "g-ultrapro-074427103064",
    "g-ultrapro-074427112370",
+   "g-videogamesnewyork-a-bgen-bpms",
    "g-miniaturemarket-ggs60061ml",
    "g-miniaturemarket-peg66029g",
    "g-stoneagegamer-sag013500",
@@ -6349,11 +6363,11 @@
    "g-stoneagegamer-sagnesdogbg-ggg-2b",
    "g-stoneagegamer-sagsggn6",
    "g-stoneagegamer-sagsggn6-space",
-   "g-miniaturemarket-cmm200",
-   "g-miniaturemarket-devdeepdreams",
-   "g-miniaturemarket-devmatch",
+   "g-miniaturemarket-devtinco",
    "g-miniaturemarket-fxm00188",
    "g-miniaturemarket-grl-ele-006-603",
+   "g-miniaturemarket-peg18170e",
+   "g-miniaturemarket-peg18172e",
    "g-steelseries-5707119001779",
    "g-steelseries-5707119066341",
    "g-stoneagegamer-sag0wrmltgba",

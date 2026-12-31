@@ -1,76 +1,76 @@
 pack,level,type,pct
-gaming-15,steady,Game,23.0506
-gaming-15,steady,Controller,21.269
-gaming-15,steady,Stand,18.5282
-gaming-15,steady,Accessory,15.4252
-gaming-15,steady,Mouse pad,7.2852
-gaming-15,steady,Dice,4.1037
-gaming-15,steady,Case,3.7458
-gaming-15,steady,Charger,2.5978
-gaming-15,steady,Memory card,1.857
-gaming-15,steady,Deck box,1.7826
+gaming-15,steady,Game,23.0404
+gaming-15,steady,Controller,21.2764
+gaming-15,steady,Stand,18.5333
+gaming-15,steady,Accessory,15.4212
+gaming-15,steady,Mouse pad,7.2848
+gaming-15,steady,Dice,4.1082
+gaming-15,steady,Case,3.7445
+gaming-15,steady,Charger,2.5965
+gaming-15,steady,Memory card,1.8585
+gaming-15,steady,Deck box,1.7815
 gaming-15,steady,Console,0.35
 gaming-15,steady,Mouse,0.0028
 gaming-15,steady,Headset,0.0012
 gaming-15,steady,Keyboard,0.0007
 gaming-15,steady,Speakers,0.0001
-gaming-15,classic,Game,18.784
-gaming-15,classic,Controller,18.2963
-gaming-15,classic,Dice,16.8037
-gaming-15,classic,Stand,16.1824
-gaming-15,classic,Accessory,10.224
-gaming-15,classic,Case,6.0489
-gaming-15,classic,Mouse pad,4.2408
-gaming-15,classic,Memory card,4.2331
-gaming-15,classic,Charger,2.4282
-gaming-15,classic,Deck box,1.7673
+gaming-15,classic,Game,18.743
+gaming-15,classic,Controller,18.3425
+gaming-15,classic,Dice,16.8314
+gaming-15,classic,Stand,16.1811
+gaming-15,classic,Accessory,10.2063
+gaming-15,classic,Case,6.0465
+gaming-15,classic,Memory card,4.2386
+gaming-15,classic,Mouse pad,4.2357
+gaming-15,classic,Charger,2.4224
+gaming-15,classic,Deck box,1.7629
 gaming-15,classic,Console,0.7
-gaming-15,classic,Headset,0.1437
-gaming-15,classic,Mouse,0.0983
-gaming-15,classic,Keyboard,0.0301
-gaming-15,classic,Speakers,0.0191
-gaming-25,steady,Game,31.9652
-gaming-25,steady,Controller,30.7788
-gaming-25,steady,Accessory,10.3333
-gaming-25,steady,Stand,6.506
-gaming-25,steady,Case,4.7567
-gaming-25,steady,Deck box,4.5042
-gaming-25,steady,Charger,3.7234
-gaming-25,steady,Mouse pad,2.5235
-gaming-25,steady,Mouse,1.4058
-gaming-25,steady,Headset,1.3154
-gaming-25,steady,Memory card,0.7712
-gaming-25,steady,Keyboard,0.6152
+gaming-15,classic,Headset,0.1429
+gaming-15,classic,Mouse,0.0977
+gaming-15,classic,Keyboard,0.03
+gaming-15,classic,Speakers,0.019
+gaming-25,steady,Game,31.5367
+gaming-25,steady,Controller,31.4561
+gaming-25,steady,Accessory,10.2529
+gaming-25,steady,Stand,6.4607
+gaming-25,steady,Case,4.727
+gaming-25,steady,Deck box,4.473
+gaming-25,steady,Charger,3.6964
+gaming-25,steady,Mouse pad,2.5054
+gaming-25,steady,Mouse,1.3994
+gaming-25,steady,Headset,1.3116
+gaming-25,steady,Memory card,0.7672
+gaming-25,steady,Keyboard,0.6128
 gaming-25,steady,Console,0.6
-gaming-25,steady,Speakers,0.1975
+gaming-25,steady,Speakers,0.1969
 gaming-25,steady,Dice,0.0039
-gaming-25,classic,Game,32.0637
-gaming-25,classic,Controller,28.3632
-gaming-25,classic,Accessory,12.3666
-gaming-25,classic,Stand,5.327
-gaming-25,classic,Case,4.5395
-gaming-25,classic,Deck box,4.0565
-gaming-25,classic,Mouse pad,3.7371
-gaming-25,classic,Charger,3.5229
-gaming-25,classic,Headset,1.9112
-gaming-25,classic,Mouse,1.3649
+gaming-25,classic,Game,31.6614
+gaming-25,classic,Controller,28.9376
+gaming-25,classic,Accessory,12.3031
+gaming-25,classic,Stand,5.3034
+gaming-25,classic,Case,4.5206
+gaming-25,classic,Deck box,4.0393
+gaming-25,classic,Mouse pad,3.7191
+gaming-25,classic,Charger,3.5069
+gaming-25,classic,Headset,1.9058
+gaming-25,classic,Mouse,1.3605
 gaming-25,classic,Console,1.2
-gaming-25,classic,Keyboard,0.6257
-gaming-25,classic,Memory card,0.6178
-gaming-25,classic,Speakers,0.2797
-gaming-25,classic,Dice,0.0241
-gaming-25,wild,Game,33.4369
-gaming-25,wild,Controller,24.7216
-gaming-25,wild,Accessory,16.932
-gaming-25,wild,Mouse pad,5.5572
-gaming-25,wild,Stand,3.8309
-gaming-25,wild,Case,3.4798
-gaming-25,wild,Charger,3.4004
-gaming-25,wild,Deck box,3.2061
+gaming-25,classic,Keyboard,0.6237
+gaming-25,classic,Memory card,0.6156
+gaming-25,classic,Speakers,0.279
+gaming-25,classic,Dice,0.024
+gaming-25,wild,Game,33.2569
+gaming-25,wild,Controller,25.0048
+gaming-25,wild,Accessory,16.8925
+gaming-25,wild,Mouse pad,5.5432
+gaming-25,wild,Stand,3.8207
+gaming-25,wild,Case,3.4703
+gaming-25,wild,Charger,3.3915
+gaming-25,wild,Deck box,3.197
 gaming-25,wild,Console,2.4
-gaming-25,wild,Headset,1.2584
-gaming-25,wild,Mouse,0.9576
-gaming-25,wild,Memory card,0.28
-gaming-25,wild,Keyboard,0.2585
-gaming-25,wild,Speakers,0.2119
-gaming-25,wild,Dice,0.0685
+gaming-25,wild,Headset,1.2535
+gaming-25,wild,Mouse,0.9538
+gaming-25,wild,Memory card,0.279
+gaming-25,wild,Keyboard,0.2576
+gaming-25,wild,Speakers,0.2111
+gaming-25,wild,Dice,0.0682

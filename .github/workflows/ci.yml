@@ -165,9 +165,33 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  # Wildcard Data (apps/data) in Chromium at a desk and a phone size, on made-up data.
+  data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @rip/data-app build
+      # In Playwright's image, for the reasons given in the e2e job.
+      - run: >-
+          docker run --rm --init --ipc host
+          --volume "$PWD:$PWD" --workdir "$PWD"
+          --volume "$RUNNER_TOOL_CACHE:$RUNNER_TOOL_CACHE:ro" --volume "$HOME/setup-pnpm:$HOME/setup-pnpm:ro"
+          --env PATH --env CI
+          mcr.microsoft.com/playwright:v1.65.0-noble
+          pnpm --filter @rip/data-app e2e
+
   # One stable result for the whole run.
   ci:
-    needs: [check, e2e, image]
+    needs: [check, e2e, image, data]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -177,6 +201,7 @@ jobs:
           IMAGE: ${{ needs.image.result }}
           CHECK: ${{ needs.check.result }}
           E2E: ${{ needs.e2e.result }}
+          DATA: ${{ needs.data.result }}
         run: |
-          echo "image: $IMAGE, check: $CHECK, e2e: $E2E"
-          [ "$IMAGE" = success ] && [ "$CHECK" = success ] && [ "$E2E" = success ]
+          echo "image: $IMAGE, check: $CHECK, e2e: $E2E, data: $DATA"
+          [ "$IMAGE" = success ] && [ "$CHECK" = success ] && [ "$E2E" = success ] && [ "$DATA" = success ]

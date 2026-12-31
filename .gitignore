@@ -50,3 +50,7 @@ packages/categories/gaming/test/import.test.ts
 packages/categories/gaming/test/packs.test.ts
 packages/categories/gaming/test/reader.test.ts
 apps/api/test/gaming-links.test.ts
+
+# Wildcard Data: local builds (packages/data/scripts/nightly.ts)
+.data/
+.dev.vars

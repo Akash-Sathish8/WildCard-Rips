@@ -1,0 +1,20 @@
+name: Wildcard Data live
+
+# Is data.ripwildcard.com still refreshing itself? /health says only ok or stale, never a number
+# (apps/data/worker/index.ts). A failed run emails the owner. What to do: docs/runbook.md 5.9.
+on:
+  schedule:
+    - cron: '35 */2 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Two tries ten minutes apart, so one slow refresh isn't an email.
+      - run: |
+          ok() { [ "$(curl -s --max-time 20 https://data-job.ripwildcard.com/health)" = ok ]; }
+          ok || { sleep 600; ok; } || { echo "::error::The dashboard's numbers have stopped updating"; exit 1; }

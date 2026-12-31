@@ -167,6 +167,8 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
     Compare with Whop's totals before quoting a figure. Add a new count only for a decision these can't answer.
 - **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
   `ops stats 1`, `ops ship:list`.
+- **Trends, packs, players, creators:** https://data.ripwildcard.com (Wildcard Data; a code is emailed to sign in).
+  It refreshes every ten minutes and says how old its numbers are. Days are Eastern there, UTC in `ops`. Trouble: 5.9.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
   `wildcard-prod` → branch `production` (compute, connections).
 - **Whop:** dashboard → Payments; Balance; Payouts; Developer → Webhooks (deliveries).
@@ -700,6 +702,20 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 - `prices_busy`: one price command has run for over 30 minutes and holds up all others. If it is stuck, restart the API.
 - Pricing, no rush (packs keep their old prices): `prices_not_refreshed`, `store_check_stale` (5.2),
   `store_check_stale_products` (5.2), `live_price_failed`, `maintenance_failed` (the nightly cleanup; the next tick retries).
+
+### 5.9 Wildcard Data is old or down
+
+It only reads the main database, so nothing here touches players or money. The `Wildcard Data live` run on GitHub
+fails when its numbers are over 35 minutes old.
+
+- **The page says why.** "The main database couldn't be read": Neon is down (3.4), or the role `wildcard_data` lost its
+  password or a column (a migration renamed one: change `packages/data/src/source.ts`, then deploy).
+- **The exact error:** `cd apps/data/deploy && pnpm exec wrangler tail`, then press Refresh on the page.
+- **"A total doesn't match the ledger":** `ops db:verify` first (4.8). If that passes, the dashboard's own sum is wrong:
+  trust `ops`, and fix `packages/data/src/model.ts`.
+- **Deploy:** `tools/deploy/data.sh`, from main. **Undo:** `cd apps/data/deploy && pnpm exec wrangler rollback`.
+- **Who gets in:** the Cloudflare Access policy and `DATA_ALLOWED_EMAILS` in `prod.env`, then deploy. Both must have the person.
+- Never change `PLAYER_KEY_SECRET`: every player would get a new key.
 
 ---
 

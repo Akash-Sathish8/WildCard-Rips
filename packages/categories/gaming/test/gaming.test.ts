@@ -38,6 +38,7 @@ describe('gaming', () => {
   it('is hidden from players until switched on, and cannot be opened without its consoles', () => {
     const plugin = createGamingPlugin();
     expect(plugin.defaultEnabled).toBe(false);
+    expect(plugin.soldOutLeaves).toBe(true);
     expect(plugin.rippable).toBe(false);
     expect(categoryManifest(plugin).rippable).toBe(false);
     expect(categoryEnabled(plugin, [], 'US-NY')).toBe(false);

@@ -27,7 +27,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { buildFeed, failed, feedCsv, notFound, readApple, readEkster, readElectronicExpress, readLd, readMiniatureMarket, readNordstrom, readPga, readPowerA, readSephora, readStoneAge, readTarget, readUlta } from './lib.mjs';
+import { buildFeed, failed, feedCsv, ldBlocks, notFound, readApple, readEkster, readElectronicExpress, readLd, readMiniatureMarket, readNordstrom, readPga, readPowerA, readSephora, readStoneAge, readTarget, readUlta } from './lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOME = join(homedir(), '.config', 'wildcard', 'stock-check');
@@ -122,8 +122,6 @@ async function get(store, url, accept = 'application/json', agent = UA) {
     }
   }
 }
-
-const ldBlocks = (html) => [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 
 /** Gaming's stores have no address by SKU: each product's page, and which of its colours or sizes is ours. */
 const PAGES = JSON.parse(readFileSync(join(ROOT, 'tools/stock-check/gaming-pages.json'), 'utf8'));

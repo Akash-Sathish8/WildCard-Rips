@@ -59,3 +59,4 @@ export interface StoreSummary {
 }
 export function buildFeed(input: { products: Product[]; reads: Record<string, Read & { readAfter?: number }> }): { rows: FeedRow[]; stores: Record<string, StoreSummary> };
 export function feedCsv(rows: FeedRow[], claim: string): string;
+export function ldBlocks(html: string): string[];

@@ -53,6 +53,12 @@ export interface CategoryPlugin<TAttrs = unknown> {
    */
   livePrices?: boolean;
 
+  /**
+   * An item its store says is sold out leaves its packs, and comes back once the store has it again.
+   * Default false: it stays winnable, and a win is bought from another site.
+   */
+  soldOutLeaves?: boolean;
+
   /** Optional presentation hints so generic UIs can render an item card. */
   presentItem?(attrs: TAttrs): ItemPresentation;
 

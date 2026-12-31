@@ -317,6 +317,26 @@ describe('repriceAndRebalance', () => {
       await expectOnTarget(packId);
     });
 
+    it('leaves where the category only has what its store has, stays out, and comes back with the stock', async () => {
+      widgetsPlugin.soldOutLeaves = true;
+      try {
+        const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+        const soldOut = feedOf(full, { k3: { inStock: false } });
+        const r = await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
+        expect(r.packs[0]!.pulled).toEqual([{ itemId: ids[3], productKey: 'k3', reason: 'out_of_stock' }]);
+        await expectOnTarget(packId);
+        // Neither a run with no feed nor another sold-out evening puts it back.
+        await repriceAndRebalance(env.ctx, env.admin, { feed: null });
+        await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
+        expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'removed', removedReason: 'out_of_stock' });
+        const back = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf(full) });
+        expect(back.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);
+        await expectOnTarget(packId);
+      } finally {
+        delete widgetsPlugin.soldOutLeaves;
+      }
+    });
+
     it('and comes back on a run with no feed, when it has a price', async () => {
       const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
       await removeAsSoldOut(packId, ids[3]!);

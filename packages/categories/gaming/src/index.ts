@@ -59,7 +59,7 @@ export function gamingPackSellable(p: { stockModel?: StockModel; consoles?: read
 
 /**
  * The chase consoles in the packs, each seen in stock at this price on its store's own page on 2026-12-31.
- * Only what we can buy for a winner: one that sells out or goes up leaves the packs. The same list as
+ * Only what we can buy for a winner: one that sells out leaves the packs. The same list as
  * data/catalog.json's (tested), here so the API doesn't load the whole catalog to know it may sell.
  */
 export const GAMING_CONSOLES: readonly ConsoleSupplier[] = [
@@ -86,6 +86,8 @@ export function createGamingPlugin(deps: GamingPluginDeps = {}): CategoryPlugin<
     // Hidden until category:gaming is on for a player, and unopenable without a confirmed console list.
     defaultEnabled: false,
     rippable: gamingSellable(deps.consoles),
+    // Only what we can buy for a winner today.
+    soldOutLeaves: true,
 
     manifest: { noun: { one: 'prize', many: 'prizes' }, chaseNoun: { one: 'console', many: 'consoles' }, shelves: [], art: 'object' },
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import catalog from '../../../packages/categories/gaming/data/catalog.json' with { type: 'json' };
-import { readElectronicExpress, readMiniatureMarket, readPowerA, readStoneAge } from '../../../tools/stock-check/lib.mjs';
+import { ldBlocks, readElectronicExpress, readLd, readMiniatureMarket, readPowerA, readStoneAge } from '../../../tools/stock-check/lib.mjs';
 
 /** Pieces of the stores' real pages, read 2026-12-31. */
 describe('the evening check reads Gaming’s stores', () => {
@@ -43,5 +43,11 @@ describe('the evening check reads Gaming’s stores', () => {
     expect(readStoneAge(colours, 'Prime')).toMatchObject({ inStock: false });
     expect(readStoneAge(colours, 'Gold').status).toBe('notfound');
     expect(readStoneAge(colours, null).status).toBe('error');
+  });
+
+  it('Colamco: its tag has no quotes', () => {
+    const html = '<script type=application/ld+json>{"@type":"BreadcrumbList"}</script><script type=application/ld+json>{"@context":"https://schema.org/","@type":"Product","offers":{"@type":"Offer","price":"52.91","availability":"https://schema.org/InStock"}}</script>';
+    expect(readLd(ldBlocks(html))).toMatchObject({ regularCents: 5291, inStock: true });
+    expect(ldBlocks('<script type="application/ld+json">{}</script>')).toEqual(['{}']);
   });
 });

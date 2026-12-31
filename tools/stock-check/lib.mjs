@@ -48,6 +48,9 @@ export function ldOffers(blocks) {
   return offers;
 }
 
+/** A page's product data. Colamco writes the tag's type without quotes. */
+export const ldBlocks = (html) => [...html.matchAll(/<script[^>]*type=["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+
 /** One product page's JSON-LD -> a read (Ulta, LEGO, PGA TOUR Superstore). With `sku`, an offer
  * that names another sku (a shade we don't stock) is not ours: unreadable. */
 export function readLd(blocks, sku) {

@@ -8,13 +8,14 @@ wallet and gaming product from the store that sells it, and the site follows:
   triggers a `SOLD_OUT_WIN` alert so ops can buy that exact item from another site and ship it (last
   resort: [runbook 5.2](runbook.md)). An item an earlier run took out as sold out comes back on the next reprice if it
   still has a price: at that price, or held (ops are told) if its value is more than 50% away from it.
+  Gaming is the exception: a sold-out item leaves its packs, and comes back when its store has it again (decided 2026-12-31).
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
   Golf and LEGO follow what the store sells it for today, sale included (decided 2026-12-30). A sale
   starting or ending is applied however big. Any other move over 50% is held for a person
   (`reprice_held`), not applied.
 - Odds are re-solved so every pack keeps its numbers.
 
-Being sold out is the only one of these that keeps an item in. It still leaves its packs when its price
+Being sold out is the only one of these that keeps an item in (Gaming's leave). It still leaves its packs when its price
 moved over 50% (`held`), when its last reading is over 3 days old though the rest of its store was read
 (`unpriced`), and when the product is gone for good or its page was removed (`tools/catalog/apply_check.py`,
 `ops pool:remove`: never put back). A sold-out page that shows no price is unreadable: the item keeps its

@@ -21,7 +21,7 @@ export const MIN_FEED_COVERAGE_BPS = 8_000;
 export const CATALOG_PRICE = 'catalog';
 /**
  * Pool entries the job took out and may put back. A null reason is a manual removal. 'out_of_stock'
- * is no longer written (sold-out items stay winnable); entries removed with it before come back.
+ * is only written where the category says so (soldOutLeaves); elsewhere sold-out items stay winnable, and entries removed with it before come back.
  */
 export const JOB_REMOVAL_REASONS = ['unpriced', 'out_of_stock', 'held'] as const;
 export type JobRemovalReason = (typeof JOB_REMOVAL_REASONS)[number];
@@ -162,7 +162,7 @@ const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
  * to its target EV, one pack at a time, each in one transaction holding the pack lock (the same lock
  * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price or whose price moved over
  * ±50% are taken out of their pack (and put back on a later run once that's resolved). A bottle
- * its store says is sold out stays in at its last good price: a win is bought elsewhere and shipped. Packs paused by the EV guard or by this job are resumed when back in band;
+ * its store says is sold out stays in at its last good price (a win is bought elsewhere and shipped), unless its category is soldOutLeaves. Packs paused by the EV guard or by this job are resumed when back in band;
  * packs paused by an admin are left alone. One price command runs at a time (withPriceLock).
  */
 export function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
@@ -558,7 +558,8 @@ async function rebalancePack(
 ): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
   const pack = await lockPack(tx, packId);
   // Its prices are the oracle's of the moment (bullion), not those we store.
-  const live = !!registry.get(pack.categoryId).livePrices;
+  const { livePrices, soldOutLeaves } = registry.get(pack.categoryId);
+  const live = !!livePrices;
   const packAlerts: Alert[] = [];
   const autoPaused = isAutoPaused(pack);
   const skip = skipReason(pack, opts);
@@ -608,13 +609,14 @@ async function rebalancePack(
 
     // Where this bottle should be: in the pack, or out for a reason. Sold out at its store is not a
     // reason (decision 2026-12-27): it stays winnable at its last good price, and a win is bought
-    // from another site and shipped (SOLD_OUT_WIN).
+    // from another site and shipped (SOLD_OUT_WIN). Unless its category only has what its store has.
     const active = c.entryStatus === 'active';
     let want: 'active' | JobRemovalReason;
     if (c.overrideCents !== null) want = 'active';
     // A price of the previous version (`old`) takes nothing out.
     else if (held && !(active && (opts.keepHeld || price?.old))) want = 'held';
     else if (known ? known.omitted || price?.tooOld : fed && !opts.onlyListed) want = 'unpriced';
+    else if (soldOutLeaves && known?.row?.inStock === false) want = 'out_of_stock';
     else if (active || listed) want = 'active';
     // Out, and nothing above says so any more: back. Sold out is no reason by itself, unless the last reading is
     // 3 days old; one worth over 50% more or less than the stored price is held. One out as unpriced or held needs

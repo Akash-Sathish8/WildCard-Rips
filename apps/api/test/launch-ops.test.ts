@@ -243,14 +243,6 @@ describe('ops launch (O6)', () => {
       },
       costBasisCents: 1500n,
     });
-    await handle.db
-      .insert(schema.productPrices)
-      .values({ productKey, retailCents: 2250n, costCents: 1500n, source: stock.source, inStock: stock.inStock, asOf: stock.asOf })
-      .onConflictDoUpdate({
-        target: schema.productPrices.productKey,
-        set: { inStock: stock.inStock, source: stock.source, asOf: stock.asOf },
-      });
-
     const pack = await createPack(ctx, actor, {
       slug: `pack-${randomUUID().slice(0, 8)}`,
       name: 'Launch Pack',
@@ -263,6 +255,13 @@ describe('ops launch (O6)', () => {
     });
     await addToPool(ctx, actor, pack.id, [{ itemId: item.id, weight: 1000 }]);
     await activatePack(ctx, actor, pack.id);
+    await handle.db
+      .insert(schema.productPrices)
+      .values({ productKey, retailCents: 2250n, costCents: 1500n, source: stock.source, inStock: stock.inStock, asOf: stock.asOf })
+      .onConflictDoUpdate({
+        target: schema.productPrices.productKey,
+        set: { inStock: stock.inStock, source: stock.source, asOf: stock.asOf },
+      });
 
     await inTransaction(handle.db, async (tx) => {
       await ensureUserCashAccount(tx, userId);

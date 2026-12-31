@@ -37,6 +37,8 @@ export * from './accounts/wants';
 export * from './pricing/pricing';
 export * from './pricing/feed';
 export * from './pricing/skuFeed';
+export * from './pricing/lock';
+export * from './pricing/accepted';
 export * from './pricing/rebalance';
 export * from './pricing/drift';
 export * from './payments/charges';

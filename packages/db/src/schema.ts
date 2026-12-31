@@ -684,8 +684,19 @@ export const productPrices = pgTable(
     costCents: money('cost_cents'),
     /** Null when the feed doesn't say. */
     inStock: bool('in_stock'),
+    /** Where and when the stock was last read. */
     source: text('source').notNull(),
     asOf: ts('as_of').notNull(),
+    /** Where and when the price was last set. Null, or older than as_of: with the stock (pricedBy in core). */
+    priceSource: text('price_source'),
+    priceAsOf: ts('price_as_of'),
+    /** While the price is a sale: the store's regular price. */
+    regularCents: money('regular_cents'),
+    /** A price waiting for review, and when it was read. retail_cents is the last accepted one. */
+    heldCents: money('held_cents'),
+    heldAsOf: ts('held_as_of'),
+    /** The last full feed without this product, since its price was last accepted: it is out of every pack until one is. */
+    omittedAt: ts('omitted_at'),
     updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [check('product_prices_retail_positive', sql`${t.retailCents} > 0`)],

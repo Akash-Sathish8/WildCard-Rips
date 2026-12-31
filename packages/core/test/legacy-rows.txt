@@ -1,0 +1,192 @@
+active active equal fresh alone            | in $15
+active active equal fresh shared           | in $15
+active active equal stale alone            | in $15
+active active equal stale shared           | in $15
+active active equal missing alone          | in $15
+active active equal missing shared         | in $15
+active active near fresh alone             | in $17
+active active near fresh shared            | in $17
+active active near stale alone             | in $17
+active active near stale shared            | in $17
+active active near missing alone           | in $17
+active active near missing shared          | in $17
+active active higher fresh alone           | in $35             | in $35, told       | stays as it was, and ops hear its value is far from the stored price
+active active higher fresh shared          | in $35
+active active higher stale alone           | in $35             | in $35, told       | stays as it was, and ops hear its value is far from the stored price
+active active higher stale shared          | in $35
+active active higher missing alone         | in $35
+active active higher missing shared        | in $35
+active active lower fresh alone            | in $6              | in $6, told        | stays as it was, and ops hear its value is far from the stored price
+active active lower fresh shared           | in $6
+active active lower stale alone            | in $6              | in $6, told        | stays as it was, and ops hear its value is far from the stored price
+active active lower stale shared           | in $6
+active active lower missing alone          | in $6
+active active lower missing shared         | in $6
+active paused equal fresh alone            | in $15
+active paused equal fresh shared           | in $15
+active paused equal stale alone            | in $15
+active paused equal stale shared           | in $15
+active paused equal missing alone          | in $15
+active paused equal missing shared         | in $15
+active paused near fresh alone             | in $17
+active paused near fresh shared            | in $17
+active paused near stale alone             | in $17
+active paused near stale shared            | in $17
+active paused near missing alone           | in $17
+active paused near missing shared          | in $17
+active paused higher fresh alone           | in $35             | in $35, told       | stays as it was, and ops hear its value is far from the stored price
+active paused higher fresh shared          | in $35
+active paused higher stale alone           | in $35             | in $35, told       | stays as it was, and ops hear its value is far from the stored price
+active paused higher stale shared          | in $35
+active paused higher missing alone         | in $35
+active paused higher missing shared        | in $35
+active paused lower fresh alone            | in $6              | in $6, told        | stays as it was, and ops hear its value is far from the stored price
+active paused lower fresh shared           | in $6
+active paused lower stale alone            | in $6              | in $6, told        | stays as it was, and ops hear its value is far from the stored price
+active paused lower stale shared           | in $6
+active paused lower missing alone          | in $6
+active paused lower missing shared         | in $6
+out_of_stock active equal fresh alone      | in $15
+out_of_stock active equal fresh shared     | in $15
+out_of_stock active equal stale alone      | out_of_stock $15
+out_of_stock active equal stale shared     | out_of_stock $15
+out_of_stock active equal missing alone    | in $15
+out_of_stock active equal missing shared   | in $15
+out_of_stock active near fresh alone       | in $17             | in $15             | comes back at the one price of the product
+out_of_stock active near fresh shared      | in $17             | in $15             | comes back at the one price of the product
+out_of_stock active near stale alone       | out_of_stock $17
+out_of_stock active near stale shared      | out_of_stock $17
+out_of_stock active near missing alone     | in $17
+out_of_stock active near missing shared    | in $17
+out_of_stock active higher fresh alone     | held $35, told
+out_of_stock active higher fresh shared    | held $35, told
+out_of_stock active higher stale alone     | out_of_stock $35   | held $35, told     | out as before, now as held, and told
+out_of_stock active higher stale shared    | out_of_stock $35
+out_of_stock active higher missing alone   | in $35
+out_of_stock active higher missing shared  | in $35
+out_of_stock active lower fresh alone      | held $6, told
+out_of_stock active lower fresh shared     | held $6, told
+out_of_stock active lower stale alone      | out_of_stock $6    | held $6, told      | out as before, now as held, and told
+out_of_stock active lower stale shared     | out_of_stock $6
+out_of_stock active lower missing alone    | in $6
+out_of_stock active lower missing shared   | in $6
+out_of_stock paused equal fresh alone      | in $15
+out_of_stock paused equal fresh shared     | in $15
+out_of_stock paused equal stale alone      | out_of_stock $15
+out_of_stock paused equal stale shared     | out_of_stock $15
+out_of_stock paused equal missing alone    | in $15
+out_of_stock paused equal missing shared   | in $15
+out_of_stock paused near fresh alone       | in $17             | in $15             | comes back at the one price of the product
+out_of_stock paused near fresh shared      | in $17             | in $15             | comes back at the one price of the product
+out_of_stock paused near stale alone       | out_of_stock $17
+out_of_stock paused near stale shared      | out_of_stock $17
+out_of_stock paused near missing alone     | in $17
+out_of_stock paused near missing shared    | in $17
+out_of_stock paused higher fresh alone     | held $35, told
+out_of_stock paused higher fresh shared    | held $35, told
+out_of_stock paused higher stale alone     | out_of_stock $35   | held $35, told     | out as before, now as held, and told
+out_of_stock paused higher stale shared    | out_of_stock $35
+out_of_stock paused higher missing alone   | in $35
+out_of_stock paused higher missing shared  | in $35
+out_of_stock paused lower fresh alone      | held $6, told
+out_of_stock paused lower fresh shared     | held $6, told
+out_of_stock paused lower stale alone      | out_of_stock $6    | held $6, told      | out as before, now as held, and told
+out_of_stock paused lower stale shared     | out_of_stock $6
+out_of_stock paused lower missing alone    | in $6
+out_of_stock paused lower missing shared   | in $6
+unpriced active equal fresh alone          | unpriced $15
+unpriced active equal fresh shared         | unpriced $15
+unpriced active equal stale alone          | unpriced $15
+unpriced active equal stale shared         | unpriced $15
+unpriced active equal missing alone        | unpriced $15
+unpriced active equal missing shared       | unpriced $15
+unpriced active near fresh alone           | unpriced $17
+unpriced active near fresh shared          | unpriced $17
+unpriced active near stale alone           | unpriced $17
+unpriced active near stale shared          | unpriced $17
+unpriced active near missing alone         | unpriced $17
+unpriced active near missing shared        | unpriced $17
+unpriced active higher fresh alone         | unpriced $35       | held $35, told     | out as before, now as held, and told
+unpriced active higher fresh shared        | unpriced $35
+unpriced active higher stale alone         | unpriced $35       | held $35, told     | out as before, now as held, and told
+unpriced active higher stale shared        | unpriced $35
+unpriced active higher missing alone       | unpriced $35
+unpriced active higher missing shared      | unpriced $35
+unpriced active lower fresh alone          | unpriced $6        | held $6, told      | out as before, now as held, and told
+unpriced active lower fresh shared         | unpriced $6
+unpriced active lower stale alone          | unpriced $6        | held $6, told      | out as before, now as held, and told
+unpriced active lower stale shared         | unpriced $6
+unpriced active lower missing alone        | unpriced $6
+unpriced active lower missing shared       | unpriced $6
+unpriced paused equal fresh alone          | unpriced $15
+unpriced paused equal fresh shared         | unpriced $15
+unpriced paused equal stale alone          | unpriced $15
+unpriced paused equal stale shared         | unpriced $15
+unpriced paused equal missing alone        | unpriced $15
+unpriced paused equal missing shared       | unpriced $15
+unpriced paused near fresh alone           | unpriced $17
+unpriced paused near fresh shared          | unpriced $17
+unpriced paused near stale alone           | unpriced $17
+unpriced paused near stale shared          | unpriced $17
+unpriced paused near missing alone         | unpriced $17
+unpriced paused near missing shared        | unpriced $17
+unpriced paused higher fresh alone         | unpriced $35       | held $35, told     | out as before, now as held, and told
+unpriced paused higher fresh shared        | unpriced $35
+unpriced paused higher stale alone         | unpriced $35       | held $35, told     | out as before, now as held, and told
+unpriced paused higher stale shared        | unpriced $35
+unpriced paused higher missing alone       | unpriced $35
+unpriced paused higher missing shared      | unpriced $35
+unpriced paused lower fresh alone          | unpriced $6        | held $6, told      | out as before, now as held, and told
+unpriced paused lower fresh shared         | unpriced $6
+unpriced paused lower stale alone          | unpriced $6        | held $6, told      | out as before, now as held, and told
+unpriced paused lower stale shared         | unpriced $6
+unpriced paused lower missing alone        | unpriced $6
+unpriced paused lower missing shared       | unpriced $6
+held active equal fresh alone              | held $15
+held active equal fresh shared             | held $15
+held active equal stale alone              | held $15
+held active equal stale shared             | held $15
+held active equal missing alone            | held $15
+held active equal missing shared           | held $15
+held active near fresh alone               | held $17
+held active near fresh shared              | held $17
+held active near stale alone               | held $17
+held active near stale shared              | held $17
+held active near missing alone             | held $17
+held active near missing shared            | held $17
+held active higher fresh alone             | held $35           | held $35, told     | out as before, now told
+held active higher fresh shared            | held $35
+held active higher stale alone             | held $35           | held $35, told     | out as before, now told
+held active higher stale shared            | held $35
+held active higher missing alone           | held $35
+held active higher missing shared          | held $35
+held active lower fresh alone              | held $6            | held $6, told      | out as before, now told
+held active lower fresh shared             | held $6
+held active lower stale alone              | held $6            | held $6, told      | out as before, now told
+held active lower stale shared             | held $6
+held active lower missing alone            | held $6
+held active lower missing shared           | held $6
+held paused equal fresh alone              | held $15
+held paused equal fresh shared             | held $15
+held paused equal stale alone              | held $15
+held paused equal stale shared             | held $15
+held paused equal missing alone            | held $15
+held paused equal missing shared           | held $15
+held paused near fresh alone               | held $17
+held paused near fresh shared              | held $17
+held paused near stale alone               | held $17
+held paused near stale shared              | held $17
+held paused near missing alone             | held $17
+held paused near missing shared            | held $17
+held paused higher fresh alone             | held $35           | held $35, told     | out as before, now told
+held paused higher fresh shared            | held $35
+held paused higher stale alone             | held $35           | held $35, told     | out as before, now told
+held paused higher stale shared            | held $35
+held paused higher missing alone           | held $35
+held paused higher missing shared          | held $35
+held paused lower fresh alone              | held $6            | held $6, told      | out as before, now told
+held paused lower fresh shared             | held $6
+held paused lower stale alone              | held $6            | held $6, told      | out as before, now told
+held paused lower stale shared             | held $6
+held paused lower missing alone            | held $6
+held paused lower missing shared           | held $6

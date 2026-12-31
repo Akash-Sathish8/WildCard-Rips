@@ -169,6 +169,13 @@
       "when": 1798679476106,
       "tag": "0023_fixed_chase",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798685681610,
+      "tag": "0024_store_price_dates",
+      "breakpoints": true
     }
   ]
 }

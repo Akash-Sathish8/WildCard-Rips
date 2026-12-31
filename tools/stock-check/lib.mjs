@@ -190,46 +190,23 @@ function flatVersions(list) {
   return list.flatMap((v) => [v, ...flatVersions(v.variation_hierarchy ?? [])]);
 }
 
-/** How many days old a reading may be and still stand in for one we couldn't take today. */
-export const CARRY_DAYS = 3;
 /** A store we read fewer of than this (share) today is treated as unread: a blocked or changed site. */
 export const MIN_READ_SHARE = 0.7;
-/** A store saying more than this share is sold out today is not believed for stock (a misread page). */
-export const MAX_SOLD_OUT_SHARE = 0.4;
-/** A sale is believed at any depth while the regular price is within this share of its last reading... */
-const HOLD_SHARE = 0.5;
-/** ...and the sale price is at least this share of it (a $3 driver is a misread). */
-const SALE_FLOOR = 0.25;
-
 /**
- * A day's reads -> feed rows, the next state, and what happened per store.
+ * This run's reads -> feed rows, and what happened per store. Only what was read is in the feed, dated
+ * when it was read: the API keeps the last price, stock and date of everything else.
  *
- * A product with `salePriced: true` (golf, LEGO) is worth what its store sells it for today, sale
- * included; any other is worth the store's regular price. A big move of a sale-priced one is marked
- * `saleMove` when the store's regular price is still about what it was: a sale started or ended, so the
- * reprice applies it instead of holding the item out of its packs. A misread moves both, and is held.
- *
- * products: [{ key, retailer, valueCents }]; reads: key -> read; state: key -> { regularCents,
- * currentCents, inStock, readAt (ISO) } from earlier days. A product with `fixed: true`, or of a
- * retailer in `fixed`, isn't read at all: it keeps its value and counts as in stock. A `fixed: true`
- * one has its own source, "store-check:<store>-fixed": dated today every day, it would hide from the
- * API's alert that the rest of its store can't be read.
- *
- * A product we couldn't read today keeps its last reading for CARRY_DAYS, then leaves the feed (the
- * reprice takes it out of its packs as unpriced until it's read again), unless its whole store went
- * unread: then every reading stays. A product never read starts from its catalog value, counted from today.
+ * products: [{ key, retailer, valueCents, fixed?, salePriced? }]; reads: key -> read with `readAfter` (seconds after the claim).
+ * A `fixed` product isn't read. A `salePriced` one (golf, LEGO) is worth what its store sells it for
+ * today, sale included; any other its regular price. The regular price goes along: the API tells a sale
+ * from a misread by it. Nothing is taken from a store read too little (`trusted`).
  */
-export function buildFeed({ products, reads, state, today, fixed = [] }) {
-  const now = new Date(today);
-  const isFixed = (p) => p.fixed === true || fixed.includes(p.retailer);
-  const worth = (p, e) => (p.salePriced ? Math.min(e.currentCents, e.regularCents) : e.regularCents);
-  const isSaleMove = (p, before, e) =>
-    !!p.salePriced && !!before && Math.abs(e.regularCents - before.regularCents) <= before.regularCents * HOLD_SHARE && e.currentCents >= e.regularCents * SALE_FLOOR;
+export function buildFeed({ products, reads }) {
   const stores = {};
   for (const p of products) {
-    const s = (stores[p.retailer] ??= { products: 0, fixed: 0, read: 0, soldOut: 0, notFound: 0, failed: 0, failures: [], trusted: true, stockTrusted: true });
+    const s = (stores[p.retailer] ??= { products: 0, fixed: 0, read: 0, soldOut: 0, notFound: 0, failed: 0, failures: [], trusted: true });
     s.products++;
-    if (isFixed(p)) {
+    if (p.fixed) {
       s.fixed++;
       continue;
     }
@@ -245,51 +222,27 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
   }
   for (const s of Object.values(stores)) {
     const asked = s.products - s.fixed;
-    if (!asked) continue;
-    s.trusted = s.read / asked >= MIN_READ_SHARE;
-    s.stockTrusted = s.trusted && s.soldOut / Math.max(1, s.read) <= MAX_SOLD_OUT_SHARE;
+    s.trusted = asked > 0 && s.read / asked >= MIN_READ_SHARE;
   }
-
-  const rows = [];
-  const next = { ...state };
-  const changes = { soldOut: [], back: [], prices: [], dropped: [], carried: 0 };
-  for (const p of products) {
-    const before = state[p.key];
-    const r = reads[p.key];
-    const s = stores[p.retailer];
-    let entry = null;
-    if (isFixed(p)) {
-      entry = { regularCents: before?.regularCents ?? p.valueCents, currentCents: before?.currentCents ?? p.valueCents, inStock: true, readAt: now.toISOString() };
-    } else if (r?.status === 'ok' && s.trusted) {
-      entry = { regularCents: r.regularCents, currentCents: r.currentCents, inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null), readAt: now.toISOString() };
-      // A new price can carry older stock. Keep the price date for CARRY_DAYS.
-      if (!s.stockTrusted && before) entry.stockReadAt = before.stockReadAt ?? before.readAt;
-      if (entry.inStock === false && before?.inStock !== false) changes.soldOut.push(p.key);
-      if (entry.inStock === true && before?.inStock === false) changes.back.push(p.key);
-      const was = before ? worth(p, before) : p.valueCents;
-      if (Math.abs(worth(p, entry) - was) >= 100) changes.prices.push({ key: p.key, from: was, to: worth(p, entry) });
-    } else {
-      // A product its store didn't give us today, while the store gave us the rest: after CARRY_DAYS
-      // it leaves the feed. A whole store we couldn't read (blocked, changed) keeps every reading,
-      // however old: emptying a category is worse than old prices, and the API's store_check_stale
-      // alert names a store whose readings get old.
-      const since = before?.readAt ? new Date(before.readAt) : null;
-      const fresh = !s.trusted || (since ? (now - since) / 86_400_000 <= CARRY_DAYS : true);
-      if (!fresh) {
-        changes.dropped.push(p.key);
-        continue;
-      }
-      changes.carried++;
-      entry = before ?? { regularCents: p.valueCents, currentCents: p.valueCents, inStock: null, readAt: now.toISOString() };
-    }
-    next[p.key] = entry;
-    // The API uses as_of to decide when stock needs manual verification.
-    rows.push({ key: p.key, retailCents: worth(p, entry), costCents: entry.currentCents, inStock: entry.inStock, source: `store-check:${p.retailer}${p.fixed && !fixed.includes(p.retailer) ? '-fixed' : ''}`, asOf: (entry.stockReadAt ?? entry.readAt).slice(0, 10), ...(isSaleMove(p, before, entry) ? { saleMove: true } : {}) });
-  }
-  return { rows, state: next, stores, changes };
+  const rows = products
+    .filter((p) => !p.fixed && reads[p.key]?.status === 'ok' && stores[p.retailer].trusted)
+    .map((p) => {
+      const r = reads[p.key];
+      return {
+        key: p.key,
+        retailCents: p.salePriced ? Math.min(r.currentCents, r.regularCents) : r.regularCents,
+        regularCents: r.regularCents,
+        costCents: r.currentCents,
+        inStock: r.inStock,
+        source: `store-check:${p.retailer}`,
+        asOf: `+${r.readAfter}`,
+      };
+    });
+  return { rows, stores };
 }
 
-export function feedCsv(rows) {
+/** Each row names the claim it was read under: the API takes it under no other. */
+export function feedCsv(rows, claim) {
   const cell = (v) => (v === null || v === undefined ? '' : String(v));
-  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of,sale_move', ...rows.map((r) => [r.key, r.retailCents, r.costCents, cell(r.inStock), r.source, r.asOf, r.saleMove ? 'true' : ''].map(cell).join(','))].join('\n') + '\n';
+  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', ...rows.map((r) => [r.key, r.retailCents, r.costCents, cell(r.inStock), r.source, `${claim}${r.asOf}`, r.regularCents].map(cell).join(','))].join('\n') + '\n';
 }

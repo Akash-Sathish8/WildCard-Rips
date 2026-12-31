@@ -1,0 +1,10 @@
+{
+  "categories": [
+    { "id": "tech", "catalog": "packages/categories/retail/data/tech.json", "salePriced": false },
+    { "id": "golf", "catalog": "packages/categories/retail/data/golf.json", "salePriced": true },
+    { "id": "lego", "catalog": "packages/categories/retail/data/lego.json", "salePriced": true },
+    { "id": "makeup", "catalog": "packages/categories/makeup/data/catalog.json", "salePriced": false },
+    { "id": "wallets", "catalog": "packages/categories/bags/data/wallets.json", "salePriced": false }
+  ],
+  "readableSku": { "apple": "/A$" }
+}

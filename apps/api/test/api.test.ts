@@ -629,6 +629,39 @@ describe('Public collections', () => {
     await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(owner), payload: { public: false } });
     expect((await view(viewer, name)).statusCode).toBe(404);
   });
+
+  it('a link already shared stops working the moment its owner goes private, is blocked or closes the account: no copy of it is kept', async () => {
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    const viewer = await signIn();
+    const ways: Record<string, (owner: string, name: string) => Promise<unknown>> = {
+      private: (owner) => app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(owner), payload: { public: false } }),
+      blocked: (_owner, name) => ops['user:block']!([name, 'test']),
+      closed: (owner) => app.inject({ method: 'DELETE', url: '/me', headers: auth(owner) }),
+    };
+    for (const [how, hide] of Object.entries(ways)) {
+      const owner = await signIn();
+      const name = `link_${randomUUID().slice(0, 8)}`;
+      await app.inject({ method: 'PUT', url: '/me/username', headers: auth(owner), payload: { username: name } });
+      await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(owner), payload: { public: true } });
+      const url = `/users/${name}/collection`;
+      // Signed out, as most people a link is sent to are, and signed in.
+      const visitors = [{ ...REGION }, auth(viewer)];
+      for (const headers of visitors) {
+        const seen = await app.inject({ method: 'GET', url, headers });
+        expect([seen.statusCode, seen.headers['cache-control']], how).toEqual([200, 'no-store']);
+      }
+      // The Worker in front keeps no copy of it either, for anyone.
+      expect(edgeCatalogKey('GET', new URL(url, 'https://api.example.com'), new Headers(), { country: 'US', regionCode: 'NC' })).toBeNull();
+      await hide(owner, name);
+      for (const headers of visitors) {
+        const after = await app.inject({ method: 'GET', url, headers });
+        expect([after.statusCode, after.headers['cache-control']], how).toEqual([404, 'no-store']);
+        expect(after.body, how).not.toContain(name);
+      }
+    }
+  });
 });
 
 describe('A username ops took away', () => {
@@ -650,6 +683,22 @@ describe('A username ops took away', () => {
     // A rename takes the name away just the same.
     await ops['user:rename']!([name, next]);
     expect(await choose(name)).toBe(422);
+  });
+
+  it('is given back on appeal to a player who has no name since: by email, as they write in, and still private', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const token = await signIn(email);
+    const adminEmail = `${randomUUID()}@test.local`;
+    await handle.db.insert(schema.users).values({ email: adminEmail, role: 'admin' });
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, adminEmail);
+    const name = `appeal_${randomUUID().slice(0, 8)}`;
+    await app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username: name } });
+    await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(token), payload: { public: true } });
+    const me = async () => (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user;
+    await ops['user:clear-username']!([name]);
+    expect(await me()).toMatchObject({ username: null, collectionPublic: false });
+    await ops['user:rename']!([email, name]);
+    expect(await me()).toMatchObject({ username: name, collectionPublic: false });
   });
 
   /** Runs `during` while this player's row is held by `first`, then lets it commit. */

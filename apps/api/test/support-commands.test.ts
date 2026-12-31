@@ -514,6 +514,66 @@ describe('ship:credit and ship:replaced', () => {
   });
 });
 
+describe('who may act on an account or its money', () => {
+  it('only an admin: anyone else is refused every command that closes, refunds, pays or holds, and nothing changes', async () => {
+    const { p, pullId, id: parcelId } = await parcel('requested');
+    const [dep] = await db.select().from(schema.deposits).where(eq(schema.deposits.userId, p.id));
+    const withdrawalId = randomUUID();
+    await inTransaction(db, async (tx) => {
+      const { transactionId } = await postWithdrawalRequested(tx, { withdrawalId, userId: p.id, amount: 1000n });
+      await tx.insert(schema.withdrawals).values({ id: withdrawalId, userId: p.id, amountCents: 1000n, idempotencyKey: randomUUID(), requestTransactionId: transactionId });
+    });
+    const state = async () => ({
+      user: await userRow(p.id),
+      balance: await balance(p.id),
+      deposits: await db.select().from(schema.deposits).where(eq(schema.deposits.userId, p.id)),
+      withdrawals: await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, p.id)),
+      shipments: await db.select().from(schema.shipments).where(eq(schema.shipments.userId, p.id)),
+      audits: await db.select({ id: schema.auditLog.id }).from(schema.auditLog),
+    });
+    const before = await state();
+    const commands: [string, ...string[]][] = [
+      ['user:close', p.email, NO_CODE, 'they', 'wrote'],
+      ['user:move-email', p.email, newEmail(), '--dry-run'],
+      ['user:legal-name', p.email, 'Someone', 'Else', '--dry-run'],
+      ['user:block', p.email, 'why'], ['user:unblock', p.email], ['user:hold', p.email, 'why'], ['user:release', p.email, NO_CODE], ['user:kyc', p.email, 'verified'], ['user:role', p.email, 'admin'],
+      ['deposit:reverse', dep!.id, 'why'], ['deposit:restore', dep!.id, 'rf_1', 'why'], ['dispute:round-back', dep!.id, 'dp_1', 'why'],
+      ['wd:send', withdrawalId], ['wd:pay', withdrawalId, 'by-hand'], ['wd:reject', withdrawalId, 'why'], ['wd:return', withdrawalId, 'why'], ['wd:returned', withdrawalId, 'ctt_1'], ['wd:reclaim', withdrawalId, 'why'], ['wd:unresolved', withdrawalId, '--not-made', '--confirm', '10.00'],
+      ['ship:cancel', parcelId, 'why'], ['ship:credit', parcelId, 'lost', '--dry-run'], ['pull:buyout', pullId, 'why'],
+    ];
+    // A player, and an address nobody has: neither is an admin, whoever runs the command.
+    for (const actor of [(await signIn()).email, newEmail()]) {
+      const theirs = makeOps({ NODE_ENV: 'test', WITHDRAWALS_ENABLED: true } as Env, ctx, { out: () => {}, err: () => {} }, actor);
+      for (const [command, ...args] of commands) await expect(theirs[command]!(args), command).rejects.toThrow('is not an admin user');
+    }
+    expect({ ...(await state()), audits: null }).toEqual({ ...before, audits: null });
+    expect((await state()).audits.length).toBe(before.audits.length + 1); // the second player accepting the Terms
+    // Put right, so the books and the lists the other tests read are as they were.
+    await run('wd:reject', withdrawalId, 'test over');
+    await run('ship:cancel', parcelId, 'test over');
+  });
+
+  it('an admin signed in to the site gets no more there than any player: nobody else\'s pull, and no ops route without its secret', async () => {
+    const { pullId } = await parcel('requested');
+    const admin = await signIn();
+    await db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, admin.id));
+    for (const [method, url] of [['GET', `/pulls/${pullId}`], ['GET', `/pulls/${pullId}/ship-quote`], ['POST', `/pulls/${pullId}/sell`]] as const) {
+      expect((await app.inject({ method, url, headers: auth(admin.token), ...(method === 'POST' ? { payload: {} } : {}) })).statusCode, url).toBe(404);
+    }
+    const guarded = await buildApp({
+      ctx, geo: headerGeoProvider, payments: fakePayments, email: { name: 'test', async sendLoginCode() {} }, identity: ids.verifier, sessionSecret: 'x'.repeat(48), exposeDevCodes: true, logger: false,
+      ops: { secret: 's'.repeat(32), actor: ADMIN, run: async () => ({ ok: true, output: 'ran' }) },
+    });
+    try {
+      const res = await guarded.inject({ method: 'POST', url: '/ops/run', headers: auth(admin.token), payload: { command: 'stats', args: [] } });
+      expect(res.statusCode).toBe(404);
+      expect(res.body).not.toContain('ran');
+    } finally {
+      await guarded.close();
+    }
+  });
+});
+
 describe('what is waiting on an account, and printed addresses', () => {
   it('a move and a release list the waiting withdrawals and shipments with where they go', async () => {
     const { p, id } = await parcel('requested');

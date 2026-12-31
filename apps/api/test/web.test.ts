@@ -4,6 +4,7 @@
  * per-client checkout return.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { schema } from '@rip/db';
@@ -133,6 +134,15 @@ describe('problems the web app reports', () => {
       ctx.alerts = original;
     }
   });
+});
+
+it('the README runs a second checkout on another host: a browser keeps one cookie for every port of a host', () => {
+  const readme = readFileSync(new URL('../../../README.md', import.meta.url), 'utf8');
+  const second = /For a second dev server,[\s\S]*?```\n\n/.exec(readme)![0];
+  const addresses = [...second.matchAll(/http:\/\/([^:/\s]+):\d+/g)].map((m) => m[1]);
+  expect(addresses.length).toBeGreaterThanOrEqual(3); // where it is opened, its API, and the origin the API lets in
+  expect(new Set(addresses)).toEqual(new Set(['127.0.0.1']));
+  expect(readme).toContain('open http://localhost:5173.');
 });
 
 describe('CORS', () => {

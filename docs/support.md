@@ -42,6 +42,7 @@ The owner decides who holds each role. One person can hold several.
 | ID check | Support | 2 business days | 2 business days | Money, to read Whop's dashboard |
 | Bank couldn't confirm the name | Support | 1 business day | every 2 business days | Money, if our name for them is wrong |
 | Account on hold or blocked | Money | 1 business day | every 2 business days | The owner, if the player disputes it |
+| Username removed | Support | 2 business days | 2 business days | The owner, if the player disputes it |
 | Parcel late | Support | 2 business days | every 2 business days | Money, if the carrier calls it lost |
 | Parcel damaged or wrong | Support | 1 business day | every 2 business days | The owner, for the remedy |
 | Can't sign in | Support | 1 business day | daily | Tech, if codes aren't arriving for others too |
@@ -101,6 +102,13 @@ hold you checked: if anything was added or released since, it's refused.
    (whoever ran `user:hold`), a block. One still open: leave the hold on and tell the player it's still under review.
 2. A hold placed before the API with hold codes was deployed lists only its first reason: look through the player's payments in Whop for refunds and disputes too.
 3. It prints the withdrawals and shipments waiting, which go ahead once it's lifted. All settled: run it with the code from step 1. Refused: read the list again from the start, don't just paste the new code.
+
+### Username removed
+Help says to email us to appeal. The app only tells them that the name isn't available: they can't take it back themselves.
+1. `ops reports`: why it was reported. Other names stay open to them meanwhile.
+2. It was fine: `ops user:rename <email> <the old name>`. Refused if someone else has it now: tell them to choose another.
+   Their collection is still private if the name was cleared: they turn it on again in Profile.
+3. It wasn't: say that it stays removed and that they can choose another.
 
 ### Parcel late
 1. `ops ship:list`: not sent yet. Marked `HOLD` or `BLOCKED`: it can't be sent, so don't buy it or promise a day; settle the

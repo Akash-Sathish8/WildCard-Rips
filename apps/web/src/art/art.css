@@ -47,31 +47,6 @@
   }
 }
 
-/* An item with no model yet: plain, with its name (in a small tile the name is beside it). */
-.art-none {
-  position: absolute;
-  inset: 0;
-  container-type: size;
-  display: grid;
-  place-items: center;
-}
-.art-none span {
-  max-height: 100%;
-  padding: 8px 12px;
-  overflow: hidden;
-  border-radius: 10px;
-  background: rgb(127 127 134 / 0.16);
-  color: var(--text-secondary);
-  font: 500 12px/1.25 var(--font-sans);
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-@container (max-width: 63px) {
-  .art-none span {
-    display: none;
-  }
-}
-
 /* The live item (LiveItem.tsx), over its still. Up and down is the page's; sideways turns it. */
 .live-item {
   position: absolute;

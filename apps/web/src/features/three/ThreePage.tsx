@@ -5,7 +5,7 @@ import { andiamo } from '../../art/three/items/andiamo';
 import { intrecciatoWallet } from '../../art/three/items/intrecciatoWallet';
 import { makerOf } from '../../art/three/generators/catalog';
 import { sauvage } from '../../art/three/items/sauvage';
-import { pictured, stillOf } from '../../art/items3d';
+import { modelOf, pictured, stillOf } from '../../art/items3d';
 import { stageKey, StageKeys } from '../../art/StageKeys';
 import '../../art/art.css';
 import groups from './joker.json';
@@ -137,7 +137,8 @@ export default function ThreePage({ joker = false }: { joker?: boolean }) {
   const said = words.toLowerCase().split(/\s+/).filter(Boolean);
   const found = said.length ? list.filter((i) => said.every((w) => i.title.toLowerCase().includes(w))).slice(0, 6) : [];
 
-  const still = stillOf(pictured(('still' in item && item.still) || item.id));
+  const its = pictured(('still' in item && item.still) || item.id);
+  const still = modelOf(its) && stillOf(its);
   const press = (a: Action, down: boolean) => stage.current?.act(a.id, down);
   return (
     <main className="three" data-joker={joker || undefined}>

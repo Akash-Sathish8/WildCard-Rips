@@ -1,0 +1,14 @@
+{
+  "id": "gold-monarch-1-oz-monarch-hand-poured-silver-bar",
+  "title": "1 oz Monarch Hand Poured Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-monarch-1-oz-monarch-hand-poured-silver-bar.skin.webp",
+  "depth": 0.178,
+  "bar": {
+    "width": 1,
+    "height": 0.68,
+    "radius": 0.13,
+    "cast": true
+  }
+}

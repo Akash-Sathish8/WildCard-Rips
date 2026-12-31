@@ -106,7 +106,7 @@ for (const { id, title } of gamingModels)
     await ready(page);
     expect(await three(page, (s) => s.state().item)).toBe(title);
     // The still has made way, and there is no plain tile.
-    await expect(stage(page).locator('.art-none')).toHaveCount(0);
+    await expect(stage(page).locator('[data-gift]')).toHaveCount(0);
     await expect(stage(page).locator('.art-layer canvas').first()).toBeHidden();
     // Once the part that moves has stirred.
     await page.waitForTimeout(1000);
@@ -176,7 +176,7 @@ for (const id of some(gamingModels.map((m) => m.id).filter((id) => jointsOf(id).
     expect(wrong).toEqual([]);
   });
 
-test('a product still waiting for its model is a plain tile with its name', async ({ page, context }) => {
+test('a product still waiting for its model is the gift box', async ({ page, context }) => {
   test.skip(!gamingWaiting.length, 'every product has its model');
   const wrong = watch(page);
   await signIn(context, user);
@@ -184,8 +184,7 @@ test('a product still waiting for its model is a plain tile with its name', asyn
   await page.goto(`/packs/${at.slug}`);
   await page.getByRole('searchbox', { name: 'Search products and brands' }).fill(at.title);
   await page.locator('.pk-pool-list .pk-row').first().click();
-  await expect(stage(page).locator('.art-none')).not.toBeEmpty();
-  await expect(page.locator('.live-item')).toHaveCount(0);
+  await expect(stage(page).locator('[data-gift]')).toHaveCount(1);
   await shot(page, '_waiting');
   expect(wrong).toEqual([]);
 });
@@ -199,7 +198,7 @@ test('the pack’s own page: the row of what could be inside opens in 3D', async
     await page.goto(`/packs/${slug}`);
     const cards = page.locator('.pk-inside-card');
     await expect(cards.first()).toBeVisible();
-    await expect(page.locator('.pk-inside-card .art-none')).toHaveCount(0);
+    await expect(page.locator('.pk-inside-card [data-gift]')).toHaveCount(0);
     // The category's own shapes come ahead of the tap, not another's.
     await expect.poll(() => families.some((f) => f.startsWith('gaming.ts')), { timeout: 15_000 }).toBe(true);
     expect(families.filter((f) => /^dressed/.test(f))).toEqual([]);

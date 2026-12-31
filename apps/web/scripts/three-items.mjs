@@ -12,6 +12,23 @@ export const ITEM_DIRS = readdirSync(WEB)
 /** An item's file: `<id>.json`, or one of its own files below. */
 export const itemFile = (name) => ITEM_DIRS.map((d) => d + name).find((f) => existsSync(f));
 
+/**
+ * An item's JSON as the site carries it: without the notes for whoever fits it (how it was made, what was guessed,
+ * what it was compared with) and links to where. Nothing draws them. A tube's `guesses` are drawn: these three.
+ */
+const NOTES = /^(guess|farGuess|notes?|photoNote|photoFix|(sideR|r)eferences?|repairs?|cutout|omissions|selection|scope|source|ageSource)$/;
+const DRAWN_GUESSES = { depth: (v) => typeof v === 'number', shade: (v) => /^#[0-9a-f]{3,8}$/i.test(v), brush: (v) => v === 'short' };
+const prose = (v) => typeof v === 'string' && /\S\s\S/.test(v);
+function forSiteOnly(key, v) {
+  if (NOTES.test(key) || (typeof v === 'string' && /^https?:/.test(v))) return undefined;
+  // Where a measure or a camera was read; elsewhere `from` is a place.
+  if ((key === 'from' || key === 'by') && prose(v)) return undefined;
+  if (key === 'inside' && prose(v?.value)) return undefined;
+  if (key === 'guesses') return Object.fromEntries(Object.entries(Array.isArray(v) || !v ? {} : v).filter(([k, g]) => DRAWN_GUESSES[k]?.(g)));
+  return v;
+}
+export const forSite = (json) => JSON.stringify(JSON.parse(json, forSiteOnly));
+
 /** The skins and meshes an item's JSON names (`<id>….skin.webp`, `<id>….mesh.bin`): beside it, not in git. */
 export function ownFiles(id, json = readFileSync(itemFile(`${id}.json`), 'utf8')) {
   const found = new Set();

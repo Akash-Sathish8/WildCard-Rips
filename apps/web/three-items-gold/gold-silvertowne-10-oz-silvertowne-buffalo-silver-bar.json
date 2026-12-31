@@ -1,0 +1,13 @@
+{
+  "id": "gold-silvertowne-10-oz-silvertowne-buffalo-silver-bar",
+  "title": "10 oz SilverTowne Buffalo Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-silvertowne-10-oz-silvertowne-buffalo-silver-bar.skin.webp",
+  "depth": 0.078,
+  "bar": {
+    "width": 0.506,
+    "height": 1,
+    "radius": 0.066
+  }
+}

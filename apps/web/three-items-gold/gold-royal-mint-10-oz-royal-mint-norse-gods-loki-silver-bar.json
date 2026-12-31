@@ -1,0 +1,13 @@
+{
+  "id": "gold-royal-mint-10-oz-royal-mint-norse-gods-loki-silver-bar",
+  "title": "10 oz Royal Mint Norse Gods Loki Silver Bar",
+  "category": "gold",
+  "metal": "silver",
+  "skin": "gold-royal-mint-10-oz-royal-mint-norse-gods-loki-silver-bar.skin.webp",
+  "depth": 0.08,
+  "bar": {
+    "width": 0.576,
+    "height": 1,
+    "radius": 0.054
+  }
+}

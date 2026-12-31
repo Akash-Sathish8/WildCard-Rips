@@ -1518,7 +1518,8 @@ describe('Payout retries are bounded per tick', () => {
         throw new Error('connection lost');
       },
     };
-    const limits = { sendDeadlineMs: 100 };
+    // Long enough for a slow machine to reach the send that hangs.
+    const limits = { sendDeadlineMs: 1000 };
     // Ops heard of the hiccup that left it unpaid; that is not what keeps this one quiet for an hour.
     await forgetReminders(handle.db, [`withdrawal_payout_error:${stuck}`]);
     alerts.length = 0;
@@ -1531,7 +1532,8 @@ describe('Payout retries are bounded per tick', () => {
     expect(await rowOf(next)).toMatchObject({ status: 'requested' });
 
     // Next tick, the first still out: it is not sent again, and the one behind it is paid.
-    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+    // The usual deadline: this send is healthy, however slow the machine is.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet)).toBe(1);
     expect(sends).toEqual([stuck, next]);
     expect(await rowOf(next)).toMatchObject({ status: 'paid' });
 

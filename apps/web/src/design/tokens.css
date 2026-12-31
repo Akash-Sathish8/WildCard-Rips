@@ -118,18 +118,17 @@
    */
   --font-sans: 'Helvetica Now Display', 'Helvetica Neue', Inter, Helvetica, system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
-  /* The display face, self-hosted (public/fonts): Inter Tight Bold, always caps. */
+  /* The display face, self-hosted (public/fonts): never all caps. */
   --font-display: 'Helvetica Now Display', 'Helvetica Neue', Inter, Helvetica, system-ui, sans-serif;
   --font-display-weight: 500;
   /* The stamp: badges and hit moments only. Inter Tight ExtraBold. */
   --font-stamp: 'Helvetica Now Display', 'Helvetica Neue', Inter, Helvetica, system-ui, sans-serif;
   --font-stamp-weight: 600;
-  /* Tracking for the display face's caps (Brand.Tracking on iOS). */
+  /* Tracking for the display face (Brand.Tracking on iOS). */
   --track-h1: -0.02em;
   --track-pack: -0.01em;
   --track-price: 0;
   --track-button: 0;
-  --track-label: 0.06em;
 
   /* In rem, so a browser's text size setting reaches the app (12 Dec 2026 user test, sizes-12), up
      to a quarter larger: past that the layouts, tuned to these sizes, would break. At the default

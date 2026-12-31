@@ -46,7 +46,7 @@ describe('public/early.js', () => {
   it('a pack link: asks for the list, then its page, and says its name and price', async () => {
     const v = visit('/packs/niche');
     expect(await v.early!.pack).toEqual({ id: 'p1' });
-    expect(v.asked.map((a) => a.url)).toEqual([`${API}/packs`, `${API}/packs/p1`]);
+    expect(v.asked.map((a) => a.url)).toEqual([`${API}/packs`, `${API}/packs/p1?odds=first`]);
     expect(v.words).toEqual({ name: { textContent: 'Ace' }, price: { textContent: '$1,250.00' } });
     expect(v.root['data-early']).toBe('pack');
     expect(v.added).toMatchObject([{ rel: 'modulepreload', href: '/assets/a.js' }, { type: 'module', src: '/assets/box.js' }, { rel: 'modulepreload', href: '/assets/pack.js', fetchpriority: 'low' }, { rel: 'preload', as: 'style', href: '/assets/pack.css', fetchpriority: 'low' }]);

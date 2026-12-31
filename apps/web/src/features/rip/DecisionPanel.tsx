@@ -270,7 +270,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
           </div>
           <div className="decision-name-row">
             <div className="decision-name">
-              {brand && <div className="decision-brand">{brand.toUpperCase()}</div>}
+              {brand && <div className="decision-brand">{brand}</div>}
               <h2 ref={titleRef} tabIndex={-1} className="decision-title">{nameOf(pull.item)}</h2>
               <div className="decision-meta">{metaOf(pull.item)}</div>
             </div>

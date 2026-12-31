@@ -227,21 +227,79 @@ it('a restock books its units before it locks the pack, and adds them in one sta
   expect(await expectExact(pack!.id)).toHaveLength(whole.length);
 });
 
-it('a pack archived by hand while its new units are booked gets none of them', async () => {
+/** Runs `fn` while `action` (SQL) happens each time a restock books a unit. */
+async function onBooking(action: string, fn: () => Promise<void>) {
+  await handle.db.execute(sql.raw(`
+    CREATE FUNCTION test_meanwhile() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${action}; RETURN NULL; END $$;
+    CREATE TRIGGER test_meanwhile AFTER INSERT ON items FOR EACH ROW WHEN (NEW.storage_location LIKE '%/R%') EXECUTE FUNCTION test_meanwhile();`));
+  try {
+    await fn();
+  } finally {
+    await handle.db.execute(sql.raw('DROP TRIGGER test_meanwhile ON items; DROP FUNCTION test_meanwhile();'));
+  }
+}
+const dropChase = (packId: string) => handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, packId), isNotNull(schema.poolEntries.chaseGroup)));
+
+it.each(['archived', 'paused'])('a pack %s by hand while its new units are booked gets none of them', async (status) => {
   await fresh();
   await ops['catalog:stock']!(images);
   const [pack] = await handle.db.select().from(schema.packs);
-  await handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
+  await dropChase(pack!.id);
   const before = await booked();
-  await handle.db.execute(sql.raw(`
-    CREATE FUNCTION test_archive() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE packs SET status = 'archived'; RETURN NULL; END $$;
-    CREATE TRIGGER test_archive AFTER INSERT ON items FOR EACH STATEMENT EXECUTE FUNCTION test_archive();`));
-  try {
-    await expect(ops['catalog:restock']!(images)).rejects.toThrow(/changed by hand/);
-  } finally {
-    await handle.db.execute(sql.raw('DROP TRIGGER test_archive ON items; DROP FUNCTION test_archive();'));
-  }
+  await onBooking(`UPDATE packs SET status = '${status}'`, () => expect(ops['catalog:restock']!(images)).rejects.toThrow(/changed by hand/));
   expect(await booked()).toEqual(before);
+});
+
+it('a pack already paused by hand is restocked, and the log says its odds are not solved yet', async () => {
+  await fresh();
+  const out: string[] = [];
+  const loud = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (...l) => void out.push(l.join(' ')), err: () => {} }, 'admin@rip.local');
+  await loud['catalog:stock']!(images);
+  const [pack] = await handle.db.select().from(schema.packs);
+  await dropChase(pack!.id);
+  await handle.db.update(schema.packs).set({ status: 'paused', pausedBy: 'an admin', pausedReason: 'counting stock' });
+  await loud['catalog:restock']!(images);
+  expect(out.join('\n')).toMatch(/paused by an admin: counting stock\. 4 units added, with no odds yet/);
+  expect(out.join('\n')).not.toContain('0 in pool');
+  await loud['pack:activate']!([pack!.slug]);
+  await expectExact(pack!.id);
+});
+
+it('a restock of several packs that stops says which were changed and which were not tried', async () => {
+  await fresh();
+  installed = [tech];
+  const many = makeOps({ NODE_ENV: 'production' } as Env, { ...ctx, registry: buildRegistry({ SPOT_PRICES: 'off' }, installed) }, { out: () => {}, err: () => {} }, 'admin@rip.local');
+  try {
+    await many['catalog:stock']!(images);
+    const order = (await tech.catalog!()).packs.map((p) => p.slug);
+    expect(order.length).toBeGreaterThan(2);
+    // Each has lost one product.
+    await handle.db.execute(sql`DELETE FROM pool_entries WHERE id IN (SELECT DISTINCT ON (pack_id) id FROM pool_entries ORDER BY pack_id, id)`);
+    await onBooking(`UPDATE packs SET status = 'paused' WHERE slug = '${order[1]}' AND NEW.storage_location LIKE '%/${order[1]!.toUpperCase()}/%'`, async () => {
+      await expect(many['catalog:restock']!(images)).rejects.toThrow(`${order[1]}: it was changed by hand while it was being restocked. Nothing was saved for this pack: run it again. Changed before it: ${order[0]}. Not tried: ${order.slice(2).join(', ')}.`);
+    });
+  } finally {
+    installed = [twoGroups];
+  }
+});
+
+it('a connection lost during the COMMIT is reported as unknown, and running again finishes it', async () => {
+  await fresh();
+  await ops['catalog:stock']!(images);
+  const [pack] = await handle.db.select().from(schema.packs);
+  const whole = await loadActivePool(handle.db, pack!.id);
+  await dropChase(pack!.id);
+  // Deferred: it runs inside the COMMIT.
+  await handle.db.execute(sql.raw(`
+    CREATE FUNCTION test_cut() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NULL; END $$;
+    CREATE CONSTRAINT TRIGGER test_cut AFTER INSERT ON pool_entries DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_cut();`));
+  try {
+    await expect(ops['catalog:restock']!(images)).rejects.toThrow(/may or may not be saved/);
+  } finally {
+    await handle.db.execute(sql.raw('DROP TRIGGER test_cut ON pool_entries; DROP FUNCTION test_cut();'));
+  }
+  await ops['catalog:restock']!(images);
+  expect(await expectExact(pack!.id)).toHaveLength(whole.length);
 });
 
 it('a restock that would take a pack off sale adds nothing and leaves it on sale', async () => {

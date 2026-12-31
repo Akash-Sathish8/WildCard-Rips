@@ -1,6 +1,6 @@
 /**
- * The Wildcard Brand Kit v1's badges (brand/wildcard-kit-v1/06_Stamps_Submarks), as drawn: never
- * recoloured or redrawn. PNGs at 440 px and @2x 880 px in public/img/badges. Always decorative:
+ * The Wildcard Brand Kit v1's badges (brand/wildcard-kit-v1/06_Stamps_Submarks), with their words in
+ * sentence case. PNGs at 440 px and @2x 880 px in public/img/badges. Always decorative:
  * the text beside a badge says what it means, so each is alt="" (hidden from screen readers).
  */
 import type { CSSProperties } from 'react';

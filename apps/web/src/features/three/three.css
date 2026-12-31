@@ -157,8 +157,6 @@
   display: block;
   margin-bottom: 6px;
   font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: #ffca96;
 }
 .three[data-joker] .three-tabs button {

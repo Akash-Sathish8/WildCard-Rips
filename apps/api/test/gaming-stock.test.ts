@@ -278,6 +278,22 @@ describe('a Gaming pack sells only what its stores have', () => {
     expect(codes().filter((x) => x === 'store_check_gone')).toHaveLength(1);
   });
 
+  it('tells ops when most of a store turns sold out in one check, not when it still is', async () => {
+    await open();
+    const all = at('retrofighters').map((p) => p.key);
+    const half = all.slice(0, all.length / 2);
+    later(HOUR);
+    await check('retrofighters', half);
+    expect(codes()).not.toContain('store_check_sold_out');
+    later(24 * HOUR);
+    await inStock(products);
+    await check('retrofighters', all.slice(0, half.length + 1));
+    expect(alerts.filter((a) => a.code === 'store_check_sold_out').map((a) => a.message)).toEqual([expect.stringContaining(`${half.length + 1} of the ${all.length} products we read at retrofighters were in stock`)]);
+    later(24 * HOUR);
+    await check('retrofighters', all.slice(0, half.length + 1));
+    expect(codes().filter((x) => x === 'store_check_sold_out')).toHaveLength(1);
+  });
+
   it('an old "in stock" that comes in late doesn’t undo a newer "sold out"', async () => {
     await open();
     const [a] = at('retrofighters');

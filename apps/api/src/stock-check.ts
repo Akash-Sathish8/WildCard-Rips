@@ -4,7 +4,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
-import { dropUnprovenStock, inTransaction, parseFeedCsv, recordStock, STOCK_AHEAD_MS, repriceAndRebalance, withPriceLock, type Actor, type CoreContext, type FeedRow, type RebalanceReport } from '@rip/core';
+import { dropUnprovenStock, inTransaction, parseFeedCsv, recordStock, stockReadings, STOCK_AHEAD_MS, repriceAndRebalance, withPriceLock, type Actor, type CoreContext, type FeedRow, type RebalanceReport } from '@rip/core';
 import { schema, type DbOrTx } from '@rip/db';
 import { loadCatalogs } from './catalog';
 import { ONCE_MS, reminderDue, sendReminderAlert } from './reminders';
@@ -153,22 +153,28 @@ async function takeStock(ctx: CoreContext, actor: Actor, run: { id: string; erro
   const now = ctx.now();
   const no = read.filter((x) => x.inStock === false).map((x) => x.productKey);
   if (dryRun) return void (no.length && notes.push(`Not in stock, would leave their packs: ${no.join(', ')}`));
+  const before = await stockReadings(ctx.db, no);
   await recordStock(ctx.db, read.flatMap((x) => (x.inStock === null ? [] : [{ productKey: x.productKey, source: x.source, inStock: x.inStock, readAt: x.asOf }])), now).catch(async (err: Error) => {
     const message = `The ${store} upload was not applied: what it says of the stock could not be saved (${err.message}). ${no.length ? `Sold out or gone: ${no.slice(0, 10).join(', ')}${no.length > 10 ? `, and ${no.length - 10} more` : ''}. ` : ''}The claim is still open: send the same upload again.`;
     // The database may be what failed: that must not hide why.
     await failedOnce(ctx, run, message).catch(() => undefined);
     throw new Error(message, { cause: err });
   });
-  const gone = read.filter((x) => x.gone).map((x) => x.productKey);
-  const told = `store_check_gone:${claim}`;
-  if (gone.length * 2 > products && (await reminderDue(ctx.db, told, now, ONCE_MS, () => undefined))) {
-    await sendReminderAlert(ctx.db, ctx.alerts, [told], now, {
-      severity: 'critical',
-      code: 'store_check_gone',
-      message: `${gone.length} of the ${products} products we read at ${store} have no page there any more, so they left their packs. The store may have changed its site: check it, and tools/stock-check/gaming-pages.json (docs/stock-check.md). ${gone.slice(0, 10).join(', ')}${gone.length > 10 ? `, and ${gone.length - 10} more` : ''}.`,
-      data: { store, productKeys: gone },
-    }, () => undefined);
-  }
+  /** Most of a store at once is more likely its site than its shelves. Once a claim. */
+  const most = async (code: string, keys: string[], what: string) => {
+    const told = `${code}:${claim}`;
+    if (keys.length * 2 <= products) return false;
+    if (await reminderDue(ctx.db, told, now, ONCE_MS, () => undefined)) {
+      await sendReminderAlert(ctx.db, ctx.alerts, [told], now, {
+        severity: 'critical',
+        code,
+        message: `${keys.length} of the ${products} products we read at ${store} ${what}, so they left their packs. The store may have changed its site: check it, and tools/stock-check/gaming.mjs (docs/stock-check.md). ${keys.slice(0, 10).join(', ')}${keys.length > 10 ? `, and ${keys.length - 10} more` : ''}.`,
+        data: { store, productKeys: keys },
+      }, () => undefined);
+    }
+    return true;
+  };
+  if (!(await most('store_check_gone', read.filter((x) => x.gone).map((x) => x.productKey), 'have no page there any more'))) await most('store_check_sold_out', no.filter((key) => before.get(key)?.inStock), 'were in stock and are not any more');
   await dropUnprovenStock(ctx, actor);
 }
 

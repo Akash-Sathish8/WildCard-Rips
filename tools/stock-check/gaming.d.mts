@@ -17,6 +17,7 @@ export interface Answer {
 export const GAMING_READERS: Record<string, (html: string, ours: Ours) => Read>;
 export function readGaming(store: string, answer: Answer, ours: Ours): Read;
 export function asksForHuman(answer: Answer, asked: string): boolean;
+export function saysGone(answer: { url: string; status: number }, asked: string): Read;
 export function ledElsewhere(answer: Answer, asked: string, store: string): Read;
 export function sameAddress(theirs: string | undefined, ours: string): boolean;
 export function stoneAgeOptions(html: string): Array<{ id: string; label: string }>;

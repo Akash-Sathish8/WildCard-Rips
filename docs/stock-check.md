@@ -48,16 +48,22 @@ the last 36 hours says it is in stock:
 - **Gone.** A page that is gone (404 or 410), leads to an ordinary page of the same store, or no longer has our number or colour takes the prize out at once too. Being
   sent to a sign-in, a "back soon" or another site says nothing. A timeout, a
   block or a broken page says nothing: the last reading counts until it is 36 hours old. If more than half of a store's products
-  are gone at once ops also get `store_check_gone`: the store probably changed its site.
+  are gone at once ops also get `store_check_gone`: the store probably changed its site. The same
+  when more than half of them turn from in stock to sold out in one check (`store_check_sold_out`).
 - A purchase checks it again under the pack's lock, and once more just before the draw, after its last wait. A reading counts at once and waits for no purchase: a sale already past that last look may finish just after it. If one prize has no such reading the player gets "temporarily
   unavailable", no money is taken, and ops get `pack_stock_unproven` (once a day a pack).
 - New packs start off sale and open once a store check has read their stores. So if the check doesn't run for a day and a
   half, Gaming stops selling: run it.
 - **Value.** A prize is worth what its store sells it for today, never the "retail" or list price beside it. A move over 50% is held as anywhere.
 - **"In stock" has to be plain** (`tools/stock-check/gaming.mjs`): our product by the store's own number, on the store's own site, new, sold by the
-  store itself to anyone, one price in US dollars, once, with a working "Add to Cart". A back-order, a pre-order, "limited stock", fewer than 5 left
-  where the store gives a number, a disabled or hidden button: not in stock. PowerA sells what it has run out of as usual and only says
+  store itself to anyone, one price in US dollars, still good and the same everywhere on the page, with a working "Add to Cart". A back-order, a
+  pre-order, "limited stock", a disabled or hidden button: not in stock. PowerA sells what it has run out of as usual and only says
   "backordered" in a hidden note: not in stock.
+- **At least 5 left**, where the store gives a number: PowerA what is on hand, Central Computer all its shops together, Colamco "N available", Videogames New York
+  the lower of on hand and for sale, Stone Age Gamer and Retro Fighters the product's or colour's own, where they keep a count. Miniature Market only
+  says how many one person may buy: under 5 counts as too few. SteelSeries gives no number.
+- **"Sold out" and "gone" need the page to say so.** Something we look for that is missing, renamed or new to us (a button, a stock mark, a count) is
+  unreadable, not sold out: the last reading counts until it is 36 hours old. A 404 from another site isn't gone either.
 - **Unreadable**, so the last reading counts: prices on one page that differ, a price range with nothing chosen, several products or offers, an
   offer that says something we don't know, maintenance, an empty page. A store that changed its pages is fixed in its reader: save the new page
   in `apps/api/test/gaming-pages/`, cut down, and read the whole store with `check.mjs --only <store>`.

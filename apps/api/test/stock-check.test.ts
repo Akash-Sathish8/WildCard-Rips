@@ -293,7 +293,12 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
       Module._load = (name, ...a) => name === '@playwright/test' ? { chromium: { launchPersistentContext: async () => ({ newPage: async () => tab, close: async () => {} }) } } : load(name, ...a);
       const wait = globalThis.setTimeout;
       globalThis.setTimeout = (f, ms, ...a) => wait(f, 0, ...a);
+      // From where it was asked, unless it says another.
       globalThis.fetch = async (url) => {
+        const answer = await respond(url);
+        return answer.url ? answer : Object.defineProperty(answer, 'url', { value: url });
+      };
+      const respond = async (url) => {
         appendFileSync(process.env.HOME + '/pages', url + '\\n');
         took();
         const part = /apple.com\\/shop\\/product\\/(.+)$/.exec(url)?.[1];
@@ -383,13 +388,19 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
   });
 
   it('leaves a Gaming store at its first human check, on the page itself or elsewhere, and takes nothing for gone', () => {
-    for (const answer of ["return new Response('<title>Just a moment...</title>');", "return Object.defineProperty(new Response('<title>One more step</title>'), 'url', { value: 'https://retrofighters.com/captcha' });", "return new Response('<title>Attention Required!</title>', { status: 403 });"]) {
+    for (const answer of ["return new Response('<title>Just a moment...</title>');", "return Object.defineProperty(new Response('<title>One more step</title>'), 'url', { value: 'https://retrofighters.com/captcha' });", "return new Response('<title>Attention Required!</title>', { status: 403 });", ...[404, 429, 503].map((status) => `return new Response('<title>One moment</title><h1>Verify you are human</h1>', { status: ${status} });`)]) {
       const r = run({ claims: `retrofighters) ${yes} *) ${done}`, upload: 'exit 1', answer }, '--upload', 'apply');
       expect(r.pages, answer).toHaveLength(1);
       expect(uploads(r.ops)).toEqual([]);
       expect(r.ops.at(-1)).toBe('stock:blocked retrofighters id1 the store asked for a human check');
       rmSync(home, { recursive: true });
     }
+  });
+
+  it('takes no "not found" for gone that another site gives', () => {
+    const r = run({ claims: `retrofighters) ${yes} *) ${done}`, upload: 'exit 1', answer: "return Object.defineProperty(new Response('', { status: 404 }), 'url', { value: 'https://example.com/404' });" }, '--upload', 'apply');
+    expect(r.out).toMatch(/retrofighters: .*gone 0, failed \d+/);
+    expect(uploads(r.ops)).toEqual([]);
   });
 
   it('counts one refused page once, however many of its colours are ours', () => {

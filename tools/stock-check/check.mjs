@@ -28,7 +28,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { buildFeed, failed, feedCsv, ldBlocks, notFound, readApple, readEkster, readLd, readNordstrom, readPga, readSephora, readTarget, readUlta } from './lib.mjs';
-import { asksForHuman, GAMING_READERS, readGaming } from './gaming.mjs';
+import { asksForHuman, GAMING_READERS, readGaming, saysGone } from './gaming.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOME = join(homedir(), '.config', 'wildcard', 'stock-check');
@@ -107,16 +107,21 @@ function checkTime(store) {
 class OutOfTime extends Error {}
 
 // ---- Stores read over HTTPS ------------------------------------------------------------------
-async function get(store, url, accept = 'application/json', agent = UA) {
+/** `atOnce`: an answer to come back with whatever its status (a human check), before trying again. */
+async function get(store, url, accept = 'application/json', agent = UA, atOnce) {
   for (let attempt = 1; ; attempt++) {
     checkTime(store);
     try {
       const res = await fetch(url, { headers: { 'user-agent': agent, accept }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
+      if (atOnce && res.status !== 200) {
+        const answer = { status: res.status, url: res.url, text: await res.text().catch(() => '') };
+        if (atOnce(answer, url)) return answer;
+      }
       if (res.status === 404) return { status: 404, url: res.url, text: '' };
       // 429, and Target's 435, mean "slow down": wait a minute or two, then try again.
       if (res.status === 429 || res.status === 435) throw Object.assign(new Error(`HTTP ${res.status} (slow down)`), { slowDown: true });
       if (res.status >= 500) throw new Error(`HTTP ${res.status}`);
-      return { status: res.status, url: res.url, text: await res.text() };
+      return { status: res.status, url: res.url, text: atOnce && res.status !== 200 ? '' : await res.text() };
     } catch (err) {
       if (attempt >= 3) return { status: err.slowDown ? 429 : 0, url, text: '', error: err.message };
       await sleep((err.slowDown ? 60_000 : 5_000) * attempt);
@@ -181,12 +186,12 @@ async function readOverHttps(store, list, reads) {
     const url = s.url(p);
     // Colours on one page: read it once.
     const again = url === lastUrl;
-    const r = again ? lastAnswer : await get(store, url, s.accept, s.agent);
+    const r = again ? lastAnswer : await get(store, url, s.accept, s.agent, s.gaming && asksForHuman);
     [lastUrl, lastAnswer] = [url, r];
     // Never push past one: what we have read counts, and nobody comes back today.
     if (s.gaming && asksForHuman(r, url)) return leave(store, 'the store asked for a human check', list.slice(i), reads);
     // Gone for good (410) is said by Gaming's stores alone: the others' answer is one we can't read.
-    if (r.status === 404 || (s.gaming && r.status === 410)) reads[p.key] = dated(store, notFound('the store has no such item'));
+    if (r.status === 404 || (s.gaming && r.status === 410)) reads[p.key] = dated(store, s.gaming ? saysGone(r, url) : notFound('the store has no such item'));
     else if (r.status !== 200) reads[p.key] = dated(store, failed(r.error ?? `HTTP ${r.status}`));
     else reads[p.key] = dated(store, s.read(r, p));
     // One refusal for a page, however many of its colours are ours.

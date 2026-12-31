@@ -58,7 +58,7 @@
  *   wd:reclaim <id> <reason...>               a requested Plaid withdrawal whose money sits   in the player's Whop
  *                                             sub-account (held, or refused there): transfer it back to ours and reject
  *                                             it, in one step (the money is back in their Wildcard balance, once)
- *   wd:unresolved <id> --not-made --confirm "<amount>"   a payout or transfer whose answer never came, and Whop's
+ *   wd:unresolved <id> --not-made --confirm 20.00   (its amount) a payout or transfer whose answer never came, and Whop's
  *                                             dashboard shows there is none: close it, so the next tick can send a new
  *                                             one. Refused within 24 hours of the last send, or if Whop lists it
  *   flag:set payouts '*' off                  stop every payout: nothing leaves Whop, withdrawals wait "requested" and
@@ -181,7 +181,7 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, recordReturned, resolveNotMade, ruleOutPayout, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
+import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, recordReturnedByHand, resolveNotMade, ruleOutPayout, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
@@ -1203,21 +1203,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'wd:returned <id> <ctt_… transfer back>');
       const [id, transferId] = args as [string, string];
       if (!/^ctt_[A-Za-z0-9]+$/.test(transferId)) throw new Error('Give the transfer id Whop shows (ctt_…)');
-      const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
-      if (!w) throw new Error('No such withdrawal');
-      if (!moneyInSubAccount(w)) throw new Error(`Nothing to record: ${w.payoutTransferId ? `already back (${w.payoutReturnTransferId})` : 'no money was moved to a sub-account'}`);
-      // Checked at Whop: a typo or a transfer that failed would unlock a refund that pays twice.
-      const payouts = payoutsProvider();
-      if (!payouts.transferState) throw new Error(`Payouts are ${payouts.name}: there is no transfer to check`);
-      const t = await payouts.transferState(transferId);
-      const wrong = [
-        t.status !== 'succeeded' && `it is ${t.status}, not succeeded`,
-        t.origin !== w.payoutSource && `it came from ${t.origin ?? 'nowhere'}, not the player's sub-account ${w.payoutSource}`,
-        t.destination !== whopConfigFromEnv(env)?.accountId && `it went to ${t.destination ?? 'nowhere'}, not our account`,
-        t.amountCents !== w.amountCents && `it moved ${t.amountCents === null ? 'an unknown amount' : usd(t.amountCents)}, not ${usd(w.amountCents)}`,
-      ].filter(Boolean);
-      if (wrong.length) throw new Error(`Not recorded: Whop's transfer ${transferId} ${wrong.join('; ')}.`);
-      await recordReturned(ctx, w, transferId);
+      await recordReturnedByHand(ctx, payoutsProvider(), id, transferId, whopConfigFromEnv(env)?.accountId ?? null);
       io.out(`Withdrawal ${id}: the money is recorded as back in our Whop balance (${transferId}). Now wd:reject or wd:return it if it isn't going out.`);
     },
 
@@ -1229,10 +1215,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:unresolved'(args) {
       const [id, notMade, confirm, amount] = args;
-      if (!id || notMade !== '--not-made' || confirm !== '--confirm' || !amount || args.length !== 4) throw new Error('Usage: wd:unresolved <id> --not-made --confirm "<amount>"  (after looking for it in Whop\'s dashboard)');
+      if (!id || notMade !== '--not-made' || confirm !== '--confirm' || !amount || args.length !== 4) throw new Error('Usage: wd:unresolved <id> --not-made --confirm 20.00  (its amount; after looking for it in Whop\'s dashboard)');
       const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
       if (!w) throw new Error('No such withdrawal');
-      if (amount.replace(/^\$/, '') !== usd(w.amountCents).replace(/^\$/, '')) throw new Error(`This withdrawal is for ${usd(w.amountCents)}, not ${amount}: is it the right one?`);
+      if (amount.replace(/[$,]/g, '') !== (Number(w.amountCents) / 100).toFixed(2)) throw new Error(`This withdrawal is for ${usd(w.amountCents)}, not ${amount}: is it the right one?`);
       const what = await resolveNotMade(ctx, payoutsProvider(), await adminActor(), id);
       io.out(`Withdrawal ${id}: recorded that no ${what} was made. The next tick sends a new one, or wd:reject returns the money (wd:reclaim if it is in the player's sub-account).`);
     },

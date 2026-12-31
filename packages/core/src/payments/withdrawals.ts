@@ -356,9 +356,18 @@ function assertNoPayoutOpen(row: WithdrawalRow, bounced: string | undefined): vo
   if (row.reference && row.reference !== bounced) {
     throw new DomainError('INVALID_STATE', `Payout ${row.reference} is on record for this withdrawal; the next try settles it`);
   }
+  assertNotInSubAccount(row);
+}
+
+function assertNotInSubAccount(row: WithdrawalRow): void {
   if (row.payoutMethod === 'whop_own' && row.payoutTransferId && !row.payoutReturnTransferId) {
     throw new DomainError('INVALID_STATE', `The money (transfer ${row.payoutTransferId}) is in the player's own account at the provider: bring it back first`);
   }
+}
+
+/** Throws when the withdrawal, locked, isn't as the caller knew it: nothing is changed then. */
+interface WithCheck {
+  check?: (row: WithdrawalRow) => void;
 }
 
 /**
@@ -374,10 +383,11 @@ function assertNoPayoutOpen(row: WithdrawalRow, bounced: string | undefined): vo
  * the withdrawal claimed (it may be paying it right now; recording a second, manual payment on top
  * would pay twice).
  */
-export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string, opts: { afterSend?: boolean; bounced?: string } = {}): Promise<WithdrawalRow> {
+export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string, opts: { afterSend?: boolean; bounced?: string } & WithCheck = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'paid') return row;
+    opts.check?.(row);
     if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
     if (!opts.afterSend) {
       await assertNoHold(tx, row.userId, 'ops');
@@ -418,10 +428,11 @@ interface WithMoney {
  * deleted meanwhile, to platform revenue like the rest of its balance. Refused while a payout for it
  * may exist (assertNoPayoutOpen); `bounced`: the provider's payout that came back, kept as its reference.
  */
-export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: { duringSend?: boolean; bounced?: string } & WithMoney = {}): Promise<WithdrawalRow> {
+export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: { duringSend?: boolean; bounced?: string } & WithMoney & WithCheck = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'rejected') return row;
+    opts.check?.(row);
     if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
     // A payout being sent right now may still go out: refunding now could pay the player twice.
     // (The sender itself rejects with duringSend when the provider refuses for good.)
@@ -449,13 +460,15 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
  * back to the user's balance (key `withdrawal:<id>:returned`), or to platform revenue if the
  * account was deleted, and the withdrawal becomes 'returned'. Safe to repeat.
  */
-export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: WithMoney = {}): Promise<WithdrawalRow> {
+export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: WithMoney & WithCheck = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'returned') return row;
     if (row.status !== 'paid') {
       throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}; only a paid one can be returned${row.status === 'requested' ? ' (reject it instead)' : ''}`);
     }
+    opts.check?.(row);
+    assertNotInSubAccount(row);
     const deleted = await ownerDeleted(tx, row.userId);
     if (deleted) await postClosedAccountForfeit(tx, { userId: row.userId, eventId: id, amount: row.amountCents, from: 'processor_clearing' });
     else await postWithdrawalReturned(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });

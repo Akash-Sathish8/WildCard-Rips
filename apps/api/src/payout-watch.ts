@@ -24,9 +24,9 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gt, inArray, isNull, isNotNull, like, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { closedAccountForfeitKey, formatUsd, openSend, rejectWithdrawal, reversePaidWithdrawal, triedUnsaved, type Actor, type CoreContext, type ReturnedTo, type Tx, type WithdrawalRow } from '@rip/core';
+import { closedAccountForfeitKey, formatUsd, inTransaction, openSend, rejectWithdrawal, reversePaidWithdrawal, triedUnsaved, type Actor, type CoreContext, type ReturnedTo, type Tx, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
-import { endsSend, isUnresolved, mismatch, moneyInSubAccount, PayoutWaiting, recordReturned, transferHooks, WHOP_PAYOUT_METHODS, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
+import { endsSend, isUnresolved, mismatch, moneyInSubAccount, PayoutWaiting, recordReturned, Superseded, transferHooks, WHOP_PAYOUT_METHODS, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, SENDING_MS, sendAlertSafely, sendReminderAlert } from './reminders';
 import { recordedStatus } from './provider-said';
 
@@ -152,16 +152,16 @@ export const payoutLate = (w: Promised, now: Date): boolean => w.payoutDelayed =
  * withdrawal as it is now.
  */
 async function claimNamedPayout(ctx: CoreContext, w: WithdrawalRow, state: PayoutState): Promise<WithdrawalRow> {
-  const open = openSend(w.payoutSend);
   if (w.status !== 'requested' || w.reference) return w;
-  if (state.phase === 'bounced' && (triedUnsaved(w) || (open && !endsSend(open, state.createdAt)))) return w;
-  await ctx.db
-    .update(schema.withdrawals)
-    .set({ reference: state.reference })
-    .where(and(eq(schema.withdrawals.id, w.id), eq(schema.withdrawals.status, 'requested'), isNull(schema.withdrawals.reference)));
-  // Read again: the sender, or another webhook, may have got here first.
-  const [now] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
-  return now ?? w;
+  // As it is now, not as it was read: the sender may have sent another since.
+  return inTransaction(ctx.db, async (tx) => {
+    const [now] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id)).for('update');
+    if (!now || now.status !== 'requested' || now.reference) return now ?? w;
+    const open = openSend(now.payoutSend);
+    if (state.phase === 'bounced' && (triedUnsaved(now) || (open && !endsSend(open, state.createdAt)))) return now;
+    await tx.update(schema.withdrawals).set({ reference: state.reference }).where(eq(schema.withdrawals.id, w.id));
+    return { ...now, reference: state.reference };
+  });
 }
 
 /**
@@ -224,7 +224,8 @@ export async function applyPayoutState(
     ...arrivalDays(state),
     ...(state.receiveCents !== null ? { payoutReceiveCents: state.receiveCents } : {}),
   };
-  const record = () => ctx.db.update(schema.withdrawals).set(seen).where(eq(schema.withdrawals.id, w.id));
+  // Of this payout only: never over what another one says.
+  const record = () => ctx.db.update(schema.withdrawals).set(seen).where(and(eq(schema.withdrawals.id, w.id), sql`${schema.withdrawals.reference} IS NOT DISTINCT FROM ${w.reference}`));
 
   if (state.phase === 'bounced') {
     const reason = `${provider} payout ${state.reference} ${state.status}${state.failure ? `: ${state.failure}` : ''}`.slice(0, 500);
@@ -242,6 +243,10 @@ export async function applyPayoutState(
         await recordReturned(ctx, w, back);
         await forgetReminders(ctx.db, [returnStuckKey(w.id), returnWaitingKey(w.id)]).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not forget the return reminders'));
       } catch (err) {
+        if (err instanceof Superseded) {
+          log.warn({ withdrawalId: w.id }, 'bounced payout: another worker is bringing the money back');
+          return 'ignored';
+        }
         await record();
         const onDbError = (e: unknown) => log.error({ err: e, withdrawalId: w.id }, 'could not read the return reminder');
         // On its way back (a transfer back still processing): quiet for a while, then it's stuck.
@@ -286,8 +291,11 @@ export async function applyPayoutState(
     const withMoney = async (tx: Tx, to: ReturnedTo) => {
       await tx.insert(schema.alertReminders).values({ key: returnedRetryKey(w.id, to), toldAt: now }).onConflictDoNothing();
     };
-    if (w.status === 'paid') await reversePaidWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney });
-    else if (w.status === 'requested') await rejectWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney, bounced: state.reference });
+    const sameReference = (row: WithdrawalRow) => {
+      if (row.reference !== w.reference) throw new Error(`withdrawal ${w.id} has another payout on record now: nothing returned`);
+    };
+    if (w.status === 'paid') await reversePaidWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney, check: sameReference });
+    else if (w.status === 'requested') await rejectWithdrawal(ctx, actorFor(provider), w.id, reason, { withMoney, bounced: state.reference, check: sameReference });
     else {
       // Already returned or rejected (the other source got here first).
       await record();

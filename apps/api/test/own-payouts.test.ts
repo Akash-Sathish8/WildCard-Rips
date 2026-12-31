@@ -1322,6 +1322,9 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     const old = 'Whop error 400: No account 604418827193 for Zephyrine';
     const [kept] = await handle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, id), eq(schema.auditLog.action, 'withdrawal.payout_refused')));
     await handle.db.insert(schema.auditLog).values({ actorType: kept!.actorType, action: kept!.action, entityType: kept!.entityType, entityId: id, reason: old });
+    // That version kept no decision on the withdrawal.
+    const { payoutSend } = await rowOf(id);
+    await handle.db.update(schema.withdrawals).set({ payoutSend: { ...payoutSend!, refused: null } }).where(eq(schema.withdrawals.id, id));
     settleTransfer(transfersOf(id).find((t) => t.metadata.leg === 'back')!);
     whop.returnsProcessing = false;
     alerts.length = 0;

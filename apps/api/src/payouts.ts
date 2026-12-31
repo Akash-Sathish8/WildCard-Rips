@@ -16,8 +16,8 @@
  * The ID check before the first withdrawal is separate (KYC_PROVIDER, kyc.ts).
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
-import { schema, type PayoutSend } from '@rip/db';
+import { and, asc, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import { schema, type PayoutRefusal, type PayoutSend, type Tx } from '@rip/db';
 import { formatUsd, holdStateOf, inTransaction, isDomainError, markWithdrawalPaid, openSend, rejectWithdrawal, resolveFlag, resolveSend, triedUnsaved, writeAudit, type Actor, type Cents, type ClientKind, type CoreContext, type WithdrawalRow } from '@rip/core';
 import { recordPayoutSent } from './payout-watch';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
@@ -199,18 +199,38 @@ export class PayoutWaiting extends Error {
  */
 export class PayoutUnresolved extends Error {}
 
+/** The withdrawal isn't as this worker left it: another one took it over, or a person settled it. It stops there. */
+export class Superseded extends Error {
+  constructor() {
+    super('another sender took this withdrawal over, its payout became known, or it was closed: nothing more is done here');
+  }
+}
+
 /** What a transfer to or from a sub-account needs, and where its request is saved. */
 export interface TransferLegParams {
   withdrawalId: string;
   userId: string;
   amount: Cents;
   createdAt?: Date;
+  /** The transfer into the sub-account, once recorded. */
+  transferId?: string | null;
   /** As `send`, for the last transfer asked for, either way. */
   transferSend?: PayoutSend | null;
   /** Must be saved before this returns. Throws when it can't be: nothing is sent then. */
   onTransferSending?: (send: PayoutSend) => Promise<void>;
   /** The provider refused it the first time it was sent: it moved nothing. */
   onTransferOver?: (key: string) => Promise<void>;
+}
+
+export interface TransferState {
+  id: string | null;
+  status: string;
+  origin: string | null;
+  destination: string | null;
+  amountCents: Cents | null;
+  /** The withdrawal it names. Null: none. */
+  withdrawalId: string | null;
+  createdAt: Date | null;
 }
 
 /** Where and how withdrawals are paid. */
@@ -250,19 +270,24 @@ export interface PayoutsProvider {
     nameConfirmed?: boolean;
     /** The payout the provider's webhook named for this withdrawal: read and settled, nothing sent. */
     reference?: string | null;
-    /** The payout as last sent. */
+    /** The payout as last sent. With `refused`, that decision is finished (the money back, then PayoutRefused) and nothing is sent. */
     send?: PayoutSend | null;
     /** Must be saved before this returns. Throws when it can't be: nothing is sent then. */
     onSending?: (send: PayoutSend) => Promise<void>;
     /** That send made no payout, or the one it made came back. */
     onSendOver?: (key: string) => Promise<void>;
-    transferId?: string | null;
+    /** The payout is refused for good. Saved before anything that can fail is done about it. */
+    onRefused?: (refusal: PayoutRefusal) => Promise<void>;
+    /** It wasn't: only the money to pay it was short, and it waits. */
+    onRefusalDropped?: () => Promise<void>;
+    /** The transfer back out of the sub-account, once recorded. */
+    returnedId?: string | null;
     onTransfer?: (transferId: string) => Promise<void>;
     onReturned?: (transferId: string) => Promise<void>;
     /** The provider refused the payout, and why: called before the money is brought back. */
     onRefusing?: (why: string) => Promise<void>;
-    /** The transfer to the sub-account failed (Whop: final, nothing moved): forget it. */
-    onTransferFailed?: () => Promise<void>;
+    /** The transfer to the sub-account failed (Whop: final, nothing moved): forget it, and the payout is refused. */
+    onTransferFailed?: (refusal: PayoutRefusal) => Promise<void>;
   }): Promise<{ reference: string; state?: PayoutState }>;
   /**
    * Bring a withdrawal's money back from the player's sub-account to our balance after its payout
@@ -276,7 +301,7 @@ export interface PayoutsProvider {
    */
   findTransfer?(p: { withdrawalId: string; amount: Cents; source: string; createdAt?: Date; leg?: 'out' | 'back' }): Promise<string | null>;
   /** A transfer as the provider has it (ops check one before recording it as the money's way back). */
-  transferState?(id: string): Promise<{ status: string; origin: string | null; destination: string | null; amountCents: Cents | null }>;
+  transferState?(id: string): Promise<TransferState>;
   /**
    * Where a payout this provider accepted is now, read from the provider. Null: `reference` isn't one
    * of its payouts (a transfer ops recorded by hand). Absent: the provider keeps no record to ask.
@@ -366,112 +391,126 @@ const NOTHING_SENT: PayoutSend = { key: '', body: null, first: true, quotedAt: n
 async function claimForSend(ctx: CoreContext, id: string): Promise<WithdrawalRow | null> {
   const now = ctx.now();
   const t = schema.withdrawals;
-  const [w] = await ctx.db.select().from(t).where(eq(t.id, id));
-  if (!w) return null;
-  const at = (w.payoutClaimedUntil ?? now).toISOString();
-  const lost: PayoutSend = { key: '', body: null, first: false, quotedAt: null, firstSentAt: at, sentAt: at, resolvedAt: null };
-  const moving = w.payoutTransferId === TRANSFER_STARTED;
-  const [row] = await ctx.db
-    .update(t)
-    .set({
-      payoutClaimedUntil: new Date(now.getTime() + CLAIM_MS),
-      ...(w.payoutSend ? {} : { payoutSend: triedUnsaved(w) && !moving ? lost : NOTHING_SENT }),
-      ...(moving && !w.payoutTransferSend ? { payoutTransferSend: lost } : {}),
-    })
-    .where(
-      and(
-        eq(t.id, id),
-        eq(t.status, 'requested'),
-        or(isNull(t.payoutClaimedUntil), lt(t.payoutClaimedUntil, now)),
-        // As read: nobody else claimed it and let go in between.
-        w.payoutClaimedUntil ? eq(t.payoutClaimedUntil, w.payoutClaimedUntil) : isNull(t.payoutClaimedUntil),
-        sameSend(t.payoutSend, w.payoutSend),
-      ),
-    )
-    .returning();
-  return row ?? null;
+  return inTransaction(ctx.db, async (tx) => {
+    const [w] = await tx.select().from(t).where(eq(t.id, id)).for('update');
+    if (!w || w.status !== 'requested' || (w.payoutClaimedUntil && w.payoutClaimedUntil >= now)) return null;
+    const at = (w.payoutClaimedUntil ?? now).toISOString();
+    const lost: PayoutSend = { key: '', body: null, first: false, quotedAt: null, firstSentAt: at, sentAt: at, resolvedAt: null };
+    const moving = w.payoutTransferId === TRANSFER_STARTED;
+    const [row] = await tx
+      .update(t)
+      .set({
+        payoutClaimedUntil: new Date(now.getTime() + CLAIM_MS),
+        ...(w.payoutSend ? {} : { payoutSend: triedUnsaved(w) && !moving ? lost : NOTHING_SENT }),
+        ...(moving && !w.payoutTransferSend ? { payoutTransferSend: lost } : {}),
+      })
+      .where(eq(t.id, id))
+      .returning();
+    return row ?? null;
+  });
 }
 
 /** This claim, still held: a sender that outlived its claim must not write over, or let go of, the next one's. */
 const claimedBy = (w: WithdrawalRow) => and(eq(schema.withdrawals.id, w.id), eq(schema.withdrawals.payoutClaimedUntil, w.payoutClaimedUntil!));
 
-/** The saved send as it was read, down to when it was last sent: it wasn't repeated, replaced or resolved since. */
-const sameSend = (column: typeof schema.withdrawals.payoutSend | typeof schema.withdrawals.payoutTransferSend, send: PayoutSend | null) =>
-  send ? sql`(${column}->>'key' = ${send.key} AND ${column}->>'sentAt' IS NOT DISTINCT FROM ${send.sentAt}::text AND ${column}->>'resolvedAt' IS NOT DISTINCT FROM ${send.resolvedAt}::text)` : isNull(column);
+/** The same send, in the same state: not repeated, replaced, resolved or refused since. */
+const sameSend = (a: PayoutSend | null, b: PayoutSend | null): boolean => a?.key === b?.key && a?.sentAt === b?.sentAt && a?.resolvedAt === b?.resolvedAt && !a?.refused === !b?.refused;
+
+/** The withdrawal is still as `w` has it: the same claim, sends and transfers. (A webhook may have named its payout.) */
+const asRead = (row: WithdrawalRow, w: WithdrawalRow): boolean =>
+  row.status === w.status &&
+  (row.status !== 'requested' || row.payoutClaimedUntil?.getTime() === w.payoutClaimedUntil?.getTime()) &&
+  sameSend(row.payoutSend, w.payoutSend) &&
+  sameSend(row.payoutTransferSend, w.payoutTransferSend) &&
+  row.payoutTransferId === w.payoutTransferId &&
+  row.payoutReturnTransferId === w.payoutReturnTransferId;
+
+const unlessSuperseded = (w: WithdrawalRow) => (row: WithdrawalRow) => {
+  if (!asRead(row, w)) throw new Superseded();
+};
+
+type Writes = Partial<Pick<WithdrawalRow, 'payoutSend' | 'payoutTransferSend' | 'payoutTransferId' | 'payoutReturnTransferId'>>;
+
+/**
+ * The one way a withdrawal's sends and transfers are written: only over what `w` was read or last
+ * written as (else Superseded, and the worker stops). `ok`: what else must hold of it now.
+ */
+async function writeOver(ctx: CoreContext, w: WithdrawalRow, set: Writes, ok: (row: WithdrawalRow) => boolean = () => true, also?: (tx: Tx) => Promise<void>): Promise<void> {
+  await inTransaction(ctx.db, async (tx) => {
+    const [row] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id)).for('update');
+    if (!row || !asRead(row, w) || !ok(row)) throw new Superseded();
+    await tx.update(schema.withdrawals).set(set).where(eq(schema.withdrawals.id, w.id));
+    await also?.(tx);
+  });
+  Object.assign(w, set);
+}
+
+/** Money may be asked for now: the claim hasn't run out, and no payout is known (a webhook can name one at any moment). */
+const maySend = (ctx: CoreContext) => (row: WithdrawalRow) => row.status === 'requested' && !row.reference && !!row.payoutClaimedUntil && row.payoutClaimedUntil > ctx.now();
 
 async function releaseClaim(ctx: CoreContext, w: WithdrawalRow): Promise<void> {
   await ctx.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(claimedBy(w));
 }
 
 /**
- * Write what is about to be sent, before it is. Only while this sender's claim stands, the withdrawal
- * is open, and no payout for it is known (a webhook can name one at any moment): otherwise it throws,
- * and nothing is sent.
- */
-async function saveSend(ctx: CoreContext, w: WithdrawalRow, send: PayoutSend): Promise<void> {
-  const rows = await ctx.db
-    .update(schema.withdrawals)
-    .set({ payoutSend: send })
-    .where(and(claimedBy(w), eq(schema.withdrawals.status, 'requested'), isNull(schema.withdrawals.reference), sameSend(schema.withdrawals.payoutSend, w.payoutSend)))
-    .returning({ id: schema.withdrawals.id });
-  if (!rows.length) throw new Error('another sender took this withdrawal over, its payout became known, or it was closed: nothing sent');
-  w.payoutSend = send;
-}
-
-/** It is certain what this send did. */
-async function resolvePayout(ctx: CoreContext, w: WithdrawalRow, key: string): Promise<void> {
-  const send = resolveSend(w.payoutSend, ctx.now());
-  if (w.payoutSend?.key !== key) return;
-  await ctx.db.update(schema.withdrawals).set({ payoutSend: send }).where(and(eq(schema.withdrawals.id, w.id), sameSend(schema.withdrawals.payoutSend, w.payoutSend)));
-  w.payoutSend = send;
-}
-
-/**
  * How a transfer of this withdrawal is saved before it goes, either way (into the sub-account while
  * it is being sent; back out of it, also after a paid one came back), and settled.
  */
-export function transferHooks(ctx: CoreContext, w: WithdrawalRow): Pick<TransferLegParams, 'transferSend' | 'onTransferSending' | 'onTransferOver'> {
-  const t = schema.withdrawals;
+export function transferHooks(ctx: CoreContext, w: WithdrawalRow): Pick<TransferLegParams, 'transferId' | 'transferSend' | 'onTransferSending' | 'onTransferOver'> {
   return {
+    transferId: w.payoutTransferId === TRANSFER_STARTED ? null : w.payoutTransferId,
     transferSend: w.payoutTransferSend,
-    onTransferSending: async (send) => {
+    onTransferSending: (send) => {
       const out = send.key.includes(':transfer:out');
-      const rows = await ctx.db
-        .update(t)
-        .set({ payoutTransferSend: send, ...(out ? { payoutTransferId: TRANSFER_STARTED } : {}) })
-        .where(
-          and(
-            eq(t.id, w.id),
-            sameSend(t.payoutTransferSend, w.payoutTransferSend),
-            isNull(t.payoutReturnTransferId),
-            // Recorded from then on as money in the sub-account: it can't be refunded until it's known.
-            out ? and(claimedBy(w), eq(t.status, 'requested'), isNull(t.reference), or(isNull(t.payoutTransferId), eq(t.payoutTransferId, TRANSFER_STARTED))) : inArray(t.status, ['requested', 'paid']),
-          ),
-        )
-        .returning({ id: t.id });
-      if (!rows.length) throw new Error('this withdrawal changed meanwhile: no transfer sent');
-      w.payoutTransferSend = send;
-      if (out) w.payoutTransferId = TRANSFER_STARTED;
+      // Recorded from then on as money in the sub-account: it can't be refunded until it's known.
+      return writeOver(ctx, w, { payoutTransferSend: send, ...(out ? { payoutTransferId: TRANSFER_STARTED } : {}) }, (row) =>
+        !row.payoutReturnTransferId && (out ? maySend(ctx)(row) && (!row.payoutTransferId || row.payoutTransferId === TRANSFER_STARTED) : row.status === 'paid' || (!!row.payoutClaimedUntil && row.payoutClaimedUntil > ctx.now())),
+      );
     },
     onTransferOver: async (key) => {
       if (w.payoutTransferSend?.key !== key) return;
-      const send = resolveSend(w.payoutTransferSend, ctx.now());
-      const out = key.includes(':transfer:out');
-      await ctx.db
-        .update(t)
-        .set({ payoutTransferSend: send, ...(out ? { payoutTransferId: null } : {}) })
-        .where(and(eq(t.id, w.id), sameSend(t.payoutTransferSend, w.payoutTransferSend)));
-      w.payoutTransferSend = send;
-      if (out) w.payoutTransferId = null;
+      await writeOver(ctx, w, { payoutTransferSend: resolveSend(w.payoutTransferSend, ctx.now()), ...(key.includes(':transfer:out') ? { payoutTransferId: null } : {}) });
     },
   };
 }
 
 /** The money is back from the sub-account. */
-export async function recordReturned(ctx: CoreContext, w: WithdrawalRow, transferId: string): Promise<void> {
-  const send = resolveSend(w.payoutTransferSend, ctx.now());
-  await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: transferId, payoutTransferSend: send }).where(eq(schema.withdrawals.id, w.id));
-  Object.assign(w, { payoutReturnTransferId: transferId, payoutTransferSend: send });
+export const recordReturned = (ctx: CoreContext, w: WithdrawalRow, transferId: string): Promise<void> =>
+  writeOver(ctx, w, { payoutReturnTransferId: transferId, payoutTransferSend: resolveSend(w.payoutTransferSend, ctx.now()) }, (row) => !row.payoutReturnTransferId);
+
+/** The transfer into the sub-account is this one. */
+const recordTransfer = (ctx: CoreContext, w: WithdrawalRow, transferId: string): Promise<void> => writeOver(ctx, w, { payoutTransferId: transferId, payoutTransferSend: resolveSend(w.payoutTransferSend, ctx.now()) });
+
+/**
+ * ops wd:returned: a person moved the money back in the provider's dashboard. Taken only when that
+ * transfer can be this withdrawal's and no other's: a refund follows it.
+ */
+export async function recordReturnedByHand(ctx: CoreContext, payouts: PayoutsProvider, id: string, transferId: string, ours: string | null): Promise<void> {
+  const t = schema.withdrawals;
+  const [w] = await ctx.db.select().from(t).where(eq(t.id, id));
+  if (!w) throw new Error('No such withdrawal');
+  if (!moneyInSubAccount(w)) throw new Error(`Nothing to record: ${w.payoutTransferId ? `already back (${w.payoutReturnTransferId})` : 'no money was moved to a sub-account'}`);
+  if (!payouts.transferState) throw new Error(`Payouts are ${payouts.name}: there is no transfer to check`);
+  // What went in has to be known before anything can be its way back (throws when it isn't).
+  await settleStartedTransfer(ctx, payouts, w);
+  const s = await payouts.transferState(transferId);
+  if (openSend(w.payoutTransferSend) && s.withdrawalId !== id) throw new Error(`Our own transfer back is unanswered and may still be made: once that is known (or closed: ${notMadeCommand(w)}), record this one`);
+  const wrong = [
+    s.id !== transferId && `reads as ${s.id ?? 'no transfer'}`,
+    s.status !== 'succeeded' && `is ${s.status}, not succeeded`,
+    s.origin !== w.payoutSource && `came from ${s.origin ?? 'nowhere'}, not the player's sub-account ${w.payoutSource}`,
+    (!ours || s.destination !== ours) && `went to ${s.destination ?? 'nowhere'}, not our account`,
+    s.amountCents !== w.amountCents && `moved ${s.amountCents === null ? 'an unknown amount' : formatUsd(s.amountCents)}, not ${formatUsd(w.amountCents)}`,
+    s.withdrawalId && s.withdrawalId !== id && `is for withdrawal ${s.withdrawalId}`,
+    (!s.createdAt || s.createdAt < w.createdAt) && `was made ${s.createdAt ? 'before this withdrawal was asked for' : 'at a time Whop does not say'}`,
+  ].filter(Boolean);
+  if (wrong.length) throw new Error(`Not recorded: Whop's transfer ${transferId} ${wrong.join('; ')}.`);
+  await writeOver(ctx, w, { payoutReturnTransferId: transferId, payoutTransferSend: resolveSend(w.payoutTransferSend, ctx.now()) }, (row) => !row.payoutReturnTransferId, async (tx) => {
+    // Two at once can't both take it.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${transferId}))`);
+    const [other] = await tx.select({ id: t.id }).from(t).where(and(ne(t.id, id), or(eq(t.payoutReturnTransferId, transferId), eq(t.payoutTransferId, transferId)))).limit(1);
+    if (other) throw new Error(`Not recorded: Whop's transfer ${transferId} is already withdrawal ${other.id}'s.`);
+  });
 }
 
 /**
@@ -481,12 +520,15 @@ export async function recordReturned(ctx: CoreContext, w: WithdrawalRow, transfe
 async function recordPaid(ctx: CoreContext, provider: string, w: WithdrawalRow, reference: string, log: FastifyBaseLogger): Promise<boolean> {
   let why: string;
   try {
-    const paid = await markWithdrawalPaid(ctx, { type: 'system', name: provider }, w.id, reference, { afterSend: true });
+    const paid = await markWithdrawalPaid(ctx, { type: 'system', name: provider }, w.id, reference, { afterSend: true, check: unlessSuperseded(w) });
     if (paid.reference === reference) return true;
     why = `it is recorded as paid by ${paid.reference}`;
   } catch (err) {
     const [now] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
-    if (!isDomainError(err) || !now) throw err;
+    if (!now || !(isDomainError(err) || err instanceof Superseded)) throw err;
+    // Another worker has the same send, or the same record, and settles it. Changed otherwise, a person must look.
+    const same = sameSend(now.payoutSend, w.payoutSend) || (!!openSend(now.payoutSend)?.key && now.payoutSend?.key === w.payoutSend?.key);
+    if (err instanceof Superseded && now.status === 'requested' && same && (!now.reference || now.reference === reference)) throw err;
     why = now.reference ? `it is ${now.status}, with payout ${now.reference} on record` : `it is ${now.status}`;
   }
   log.error({ withdrawalId: w.id, payout: reference, why }, 'the provider has a payout that is not the one on record');
@@ -555,6 +597,10 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
     const w = await claimForSend(ctx, open.id);
     if (!w) return 'skipped';
     const result = await sendClaimed(ctx, payouts, w, account, log).catch((err: unknown) => {
+      if (err instanceof Superseded) {
+        log.warn({ withdrawalId: w.id }, 'this sender was overtaken; it stops, and the withdrawal goes on without it');
+        return 'unknown' as const;
+      }
       log.error({ err, withdrawalId: w.id }, 'payout failed; the claim expires and a later tick retries it');
       return alertPayoutError(ctx, payouts, w, err, log).then(() => 'unknown' as const);
     });
@@ -641,28 +687,25 @@ async function sendClaimed(
         ...(checkName ? { nameConfirmed: w.payoutNameCheck === 'confirmed' } : {}),
         reference: w.reference,
         send: w.payoutSend,
-        onSending: (send) => saveSend(ctx, w, send),
-        onSendOver: (key) => resolvePayout(ctx, w, key),
+        // Saved before it is sent; when it can't be, nothing is sent.
+        onSending: (send) => writeOver(ctx, w, { payoutSend: send }, maySend(ctx)),
+        onSendOver: async (key) => {
+          if (w.payoutSend?.key === key) await writeOver(ctx, w, { payoutSend: resolveSend(w.payoutSend, ctx.now()) });
+        },
+        onRefused: (refused) => writeOver(ctx, w, { payoutSend: { ...resolveSend(w.payoutSend ?? NOTHING_SENT, ctx.now())!, refused } }),
+        onRefusalDropped: () => writeOver(ctx, w, { payoutSend: { ...w.payoutSend!, refused: null } }),
         ...transferHooks(ctx, w),
-        // The provider's id only: a TRANSFER_STARTED marker means "look it up".
-        transferId: w.payoutTransferId === TRANSFER_STARTED ? null : w.payoutTransferId,
+        returnedId: w.payoutReturnTransferId,
         // Recorded the moment the money moves, before the payout is asked for: from then on the
         // withdrawal can't be refunded until the money is back (moneyInSubAccount).
-        onTransfer: async (transferId) => {
-          const send = resolveSend(w.payoutTransferSend, ctx.now());
-          await ctx.db.update(schema.withdrawals).set({ payoutTransferId: transferId, payoutTransferSend: send }).where(eq(schema.withdrawals.id, w.id));
-          Object.assign(w, { payoutTransferId: transferId, payoutTransferSend: send });
-        },
+        onTransfer: (transferId) => recordTransfer(ctx, w, transferId),
         onReturned: (transferId) => recordReturned(ctx, w, transferId),
         // Never in the money's way: a failed write only loses the words (the WHOP_REFUSED alert has them too).
         onRefusing: (why) =>
           writeAudit(ctx.db, { actor, action: PAYOUT_REFUSED_AUDIT, entityType: 'withdrawal', entityId: w.id, reason: why.slice(0, 500) }).catch((err: unknown) =>
             log.error({ err, withdrawalId: w.id }, 'could not record why the payout was refused'),
           ),
-        onTransferFailed: async () => {
-          await ctx.db.update(schema.withdrawals).set({ payoutTransferId: null }).where(claimedBy(w));
-          w.payoutTransferId = null;
-        },
+        onTransferFailed: (refused) => writeOver(ctx, w, { payoutTransferId: null, payoutTransferSend: resolveSend(w.payoutTransferSend, ctx.now()), payoutSend: { ...(w.payoutSend ?? NOTHING_SENT), refused } }),
       });
       // The provider has the payout: recorded even if the account was put on hold a moment ago.
       if (!(await recordPaid(ctx, payouts.name, w, reference, log))) return 'unknown';
@@ -671,6 +714,7 @@ async function sendClaimed(
       await recordPayoutSent(ctx, payouts.name, w, reference, state, log).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not record the sent payout\'s state; the next tick asks the provider'));
       return 'paid';
     } catch (err) {
+      if (err instanceof Superseded) throw err;
       if (err instanceof PayoutRefused) {
         // Refused on an earlier try (its money took a while to come back): that try's words, not ours.
         const why = err.earlier ? ((await refusedBefore(ctx, w.id).catch(() => null)) ?? err.message) : err.message;
@@ -687,6 +731,7 @@ async function sendClaimed(
         await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${why}`.slice(0, 500), {
           duringSend: true,
           bounced: err.reference ?? undefined,
+          check: unlessSuperseded(w),
           withMoney: async (tx) => {
             if (err.nameUnconfirmed) await tx.update(schema.withdrawals).set({ payoutNameCheck: 'unconfirmed' }).where(eq(schema.withdrawals.id, w.id));
           },
@@ -750,7 +795,7 @@ export async function reclaimWithdrawal(ctx: CoreContext, payouts: PayoutsProvid
     const bounced = await ruleOutPayout(payouts, claimed, (sent) => `${payouts.name} already has payout ${sent.reference} for it (${sent.status}): it was sent, nothing to bring back. The tick records it as paid.`);
     const back = await payouts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource, amount: w.amountCents, createdAt: w.createdAt, ...transferHooks(ctx, claimed) });
     await recordReturned(ctx, claimed, back);
-    await rejectWithdrawal(ctx, actor, w.id, reason, { duringSend: true, bounced });
+    await rejectWithdrawal(ctx, actor, w.id, reason, { duringSend: true, bounced, check: unlessSuperseded(claimed) });
     return { transferId: back, amountCents: w.amountCents };
   } finally {
     await releaseClaim(ctx, claimed);
@@ -775,7 +820,7 @@ export async function ruleOutPayout(payouts: PayoutsProvider, w: WithdrawalRow, 
   const found = await payoutOnRecord(payouts, w);
   if (found && found.phase !== 'bounced') throw new Error(alreadySent(found));
   if (isUnresolved(w)) {
-    throw new Error(`Money for this withdrawal was sent and it isn't known whether it went out, so it can't be refunded or paid by hand. The jobs tick settles it once ${payouts.name} says. If its dashboard shows there is none: ops wd:unresolved ${w.id} --not-made --confirm "<amount>".`);
+    throw new Error(`Money for this withdrawal was sent and it isn't known whether it went out, so it can't be refunded or paid by hand. The jobs tick settles it once ${payouts.name} says. If its dashboard shows there is none: ${notMadeCommand(w)}`);
   }
   if (!payouts.findPayout && w.payoutSend?.key) throw new Error(`Payouts are ${payouts.name} now, which can't be asked about what was sent before: run this with the provider this withdrawal was sent through`);
   return found?.reference;
@@ -792,14 +837,12 @@ export const isUnresolved = (w: WithdrawalRow): boolean => !!(openSend(w.payoutS
 export async function settleStartedTransfer(ctx: CoreContext, payouts: PayoutsProvider, w: WithdrawalRow): Promise<void> {
   if (w.payoutTransferId !== TRANSFER_STARTED || !w.payoutSource || !payouts.findTransfer) return;
   const found = await payouts.findTransfer({ withdrawalId: w.id, amount: w.amountCents, source: w.payoutSource, createdAt: w.createdAt });
-  if (!found) throw new PayoutUnresolved(`A transfer to the player's sub-account was sent and it isn't known whether ${payouts.name} made it. If its dashboard shows there is none: ops wd:unresolved ${w.id} --not-made --confirm "<amount>".`);
-  const send = resolveSend(w.payoutTransferSend, ctx.now());
-  await ctx.db
-    .update(schema.withdrawals)
-    .set({ payoutTransferId: found, payoutTransferSend: send })
-    .where(and(eq(schema.withdrawals.id, w.id), eq(schema.withdrawals.payoutTransferId, TRANSFER_STARTED)));
-  Object.assign(w, { payoutTransferId: found, payoutTransferSend: send });
+  if (!found) throw new PayoutUnresolved(`A transfer to the player's sub-account was sent and it isn't known whether ${payouts.name} made it. If its dashboard shows there is none: ${notMadeCommand(w)}`);
+  await recordTransfer(ctx, w, found);
 }
+
+/** As a person pastes it: no `$` or comma for a shell to read. */
+const notMadeCommand = (w: { id: string; amountCents: Cents }): string => `ops wd:unresolved ${w.id} --not-made --confirm ${(Number(w.amountCents) / 100).toFixed(2)}`;
 
 /** How long after a send was last tried a person can say it made nothing: the provider's list may be slow to show it. */
 const NOT_MADE_AFTER_MS = 24 * 60 * 60_000;
@@ -825,24 +868,14 @@ export async function resolveNotMade(ctx: CoreContext, payouts: PayoutsProvider,
     ? await payouts.findTransfer({ withdrawalId: w.id, amount: w.amountCents, source: w.payoutSource!, createdAt: w.createdAt, leg: back ? 'back' : 'out' })
     : await payoutOnRecord(payouts, w).then((s) => (s && s.phase !== 'bounced' ? s.reference : null));
   if (found) throw new Error(`${payouts.name} has it (${found}): it was made. The next tick settles it.`);
-  await inTransaction(ctx.db, async (tx) => {
-    const closed = resolveSend(send, ctx.now());
-    const rows = await tx
-      .update(t)
-      .set(transfer ? { payoutTransferSend: closed, ...(back ? {} : { payoutTransferId: null }) } : { payoutSend: closed })
-      .where(
-        and(
-          eq(t.id, id),
-          eq(t.status, w.status),
-          w.reference ? eq(t.reference, w.reference) : isNull(t.reference),
-          or(isNull(t.payoutClaimedUntil), lt(t.payoutClaimedUntil, ctx.now())),
-          transfer ? sameSend(t.payoutTransferSend, send) : sameSend(t.payoutSend, send),
-        ),
-      )
-      .returning({ id: t.id });
-    if (!rows.length) throw new Error('This withdrawal changed meanwhile: look again');
-    await writeAudit(tx, { actor, action: 'withdrawal.send_not_made', entityType: 'withdrawal', entityId: id, reason: `a person checked ${payouts.name}: no ${transfer ? 'transfer' : 'payout'} was made`, after: { key: send.key, firstSentAt: send.firstSentAt, sentAt: send.sentAt } });
-  });
+  const closed = resolveSend(send, ctx.now());
+  await writeOver(
+    ctx,
+    w,
+    transfer ? { payoutTransferSend: closed, ...(back ? {} : { payoutTransferId: null }) } : { payoutSend: closed },
+    (row) => row.reference === w.reference && !(row.payoutClaimedUntil && row.payoutClaimedUntil > ctx.now()),
+    (tx) => writeAudit(tx, { actor, action: 'withdrawal.send_not_made', entityType: 'withdrawal', entityId: id, reason: `a person checked ${payouts.name}: no ${transfer ? 'transfer' : 'payout'} was made`, after: { key: send.key, firstSentAt: send.firstSentAt, sentAt: send.sentAt } }),
+  );
   return transfer ? 'transfer' : 'payout';
 }
 
@@ -869,14 +902,14 @@ async function payoutOver(ctx: CoreContext, id: string, log: FastifyBaseLogger):
   await ctx.db
     .update(schema.withdrawals)
     .set({ payoutWaitingFor: null })
-    .where(eq(schema.withdrawals.id, id))
+    .where(and(eq(schema.withdrawals.id, id), ne(schema.withdrawals.status, 'requested')))
     .catch((err: unknown) => log.error({ err, withdrawalId: id }, 'could not clear the payout wait'));
 }
 
 /** Why the player's withdrawal waits (the app shows it), written only when it changes. */
-async function setWaitingFor(ctx: CoreContext, w: { id: string; payoutWaitingFor: string | null }, waitingFor: 'funds' | null): Promise<void> {
+async function setWaitingFor(ctx: CoreContext, w: WithdrawalRow, waitingFor: 'funds' | null): Promise<void> {
   if (w.payoutWaitingFor === waitingFor) return;
-  await ctx.db.update(schema.withdrawals).set({ payoutWaitingFor: waitingFor }).where(eq(schema.withdrawals.id, w.id));
+  await ctx.db.update(schema.withdrawals).set({ payoutWaitingFor: waitingFor }).where(claimedBy(w));
   w.payoutWaitingFor = waitingFor;
 }
 
@@ -913,7 +946,7 @@ async function tellOpsShortOfFunds(ctx: CoreContext, payouts: PayoutsProvider, w
  * and then hourly, each with why. Until 2026-12-11 these only reached the log,
  * and a withdrawal sat unpaid.
  */
-async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: { id: string; userId: string; amountCents: Cents }, err: unknown, log: FastifyBaseLogger): Promise<void> {
+async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: { id: string; userId: string; amountCents: Cents } & Partial<WithdrawalRow>, err: unknown, log: FastifyBaseLogger): Promise<void> {
   const now = ctx.now();
   const onDbError = (e: unknown) => log.error({ err: e, withdrawalId: w.id }, 'could not read the payout-error reminder');
   const reason = (err instanceof Error ? err.message : String(err)).slice(0, 500);
@@ -924,7 +957,7 @@ async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: {
     lastWhy.set(w.id, `${payouts.name} is failing (${reason.slice(0, 200)}), ${minutes >= 1 ? `for ${minutes} minutes` : 'since just now'}`);
     const critical = forMs >= ERROR_CRITICAL_AFTER_MS;
     // Told daily instead, with what to look for (tellOpsUnresolved).
-    if (critical && err instanceof PayoutUnresolved) return;
+    if (critical && err instanceof PayoutUnresolved && (openSend(w.payoutSend) || openSend(w.payoutTransferSend))) return;
     const errKey = critical ? errorCriticalKey(w.id) : errorKey(w.id);
     if (!(await reminderDue(ctx.db, errKey, now, ERROR_ALERT_EVERY_MS, onDbError))) return;
     await sendReminderAlert(
@@ -1029,10 +1062,12 @@ async function tellOpsUnresolved(ctx: CoreContext, log: FastifyBaseLogger): Prom
     if (!(await reminderDue(ctx.db, key, now, UNRESOLVED_EVERY_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the unresolved reminder; telling ops anyway')))) continue;
     const back = send.key.includes(':transfer:back');
     const amount = formatUsd(w.amountCents);
+    // One there is no record of (sent by a version that kept none) went out some time after it was asked for.
+    const since = send.key ? send.firstSentAt : w.createdAt.toISOString();
     const account = w.payoutSource ? `the player's sub-account ${w.payoutSource}` : 'our account';
     const look = transfer
-      ? `the transfers from ${back ? account : 'our account'} to ${back ? 'our account' : account} since ${send.firstSentAt}, one of ${amount} with the note "Wildcard withdrawal ${w.id}${back ? ': returned' : ''}"`
-      : `the payouts of ${account} since ${send.firstSentAt}, one of ${amount}${w.payoutLabel ? ` to ${w.payoutLabel}` : ''} with the note "Wildcard withdrawal ${w.id}"`;
+      ? `the transfers from ${back ? account : 'our account'} to ${back ? 'our account' : account} since ${since}, one of ${amount} with the note "Wildcard withdrawal ${w.id}${back ? ': returned' : ''}"`
+      : `the payouts of ${account} since ${since}, one of ${amount}${w.payoutLabel ? ` to ${w.payoutLabel}` : ''} with the note "Wildcard withdrawal ${w.id}"`;
     await sendReminderAlert(
       ctx.db,
       ctx.alerts,
@@ -1041,7 +1076,7 @@ async function tellOpsUnresolved(ctx: CoreContext, log: FastifyBaseLogger): Prom
       {
         severity: 'critical',
         code: 'WITHDRAWAL_UNRESOLVED',
-        message: `Withdrawal ${w.id} for ${amount}: a ${transfer ? 'transfer' : 'payout'} was sent at ${send.firstSentAt} and it isn't known whether it was made. Nothing new is sent or refunded until it is. In Whop's dashboard, look at ${look}. If it's there, it settles by itself once Whop's API lists it. If it isn't, 24 hours after the last send (${send.sentAt}): ops wd:unresolved ${w.id} --not-made --confirm "${amount}".`,
+        message: `Withdrawal ${w.id} for ${amount}: a ${transfer ? 'transfer' : 'payout'} was sent ${send.key ? `at ${send.firstSentAt}` : 'before our record of it'} and it isn't known whether it was made. Nothing new is sent or refunded until it is. In Whop's dashboard, look at ${look}. If it's there, it settles by itself once Whop's API lists it. If it isn't, 24 hours after the last send (${send.sentAt}): ${notMadeCommand(w)}`,
         data: { withdrawalId: w.id, userId: w.userId, amountCents: w.amountCents.toString(), firstSentAt: send.firstSentAt, sentAt: send.sentAt },
       },
       (err) => log.error({ err, withdrawalId: w.id }, 'could not send unresolved-payout alert'),

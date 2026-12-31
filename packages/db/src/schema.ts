@@ -1041,6 +1041,17 @@ export interface PayoutSend {
   sentAt: string | null;
   /** When it became certain what it did (ISO). */
   resolvedAt: string | null;
+  /** The payout is refused for good: decided. The money goes back, and nothing is sent again. */
+  refused?: PayoutRefusal | null;
+}
+
+/** Why a payout was refused for good, saved before anything is done about it. */
+export interface PayoutRefusal {
+  why: string;
+  /** The bank couldn't confirm the player's name. */
+  nameUnconfirmed?: boolean;
+  /** The provider's payout that was refused or came back, when it made one. */
+  reference?: string | null;
 }
 
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */

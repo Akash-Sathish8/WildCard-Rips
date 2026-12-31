@@ -328,7 +328,7 @@ describe("Whop payouts to a player's bank", () => {
         if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage();
         if (r.method === 'GET' && p.startsWith('/accounts/')) return { balances: [{ symbol: 'USD', breakdown: { available: balances[Math.min(reads++, balances.length - 1)] } }] };
         if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1' };
-        return payoutAnswer ?? { id: 'po_1', status: 'requested', amount: '10.0', metadata: { withdrawal_id: 'w' } };
+        return payoutAnswer ?? { id: 'wdrl_1', status: 'requested', amount: '10.0', metadata: { withdrawal_id: 'w' } };
       });
       return { payouts: whopPayouts(cfg(f.doFetch), memoryStore()), requests: f.requests };
     };
@@ -347,8 +347,10 @@ describe("Whop payouts to a player's bank", () => {
     // Whop's code for it, exactly, decides on its own: here the balance read again still covers it. Near misses, and a limit, don't.
     const over = (code: string, message = 'x') => new Response(JSON.stringify({ error: { type: 'bad_request', code, message } }), { status: 400 });
     forFunds(await send(whopWith(['50.00'], over('withdrawal_amount_over_available'))));
-    for (const code of ['withdrawal_amount_over_available_limit', 'WITHDRAWAL_AMOUNT_OVER_AVAILABLE', 'payout_amount_above_method_maximum']) {
-      expect(await send(whopWith(['50.00'], over(code, 'withdrawal_amount_over_available'))), code).toBeInstanceOf(PayoutRefused);
+    expect(await send(whopWith(['50.00'], over('payout_amount_above_method_maximum', 'withdrawal_amount_over_available')))).toBeInstanceOf(PayoutRefused);
+    // Not a code Whop documents: it isn't known what was made.
+    for (const code of ['withdrawal_amount_over_available_limit', 'WITHDRAWAL_AMOUNT_OVER_AVAILABLE', 'upstream_timeout']) {
+      expect(await send(whopWith(['50.00'], over(code))), code).toBeInstanceOf(PayoutUnresolved);
     }
     const coded = new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'insufficient_balance', message: 'x' } }), { status: 400 });
     forFunds(await send(whopWith(['50.00'], coded)));
@@ -379,8 +381,9 @@ describe("Whop payouts to a player's bank", () => {
     for (const type of ['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']) for (const code of [undefined, null, '']) {
       expect(await tried({ error: { type, code, message: 'x' } }), type).toBeInstanceOf(PayoutRefused);
     }
-    expect(await tried({ error: { code: 'a_code_whop_adds_later' } })).toBeInstanceOf(PayoutRefused);
-    // A type alone counts only with the statuses it comes with; a code says no with any.
+    // A code we don't list may mean anything, whatever type is beside it.
+    for (const more of [{}, { type: 'bad_request' }]) expect(await tried({ error: { code: 'a_code_whop_adds_later', ...more } })).toBeInstanceOf(PayoutUnresolved);
+    // A type alone counts only with the statuses it comes with.
     const as = (status: number, error: object) => send(whopWith(['50.00'], Response.json({ error }, { status })));
     for (const status of [400, 404, 422]) expect(await as(status, { type: 'not_found' }), String(status)).toBeInstanceOf(PayoutRefused);
     for (const status of [408, 409, 425, 429, 500, 503]) for (const error of [{ type: 'not_found' }, { type: 'bad_request', code: 'payout_method_invalid' }]) {
@@ -401,7 +404,7 @@ describe("Whop payouts to a player's bank", () => {
     forFunds(await named.catch((e: unknown) => e));
     // The same words with our balance still covering it are a refusal like any other 400: never read as a wait.
     expect(await send(whopWith(['50.00'], noCode()))).toBeInstanceOf(PayoutRefused);
-    expect(await whopWith(['10.00'], null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'po_1' });
+    expect(await whopWith(['10.00'], null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'wdrl_1' });
   });
 
   it('looks through every page of payouts for an earlier one, and refuses to send when it cannot see them all', async () => {

@@ -271,7 +271,7 @@ private struct PackCarousel: View {
                             }
                         } label: {
                             PackArt(name: pack.name, tier: pack.tier, palette: pack.palette,
-                                    heroURL: pack.topItems.first?.imageUrl, heroURLs: pack.topItems.compactMap(\.imageUrl),
+                                    best: pack.topItems,
                                     sheen: .idle(delay: Double(index % 3) * 0.9), rotatesHero: middle)
                                 .frame(width: box)
                                 .background(alignment: .bottom) {

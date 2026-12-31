@@ -203,20 +203,3 @@ nonisolated enum GlassMaps {
         return build(rgba: bytes, width: w, height: h)
     }
 }
-
-/// The liquid's surface as a damped pendulum, in closed form (slosh.ts): the swing `t` seconds
-/// after a kick from rest. A pure function of time, so SwiftUI can draw it from a TimelineView.
-nonisolated enum Slosh {
-    static let frequency = 2.4
-    static let damping = 0.18
-    static let limit = 0.5
-
-    static func afterKick(_ t: Double, kick: Double) -> Double {
-        guard t > 0 else { return 0 }
-        let w = 2 * Double.pi * frequency
-        let z = min(damping, 0.999)
-        let wd = w * (1 - z * z).squareRoot()
-        let x = (kick / wd) * exp(-z * w * t) * sin(wd * t)
-        return max(-limit, min(limit, x))
-    }
-}

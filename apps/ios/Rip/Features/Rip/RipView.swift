@@ -255,7 +255,7 @@ private struct PurchaseErrorView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Caps button labels wrap in a half-width button at the largest sizes: stack them there.
+        // Button labels wrap in a half-width button at the largest sizes: stack them there.
         let stacked = typeSize >= .xxLarge
         let buttons = stacked
             ? AnyLayout(VStackLayout(spacing: 10))

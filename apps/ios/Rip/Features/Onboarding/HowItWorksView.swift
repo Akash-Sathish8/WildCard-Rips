@@ -139,67 +139,21 @@ private struct PageView: View {
 
 // MARK: - Art (existing pieces, arranged)
 
-/// Three packs standing together, the best one in front. Their bottles come from the bundled
-/// photos when there are any (Debug, Beta), else from the live catalog (the web's showcase.ts).
+/// Three packs standing together, the best one in front, with well-known bottles on them.
 private struct PacksArt: View {
-    @Environment(AppModel.self) private var app
-    @State private var live: [String: URL] = Showcase.cached
-
-    private static let fronts = ["dior-sauvage-edp-100", "parfums-de-marly-layton-edp-125", "creed-aventus-edp-100"]
-
-    private func photo(_ key: String) -> URL? { MockCatalog.photo(for: key)?.url ?? live[key] }
-
     var body: some View {
         GeometryReader { geo in
             let w = min(geo.size.width * 0.37, geo.size.height * 0.66)
             ZStack(alignment: .bottom) {
-                PackArt(name: "Jack", tier: "starter", heroURL: photo(Self.fronts[0]))
+                PackArt(name: "Jack", tier: "starter", best: [ModelNamed("dior-sauvage-edt-100")])
                     .frame(width: w * 0.86).offset(x: -w * 0.86)
-                PackArt(name: "King", tier: "core", heroURL: photo(Self.fronts[1]))
+                PackArt(name: "King", tier: "core", best: [ModelNamed("parfums-de-marly-layton-edp-75")])
                     .frame(width: w * 0.86).offset(x: w * 0.86)
-                PackArt(name: "Ace", tier: "elite", heroURL: photo(Self.fronts[2]), sheen: .idle(delay: 0))
+                PackArt(name: "Ace", tier: "elite", best: [ModelNamed("creed-absolu-aventus-edp-100")], sheen: .idle(delay: 0))
                     .frame(width: w).offset(y: geo.size.height * 0.03)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .task {
-            guard Self.fronts.contains(where: { MockCatalog.photo(for: $0) == nil && live[$0] == nil }) else { return }
-            live = await Showcase.load(app.api)
-        }
-    }
-}
-
-/// The well-known bottles in the live catalog, by catalog key ("creed-aventus-edp-100"): the packs'
-/// best pulls, then the For Him fragrance pools. Public endpoints, so it works signed out.
-@MainActor
-enum Showcase {
-    static var cached: [String: URL] = [:]
-
-    /// "Creed Aventus EDP 100 ml" -> "creed-aventus-edp-100" (the web's catalogKey).
-    nonisolated static func key(_ title: String) -> String {
-        let lower = title.lowercased().replacingOccurrences(of: #"\bml\b"#, with: "", options: .regularExpression)
-        let dashed = lower.replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
-        return dashed.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-    }
-
-    static func load(_ api: APIClient) async -> [String: URL] {
-        if !cached.isEmpty { return cached }
-        guard let packs = try? await api.packs() else { return [:] }
-        var found: [String: URL] = [:]
-        func add(_ item: ItemCard) {
-            guard let url = item.imageUrl else { return }
-            let k = key(item.title)
-            if found[k] == nil { found[k] = url }
-        }
-        for p in packs { p.topItems.forEach(add) }
-        let shelf = packs.filter { $0.categoryId == "fragrances" && $0.shelf == "him" && $0.status == .active }
-        // A handful of packs: one after another (the client isn't Sendable across tasks).
-        for p in shelf {
-            guard let detail = try? await api.pack(id: p.id) else { continue }
-            detail.odds.forEach { add($0.item) }
-        }
-        cached = found
-        return found
     }
 }
 
@@ -208,19 +162,18 @@ enum Showcase {
 private struct RipArt: View {
     let playing: Bool
 
-    /// A bottle everyone knows. Built here rather than read from the catalog, which Release
-    /// builds don't ship; without a photo the drawn bottle stands in.
+    /// The same bottle as the web's (VaultLoop.tsx), built here from its model's name.
     private static let bottle = ItemCard(
-        id: "how-it-works-aventus", categoryId: "fragrances", title: "Creed Aventus EDP 100 ml",
+        id: "how-it-works-aventus", categoryId: "fragrances", title: "Creed Absolu Aventus EDP 100 ml",
         subtitle: "Eau de Parfum · 100 ml", badges: [],
         facts: [
-            ItemFact(label: "Brand", value: "Creed"), ItemFact(label: "Fragrance", value: "Aventus"),
+            ItemFact(label: "Brand", value: "Creed"), ItemFact(label: "Fragrance", value: "Absolu Aventus"),
             ItemFact(label: "Concentration", value: "Eau de Parfum"), ItemFact(label: "Size", value: "100 ml"),
             ItemFact(label: "Family", value: "Woody"),
         ],
-        imageUrl: MockCatalog.photo(for: "creed-aventus-edp-100")?.url, fmvCents: Cents(49_500),
-        displayInfo: ItemDisplay(brand: "Creed", name: "Aventus", detail: "Eau de Parfum · 100 ml", highlight: nil, scale: 0.9, heightCm: 13,
-                                 art: ItemArt(kind: ItemArt.bottle, hints: ["seed": .string("Creed|Aventus"), "family": .string("woody"), "fill": .number(1), "travel": .flag(false)]))
+        imageUrl: ModelNamed("creed-absolu-aventus-edp-100").imageUrl, fmvCents: Cents(49_500),
+        displayInfo: ItemDisplay(brand: "Creed", name: "Absolu Aventus", detail: "Eau de Parfum · 100 ml", highlight: nil, scale: 0.9, heightCm: 13,
+                                 art: ItemArt(kind: ItemArt.bottle, hints: ["seed": .string("Creed|Absolu Aventus"), "family": .string("woody"), "fill": .number(1), "travel": .flag(false)]))
     )
 
     var body: some View {

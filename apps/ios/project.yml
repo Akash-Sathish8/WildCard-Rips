@@ -34,15 +34,10 @@ targets:
     platform: iOS
     sources:
       - path: Rip
+        # Shop photos the web's model tools read (gitignored). The app never shows or ships one.
         excludes:
           - "Resources/BottlesDev"
           - "Resources/BottlesDev/**"
-      # Development placeholders. Gitignored, optional on a fresh clone (tools/dev-images fetches
-      # them), and excluded from Beta and Release builds below.
-      - path: Rip/Resources/BottlesDev
-        type: folder
-        optional: true
-        buildPhase: resources
       # The catalog the mock server reads; the same file seeds the API.
       - path: ../../docs/fragrance-catalog.json
         buildPhase: resources
@@ -56,13 +51,11 @@ targets:
           # Live mode in Debug (RIP_API_MODE=live) talks to the API on this Mac.
           RIP_API_BASE_URL: http://localhost:4000
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: BottlesDev fragrance-catalog.json
+          EXCLUDED_SOURCE_FILE_NAMES: fragrance-catalog.json
           RIP_API_BASE_URL: https://api.ripwildcard.com
         Beta:
           # TestFlight: the live app against PRODUCTION (api.ripwildcard.com), the same server as the
-          # web app. Archive uses this config (scheme below). Like Release, it leaves out the
-          # development placeholders.
-          EXCLUDED_SOURCE_FILE_NAMES: BottlesDev
+          # web app. Archive uses this config (scheme below).
           RIP_API_MODE: live
           RIP_API_BASE_URL: https://api.ripwildcard.com
       base:

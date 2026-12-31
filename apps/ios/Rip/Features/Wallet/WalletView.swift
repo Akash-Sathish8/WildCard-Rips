@@ -21,7 +21,7 @@ struct WalletView: View {
                             .contentTransition(.numericText(value: Double(app.balance.value)))
                             .animation(Motion.standard, value: app.balance)
                         // Money in and money out side by side, where people look for them.
-                        // Caps labels wrap in half-width buttons at the largest sizes: stack them there.
+                        // Labels wrap in half-width buttons at the largest sizes: stack them there.
                         let stacked = typeSize >= .xxLarge
                         (stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
                             Button("Add funds") { depositing = true }

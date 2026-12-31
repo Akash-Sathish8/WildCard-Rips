@@ -66,13 +66,6 @@ import UIKit
         #expect(maps((0.1, 0.13, 0.22)).liquid == 0)
         #expect(maps((0.6, 0.6, 0.6)).liquid == 0)
     }
-
-    @Test func sloshSwingsAndSettles() {
-        #expect(Slosh.afterKick(0, kick: 2) == 0)
-        #expect(Slosh.afterKick(0.08, kick: 2) > 0)
-        #expect(abs(Slosh.afterKick(6, kick: 2)) < 0.001)
-        #expect(abs(Slosh.afterKick(0.05, kick: 400)) <= Slosh.limit)
-    }
 }
 
 @MainActor
@@ -109,25 +102,18 @@ import UIKit
         #expect(simple.count == 4)
     }
 
-    /// The real pipeline on a bottle cutout (dev photo when present, else a synthetic bottle
-    /// silhouette so CI without gitignored dev photos exercises the full maps → USDZ → SCNScene path).
-    @Test func buildsALifeSizeBottleFromAPhoto() throws {
-        let image: UIImage
-        if let url = Bundle.main.url(forResource: "chanel-bleu-de-chanel-edp-100", withExtension: "png", subdirectory: "BottlesDev"),
-           let photo = UIImage(contentsOfFile: url.path) {
-            image = photo
-        } else {
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            format.opaque = false
-            image = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 260), format: format).image { ctx in
-                let cg = ctx.cgContext
-                cg.setFillColor(UIColor(red: 0.14, green: 0.22, blue: 0.34, alpha: 1).cgColor)
-                // Cap, neck, and body centred with transparent padding on all sides.
-                cg.fill(CGRect(x: 68, y: 20, width: 44, height: 34))
-                cg.fill(CGRect(x: 78, y: 54, width: 24, height: 18))
-                cg.fill(CGRect(x: 34, y: 72, width: 112, height: 168))
-            }
+    /// The full maps → USDZ → SCNScene path on a bottle's silhouette.
+    @Test func buildsALifeSizeBottleFromAPicture() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 260), format: format).image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor(red: 0.14, green: 0.22, blue: 0.34, alpha: 1).cgColor)
+            // Cap, neck, and body centred with transparent padding on all sides.
+            cg.fill(CGRect(x: 68, y: 20, width: 44, height: 34))
+            cg.fill(CGRect(x: 78, y: 54, width: 24, height: 18))
+            cg.fill(CGRect(x: 34, y: 72, width: 112, height: 168))
         }
         let maps = try #require(GlassMaps.maps(for: image))
         let node = try #require(ARBottle.node(image: image, maps: maps, heightCm: 13))

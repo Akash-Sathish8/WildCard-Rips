@@ -7,20 +7,15 @@ and the app shows that credit on the item sheet.
 Cutouts are made with `tools/cutout/cutout.swift` (Apple Vision subject masking). A cutout of a
 CC BY-SA photo is an adaptation and is shared under the same license.
 
-| File | Item | Source | Author | License |
-| --- | --- | --- | --- | --- |
-| apps/ios/Rip/Resources/Bottles/versace-eros-edt.png | Versace Eros EDT | https://commons.wikimedia.org/wiki/File:VersaceEros121.jpg | Benny191 | CC BY-SA 4.0 |
-| apps/ios/Rip/Resources/Bottles/jpg-le-male-edt.png | Jean Paul Gaultier Le Male EDT | https://commons.wikimedia.org/wiki/File:Gaultier_Le_M%C3%A2le.jpg | Bruce The Deus | CC BY-SA 3.0 |
-
-These two are development fixtures.
+The iPhone app ships no product photos: every item is its 3D model's still, from the site, or the
+gift box (`apps/ios/Rip/Features/Rip/Art/ItemStills.swift`).
 
 ## Dev placeholders
 
-Other catalog items use placeholder images during development, fetched and cut out with
-`tools/dev-images`. They live in `apps/ios/Rip/Resources/BottlesDev/`, which is gitignored and
-excluded from Release builds.
+The web's model tools read shop photos fetched and cut out with `tools/dev-images`. They live in
+`apps/ios/Rip/Resources/BottlesDev/`, which is gitignored and in no build of the app.
 
 Harvested catalog items (`"source": "fragrancenet"` in the catalog) use the bottle-only image for
 their size variant (`tools/dev-images/fragrancenet.py`, keyed by `sku`). The "photo coming soon"
 graphic is detected and dropped. If the bottle image is missing, the script tries
-the main product photo for the same SKU. Otherwise the app uses the drawn bottle.
+the main product photo for the same SKU.

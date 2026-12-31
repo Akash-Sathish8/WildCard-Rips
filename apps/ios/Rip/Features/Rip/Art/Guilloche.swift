@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Security-print rosettes (the fine-line engraving on banknotes and
 /// certificates). Pure geometry, drawn once per size.
-struct GuillocheRosette: Shape {
+nonisolated struct GuillocheRosette: Shape {
     var loops: Int = 9
     var layers: Int = 7
     var inner: CGFloat = 0.34
@@ -29,7 +29,7 @@ struct GuillocheRosette: Shape {
 }
 
 /// Horizontal wave bands, like the background lines on a bond certificate.
-struct GuillocheWaves: Shape {
+nonisolated struct GuillocheWaves: Shape {
     var lines: Int = 26
     var waves: CGFloat = 3
 

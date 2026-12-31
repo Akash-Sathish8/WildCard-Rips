@@ -279,7 +279,7 @@ nonisolated struct BoxGeometry: Sendable {
 }
 
 /// The outline of the whole box.
-struct BoxSilhouette: Shape {
+nonisolated struct BoxSilhouette: Shape {
     func path(in rect: CGRect) -> Path {
         BoxGeometry(size: rect.size).silhouette.offsetBy(dx: rect.minX, dy: rect.minY)
     }
@@ -300,38 +300,47 @@ struct PackArt: View {
     let name: String
     let tier: String
     var palette: String? = nil
-    /// A photo of the pack's best bottle, printed on the front. Without one the seal is the
-    /// centrepiece (never a drawn bottle).
-    var heroURL: URL?
+    /// The pack's best items, best first. The first with a 3D model of its own is on the front;
+    /// with none the seal is the centrepiece (web: frontOf).
+    private let best: [ModelNamed]
     /// Device tilt, -1...1: slides the highlight across the box.
     var tilt: CGSize = .zero
     var sheen: Sheen = .still
-    /// Every bottle to show in the window, best first. With `rotatesHero` the window cycles
-    /// through them; otherwise it shows `heroURL`.
-    var heroURLs: [URL] = []
     /// The window shows the pack's best bottles in turn (the pack in the middle of the shelf).
     var rotatesHero = false
 
     /// Width over height of the whole box, depth included.
     static let aspect: CGFloat = 0.80
 
-    @State private var hero: UIImage?
+    /// The still on the front, and whose it is.
+    @State private var front: Front?
+    private struct Front {
+        let item: ModelNamed
+        let image: UIImage
+    }
 
-    init(name: String, tier: String, palette: String? = nil, heroURL: URL? = nil, heroURLs: [URL] = [], tilt: CGSize = .zero, sheen: Sheen = .still, rotatesHero: Bool = false) {
+    init(name: String, tier: String, palette: String? = nil, best: [any Pictured] = [], tilt: CGSize = .zero, sheen: Sheen = .still, rotatesHero: Bool = false) {
         self.name = name
         self.tier = tier
         self.palette = palette
-        self.heroURL = heroURL
+        self.best = best.compactMap(\.modelId).map(ModelNamed.init)
         self.tilt = tilt
         self.sheen = sheen
-        self.heroURLs = heroURLs
         self.rotatesHero = rotatesHero
-        // A photo already in memory is on the box from the first frame.
-        _hero = State(initialValue: heroURL.flatMap { ImagePipeline.shared.cached($0) })
+        // A still already in memory is on the box from the first frame.
+        _front = State(initialValue: Self.drawn(self.best).first.flatMap { item in
+            ItemStills.shared.ready(item).flatMap { $0.isGift ? nil : Front(item: item, image: $0.image) }
+        })
     }
 
     /// Showing several bottles in turn: asked for, more than one to show, and the first one in.
-    private var cycling: Bool { rotatesHero && heroURLs.count > 1 && hero != nil }
+    private var cycling: Bool { rotatesHero && shown.count > 1 && hero != nil }
+
+    /// Those with a model of their own: a gift box is never what a pack promises.
+    private static func drawn(_ best: [ModelNamed]) -> [ModelNamed] { best.filter { ItemStills.shared.has($0) } }
+    private var shown: [ModelNamed] { Self.drawn(best) }
+    /// Only ever this pack's: a reused box doesn't keep the last one's item.
+    private var hero: UIImage? { front?.item == shown.first ? front?.image : nil }
 
     var body: some View {
         let theme = PackTheme.forTier(tier, palette: palette)
@@ -341,10 +350,11 @@ struct PackArt: View {
                 PackFace(theme: theme, name: name, hero: hero, drawsHero: !cycling, size: size)
                     // One flat layer, so leaning and scrolling the box never redraws it.
                     .drawingGroup()
-                if cycling {
+                if cycling, let hero {
                     // On its own layer, so changing bottles never redraws the box.
                     let box = BoxGeometry(size: size)
-                    RotatingHero(urls: heroURLs, front: box.front, lid: box.lid)
+                    RotatingHero(items: shown, first: hero, front: box.front, lid: box.lid)
+                        .id(shown)
                         .transition(.opacity)
                 }
                 PackSheen(theme: theme, tilt: tilt, sheen: sheen, size: size)
@@ -353,14 +363,19 @@ struct PackArt: View {
         .aspectRatio(Self.aspect, contentMode: .fit)
         .animation(Motion.fade, value: hero != nil)
         .animation(Motion.fade, value: cycling)
-        .task(id: heroURL) {
-            guard let heroURL else { hero = nil; return }
-            if let hit = ImagePipeline.shared.cached(heroURL) { hero = hit; return }
-            hero = await ImagePipeline.shared.image(for: heroURL)
+        .task(id: FrontKey(best: best, still: shown.first.flatMap { ItemStills.shared.url($0) })) {
+            guard let item = await ItemStills.shared.front(of: best) else { return }
+            await ItemStills.shared.follow(item) { if !$0.isGift { front = Front(item: item, image: $0.image) } }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) pack")
     }
+}
+
+private struct FrontKey: Equatable {
+    let best: [ModelNamed]
+    /// The front's address: changes when the site's list is in, or has a new still of it.
+    let still: URL?
 }
 
 /// Everything about the box that stays still: its three faces, the lid, the band, the
@@ -421,7 +436,7 @@ private struct PackFace: View {
             }
 
             let nameSize = f.width * (hero == nil ? 0.1 : 0.088)
-            Text(name.uppercased())
+            Text(name)
                 .font(Font(Brand.displayFont(nameSize)))
                 .tracking(nameSize * Brand.Tracking.packName)
                 .foregroundStyle(t.nameStyle)
@@ -599,26 +614,29 @@ private struct HeroPlate: View {
 /// next rises into place. Starts on the best one, the same bottle the still box shows, so
 /// switching between the two never jumps.
 private struct RotatingHero: View {
-    let urls: [URL]
+    let items: [ModelNamed]
+    /// Shown until the others are in.
+    let first: UIImage
     let front: CGRect
     let lid: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var images: [UIImage] = []
-    @State private var index = 0
+    @State private var images: [ModelNamed: UIImage] = [:]
+    @State private var current: ModelNamed?
 
     var body: some View {
         let plate = HeroPlate.plate(front: front, lid: lid)
         let w = plate.rect.width
         let h = plate.rect.height
         ZStack {
-            if images.indices.contains(index) {
-                Image(uiImage: images[index])
+            let image = current.flatMap { images[$0] } ?? first
+            Group {
+                Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
                     .frame(maxWidth: w * 0.72, maxHeight: h * 0.80, alignment: .bottom)
                     .frame(width: w, height: h * 0.92, alignment: .bottom)
-                    .id(index)
+                    .id(current ?? items.first)
                     .transition(reduceMotion
                         ? .opacity
                         : .asymmetric(
@@ -632,20 +650,22 @@ private struct RotatingHero: View {
         .position(x: plate.rect.midX, y: plate.rect.midY)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: urls) {
-            var loaded: [UIImage] = []
-            for url in urls {
-                if let image = await ImagePipeline.shared.image(for: url) { loaded.append(image) }
-            }
-            images = loaded
-            index = 0
-            guard loaded.count > 1 else { return }
+        .task(id: items.map { ItemStills.shared.url($0) }) {
+            await ItemStills.shared.follow(items) { images[$0] = $1 }
+        }
+        .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2.4))
-                guard !Task.isCancelled else { return }
-                withAnimation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.6).paced) { index = (index + 1) % loaded.count }
+                guard !Task.isCancelled, let next = Self.next(after: current ?? items.first, of: items, in: images) else { continue }
+                withAnimation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.6).paced) { current = next }
             }
         }
+    }
+
+    /// The next one round whose still is in.
+    private static func next(after current: ModelNamed?, of items: [ModelNamed], in images: [ModelNamed: UIImage]) -> ModelNamed? {
+        let at = current.flatMap(items.firstIndex(of:)) ?? 0
+        return (items[(at + 1)...] + items[...at]).first { images[$0] != nil }
     }
 }
 

@@ -31,7 +31,8 @@ import Foundation
 ///   DEMO_SIGNED_OUT   1 = any screen above, browsing signed out (packs, pack)
 ///   DEMO_TERMS        outdated: the Terms changed since the user accepted them
 ///   DEMO_BALANCE      cents, e.g. 9999999: start with that balance (stress-test money layouts)
-///   DEMO_NO_DEV_PHOTOS 1 = hide the dev placeholder photos, to see what a Release build shows
+///   DEMO_STILLS_SITE  where the list of models and their stills come from instead of the live site, e.g.
+///                     http://localhost:5173, or http://localhost:9 to see every picture fail
 ///   DEMO_SEED_PULLS   1 = pre-fill the mock collection (five bottles, one per tier) and reveal
 ///                     the seed; a larger number = that many bottles, for a full wall of shelves
 ///   DEMO_CUE_LOG      1 = log every sound played, with its time, to tmp/cues.log in the app's
@@ -74,7 +75,8 @@ enum Demo {
 
     nonisolated static func value(_ key: String) -> String? {
         #if DEBUG
-        ProcessInfo.processInfo.environment[key]
+        // Or as a launch argument (`-DEMO_SCREEN packs`), for tools that can't set the environment.
+        ProcessInfo.processInfo.environment[key] ?? UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[key].map { "\($0)" }
         #else
         nil
         #endif

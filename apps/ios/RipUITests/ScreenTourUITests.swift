@@ -103,7 +103,7 @@ final class ScreenTourUITests: XCTestCase {
         return parts.count > 1 ? Double(parts[1].trimmingCharacters(in: .whitespaces)) : nil
     }
 
-    nonisolated private static let packArtText: Set<String> = ["DEUCE", "JACK", "KING", "ACE", "2", "J", "K", "A"]
+    nonisolated private static let packArtText: Set<String> = ["Deuce", "Jack", "King", "Ace", "2", "J", "K", "A"]
 
     nonisolated private static let allowed: [Allowance] = [
         Allowance(type: .dynamicType, matches: { _, _ in true },
@@ -120,7 +120,7 @@ final class ScreenTourUITests: XCTestCase {
                   why: "the For Her shelf's pack description: measured 5.4:1 (#7A5560 on #F7E9E6) in the capture; the audit flags it only at xxxLarge"),
         Allowance(type: .contrast, matches: { e, _ in e.contains(" · $") },
                   why: "For Her pack tiles: the label (berry on powder rose, 6.8:1) shares its element with the bottle photo the audit samples"),
-        Allowance(type: .contrast, matches: { e, _ in e == "-" || e.contains("'COLLECTION'") },
+        Allowance(type: .contrast, matches: { e, _ in e == "-" || e.contains("'Collection'") },
                   why: "symbols with no element of their own, and the Collection title over the lit shelf wall (Bone on Deep Vault, sampled against the lamp)"),
         Allowance(type: .contrast, matches: { e, _ in (frameMinY(e) ?? 0) > 680 },
                   why: "rows scrolling under the pinned buy bar and the tab bar's fade (overlap, not low contrast)"),

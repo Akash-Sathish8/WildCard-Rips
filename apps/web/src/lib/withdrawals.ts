@@ -65,7 +65,7 @@ export function withdrawalNext(w: Withdrawal): NextStep {
       return { text: 'Your account is on hold. Contact us to release it.', support: true };
     case 'sent':
       if (w.late && onItsWay(w)) return { text: 'This is taking longer than it should.', support: true };
-      return onItsWay(w) ? { text: 'Nothing to do. We’ll show it here when it arrives.' } : { text: 'Banks take 1 to 5 business days. Not there?', support: true };
+      return onItsWay(w) ? { text: 'Nothing to do. We’ll show it here when it arrives.' } : { text: 'Usually 1 to 5 business days. Not there?', support: true };
     case 'arrived':
       return { text: 'Check your bank account. Not there?', support: true };
     case 'returned':
@@ -84,12 +84,12 @@ export const withdrawalRef = (w: Withdrawal): string => w.id.slice(0, 8).toUpper
 /** The days the bank should have it: "Dec 15 – 19"; before there are any, how long it takes. Null when it isn't coming, or is late with no days. */
 export function withdrawalDates(w: Withdrawal, locale = 'en-US'): string | null {
   const state = withdrawalState(w);
-  if (state === 'processing' || state === 'waiting') return '1–5 business days after sending';
+  if (state === 'processing' || state === 'waiting') return 'Usually 1–5 business days after sending';
   if (!onItsWay(w)) return null;
   const { first, last } = arrivalWindow(w);
   const [from, by] = [first ?? last, last ?? first];
   // Late with no days given: the usual wait has passed, so it isn't what to expect.
-  if (!from || !by) return w.late ? null : '1–5 business days';
+  if (!from || !by) return w.late ? null : 'Usually 1–5 business days';
   return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).formatRange(new Date(from), new Date(by));
 }
 
@@ -175,8 +175,8 @@ const clearingLine = (clearing: Cents, clearsAt: string | null | undefined): str
  */
 export function withdrawNote({ depositsEnabled, withdrawalsEnabled, withdrawable, unplayed, clearing = 0n, clearsAt = null, demo = false }: WithdrawState): string {
   if (demo) return DEMO_NOTE;
-  if (!depositsEnabled) return 'Adding funds opens soon.';
-  if (!withdrawalsEnabled) return 'Withdrawals open soon.';
+  if (!depositsEnabled) return 'Adding funds is closed.';
+  if (!withdrawalsEnabled) return 'Withdrawals are closed.';
   const clears = clearingLine(clearing, clearsAt);
   if (withdrawable >= MIN_WITHDRAWAL) return `${formatMoney(withdrawable)} available to withdraw.${clears ? ` ${clears}.` : ''}`;
   // Whichever holds more back is the one to say: a fresh deposit is both unplayed and clearing.
@@ -192,8 +192,8 @@ export function nothingToWithdraw(withdrawable: Cents, unplayed: Cents, clearing
   // "Sell-backs right away" only when nothing is clearing: card money clears first, sold back or not.
   if (unplayed > 0n && unplayed >= clearing)
     return clearing > 0n
-      ? 'Deposits have to be used on rips before they can be withdrawn. Card payments clear first, in a few days.'
-      : 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away.';
+      ? 'Deposits have to be used on rips before they can be withdrawn. Card payments clear first, usually in a few days.'
+      : 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn.';
   const clears = clearingLine(clearing, clearsAt);
   if (clears) return `Card money clears before it can be withdrawn: ${clears}.`;
   return `The minimum withdrawal is ${formatMoney(MIN_WITHDRAWAL)}.`;

@@ -53,7 +53,7 @@ function cameBack(id: string, ...reason: string[]) {
 }
 
 const STATES: { state: string; set?: string; hold?: boolean; ops?: 'wd:reject' | 'wd:return'; label: string; next: RegExp; facts: string[]; support: boolean }[] = [
-  { state: 'processing', label: 'Processing', next: /getting it ready/, facts: ['Set when it’s sent', '1–5 business days after sending'], support: false },
+  { state: 'processing', label: 'Processing', next: /getting it ready/, facts: ['Set when it’s sent', 'Usually 1–5 business days after sending'], support: false },
   { state: 'waiting', set: `payout_method = 'whop_bank', payout_waiting_for = 'funds'`, label: 'Waiting to send', next: /sends by itself/, facts: ['Set when it’s sent'], support: false },
   { state: 'held', hold: true, label: 'On hold', next: /account is on hold/, facts: ['Set when it’s sent'], support: true },
   { state: 'sent', set: `${SENT}, payout_status = 'processing (in_transit)'`, label: 'On its way', next: /when it arrives/, facts: ['−$2.70', '$17.30', 'Expected'], support: false },

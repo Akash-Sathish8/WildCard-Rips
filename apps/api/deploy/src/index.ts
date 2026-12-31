@@ -42,7 +42,7 @@ async function currentMode(env: Env): Promise<Mode> {
 function maintenance(request: Request, env: Env): Response {
   const headers = errorHeaders(request, env, 60);
   return Response.json(
-    { error: { code: 'MAINTENANCE', message: 'Wildcard is down for a few minutes of maintenance. Your balance and collection are safe.', details: {} } },
+    { error: { code: 'MAINTENANCE', message: 'Wildcard is down for maintenance. Try again later, or email support@ripwildcard.com.', details: {} } },
     { status: 503, headers },
   );
 }

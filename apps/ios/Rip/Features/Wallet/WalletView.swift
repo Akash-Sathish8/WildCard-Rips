@@ -26,7 +26,7 @@ struct WalletView: View {
                         (stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
                             Button("Add funds") { depositing = true }
                                 .buttonStyle(.primaryCalm)
-                                .accessibilityHint(depositsOpen ? "" : "Adding funds opens soon.")
+                                .accessibilityHint(depositsOpen ? "" : "Adding funds is closed.")
                             Button { Task { await startWithdraw() } } label: {
                                 if checkingId { ProgressView().tint(Theme.textPrimary) } else { Text("Withdraw") }
                             }
@@ -147,7 +147,7 @@ struct WalletView: View {
 
     private var withdrawFooter: String {
         guard let wallet else { return "" }
-        if !depositsOpen { return "Adding funds opens soon." }
+        if !depositsOpen { return "Adding funds is closed." }
         guard wallet.withdrawalsEnabled == true else { return "" }
         var parts: [String] = []
         if unplayed > .zero { parts.append("Deposits go to packs first. \(unplayed.formatted) to go before you can withdraw.") }
@@ -208,7 +208,7 @@ struct WalletView: View {
         }
         guard withdrawable >= Cents(1_000) else {
             idMessage = unplayed > .zero
-                ? "Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away."
+                ? "Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn."
                 : "The minimum withdrawal is $10."
             return
         }
@@ -227,7 +227,7 @@ struct WalletView: View {
             } else if wallet?.kycMode == "manual" {
                 idMessage = "Thanks. We'll email you to check your ID before your first withdrawal."
             } else {
-                idMessage = "We're checking your ID. Usually a few minutes."
+                idMessage = "Your ID is being reviewed. Check back later."
             }
         }
         await load()
@@ -485,8 +485,8 @@ struct DepositsClosedSheet: View {
         DepositNoticeSheet(
             title: title,
             icon: "clock",
-            headline: "Adding funds opens soon",
-            message: "Card payments are almost ready. Until then, look around: every pack, what's in it and its odds are open.",
+            headline: "Adding funds is closed",
+            message: "Card payments aren't available right now. Look around: every pack, what's in it and its odds are open.",
             button: "Got it"
         )
     }

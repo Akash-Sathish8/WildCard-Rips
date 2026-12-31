@@ -76,7 +76,7 @@ function outcomeText(w: Withdrawal): string {
     return `${withdrawalStatus(w)}. ${next.text}${next.support ? ' Contact support.' : ''}`;
   }
   const expected = withdrawalExpected(w);
-  return expected ? `On its way. Expected ${expected}.` : 'On its way. Banks take 1 to 5 business days.';
+  return expected ? `On its way. Expected ${expected}.` : 'On its way. Usually 1 to 5 business days.';
 }
 
 /** What it cost, as sent. The quote only while the server has no figures yet; nothing once the money isn't going to arrive. */
@@ -443,7 +443,7 @@ function WithdrawBody({ onClose, withdrawable: available, account: initialAccoun
                 <dd>{formatMoney(cents(quote.receiveCents))}</dd>
               </div>
             </dl>
-            <p className="ios-sheet-note wd-arrives">Arrives in 1 to 5 business days.</p>
+            <p className="ios-sheet-note wd-arrives">Usually 1 to 5 business days.</p>
           </div>
         ) : null}
         </div>

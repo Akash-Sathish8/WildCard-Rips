@@ -112,7 +112,7 @@ export default function WalletReturn() {
       ) : (
         <div aria-live="polite">
           <p className="t-headline">Processing.</p>
-          <p className="t-subheadline secondary">Your balance updates in a minute or two.</p>
+          <p className="t-subheadline secondary">Your balance updates once it’s confirmed.</p>
           <div style={{ height: 8 }} />
           <PrimaryButton onClick={() => navigate(resumeTo, { replace: true })}>Done</PrimaryButton>
         </div>

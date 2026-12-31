@@ -27,8 +27,9 @@ export default defineConfig({
   webServer: {
     cwd: web,
     command: `pnpm exec wrangler dev --local --ip 127.0.0.1 --port ${port} --local-protocol https --config deploy/.wrangler/signin.json`,
-    // Polling, and hardly ever: wrangler watches every file of the build, and on a Mac a program holding
-    // more than 10,240 files open can't start another ("spawn EBADF"). The build passed that with its 3D models.
+    // Polling: wrangler watches every file of the build, and on a Mac a program with more than 10,240 files
+    // open can't start another it has pipes to ("spawn EBADF"). The build passed that with its 3D models.
+    // The interval is for text files; pictures are still looked at every 300 ms (about half a core while this runs).
     env: { SIGNIN_LOGINS: '', SIGNIN_PASSWORD: '', CHOKIDAR_USEPOLLING: '1', CHOKIDAR_INTERVAL: '3600000' },
     url: baseURL,
     ignoreHTTPSErrors: true,

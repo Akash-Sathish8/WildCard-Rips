@@ -1,0 +1,35 @@
+// Wildcard Data: the dashboard at data.ripwildcard.com (../worker/index.ts). Deployed by
+// tools/deploy/data.sh from main.
+//
+// Secrets (wrangler secret put <NAME>):
+//   SOURCE_DATABASE_URL  the main database as the read-only role wildcard_data (packages/data/scripts/role.ts)
+//   PLAYER_KEY_SECRET    turns user ids into player keys; in prod.env, never changed
+//   ALLOWED_EMAILS       who gets in, comma-separated (this repo is public: not here)
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "wildcard-data",
+  "account_id": "ac70971995455ea013592df704d40a3a",
+  "compatibility_date": "2026-11-01",
+  // The Postgres client (postgres.js) needs Node's built-ins.
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "../worker/index.ts",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": true },
+  "routes": [
+    // Behind Cloudflare Access.
+    { "pattern": "data.ripwildcard.com", "custom_domain": true },
+    // Not behind Access: /health is all it answers.
+    { "pattern": "data-job.ripwildcard.com", "custom_domain": true }
+  ],
+  "triggers": { "crons": ["*/10 * * * *"] },
+  // A refresh works through every row; the default is 30 seconds.
+  "limits": { "cpu_ms": 120000 },
+  "d1_databases": [{ "binding": "DATA", "database_name": "wildcard-data", "database_id": "9dfd884c-28c7-44f3-b225-6967574e44e9" }],
+  "vars": {
+    // Cloudflare Access: the team's domain and the application's audience tag. Empty = everyone is refused.
+    "ACCESS_TEAM_DOMAIN": "ripwildcard.cloudflareaccess.com",
+    "ACCESS_AUD": "3b5e6f4a1a481a68483f0335a943a54316badc46582e3c1a35ddb23995517c7d"
+  },
+  "observability": { "enabled": true }
+}

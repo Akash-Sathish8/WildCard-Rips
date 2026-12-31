@@ -139,7 +139,7 @@ function m3() {
 
 /* ---------- Mats. 1 = 100 mm. ---------- */
 /** Artisan's: Japanese cloth with a stitched hem in its own colour; one end rolled as it comes in its tube. */
-const artisan = ({ top, hem, base = '26282d', turns = 0.95, weave }) => ({ parts: rolled({ w: 4.9, d: 4.2, t: 0.045, r: 0.22, turns, R: 0.36, side: -1, top, base, hem, wide: 0.06, art: weave ? (room, y) => weave(room, y) : undefined }), view: FLAT });
+const artisan = ({ top, hem, base = '26282d', turns = 0.95, weave, w = 4.9, d = 4.2 }) => ({ parts: rolled({ w, d, t: 0.045, r: 0.22, turns, R: 0.36, side: -1, top, base, hem, wide: 0.06, art: weave ? (room, y) => weave(room, y) : undefined }), view: FLAT });
 /** Fine threads: `n` lines across, `lean` slanting. */
 const threads = (c, n, lean, w = 0.012) => (room, y) => range(n, (i) => { const x = -3.4 + (i * 6.8) / n; return print([[x, -2.3], [x + w, -2.3], [x + w + lean, 2.3], [x + lean, 2.3]], c, y - 0.003, room); }).flat();
 const waves = (c) => (room, y) => range(9, (i) => print(stroke([[-2.6, -1.8 + i * 0.45], [-1.2, -1.7 + i * 0.45], [0, -1.82 + i * 0.45], [1.2, -1.7 + i * 0.45], [2.6, -1.8 + i * 0.45]], [[0, 0.014], [1, 0.014]]), c, y - 0.003, room)).flat();
@@ -228,4 +228,4 @@ export default {
   [id('ch351')]: ch351(), [id('981-001562')]: g321(), [id('tufgamingh1wl')]: h1(), [id('981-000977')]: g335(), [id('981-000769')]: g432(),
 };
 
-export { g305, under };
+export { artisan, g305, threads, under };

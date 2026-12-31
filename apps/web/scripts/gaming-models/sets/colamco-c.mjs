@@ -179,3 +179,5 @@ export default {
   [id('960-001414')]: brio305(), [id('960-001257')]: c920s(), [id('51ef1110aa000')]: hs230(), [id('195752')]: sb45(), [id('gy40t26478')]: k500(), [id('920-008083')]: gear['g-logitech-920-008083'],
   'g-electronicexpress-214458': razer['g-razer-razer-firefly-v2-pro'],
 };
+
+export { brio305 };

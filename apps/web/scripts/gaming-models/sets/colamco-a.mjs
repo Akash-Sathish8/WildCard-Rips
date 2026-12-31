@@ -107,11 +107,11 @@ export default {
   [id('p520rogstriximpactiiiwlwh')]: impact({ c: 'eceef1', side: 'b4b9c0', line: '4a4d55', slot: 'b0b5bc', key: 'a9aeb6' }),
   [id('910-007737')]: g305x({ c: '26272b', line: '08080a', key: '34363b', tyre: '3a3b40', panel: '4a4c52' }), [id('910-007745')]: g305x({ c: 'd6d6d3', line: '33353a', key: 'c6c6c3', tyre: '85878c', panel: 'b4b6b9' }),
   [id('910-005792')]: g203({ c: '1f5fc4', line: '0f2f68', slot: '15897f', tyre: '1fa79a', key: '23b0a2', side: '2a6cd2', cable: '26282d', tip: '2b2d32' }),
-  [id('910-005289')]: g305({ c: 'e2e4e7', line: '7d828b', slot: '17181b', tyre: '34363b', key: '303237', side: 'd4d7dc', low: '9a9fa8' }),
+  'g-centralcomputer-910-005289': g305({ c: 'e2e4e7', line: '7d828b', slot: '17181b', tyre: '34363b', key: '303237', side: 'd4d7dc', low: '9a9fa8' }),
   [id('62603')]: snow(),
   [id('981-001522')]: g325({ c: '26272b', hub: '2f3035', cloth: '2b2c30', coil: '5a45d8', dark: '101114' }), [id('981-001529')]: g325({ c: 'd9dadc', hub: 'c9cacd', cloth: 'a9abaf', coil: '1fa88a', dark: '6d7078' }),
   [id('maestro300')]: maestro(),
   [id('988-000556')]: orb({ c: 'd3d4d6', cloth: 'a9abaf', neck: 'c4c6ca', foot: '8d9199', plug: 'c4c6ca', cable: 'c9cbcf' }),
-  [id('forgegk100')]: gk100(),
+  'g-centralcomputer-forgegk100': gk100(),
   [id('943-000776')]: { parts: rolled({ w: 9, d: 4, t: 0.034, r: 0.1, turns: 0.68, R: 0.62, side: 1, top: '27282c', base: '1b1c20' }), view: [-0.4, 0.8] },
 };

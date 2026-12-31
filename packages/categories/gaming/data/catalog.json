@@ -291,6 +291,17 @@
    "costCents": 4999,
    "units": 1
   },
+  "g-logitech-g305-lightspeed-wireless-gaming-mouse-white": {
+   "brand": "Logitech G",
+   "product": "Logitech G305 LIGHTSPEED Wireless Gaming Mouse White",
+   "type": "Mouse",
+   "platform": "PC",
+   "retailer": "centralcomputer",
+   "retailerSku": "logitech-910-005289-g305-lightspeed-white-gamingmouse-6-button-12000-dpi-wireless-optical.html",
+   "valueCents": 5000,
+   "costCents": 4999,
+   "units": 1
+  },
   "g-logitech-g-g403-hero-wired-gaming-mouse-black": {
    "brand": "Logitech G",
    "product": "G403 HERO Wired Gaming Mouse Black",
@@ -390,6 +401,17 @@
    "costCents": 999,
    "units": 1
   },
+  "g-logitech-g-g440-hard-gaming-mouse-pad": {
+   "brand": "Logitech G",
+   "product": "G440 Hard Gaming Mouse Pad",
+   "type": "Mouse pad",
+   "platform": "PC",
+   "retailer": "centralcomputer",
+   "retailerSku": "logitech-943-000790-g440-hard-gaming-mouse-pad-11-02in-x-13-39in-x-0-12in-dimension-rubber.html",
+   "valueCents": 2000,
+   "costCents": 1999,
+   "units": 1
+  },
   "g-logitech-g-g640-large-cloth-gaming-mouse-pad-black": {
    "brand": "Logitech G",
    "product": "G640 Large Cloth Gaming Mouse Pad Black",
@@ -399,6 +421,28 @@
    "retailerSku": "logitech-943-000797-g-large-cloth-gaming-mouse-pad-15-75in-height-x-18-11in-width-x-0-12in-depth-black-rubber-large-mouse.html",
    "valueCents": 3000,
    "costCents": 2999,
+   "units": 1
+  },
+  "g-logitech-studio-series-desk-mat-lavender": {
+   "brand": "Logitech",
+   "product": "Logitech Studio Series Desk Mat Lavender",
+   "type": "Mouse pad",
+   "platform": "PC",
+   "retailer": "centralcomputer",
+   "retailerSku": "logitech-956-000148-desk-mat-studio-series-with-anti-slip-base-spill-resistant-durable-design-fine-weave-material-lilac.html",
+   "valueCents": 2300,
+   "costCents": 2299,
+   "units": 1
+  },
+  "g-logitech-brio-300-full-hd-webcam-graphite": {
+   "brand": "Logitech",
+   "product": "Logitech Brio 300 Full HD Webcam Graphite",
+   "type": "Accessory",
+   "platform": "PC",
+   "retailer": "centralcomputer",
+   "retailerSku": "logitech-960-001497-brio-300-1080p-full-hd-webcam-graphite.html",
+   "valueCents": 6000,
+   "costCents": 5999,
    "units": 1
   },
   "g-logitech-g-g432-7-1-surround-sound-gaming-headset": {
@@ -489,6 +533,17 @@
    "costCents": 4999,
    "units": 1
   },
+  "g-msi-forge-gk100-gaming-keyboard-black": {
+   "brand": "MSI",
+   "product": "MSI FORGE GK100 Gaming Keyboard Black",
+   "type": "Keyboard",
+   "platform": "PC",
+   "retailer": "centralcomputer",
+   "retailerSku": "msi-forgegk100-forge-gk100-gaming-keyboard.html",
+   "valueCents": 2000,
+   "costCents": 1999,
+   "units": 1
+  },
   "g-artisan-ninja-fx-hien-mid-gaming-mouse-pad-xl-black": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Hien Mid Gaming Mouse Pad XL Black",
@@ -533,6 +588,17 @@
    "costCents": 6499,
    "units": 1
   },
+  "g-artisan-ninja-fx-key-83-soft-gaming-mouse-pad-xxl-black": {
+   "brand": "Artisan",
+   "product": "Artisan Ninja FX Key-83 Soft Gaming Mouse Pad XXL Black",
+   "type": "Mouse pad",
+   "platform": "PC",
+   "retailer": "centralcomputer",
+   "retailerSku": "artisan-fx-k83-sf-xxl-b-fx-key-83-soft-xxl-black-mouse-pad.html",
+   "valueCents": 7500,
+   "costCents": 7499,
+   "units": 1
+  },
   "g-artisan-ninja-fx-type-99-mid-gaming-mouse-pad-xl-black": {
    "brand": "Artisan",
    "product": "Artisan Ninja FX Type-99 Mid Gaming Mouse Pad XL Black",
@@ -553,6 +619,17 @@
    "retailerSku": "artisan-fx-zr-sf-xl-d-fx-zero-soft-xl-daidai-orange-mouse-pad.html",
    "valueCents": 5700,
    "costCents": 5699,
+   "units": 1
+  },
+  "g-artisan-ninja-fx-zero-soft-gaming-mouse-pad-xxl-daidai-orange": {
+   "brand": "Artisan",
+   "product": "Artisan Ninja FX Zero Soft Gaming Mouse Pad XXL Daidai Orange",
+   "type": "Mouse pad",
+   "platform": "PC",
+   "retailer": "centralcomputer",
+   "retailerSku": "artisan-fx-zr-sf-xxl-d-fx-zero-soft-xxl-daidai-orange-mouse-pad.html",
+   "valueCents": 6500,
+   "costCents": 6499,
    "units": 1
   },
   "g-artisan-ninja-fx-zero-xsoft-gaming-mouse-pad-xl-black": {
@@ -762,17 +839,6 @@
    "retailerSku": "product/creative-live-cam-sync-v3-webcam-73vf090000000-2264955",
    "valueCents": 4800,
    "costCents": 4749,
-   "units": 1
-  },
-  "g-logitech-g305-lightspeed-wireless-gaming-mouse-white": {
-   "brand": "Logitech G",
-   "product": "Logitech G305 LIGHTSPEED Wireless Gaming Mouse White",
-   "type": "Mouse",
-   "platform": "PC",
-   "retailer": "colamco",
-   "retailerSku": "product/logitech-lightspeed-g305-gaming-mouse-910-005289-1919958",
-   "valueCents": 6000,
-   "costCents": 5999,
    "units": 1
   },
   "g-logitech-g203-lightsync-gaming-mouse-blue": {
@@ -1026,17 +1092,6 @@
    "retailerSku": "product/microsoft-gaming-pad-ep2-29929-2739224",
    "valueCents": 5300,
    "costCents": 5291,
-   "units": 1
-  },
-  "g-msi-forge-gk100-gaming-keyboard-black": {
-   "brand": "MSI",
-   "product": "MSI FORGE GK100 Gaming Keyboard Black",
-   "type": "Keyboard",
-   "platform": "PC",
-   "retailer": "colamco",
-   "retailerSku": "product/msi-forge-gk100-gaming-keyboard-forgegk100-2850520",
-   "valueCents": 2500,
-   "costCents": 2499,
    "units": 1
   },
   "g-msi-forge-gk100-gaming-keyboard-and-mouse-set-black": {
@@ -6024,9 +6079,9 @@
    "g-hyperkin-retron-2-hd-2-in-1-gaming-console-space-black",
    "g-hyperkin-suparetron-hd-gaming-console-space-black",
    "g-hyperkin-retron-3-av-gaming-console-hyper-beach",
+   "g-logitech-brio-300-full-hd-webcam-graphite",
    "g-logitech-g-g321-lightspeed-wireless-gaming-headset-black",
    "g-artisan-ninja-fx-type-99-mid-gaming-mouse-pad-xl-black",
-   "g-logitech-g305-lightspeed-wireless-gaming-mouse-white",
    "g-logitech-z207-bluetooth-computer-speakers-black",
    "g-czech-games-edition-kutna-hora-the-city-of-silver-tabletop",
    "g-gamegenic-card-case-gallery",
@@ -6066,6 +6121,7 @@
    "g-matagot-come-together-tabletop",
    "g-good-games-publishing-cytress-tabletop",
    "g-logitech-g-g305-lightspeed-wireless-gaming-mouse-black",
+   "g-logitech-g305-lightspeed-wireless-gaming-mouse-white",
    "g-logitech-g-g432-7-1-surround-sound-gaming-headset",
    "g-microsoft-xbox-nano-controller-white",
    "g-nzxt-lift-2-ergo-lightweight-gaming-mouse-white",
@@ -6237,7 +6293,6 @@
    "g-hyperkin-10-game-storage-stand-for-nintendo-64-2-pack",
    "g-hyperkin-10-game-storage-stand-for-super-nes-2-pack",
    "g-asus-tuf-gaming-m3-gen-ii-gaming-mouse",
-   "g-msi-forge-gk100-gaming-keyboard-black",
    "g-logitech-h390-usb-headset",
    "g-stonemaier-games-namiji-tabletop",
    "g-the-op-games-hues-and-cues-tabletop",
@@ -6262,6 +6317,7 @@
    "g-r-and-r-games-shapely-tabletop",
    "g-xyab-joystick-controller-pad-for-atari-2600",
    "g-ultra-pro-the-great-wave-off-kanagawa-105ct-apex-deck-protector-sleeves",
+   "g-logitech-studio-series-desk-mat-lavender",
    "g-logitech-s150-usb-stereo-speakers",
    "g-msi-clutch-gm08-wired-gaming-mouse-black",
    "g-powera-joy-con-charging-dock-for-nintendo-switch",
@@ -6279,6 +6335,8 @@
    "g-ultra-pro-marble-satin-tower-deck-box-black-white",
    "g-ultra-pro-hi-gloss-emerald-green-satin-cube",
    "g-8bitdo-zero-2-bluetooth-controller-turquoise",
+   "g-logitech-g-g440-hard-gaming-mouse-pad",
+   "g-msi-forge-gk100-gaming-keyboard-black",
    "g-alderac-entertainment-group-that-old-wallpaper-tabletop",
    "g-alderac-entertainment-group-number-drop-tabletop",
    "g-gamelyn-games-tiny-epic-puzzle-set-series-1-tabletop",
@@ -6462,6 +6520,7 @@
    "g-audio-technica-at2005usb-cardioid-dynamic-usb-xlr-microphone",
    "g-steelseries-aerox-3-wireless-gaming-mouse-snow",
    "g-microsoft-xbox-wireless-controller-velocity-green",
+   "g-artisan-ninja-fx-key-83-soft-gaming-mouse-pad-xxl-black",
    "g-logitech-g413-tkl-se-mechanical-gaming-keyboard-black",
    "g-collectorvision-astro-invader-intellivision",
    "g-sony-dualsense-wireless-controller-white",
@@ -6508,15 +6567,16 @@
    "g-creative-pebble-pro-rgb-bluetooth-desktop-speakers",
    "g-gmt-games-1846-the-race-for-the-midwest-2nd-printing-tabletop",
    "g-artisan-ninja-fx-key-83-soft-gaming-mouse-pad-xl-black",
+   "g-artisan-ninja-fx-zero-soft-gaming-mouse-pad-xxl-daidai-orange",
    "g-powera-advantage-wireless-controller-for-nintendo-switch-2-with-lumectra-black",
    "g-powera-storage-case-for-playstationvr2",
    "g-lenovo-legion-k500-rgb-mechanical-gaming-keyboard",
    "g-gamegenic-dungeon-1100-plus-convertible-midnight-gray",
    "g-creative-sound-blaster-gs3-compact-rgb-gaming-soundbar-black",
    "g-matagot-captain-sonar-2nd-edition-tabletop",
+   "g-logitech-brio-300-full-hd-webcam-graphite",
    "g-logitech-g-g321-lightspeed-wireless-gaming-headset-black",
    "g-artisan-ninja-fx-type-99-mid-gaming-mouse-pad-xl-black",
-   "g-logitech-g305-lightspeed-wireless-gaming-mouse-white",
    "g-logitech-z207-bluetooth-computer-speakers-black",
    "g-czech-games-edition-pulsar-2849-tabletop",
    "g-czech-games-edition-kutna-hora-the-city-of-silver-tabletop",
@@ -6562,6 +6622,7 @@
    "g-beadle-and-grimms-rpg-class-dice-epic-resin-wizard-16",
    "g-good-games-publishing-cytress-tabletop",
    "g-logitech-g-g305-lightspeed-wireless-gaming-mouse-black",
+   "g-logitech-g305-lightspeed-wireless-gaming-mouse-white",
    "g-logitech-g-g432-7-1-surround-sound-gaming-headset",
    "g-microsoft-xbox-nano-controller-white",
    "g-nzxt-lift-2-ergo-lightweight-gaming-mouse-white",
@@ -6749,7 +6810,6 @@
    "g-hyperkin-10-game-storage-stand-for-nintendo-64-2-pack",
    "g-hyperkin-10-game-storage-stand-for-super-nes-2-pack",
    "g-asus-tuf-gaming-m3-gen-ii-gaming-mouse",
-   "g-msi-forge-gk100-gaming-keyboard-black",
    "g-logitech-h390-usb-headset",
    "g-weird-giraffe-games-reef-and-ruins-tabletop",
    "g-stonemaier-games-namiji-tabletop",
@@ -6777,6 +6837,7 @@
    "g-r-and-r-games-shapely-tabletop",
    "g-xyab-joystick-controller-pad-for-atari-2600",
    "g-ultra-pro-the-great-wave-off-kanagawa-105ct-apex-deck-protector-sleeves",
+   "g-logitech-studio-series-desk-mat-lavender",
    "g-logitech-s150-usb-stereo-speakers",
    "g-msi-clutch-gm08-wired-gaming-mouse-black",
    "g-powera-joy-con-charging-dock-for-nintendo-switch",
@@ -6795,6 +6856,8 @@
    "g-ultra-pro-marble-satin-tower-deck-box-black-white",
    "g-ultra-pro-hi-gloss-emerald-green-satin-cube",
    "g-8bitdo-zero-2-bluetooth-controller-turquoise",
+   "g-logitech-g-g440-hard-gaming-mouse-pad",
+   "g-msi-forge-gk100-gaming-keyboard-black",
    "g-alderac-entertainment-group-that-old-wallpaper-tabletop",
    "g-alderac-entertainment-group-number-drop-tabletop",
    "g-cool-mini-or-not-ta-da-tabletop",

@@ -96,7 +96,7 @@ function versa({ cable, shield = 'e0302c' } = {}) {
 }
 /** The Forge GK100 keyboard with its mouse to the right of it, both on their cables. */
 function forgeSet() {
-  const k = colamco['g-colamco-forgegk100'], m = versa({ cable: true });
+  const k = colamco['g-centralcomputer-forgegk100'], m = versa({ cable: true });
   // The mouse's nose points away from the player, like the keyboard's back.
   const flip = (q) => {
     const { m: both, j: _j, ...o } = q, at = q.at ?? [0, 0, 0], turned = { ...o, at: [-at[0], at[1], -at[2]] };

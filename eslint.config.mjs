@@ -16,7 +16,7 @@ export default tseslint.config(
   },
   {
     // The web app runs in browsers (its vite.config.ts runs in Node and keeps the node globals too).
-    files: ['apps/web/**/*.{ts,tsx}'],
+    files: ['apps/web/**/*.{ts,tsx}', 'apps/data/src/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {

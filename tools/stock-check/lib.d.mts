@@ -19,7 +19,7 @@ export function readNordstrom(blocks: string[], html: string): Read;
 export function readSephora(linkStore: unknown, skuId: string): Read;
 export function readTarget(json: unknown, tcin: string, knownCents: number): Read;
 
-export function readMiniatureMarket(html: string): Read;
+export function readMiniatureMarket(html: string, sku: string): Read;
 export function readPowerA(html: string): Read;
 export function readElectronicExpress(html: string): Read;
 export function readStoneAge(html: string, option: string | null): Read;
@@ -59,4 +59,5 @@ export interface StoreSummary {
 }
 export function buildFeed(input: { products: Product[]; reads: Record<string, Read & { readAfter?: number }> }): { rows: FeedRow[]; stores: Record<string, StoreSummary> };
 export function feedCsv(rows: FeedRow[], claim: string): string;
-export function ldBlocks(html: string): string[];
+export function ldBlocks(html: string, unquoted?: boolean): string[];
+export function readExact(blocks: readonly string[], ours: { sku?: string; url: string }): Read;

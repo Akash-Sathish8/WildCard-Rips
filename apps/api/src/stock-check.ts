@@ -158,11 +158,15 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
   note('Ignored, not a product we read there', sent.filter((x) => !here.has(x.productKey)).map((x) => x.productKey));
   note('Ignored, not read under this claim', ours.filter((x) => !isFresh(x)).map((x) => x.productKey));
 
-  const soldOut = fresh.filter((x) => x.inStock === false).length;
-  const misread = soldOut * 100 > fresh.length * MAX_SOLD_OUT;
+  // Where only what stores have may be won (soldOutLeaves), "sold out" is always believed: a misread page takes a prize out, never leaves one in.
+  const strict = new Set(ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id));
+  const isStrict = (key: string) => strict.has(here.get(key)!.category);
+  const lenient = fresh.filter((x) => !isStrict(x.productKey));
+  const soldOut = lenient.filter((x) => x.inStock === false).length;
+  const misread = soldOut * 100 > lenient.length * MAX_SOLD_OUT;
   const rows = fresh.map((x) => {
     const { category, cents } = here.get(x.productKey)!;
-    return { ...x, inStock: misread ? null : x.inStock, catalogCents: CATEGORIES.get(category)!.salePriced ? cents : undefined };
+    return { ...x, inStock: misread && !isStrict(x.productKey) ? null : x.inStock, catalogCents: CATEGORIES.get(category)!.salePriced ? cents : undefined };
   });
 
   const asked = await onSale(ctx, [...here.keys()]);
@@ -177,13 +181,16 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
   /** Why the store doesn't count as read, or null. */
   const unread = (plan: RebalanceReport, heldCounts: boolean) => {
     if (u.blocked) return u.blocked;
-    if (misread) return `${soldOut} of ${fresh.length} read as sold out: stock not believed`;
+    if (misread) return `${soldOut} of ${lenient.length} read as sold out: stock not believed`;
     const refused = new Set([...(heldCounts ? [] : plan.held.filter((x) => !x.stays)), ...(plan.older ?? [])].map((x) => x.productKey));
     const read = asked.filter((x) => listed.has(x.key!) && !refused.has(x.key!)).length;
     return rows.length && read * 100 >= asked.length * MIN_READ ? null : `only ${read} of its ${asked.length} products in packs got a price`;
   };
-  const removed = (plan: RebalanceReport) => [...new Set(plan.packs.flatMap((x) => x.pulled.map((y) => y.productKey!)))];
-  const paused = (plan: RebalanceReport) => plan.packs.filter((x) => x.statusAfter === 'paused' && x.statusBefore !== 'paused').map((x) => x.slug);
+  // From a strict category's packs they always leave, however many, and the pack pauses if it must: ops hear of it from
+  // the rebalance. Waiting for a person would drop the readings too, and keep selling what nobody can buy.
+  const strictPacks = new Set(strict.size ? (await ctx.db.select({ id: packs.id }).from(packs).where(inArray(packs.categoryId, [...strict]))).map((x) => x.id) : []);
+  const removed = (plan: RebalanceReport) => [...new Set(plan.packs.filter((x) => !strictPacks.has(x.packId)).flatMap((x) => x.pulled.map((y) => y.productKey!)))];
+  const paused = (plan: RebalanceReport) => plan.packs.filter((x) => x.statusAfter === 'paused' && x.statusBefore !== 'paused' && !strictPacks.has(x.packId)).map((x) => x.slug);
   const isTooMany = (plan: RebalanceReport) => !u.acceptRemovals && (removed(plan).length > MAX_REMOVED || paused(plan).length > 0);
 
   // Run it dry first: what would leave, for any reason?

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { isDemoAccount } from '../accounts/demo';
 import { assertRegionAllows, enabledCategoriesFor, type GeoContext } from '../compliance/regions';
@@ -12,6 +12,7 @@ import { lockUserCash } from '../ledger/ledger';
 import { copyItem } from '../inventory/items';
 import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
+import { unprovenStock } from '../pricing/accepted';
 import type { EvCheck } from './ev';
 import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack, recordOddsRevision } from './pool';
 import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
@@ -45,6 +46,31 @@ class EvOutOfBand extends Error {
   constructor(readonly check: EvCheck) {
     super('ev out of band');
   }
+}
+
+/** The same, for a pack with a prize no recent reading says is in stock (soldOutLeaves). */
+class StockUnproven extends Error {
+  constructor(readonly productKeys: string[]) {
+    super('stock unproven');
+  }
+}
+
+/** Ops hear of it once a day for each pack, however many players try. */
+async function alertStockUnproven(ctx: CoreContext, packId: string, keys: string[]) {
+  const { alertReminders: r } = schema;
+  const now = ctx.now();
+  const [due] = await ctx.db
+    .insert(r)
+    .values({ key: `stock_unproven:${packId}`, toldAt: now })
+    .onConflictDoUpdate({ target: r.key, set: { toldAt: now }, setWhere: lte(r.toldAt, new Date(now.getTime() - 24 * 60 * 60 * 1000)) })
+    .returning({ key: r.key });
+  if (!due) return;
+  alertInBackground(ctx.alerts, {
+    severity: 'critical',
+    code: 'pack_stock_unproven',
+    message: `A purchase was refused, and no money taken: ${keys.length} ${keys.length === 1 ? 'prize' : 'prizes'} in its pack can't be shown to be in stock (${keys.slice(0, 10).join(', ')}${keys.length > 10 ? `, and ${keys.length - 10} more` : ''}). They leave within minutes; run the store check to bring them back (docs/stock-check.md).`,
+    data: { packId, productKeys: keys },
+  });
 }
 
 /**
@@ -102,6 +128,11 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             throw new DomainError('PRICE_CHANGED', `The price changed to ${formatUsd(pack.priceCents)}`, {
               priceCents: pack.priceCents.toString(),
             });
+          }
+          if (plugin?.soldOutLeaves) {
+            // Under the pack's lock, on the readings as they are now: one may have come in before its pack was re-solved.
+            const unproven = await unprovenStock(tx, [pack.id], now);
+            if (unproven.length) throw new StockUnproven(unproven.map((x) => x.productKey ?? 'a prize with no product'));
           }
           const pool = await loadActivePool(tx, pack.id);
           const pre = firstLevelFailure(pack, pool);
@@ -234,6 +265,10 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
     for (const a of alerts) alertInBackground(ctx.alerts, a);
     return { pullId: result.pullId, replayed };
   } catch (err) {
+    if (err instanceof StockUnproven) {
+      await alertStockUnproven(ctx, input.packId, err.productKeys);
+      throw new DomainError('PACK_UNAVAILABLE', 'This pack is temporarily unavailable');
+    }
     if (err instanceof EvOutOfBand) {
       await enforceEvBand(ctx, input.packId, 'purchase_precheck');
       throw new DomainError('PACK_UNAVAILABLE', 'This pack is temporarily unavailable', { reason: err.check.ok ? null : err.check.reason });

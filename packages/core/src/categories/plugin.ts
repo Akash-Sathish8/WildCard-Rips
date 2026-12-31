@@ -54,8 +54,9 @@ export interface CategoryPlugin<TAttrs = unknown> {
   livePrices?: boolean;
 
   /**
-   * An item its store says is sold out leaves its packs, and comes back once the store has it again.
-   * Default false: it stays winnable, and a win is bought from another site.
+   * Only what its store has: an item is in the packs only while a reading of the last STOCK_PROOF_MS says it is in
+   * stock. Without one it leaves and comes back with the next; meanwhile its packs can't be bought.
+   * Default false: a sold-out item stays winnable, and a win is bought from another site.
    */
   soldOutLeaves?: boolean;
 

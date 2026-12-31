@@ -27,7 +27,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { buildFeed, failed, feedCsv, ldBlocks, notFound, readApple, readEkster, readElectronicExpress, readLd, readMiniatureMarket, readNordstrom, readPga, readPowerA, readSephora, readStoneAge, readTarget, readUlta } from './lib.mjs';
+import { buildFeed, failed, feedCsv, ldBlocks, notFound, readApple, readEkster, readElectronicExpress, readExact, readLd, readMiniatureMarket, readNordstrom, readPga, readPowerA, readSephora, readStoneAge, readTarget, readUlta } from './lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOME = join(homedir(), '.config', 'wildcard', 'stock-check');
@@ -123,17 +123,25 @@ async function get(store, url, accept = 'application/json', agent = UA) {
   }
 }
 
-/** Gaming's stores have no address by SKU: each product's page, and which of its colours or sizes is ours. */
+/** Gaming's stores have no address by SKU: each product's page, and which of its colours, sizes or SKUs is ours. */
 const PAGES = JSON.parse(readFileSync(join(ROOT, 'tools/stock-check/gaming-pages.json'), 'utf8'));
-const page = (read) => ({ url: (p) => PAGES[p.key].url, accept: 'text/html', agent: 'wildcard-store-check', wait: 2_500, read: (r, p) => read(r.text, PAGES[p.key], p) });
-const fromLd = page((html, { sku }) => readLd(ldBlocks(html), sku));
+const samePage = (a, b) => new URL(a).pathname.replace(/\/$/, '') === new URL(b).pathname.replace(/\/$/, '');
+const page = (read) => ({
+  url: (p) => PAGES[p.key].url,
+  accept: 'text/html',
+  agent: 'wildcard-store-check',
+  wait: 2_500,
+  // Sent on to another page: a product gone, or replaced by another.
+  read: (r, p) => (samePage(r.url, PAGES[p.key].url) ? read(r.text, PAGES[p.key], p) : notFound(`its page now leads to ${r.url.slice(0, 100)}`)),
+});
+const fromLd = page((html, ours) => readExact(ldBlocks(html), ours));
 const HTTPS = {
   stoneagegamer: page((html, { option }) => readStoneAge(html, option ?? null)),
-  miniaturemarket: page(readMiniatureMarket),
-  powera: page(readPowerA),
-  electronicexpress: page(readElectronicExpress),
+  miniaturemarket: page((html, _, p) => readMiniatureMarket(html, p.sku)),
+  powera: page((html) => readPowerA(html)),
+  electronicexpress: page((html) => readElectronicExpress(html)),
   centralcomputer: fromLd,
-  colamco: fromLd,
+  colamco: page((html, ours) => readExact(ldBlocks(html, true), ours)),
   steelseries: fromLd,
   videogamesnewyork: fromLd,
   retrofighters: fromLd,

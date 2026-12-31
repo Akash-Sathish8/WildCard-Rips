@@ -11,7 +11,7 @@ import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
 import { levelChaseOdds, solveLevel } from '../packs/chase';
 import type { Volatility } from '../packs/volatility';
-import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
+import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STOCK_PROOF_MS, stockProven, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
 import type { FeedRow } from './feed';
 import { withPriceLock } from './lock';
 
@@ -609,14 +609,15 @@ async function rebalancePack(
 
     // Where this bottle should be: in the pack, or out for a reason. Sold out at its store is not a
     // reason (decision 2026-12-27): it stays winnable at its last good price, and a win is bought
-    // from another site and shipped (SOLD_OUT_WIN). Unless its category only has what its store has.
+    // from another site and shipped (SOLD_OUT_WIN). Unless its category only has what its
+    // stores have: then no recent reading that says in stock is a reason, whatever else is so.
     const active = c.entryStatus === 'active';
     let want: 'active' | JobRemovalReason;
-    if (c.overrideCents !== null) want = 'active';
+    if (soldOutLeaves && !stockProven(known?.row, now)) want = 'out_of_stock';
+    else if (c.overrideCents !== null) want = 'active';
     // A price of the previous version (`old`) takes nothing out.
     else if (held && !(active && (opts.keepHeld || price?.old))) want = 'held';
     else if (known ? known.omitted || price?.tooOld : fed && !opts.onlyListed) want = 'unpriced';
-    else if (soldOutLeaves && known?.row?.inStock === false) want = 'out_of_stock';
     else if (active || listed) want = 'active';
     // Out, and nothing above says so any more: back. Sold out is no reason by itself, unless the last reading is
     // 3 days old; one worth over 50% more or less than the stored price is held. One out as unpriced or held needs
@@ -643,6 +644,15 @@ async function rebalancePack(
   }
 
   if (heldBack.length) packAlerts.push(heldAlert(heldBack, false));
+  const gone = [...new Set(pulls.filter((p) => p.reason === 'out_of_stock').map((p) => p.productKey ?? p.itemId))];
+  if (gone.length) {
+    packAlerts.push({
+      severity: 'warning',
+      code: 'prizes_not_in_stock',
+      message: `${gone.length} ${gone.length === 1 ? 'prize' : 'prizes'} left "${pack.name}" (${pack.slug}): sold out at the store, or not read as in stock in the last ${STOCK_PROOF_MS / 3_600_000} hours. They come back when the store check finds them in stock: ${gone.slice(0, 10).join(', ')}${gone.length > 10 ? `, and ${gone.length - 10} more` : ''}.`,
+      data: { packId, productKeys: gone },
+    });
+  }
 
   if (priceChanges.length) {
     const source = `feed:${fed ? opts.feed!.name : 'none'}`;

@@ -48,8 +48,9 @@ export function ldOffers(blocks) {
   return offers;
 }
 
-/** A page's product data. Colamco writes the tag's type without quotes. */
-export const ldBlocks = (html) => [...html.matchAll(/<script[^>]*type=["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+/** A page's product data. `unquoted`: also from tags whose type has no quotes, as Colamco writes them. */
+export const ldBlocks = (html, unquoted = false) =>
+  [...html.matchAll(unquoted ? /<script[^>]*type=["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/g : /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 
 /** One product page's JSON-LD -> a read (Ulta, LEGO, PGA TOUR Superstore). With `sku`, an offer
  * that names another sku (a shade we don't stock) is not ours: unreadable. */
@@ -144,43 +145,72 @@ export function readNordstrom(blocks, html) {
 
 const meta = (html, name) => new RegExp(`<meta[^>]*(?:property|itemprop)="${name}"[^>]*content="([^"]*)"`, 'i').exec(html)?.[1];
 
-/** Miniature Market: the product's own price and availability tags. */
-export function readMiniatureMarket(html) {
-  const cents = dollarsToCents(meta(html, 'product:price:amount'));
-  return cents ? ok(cents, cents, schemaInStock(meta(html, 'availability'))) : failed('no price on the page');
+// Gaming only has prizes its stores have today (soldOutLeaves): whatever isn't plainly in stock, and ours, is not in stock.
+
+/** Only the plain word: a back-order, a pre-order, "limited" or nothing at all isn't something we can buy today. */
+const plainlyInStock = (availability) => /(^|\/)InStock$/i.test(String(availability ?? '').trim());
+
+/** A page's own offer for exactly our product: by its SKU, or by its address where the store gives none (HYTE). */
+export function readExact(blocks, { sku, url }) {
+  const offers = ldOffers(blocks);
+  const mine = offers.filter((o) => (sku ? String(o.sku ?? '') === sku : o.url === url));
+  if (!mine.length) return failed(offers.length ? `the page is for ${offers[0].sku ?? offers[0].url ?? 'something it does not name'}, not ${sku ?? url}` : 'no product data on the page');
+  if (new Set(mine.map((o) => `${o.price}|${o.availability}`)).size > 1) return failed('several offers for our product, and they differ');
+  const cents = dollarsToCents(mine[0].price);
+  return cents ? ok(cents, cents, plainlyInStock(mine[0].availability)) : failed(`price "${mine[0].price}" unreadable`);
 }
 
-/** PowerA: its page data says "in_stock": "false" for everything; the sold-out button, shown or hidden, is what's true. */
-export function readPowerA(html) {
-  const cents = dollarsToCents(/"brand_name":\s*"[^"]*",\s*"price":\s*"([\d.]+)"/.exec(html)?.[1]);
+/** Miniature Market: the product's own number, price and availability tags. */
+export function readMiniatureMarket(html, sku) {
+  const cents = dollarsToCents(meta(html, 'product:price:amount'));
   if (!cents) return failed('no price on the page');
-  const soldOut = /<button[^>]*id="OutOfStock"[^>]*class="([^"]*)"/.exec(html)?.[1];
-  const inStock = soldOut === undefined ? null : /\bhidden\b/.test(soldOut) && /id="AddToCart"/.test(html);
-  return ok(cents, cents, inStock);
+  const shown = /itemprop="sku"[^>]*>\s*([^<]+?)\s*</.exec(html)?.[1];
+  if (shown?.toUpperCase() !== sku.toUpperCase()) return failed(`the page is for ${shown ?? 'something it does not name'}, not ${sku}`);
+  return ok(cents, cents, plainlyInStock(meta(html, 'availability')));
+}
+
+const buttonTag = (html, id) => new RegExp(`<button[^>]*\\bid="${id}"[^>]*>`).exec(html)?.[0];
+const isHidden = (tag) => /\bclass="[^"]*(?<![\w-])hidden(?![\w-])/.test(tag);
+
+/**
+ * PowerA: its page data says "in_stock": "false" for everything, so its buttons say it: "Add to Cart" shown and
+ * working, "Out of Stock" hidden. The price box has the price before a sale too.
+ */
+export function readPowerA(html) {
+  const box = /data-gtm-product-price="([\d.,]+)"[^>]*>([\s\S]{0,1500}?)<\/div>/.exec(html);
+  const cents = dollarsToCents(box?.[1]);
+  if (!cents) return failed('no price on the page');
+  const shown = [...box[2].matchAll(/\$\s?([\d,]+\.\d\d)/g)].map((m) => dollarsToCents(m[1]));
+  const [buy, soldOut] = [buttonTag(html, 'AddToCart'), buttonTag(html, 'OutOfStock')];
+  return ok(Math.max(cents, ...shown), cents, !!buy && !isHidden(buy) && !/\sdisabled\b/.test(buy) && !!soldOut && isHidden(soldOut));
 }
 
 /** Electronic Express: the product's own sku details come first; the branches' shelves after them. */
 export function readElectronicExpress(html) {
   const m = /"skuDetails":\{"hasStock":(true|false)[\s\S]{0,200}?"effectivePrice":"\$([\d.,]+)","listPrice":\{"price":"\$([\d.,]+)"/.exec(html);
   const cents = dollarsToCents(m?.[2]);
-  return cents ? ok(Math.max(dollarsToCents(m[3]) ?? cents, cents), cents, m[1] === 'true') : failed('no price on the page');
+  if (!cents) return failed('no price on the page');
+  const stock = /"productInventoryVo":\{([^{}]*)\}/.exec(html)?.[1] ?? '';
+  const says = (k, v) => stock.includes(`"${k}":${v}`);
+  return ok(Math.max(dollarsToCents(m[3]) ?? cents, cents), cents, m[1] === 'true' && says('stockAvailable', true) && says('preOrderable', false) && says('inventoryStatusLabel', '"In Stock"'));
 }
 
 /**
  * Stone Age Gamer: the page's price, and whether it can be ordered. A page with colours or sizes says which
- * are in stock; ours is the one named by `option` (null: the page is for one thing only). Never another one's stock.
+ * are in stock and which can be bought; ours is the one named by `option` (null: the page is for one thing only).
+ * Never another one's stock.
  */
 export function readStoneAge(html, option) {
   const cents = dollarsToCents(meta(html, 'product:price:amount'));
   const has = (k) => new RegExp(`"${k}":(true|false)`).exec(html)?.[1] === 'true';
   if (!cents || !/"instock":(true|false)/.test(html)) return failed('no product data on the page');
+  const sells = has('instock') && has('purchasable');
   const options = stoneAgeOptions(html);
-  if (!options.length) return ok(cents, cents, has('instock') && has('purchasable'));
-  if (!option) return failed(`it comes in ${options.map((o) => o.label).join(', ')} and nothing says which is ours`);
+  if (!option) return options.length ? failed(`it comes in ${options.map((o) => o.label).join(', ')} and nothing says which is ours`) : ok(cents, cents, sells);
   const mine = options.filter((o) => o.label === option);
   if (mine.length !== 1) return notFound(`no "${option}" on its page any more`);
-  const listed = /"in_stock_attributes":\[([\d,]*)\]/.exec(html)?.[1];
-  return ok(cents, cents, listed === undefined ? null : listed.split(',').includes(mine[0].id));
+  const lists = (k) => new RegExp(`"${k}":\\[([\\d,]*)\\]`).exec(html)?.[1].split(',').includes(mine[0].id) ?? false;
+  return ok(cents, cents, sells && lists('in_stock_attributes') && lists('available_variant_values') && !lists('disabled_option_values'));
 }
 /** A page's choices: [{ id, label }]. */
 export function stoneAgeOptions(html) {

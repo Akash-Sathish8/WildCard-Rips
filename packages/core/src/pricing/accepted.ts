@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, like, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, not, sql } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { ceilToDollar, type Cents } from '../money';
 
@@ -16,6 +16,25 @@ export const isStoreReading = (source: string) => source.startsWith('store-check
 
 /** A store-check reading this much older than the last time its store was read is not trusted (tooOld). */
 export const STORE_CHECK_STALE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** How long a reading that says "in stock" counts, where the category only has what its stores have (soldOutLeaves): a daily check, and half a day for one that runs late. */
+export const STOCK_PROOF_MS = 36 * 60 * 60 * 1000;
+
+/** Read as in stock, recently enough to sell on. */
+export const stockProven = (row: Pick<StoredPrice, 'inStock' | 'asOf'> | undefined, now: Date) => row?.inStock === true && now.getTime() - row.asOf.getTime() < STOCK_PROOF_MS;
+
+/** The active products of these packs without such a reading (stockProven), as stored now: what a purchase asks inside the pack's lock. */
+export async function unprovenStock(db: DbOrTx, packIds: readonly string[], now: Date): Promise<Array<{ packId: string; productKey: string | null }>> {
+  if (!packIds.length) return [];
+  const { productPrices: p, items: i, poolEntries: e } = schema;
+  const proven = sql`coalesce(${p.inStock} and ${p.asOf} > ${new Date(now.getTime() - STOCK_PROOF_MS).toISOString()}::timestamptz, false)`;
+  return db
+    .selectDistinct({ packId: e.packId, productKey: i.productKey })
+    .from(e)
+    .innerJoin(i, eq(i.id, e.itemId))
+    .leftJoin(p, eq(p.productKey, i.productKey))
+    .where(and(inArray(e.packId, [...packIds]), eq(e.status, 'active'), not(proven)));
+}
 
 /** A store, and when enough of it was read to say what is missing. */
 export interface StoreRead {

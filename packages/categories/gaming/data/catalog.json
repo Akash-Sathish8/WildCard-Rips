@@ -5383,17 +5383,6 @@
    "costCents": 599,
    "units": 1
   },
-  "g-xyab-external-controller-battery-for-playstation-5": {
-   "brand": "XYAB",
-   "product": "External Controller Battery for PlayStation 5",
-   "type": "Accessory",
-   "platform": "PlayStation 5",
-   "retailer": "stoneagegamer",
-   "retailerSku": "SAGPS5CBATT[HB-K8]",
-   "valueCents": 2500,
-   "costCents": 2499,
-   "units": 1
-  },
   "g-hyperkin-retron-gx-hd-retro-gaming-console": {
    "brand": "Hyperkin",
    "product": "RetroN GX HD Retro Gaming Console",
@@ -5968,7 +5957,6 @@
    "g-rage-xp14-stereo-gaming-headset",
    "g-retro-bit-origin8-2-4-ghz-wireless-controller-gray",
    "g-retro-bit-origin8-2-4-ghz-wireless-controller-red",
-   "g-xyab-external-controller-battery-for-playstation-5",
    "g-xyab-arbiter-wired-controller-for-xbox-360-and-pc-black",
    "g-xyab-arbiter-wired-controller-for-xbox-360-and-pc-white",
    "g-crafty-games-batam-tabletop",
@@ -6481,7 +6469,6 @@
    "g-rage-xp14-stereo-gaming-headset",
    "g-retro-bit-origin8-2-4-ghz-wireless-controller-gray",
    "g-retro-bit-origin8-2-4-ghz-wireless-controller-red",
-   "g-xyab-external-controller-battery-for-playstation-5",
    "g-xyab-arbiter-wired-controller-for-xbox-360-and-pc-black",
    "g-xyab-arbiter-wired-controller-for-xbox-360-and-pc-white",
    "g-crafty-games-batam-tabletop",

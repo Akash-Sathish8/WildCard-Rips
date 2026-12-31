@@ -17,6 +17,7 @@ import {
   compactAllPullSnapshots,
   itemCard,
   correctDrift,
+  dropUnprovenStock,
   csvFeed,
   DEMO_ACCOUNT_FLAG,
   pruneExpired,
@@ -219,6 +220,9 @@ export async function runTick(
 
   // 2. Live packs whose payout drifted off target: re-solved, and ops told.
   const drifted = (await unlessBusy(correctDrift(ctx, ACTOR)))?.drifted ?? [];
+
+  // Prizes no recent reading says are in stock leave, where that is the category's rule.
+  await unlessBusy(dropUnprovenStock(ctx, ACTOR));
 
   // 3. Sold-out or stale-stock wins: flag for manual sourcing and shipping.
   const soldOutWins = await watchSoldOutWins(ctx);
@@ -460,6 +464,20 @@ export async function lastStoreReads(db: CoreContext['db']): Promise<Record<stri
   return Object.fromEntries(rows.map((r) => [r.source.slice('store-check:'.length), r.last ? new Date(r.last).toISOString().slice(0, 10) : null]));
 }
 
+/** The stores of the packs that only have what stores have (soldOutLeaves), those out of stock now too. */
+async function storesInPacks(ctx: CoreContext): Promise<string[]> {
+  const categories = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
+  if (!categories.length) return [];
+  const { items: i, poolEntries: e, packs } = schema;
+  const rows = await ctx.db
+    .selectDistinct({ store: sql<string | null>`${i.attributes} ->> 'retailer'` })
+    .from(e)
+    .innerJoin(i, eq(i.id, e.itemId))
+    .innerJoin(packs, eq(packs.id, e.packId))
+    .where(and(inArray(packs.categoryId, categories), inArray(packs.status, ['active', 'paused'])));
+  return rows.flatMap((r) => r.store ?? []);
+}
+
 async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
   // Once a day. A failed delivery releases just that warning for the next tick.
   const storesKey = `store_check_stale:${day}`;
@@ -468,8 +486,9 @@ async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
   if (!due.length) return;
 
   const cutoff = new Date(now.getTime() - STORE_CHECK_STALE_MS);
-  const [storeReads, staleProductRows] = await Promise.all([
+  const [storeReads, neverRead, staleProductRows] = await Promise.all([
     lastStoreReads(ctx.db),
+    storesInPacks(ctx),
     ctx.db
       .select({ productKey: schema.productPrices.productKey, source: schema.productPrices.source, asOf: schema.productPrices.asOf })
       .from(schema.productPrices)
@@ -479,6 +498,8 @@ async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
     await forgetReminders(ctx.db, due, now);
     throw err;
   });
+  // A store whose prizes are in packs that only have what stores have, and that nobody ever read.
+  for (const store of neverRead) storeReads[store] ??= null;
   const reads = Object.entries(storeReads);
   // At the morning tick, last evening's feed should be dated yesterday (or today if it ran late).
   const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);

@@ -1,8 +1,9 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Actor, CoreContext } from '../context';
 import { chaseOddsHold, checkLevels, loadActivePool } from '../packs/pool';
 import { bandFor, VOLATILITY_LABEL, type Volatility } from '../packs/volatility';
+import { unprovenStock } from './accepted';
 import { repriceAndRebalance, type RebalanceReport } from './rebalance';
 
 /**
@@ -41,6 +42,18 @@ export async function findDriftedPacks(ctx: CoreContext): Promise<PackDrift[]> {
     }
   }
   return out;
+}
+
+/**
+ * Live packs of a category that only has what its stores have (soldOutLeaves), with a product no recent reading says is
+ * in stock: re-solved without it, or paused (the rebalance tells ops). Purchases of them are refused until then. Run by the 5-minute tick.
+ */
+export async function dropUnprovenStock(ctx: CoreContext, actor: Actor): Promise<RebalanceReport | null> {
+  const categories = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
+  if (!categories.length) return null;
+  const packs = await ctx.db.select({ id: schema.packs.id }).from(schema.packs).where(and(eq(schema.packs.status, 'active'), inArray(schema.packs.categoryId, categories)));
+  const packIds = [...new Set((await unprovenStock(ctx.db, packs.map((p) => p.id), ctx.now())).map((x) => x.packId))];
+  return packIds.length ? repriceAndRebalance(ctx, actor, { feed: null, packIds }) : null;
 }
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;

@@ -62,9 +62,9 @@ export class Mist {
     this.material.uniforms.scale!.value = scale;
   }
 
-  /** The nozzle is open for `dt` seconds, at `from`, pointing along `dir` (unit length). */
-  spray(from: THREE.Vector3, dir: THREE.Vector3, dt: number, soft = false): void {
-    this.owed += RATE * dt * (soft ? 0.6 : 1);
+  /** The nozzle is open for `dt` seconds, at `from`, pointing along `dir` (unit length); `thick` times as many droplets. */
+  spray(from: THREE.Vector3, dir: THREE.Vector3, dt: number, soft = false, thick = 1): void {
+    this.owed += RATE * dt * (soft ? 0.6 : thick);
     while (this.owed >= 1) {
       this.owed--;
       const i = this.next;

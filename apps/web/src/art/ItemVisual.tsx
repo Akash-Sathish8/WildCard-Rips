@@ -70,7 +70,7 @@ export function ItemVisual({ item, tilt = ZERO, reflection = 0, glintRef, small 
     <div className={cx('art-visual', className)} style={style} data-gift={own.missing || !modelOf(item) || undefined} aria-hidden={live ? undefined : true}>
       {image ? (
         <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
-          <Still image={image} tilt={tilt} reflection={reflection} glintRef={glintRef} minWidth={minWidth} live={live} boxed={boxed} model={model} title={fullItemLabel(item)} onLive={onLive} onHint={onHint} onUnboxed={onUnboxed} />
+          <Still image={image} tilt={tilt} reflection={reflection} glintRef={glintRef} minWidth={minWidth} live={live} boxed={boxed} present={boxed && item.categoryId === 'fragrances'} model={model} title={fullItemLabel(item)} onLive={onLive} onHint={onHint} onUnboxed={onUnboxed} />
         </div>
       ) : null}
     </div>
@@ -86,6 +86,7 @@ function Still({
   minWidth,
   live,
   boxed,
+  present,
   model,
   title,
   onLive,
@@ -97,6 +98,7 @@ function Still({
   reflection: number;
   minWidth: number;
   boxed: boolean;
+  present: boolean;
   model: string | null;
   title: string;
 } & Pick<ItemVisualProps, 'glintRef' | 'live' | 'onLive' | 'onHint' | 'onUnboxed'>) {
@@ -263,6 +265,7 @@ function Still({
           model={model}
           title={title}
           boxed={boxed}
+          present={present}
           style={{ left: -size.w * live.x, right: -size.w * live.x, top: -size.h * live.top, bottom: -size.h * live.bottom }}
           spot={{
             x: (left + size.w * live.x) / (size.w * (1 + 2 * live.x)),

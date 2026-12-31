@@ -29,6 +29,9 @@ export interface ClosureSpec {
   onSpray(dt: number): void;
 }
 
+/** A bottle shown off sprays for an instant: so much thicker that it is seen over the light behind it. */
+const SHOWN = 6;
+
 export class Closure {
   /** On (lift 0, or being pulled), away (lifting off by itself), free, or on its way back. */
   cap: 'on' | 'away' | 'free' | 'back' | 'none';
@@ -176,6 +179,12 @@ export class Closure {
     return new THREE.Vector3((p.x / far) * beside, 0, (p.z / far) * beside);
   }
   private beside(): THREE.Vector3 {
+    const { restingAt } = this.host;
+    if (typeof restingAt === 'number') {
+      // As below, from where the view is on its way to.
+      const [s, c] = [Math.sin(-restingAt), Math.cos(-restingAt)];
+      return new THREE.Vector3(c + s * 0.45, 0, -s + c * 0.45).normalize();
+    }
     const c = this.host.camera.matrixWorld.elements;
     return new THREE.Vector3(c[0]! + c[8]! * 0.45, 0, c[2]! + c[10]! * 0.45).normalize();
   }
@@ -281,7 +290,7 @@ export class Closure {
     if (open && this.nozzle > pump.travel * 0.6) {
       const out = pump.out + 0.013;
       const aim = pump.aim ?? AIM;
-      this.mist.spray(new THREE.Vector3(this.mountX + aim.x * out, pump.at - this.nozzle, aim.z * out), aim, dt, this.host.reduced);
+      this.mist.spray(new THREE.Vector3(this.mountX + aim.x * out, pump.at - this.nozzle, aim.z * out), aim, dt, this.host.reduced, typeof this.host.restingAt === 'number' ? SHOWN : 1);
       spec.onSpray(dt);
     }
     if (this.puff > 0) {

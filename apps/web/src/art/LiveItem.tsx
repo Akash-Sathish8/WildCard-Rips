@@ -78,6 +78,7 @@ export default function LiveItem({
   model,
   title,
   boxed,
+  present,
   spot,
   style,
   reduced,
@@ -89,6 +90,8 @@ export default function LiveItem({
   title: string;
   /** In its box, if it comes in one to be swiped away (LEGO), as after a rip. Otherwise out of it. */
   boxed: boolean;
+  /** Shown off once it is there (a bottle just ripped): once round, cap off, a spray. */
+  present: boolean;
   /** Where the still is, in this element. */
   spot: Place;
   style: CSSProperties;
@@ -161,11 +164,11 @@ export default function LiveItem({
       onReady(true);
       s.changed();
       // The part that moves stirs once, unless the player found it first.
-      nudge = window.setTimeout(() => s?.nudge(), 900);
+      nudge = window.setTimeout(() => (present ? s?.present() : s?.nudge()), present ? 350 : 900);
     };
     begin().catch(end);
     return end;
-  }, [model, boxed, reduced, onReady]);
+  }, [model, boxed, present, reduced, onReady]);
 
   at.current = spot;
   const { x, y, w, h } = spot;

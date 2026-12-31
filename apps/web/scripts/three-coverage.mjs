@@ -2,14 +2,17 @@
  * Lists the items that have no 3D model; fails if there are any.
  *   pnpm --filter @rip/web three:coverage --live     every item in every pack on sale, on the real site: its model is
  *                                                    listed and every file of it is served (description, skins, mesh, stills)
- *   pnpm --filter @rip/web three:coverage --shelf    the same items, against the models in this checkout
+ *   pnpm --filter @rip/web three:coverage --live --all    every item with a model here, on sale or not: run it before
+ *                                                    switching a hidden category on (2026-12-31: Gaming was on before
+ *                                                    the site had its models)
+ *   pnpm --filter @rip/web three:coverage --shelf    what is on sale, against the models a production build from here ships
  *   pnpm --filter @rip/web three:coverage <catalog.json>
  * The catalog: a list of { title, category, image } (image: the item's photo address, which names it).
  * Needs nothing installed.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { passedItems } from './three-items.mjs';
+import { passedItems, shippedItems } from './three-items.mjs';
 
 const API = process.env.COVERAGE_API ?? 'https://api.ripwildcard.com';
 const SITE = process.env.COVERAGE_SITE ?? 'https://ripwildcard.com';
@@ -18,7 +21,7 @@ const AT_ONCE = 24;
 
 const file = process.argv[2];
 if (!file) {
-  console.error('Usage: three:coverage --live | --shelf | <catalog.json>');
+  console.error('Usage: three:coverage --live [--all] | --shelf | <catalog.json>');
   process.exit(2);
 }
 const idOf = (image) => (image ?? '').split('/').pop().split('.')[0];
@@ -84,9 +87,11 @@ async function unserved(id, still) {
 }
 
 const live = file === '--live';
-const have = new Set((live ? await json(`${SITE}/three-items/_passes.json`) : passedItems()).map((i) => i.id));
+const shelved = file === '--shelf';
+const all = live && process.argv.includes('--all');
+const have = new Set((live ? await json(`${SITE}/three-items/_passes.json`) : shelved ? shippedItems(true) : passedItems()).map((i) => i.id));
 // INIT_CWD: where pnpm was called from.
-const items = file.startsWith('--') ? await shelf() : JSON.parse(readFileSync(resolve(process.env.INIT_CWD ?? '.', file), 'utf8'));
+const items = all ? passedItems().map(({ id, title }) => ({ title, category: id.split('-')[0], image: id })) : live || shelved ? await shelf() : JSON.parse(readFileSync(resolve(process.env.INIT_CWD ?? '.', file), 'utf8'));
 const missing = items.filter((i) => !have.has(idOf(i.image)));
 for (const i of missing) console.log(`${i.category}\t${idOf(i.image) || '(no photo address)'}\t${i.title}`);
 const by = Object.entries(Object.groupBy(missing, (i) => i.category)).map(([c, l]) => `${c} ${l.length}`);

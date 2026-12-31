@@ -52,6 +52,7 @@ Everything a player can pull, whatever its odds, has its own 3D model. Add a pro
 - `apps/api/test/picture.test.ts` fails if any product in any pack has none, and stocking refuses it.
 - `three:coverage --live` checks the real site: every item in every pack on sale, and every file its
   model needs. The web deploy runs it, and GitHub every 6 hours (`three-live.yml`).
+- Before switching a hidden category on: `three:coverage --live --all`. The site must have its models first.
 - After changing models or `src/art/three`: `pnpm --filter @rip/web three:turn` builds each one and
   looks at it from four sides.
 

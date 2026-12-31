@@ -731,6 +731,9 @@ struct VaultOpeningView: View {
         snap {
             detonatedAt = nil; exploding = false; ringOn = false; mineHits = [nil, nil, nil]; pings = []
             atmosphere = true; particles = !reduceMotion; revealAt = now
+            // Lit and whole at once, with nothing left in front of it: the panel brings its name and price.
+            silhouette = true; revealed = true
+            minesGone = true; doorOpacity = 0; hingesOff = true
         }
         withAnimation(reduceMotion ? Motion.fade : Motion.standard) {
             shown = true
@@ -739,7 +742,7 @@ struct VaultOpeningView: View {
             heat = 0; dim = 0; ambient = 0; rattle = 0; push = reduceMotion ? 1 : 0.96
             screenFlash = 0; doorOpacity = 0; hingesOff = true; scorch = 1
             tier = rank; light = Self.glow(rank: rank); surge = 0; wash = Self.spill(rank: rank); smoke = 0.16
-            silhouette = true; revealed = true; forward = true; glint = 1
+            forward = true; glint = 1
             tell = 0; inner = 0; innerSwing = 1
         }
         feel(.reveal(rank))

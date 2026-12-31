@@ -629,8 +629,13 @@ private func stills(_ fake: FakeSite, file: URL? = nil, retries: [Duration] = It
         screen.show(item("a-perfume-100"), .boxed, patience: .zero)
         #expect(screen.seen.first == .gift)
         let vault = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Rip/Features/Vault/VaultOpening.swift")
-        let shown = try String(contentsOf: vault, encoding: .utf8).split(separator: "\n").filter { $0.contains("ItemVisual(") }
+        let text = try String(contentsOf: vault, encoding: .utf8)
+        let shown = text.split(separator: "\n").filter { $0.contains("ItemVisual(") }
         #expect(!shown.isEmpty && shown.allSatisfy { $0.contains("always: true") })
+        // Skipping doesn't fade it in under its name.
+        let skip = try #require(text.components(separatedBy: "private func skip()").last?.components(separatedBy: "withAnimation").first)
+        #expect(skip.contains("silhouette = true; revealed = true"))
+        #expect(skip.contains("minesGone = true; doorOpacity = 0"))
     }
 
     @Test func aFailedStillOnScreenIsTriedAgainByItself() async throws {

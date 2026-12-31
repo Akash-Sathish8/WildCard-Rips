@@ -4,6 +4,9 @@
  * screen. An item already says its model's name (its picture's address), so the list only has to
  * answer "is there one, and which still": a short key made from the name, and the still's hash. The keys
  * are in order, so each is written as how far it is from the one before.
+ *
+ * A category whose every item has a model (Gaming) isn't listed at all: it is the start of its names
+ * and one hash for all its stills, however many there are.
  */
 const STEP = 3;
 const HASH = 6;
@@ -28,8 +31,14 @@ export interface ModelEntry {
   box?: boolean;
 }
 
-/** `seed.models.boxedModels`: each model the step to its key and its hash, no two with the same key. */
-export function packModels(entries: readonly ModelEntry[]): string {
+/** Every model whose name starts with `prefix`, all with the same hash. */
+export interface ModelFamily {
+  prefix: string;
+  hash: string;
+}
+
+/** `seed.models.boxedModels[.prefix=hash …]`: each model the step to its key and its hash, no two with the same key. */
+export function packModels(entries: readonly ModelEntry[], families: readonly ModelFamily[] = []): string {
   const bad = entries.find((e) => !/^[A-Za-z0-9]{1,6}$/.test(e.hash));
   if (bad) throw new Error(`${bad.id}: a still's hash is one to six letters and digits, not "${bad.hash}"`);
   let seed = 0;
@@ -45,12 +54,14 @@ export function packModels(entries: readonly ModelEntry[]): string {
     }
     return out;
   };
-  return `${seed}.${rows(false)}.${rows(true)}`;
+  return [seed, rows(false), rows(true), ...families.map((f) => `${f.prefix}=${f.hash}`)].join('.');
 }
 
 /** Reads what packModels wrote: a model's still, by its name; null when there is no such model. */
 export function readModels(packed: string): (id: string) => { hash: string; box: boolean } | null {
-  const [seed = '0', ...lists] = packed.split('.');
+  const [seed = '0', plain = '', boxed = '', ...rest] = packed.split('.');
+  const lists = [plain, boxed];
+  const families = rest.map((f) => f.split('=') as [string, string]);
   /** Where each key's hash is, in the list it is in. Read once, when the first item asks. */
   let found: Map<number, { box: boolean; at: number }> | null = null;
   const read = () => {
@@ -65,6 +76,8 @@ export function readModels(packed: string): (id: string) => { hash: string; box:
     return all;
   };
   return (id) => {
+    const family = families.find(([prefix]) => id.startsWith(prefix));
+    if (family) return { hash: family[1], box: false };
     const row = (found ??= read()).get(modelKey(id, Number(seed)));
     return row ? { hash: lists[row.box ? 1 : 0]!.slice(row.at, row.at + HASH).replace(/-+$/, ''), box: row.box } : null;
   };

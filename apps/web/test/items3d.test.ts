@@ -55,6 +55,14 @@ describe('items are seen as their 3D models only', () => {
     expect(() => packModels([all[0]!, all[0]!])).toThrow(/twice/);
   });
 
+  it('a category where everything has a model is one line, whatever it holds', () => {
+    const find = readModels(packModels([{ id: 'golf-ball', hash: 'Ab12' }, { id: 'lego-a-set', hash: 'Cd34', box: true }], [{ prefix: 'g-', hash: 'ef5678' }]));
+    expect(find('g-hori-stick')).toEqual({ hash: 'ef5678', box: false });
+    expect(find('golf-ball')).toEqual({ hash: 'Ab12', box: false });
+    expect(find('lego-a-set')).toEqual({ hash: 'Cd34', box: true });
+    expect(readModels(packModels([]))('g-hori-stick')).toBeNull();
+  });
+
   it('a list with one model, or far between, is read the same', () => {
     for (const n of [1, 2, 3, 40]) {
       const few = Array.from({ length: n }, (_, i) => ({ id: `model-${n}-${i}`, hash: i % 2 ? 'a' : 'Zz9000', box: i % 3 === 0 }));

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants } from 'node:zlib';
 import { defineConfig, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import react from '@vitejs/plugin-react';
-import { itemFile, OWN_FILE, ownFiles, shippedItems } from './scripts/three-items.mjs';
+import { itemFile, namedStills, OWN_FILE, ownFiles, shippedItems } from './scripts/three-items.mjs';
 import { INLINED, inlineText, missingHashes } from './scripts/inline.mjs';
 import { packModels } from './src/art/modelIndex.ts';
 
@@ -44,10 +44,11 @@ function devBottlePhotos(): Plugin {
  */
 function threeItems(): Plugin {
   const stills = fileURLToPath(new URL('three-stills/', import.meta.url));
-  const index = () => (existsSync(`${stills}_index.json`) ? JSON.parse(readFileSync(`${stills}_index.json`, 'utf8')) : {}) as Record<string, { hash: string; box?: true }>;
   let production = false;
   /** Carries what the live site does: production, and the e2e builds that measure it (e2e/budget.spec.ts). */
   let live = false;
+  const drawings = () => namedStills((existsSync(`${stills}_index.json`) ? JSON.parse(readFileSync(`${stills}_index.json`, 'utf8')) : {}) as Record<string, { hash: string; box?: true }>, shippedItems(live));
+  const index = () => drawings().named;
   return {
     name: 'three-items',
     configResolved(config) {
@@ -57,11 +58,11 @@ function threeItems(): Plugin {
     resolveId: (id) => (id === 'virtual:models' ? '\0models' : undefined),
     load(id) {
       if (id !== '\0models') return;
-      const drawn = index();
+      const { named: drawn, families } = drawings();
       const missing = shippedItems(live).filter((i) => !drawn[i.id]);
       if (production && missing.length) throw new Error(`${missing.length} 3D items have no still (${missing[0]!.id} …): run pnpm --filter @rip/web three:stills`);
       // As one short string: it is in the first download (art/modelIndex.ts).
-      return `export default ${JSON.stringify(packModels(shippedItems(live).map((i) => ({ id: i.id, hash: String(drawn[i.id]?.hash ?? 0), box: !!drawn[i.id]?.box }))))}`;
+      return `export default ${JSON.stringify(packModels(shippedItems(live).filter((i) => !families.some((f) => i.id.startsWith(f.prefix))).map((i) => ({ id: i.id, hash: String(drawn[i.id]?.hash ?? 0), box: !!drawn[i.id]?.box })), families))}`;
     },
     configureServer(server) {
       server.middlewares.use('/three-items/', (req, res, next) => {

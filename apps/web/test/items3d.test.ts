@@ -83,11 +83,11 @@ describe('items are seen as their 3D models only', () => {
   it('every shape has a size, and the site carries no working notes or links', () => {
     const files = passedItems().map(({ id }) => ({ id, json: readFileSync(itemFile(`${id}.json`)!, 'utf8') }));
     expect(files.filter(({ json }) => /NaN|Infinity/.test(json)).map((f) => f.id)).toEqual([]);
-    const shipped = files.map(({ id, json }) => ({ id, json: forSite(json) }));
+    const shipped = files.map(({ id, json }) => ({ id, was: json, json: forSite(json) }));
     expect(shipped.filter(({ json }) => /https?:|\w\.(com|net|org|co)\b|photos[\w-]*\/|"(guess|farGuess|notes?|photo(Note|Fix)|references?|repairs?|cutout|omissions|selection|source)":|"(from|by)":"[^"]* |"guesses":\{[^}]*"[^"]* [^"]*"/i.test(json)).map((f) => f.id)).toEqual([]);
     // Nothing that is drawn went with them.
-    expect(shipped.filter(({ id, json }) => ownFiles(id, json).join() !== ownFiles(id).join()).map((f) => f.id)).toEqual([]);
-  });
+    expect(shipped.filter(({ id, was, json }) => ownFiles(id, json).join() !== ownFiles(id, was).join()).map((f) => f.id)).toEqual([]);
+  }, 60_000); // It reads all of them.
 
   // What anyone can own: a product with a picture has a model.
   it('every product in the catalog has a model', () => {

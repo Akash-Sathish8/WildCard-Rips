@@ -34,6 +34,8 @@ export interface StockOptions {
   imageBaseUrl?: string;
   /** Drop the "Placeholder image, not licensed" credit (production). */
   hidePlaceholderCredit: boolean;
+  /** Only these categories. Absent: every one that is on by default (one that is off is stocked only when named). */
+  categories?: readonly string[];
   /** Only report what would be stocked. */
   dryRun?: boolean;
   /** The guarded local seed includes Joker alongside regular packs. Ops only prepares drafts. */
@@ -98,10 +100,20 @@ export function loadPhotos(base: string | undefined, hidePlaceholderCredit: bool
   return photos;
 }
 
+const offByDefault = (ctx: CoreContext, categoryId: string) => ctx.registry.get(categoryId).defaultEnabled === false;
+
 export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions): Promise<StockReport> {
   const costs = loadCosts();
   const photos = loadPhotos(opts.imageBaseUrl, opts.hidePlaceholderCredit);
   let catalogs = await loadCatalogs(ctx.registry);
+  const unknown = opts.categories?.filter((id) => !catalogs.some((c) => c.categoryId === id)) ?? [];
+  if (unknown.length) throw new Error(`No category with a catalog is called ${unknown.join(', ')}`);
+  catalogs = catalogs.filter((c) => {
+    if (opts.categories) return opts.categories.includes(c.categoryId);
+    if (!offByDefault(ctx, c.categoryId)) return true;
+    opts.log(`${c.categoryId} is off by default: not stocked (name it with --category ${c.categoryId})`);
+    return false;
+  });
   const draftOnly = opts.joker === 'draft-only';
   if (opts.joker) {
     const { jokerCatalogs } = await import('./joker');
@@ -258,6 +270,10 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       if (opts.slugs?.length && !opts.slugs.includes(spec.slug)) continue;
       const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.slug, spec.slug));
       if (!pack || pack.status === 'archived' || pack.status === 'draft') continue;
+      if (offByDefault(ctx, catalog.categoryId) && !opts.slugs?.includes(spec.slug)) {
+        opts.log(`${spec.slug.padEnd(24)} ${catalog.categoryId} is off by default: left alone (name it with --packs ${spec.slug})`);
+        continue;
+      }
       if (pack.description !== spec.description) {
         opts.log(`${spec.slug.padEnd(24)} description: ${spec.description}${opts.dryRun ? ' (dry run)' : ''}`);
         if (!opts.dryRun) {

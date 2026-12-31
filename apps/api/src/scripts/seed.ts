@@ -19,7 +19,7 @@ import { consoleAlerts, parseSeedKey, startDeposit, type Actor, type CoreContext
 import { loadEnv } from '../env';
 import { TERMS_VERSION } from '../profile';
 import { fakePayments } from '../providers';
-import { buildRegistry } from '../registry';
+import { buildRegistry, INSTALLED_CATEGORIES } from '../registry';
 import { stockCatalogPacks } from '../stock';
 
 /**
@@ -62,6 +62,8 @@ async function main() {
     // Photos: IMAGE_BASE_URL (e.g. https://img.ripwildcard.com/bottles); unset, the apps draw each item.
     const { created } = await stockCatalogPacks(ctx, actor, {
       joker: preview ? 'local-preview' : undefined,
+      // Development and tests get the hidden categories too; production only by ops catalog:stock --category.
+      categories: process.env.NODE_ENV === 'production' ? undefined : INSTALLED_CATEGORIES.filter((c) => c.catalog && ctx.registry.has(c.id)).map((c) => c.id),
       imageBaseUrl: process.env.IMAGE_BASE_URL,
       hidePlaceholderCredit: process.env.NODE_ENV === 'production',
       log: (line) => console.log(line),

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { rawAll, schema } from '@rip/db';
@@ -732,7 +733,21 @@ describe('compliance', () => {
       expect(await listPacks(env.ctx, { region: 'US-NC', userId: other })).toEqual([]);
       expect(await listPacks(env.ctx, { region: 'US-NC' })).toEqual([]);
       await expectCode(getPackDetail(env.ctx, packId, other, { region: 'US-NC' }), 'NOT_FOUND');
-      await expectCode(purchasePack(env.ctx, { userId: other, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
+      // Refused word for word like a pack that isn't there: nothing says it exists, or what it is.
+      const rip = (userId: string, id: string) => purchasePack(env.ctx, { userId, packId: id, idempotencyKey: idem(), geo: GEO_NC }).then(() => null, (e: DomainError) => ({ code: e.code, message: e.message, details: e.details }));
+      const missing = await rip(other, randomUUID());
+      expect(missing).toMatchObject({ code: 'NOT_FOUND' });
+      expect(await rip(other, packId)).toEqual(missing);
+      // A demo account gets no exception: it needs the category's own flag, like any tester.
+      const demo = await createUser(env, 5000n);
+      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: DEMO_ACCOUNT_FLAG, userId: demo, enabled: true });
+      expect(await enabledCategoriesFor(env.ctx, 'US-NC', demo)).toEqual([]);
+      expect(await listPacks(env.ctx, { region: 'US-NC', userId: demo })).toEqual([]);
+      await expectCode(getPackDetail(env.ctx, packId, demo, { region: 'US-NC' }), 'NOT_FOUND');
+      expect(await rip(demo, packId)).toEqual(missing);
+      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: demo, enabled: true });
+      expect((await listPacks(env.ctx, { region: 'US-NC', userId: demo })).map((p) => p.id)).toEqual([packId]);
+      expect(await rip(demo, packId)).toBeNull();
       // Turned on for one tester it shows, but still can't be opened while not rippable.
       await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: user, enabled: true });
       expect((await listPacks(env.ctx, { region: 'US-NC', userId: user })).map((p) => p.id)).toEqual([packId]);
@@ -742,7 +757,7 @@ describe('compliance', () => {
       expect(await getUserCashBalance(env.ctx.db, other)).toBe(5000n);
       // Rippable but still off by default: hidden players are refused by the category flag.
       delete widgetsPlugin.rippable;
-      await expectCode(purchasePack(env.ctx, { userId: other, packId, idempotencyKey: idem(), geo: GEO_NC }), 'FEATURE_DISABLED');
+      await expectCode(purchasePack(env.ctx, { userId: other, packId, idempotencyKey: idem(), geo: GEO_NC }), 'NOT_FOUND');
     } finally {
       delete widgetsPlugin.defaultEnabled;
       delete widgetsPlugin.rippable;

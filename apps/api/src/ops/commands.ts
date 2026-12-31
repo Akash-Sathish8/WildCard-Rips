@@ -97,10 +97,11 @@
  *                                             point every catalog item at its current photo in docs/bottle-images.json
  *                                             (a re-cut photo gets a new URL); items whose product has no photo keep theirs
  *   joker:draft [--dry-run]                  prepare only the three $5 packs, leaving them off sale
- *   catalog:stock [--images <https base>] [--dry-run]
+ *   catalog:stock [--category <id>[,<id>]] [--images <https base>] [--dry-run]
  *                                             stock every catalog pack the database doesn't have yet (new category or
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
- *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles
+ *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles.
+ *                                             A category that is off by default is stocked only when named
  *   reprice (--feed <csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves] [--only-listed]
  *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
@@ -1146,9 +1147,13 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'catalog:stock'(args) {
       const at = args.indexOf('--images');
       const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
-      if (at >= 0 && !imageBaseUrl?.startsWith('https://')) throw new Error('Usage: catalog:stock [--images https://...] [--dry-run]');
+      if (at >= 0 && !imageBaseUrl?.startsWith('https://')) throw new Error('Usage: catalog:stock [--category <id>[,<id>]] [--images https://...] [--dry-run]');
+      const ci = args.indexOf('--category');
+      const categories = ci >= 0 ? (args[ci + 1] ?? '').split(',').filter(Boolean) : undefined;
+      if (categories && (!categories.length || categories[0]!.startsWith('--'))) throw new Error('Usage: catalog:stock --category <id>[,<id>]');
       const dryRun = args.includes('--dry-run');
       const report = await stockCatalogPacks(ctx, await adminActor(), {
+        categories,
         imageBaseUrl,
         hidePlaceholderCredit: env.NODE_ENV === 'production',
         dryRun,

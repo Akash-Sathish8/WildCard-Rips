@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { isDemoAccount } from '../accounts/demo';
-import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import { assertRegionAllows, enabledCategoriesFor, type GeoContext } from '../compliance/regions';
 import { alertInBackground, inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { draw, offerVersionOf, oddsVersionOf, poolSnapshotKey, productIdentityOf } from '../fairness/fairness';
@@ -62,11 +62,14 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
     isDemoAccount(ctx.db, input.userId),
   ]);
   if (!packMeta) throw new DomainError('NOT_FOUND', 'Pack not found');
+  // A category off by default that this player can't see: there is no such pack, in the same words.
+  const plugin = ctx.registry.has(packMeta.categoryId) ? ctx.registry.get(packMeta.categoryId) : null;
+  if (plugin?.defaultEnabled === false && !(await enabledCategoriesFor(ctx, input.geo.ipRegion, input.userId)).includes(plugin)) throw new DomainError('NOT_FOUND', 'Pack not found');
+  await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId, userId: input.userId });
   // Demo accounts (play money) may open closed categories too.
-  if (!demo && ctx.registry.has(packMeta.categoryId) && ctx.registry.get(packMeta.categoryId).rippable === false) {
+  if (!demo && plugin?.rippable === false) {
     throw new DomainError('PACK_UNAVAILABLE', 'Not available yet', { categoryId: packMeta.categoryId });
   }
-  await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId, userId: input.userId });
 
   const level: Volatility = input.volatility ?? 'classic';
   const alerts: Alert[] = [];

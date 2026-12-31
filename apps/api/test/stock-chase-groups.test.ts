@@ -86,3 +86,32 @@ it('bad chase settings are refused before anything is booked, in a dry run too',
   }
   expect(await items()).toBe(before);
 });
+
+it('a category off by default is stocked and restocked only when it is named', async () => {
+  const out: string[] = [];
+  const hidden: InstalledCategory = { ...twoGroups, plugin: (env) => ({ ...tech.plugin(env)!, defaultEnabled: false }) };
+  const quiet = makeOps({ NODE_ENV: 'production' } as Env, { ...ctx, registry: buildRegistry({ SPOT_PRICES: 'off' }, [hidden]) }, { out: (...l) => void out.push(l.join(' ')), err: () => {} }, 'admin@rip.local');
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  await handle.db.insert(schema.users).values({ email: 'admin@rip.local', role: 'admin', displayName: 'Admin' });
+  const images = ['--images', 'https://img.example.com/items'];
+  const units = async () => (await handle.db.select({ id: schema.items.id }).from(schema.items)).length;
+
+  await quiet['catalog:stock']!([...images, '--dry-run']);
+  await quiet['catalog:stock']!(images);
+  expect(await units()).toBe(0);
+  expect(out.join('\n')).toContain('tech is off by default');
+  await expect(quiet['catalog:stock']!(['--category', 'nope', ...images])).rejects.toThrow(/nope/);
+  await expect(quiet['catalog:stock']!([...images, '--category'])).rejects.toThrow(/Usage/);
+
+  await quiet['catalog:stock']!(['--category', 'tech', ...images]);
+  const stocked = await units();
+  expect(stocked).toBeGreaterThan(0);
+
+  const [pack] = await handle.db.select().from(schema.packs).limit(1);
+  await handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
+  await quiet['catalog:restock']!(images);
+  expect(await units()).toBe(stocked);
+  await quiet['catalog:restock']!(['--packs', pack!.slug, ...images]);
+  expect(await units()).toBeGreaterThan(stocked);
+});

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { checkLedgerInvariants, holdStock, inTransaction, lockPack, lockUserCash, parseFeedCsv, purchasePack, recordStock, recordStockWithin, repriceAndRebalance, solveWeights, STOCK_PROOF_MS, stockProven, stockReadings, unprovenStock } from '../src/index';
+import { checkLedgerInvariants, inTransaction, lockPack, lockUserCash, parseFeedCsv, purchasePack, recordStock, repriceAndRebalance, solveWeights, STOCK_PROOF_MS, stockProven, stockReadings, unprovenStock } from '../src/index';
 import { createActivePack, createItems, createUser, GEO_NC, idem, makeEnv, resetData, widgetsPlugin } from './helpers';
 
 const env = makeEnv();
@@ -31,6 +31,29 @@ describe('what a store said of its stock', () => {
     await say(true, -5);
     expect(await held()).toMatchObject({ inStock: true, readAt: at(-5) });
     await recordStock(env.ctx.db, [true, false, true].map((inStock) => ({ productKey: 'k', source: 'x', inStock, readAt: at(-1) })), now);
+    expect(await held()).toMatchObject({ inStock: false, readAt: at(-1) });
+  });
+
+  it('is never stored as later than now, so a "no" read after it wins', async () => {
+    await say(true, 2);
+    expect(await held()).toMatchObject({ inStock: true, readAt: now });
+    await recordStock(env.ctx.db, [{ productKey: 'k', source: 'manual', inStock: false, readAt: at(1) }], at(1));
+    expect(await held()).toMatchObject({ inStock: false, readAt: at(1) });
+    await env.ctx.db.delete(schema.stockReadings);
+    await recordStock(env.ctx.db, [[false, 1], [true, 3]].map(([inStock, m]) => ({ productKey: 'k', source: 'x', inStock: !!inStock, readAt: at(Number(m)) })), now);
+    expect(await held()).toMatchObject({ inStock: false, readAt: now });
+  });
+
+  it('is never lost without a word when it is a "no", nor to a "yes" our clock was ahead for', async () => {
+    await say(true, -10);
+    const rows = [['j', true, -1], ['k', false, 6]] as const;
+    await expect(recordStock(env.ctx.db, rows.map(([productKey, inStock, m]) => ({ productKey, source: 'x', inStock, readAt: at(m) })), now)).rejects.toThrow(/"k" was read as sold out at .* still to come/);
+    expect((await stockReadings(env.ctx.db, ['j', 'k'])).size).toBe(1);
+    // Stored at a time that is still to come, now that our clock was set back.
+    await env.ctx.db.update(schema.stockReadings).set({ readAt: at(3) });
+    await say(true, -1);
+    expect(await held()).toMatchObject({ readAt: at(3) });
+    await say(false, -1);
     expect(await held()).toMatchObject({ inStock: false, readAt: at(-1) });
   });
 
@@ -168,25 +191,33 @@ describe('a sellout while a buyer waits', () => {
     }
   });
 
-  it('a "no" waits for a purchase past its last look, and a purchase for a "no" being written', async () => {
+  it('a "no" waits for no purchase: one past its last look goes through, and every later one is refused, not charged', async () => {
     const { buy, say } = await onSale();
-    let writing!: Promise<void>;
-    let written = false;
-    await holding(holdStock, async () => {
-      writing = say(false).then(() => void (written = true));
+    const later = await Promise.all(Array.from({ length: 7 }, () => createUser(env, 50_000n)));
+    let first!: Promise<string>;
+    let refused: string[] = [];
+    // The first has drawn, and waits to book the prize.
+    await holding((tx) => tx.execute(sql`SELECT 1 FROM ledger_accounts WHERE code = 'system:inventory' FOR UPDATE`), async () => {
+      first = buy();
       await untilWaiting();
-      expect(written).toBe(false);
+      const started = Date.now();
+      await say(false);
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect((await stockReadings(env.ctx.db, ['k0'])).get('k0')).toMatchObject({ inStock: false });
+      expect(await waiters()).toBe(1);
+      refused = await Promise.all(later.map((u) => buy(u)));
     });
-    await writing;
-    await say(true, new Date(env.clock.now.getTime() + 1000));
-    expect(await buy()).toBe('bought');
-    // The other way round: the "no" is written and not yet committed when the buyer gets there.
-    let waiting!: Promise<string>;
-    await holding((tx) => recordStockWithin(tx, [{ productKey: 'k4', source: 'store-check:x', inStock: false, readAt: new Date(env.clock.now.getTime() + 2000) }], env.clock.now), async () => {
-      waiting = buy();
-      await untilWaiting();
-    });
-    expect(await waiting).toBe('PACK_UNAVAILABLE');
+    expect(refused).toEqual(Array(7).fill('PACK_UNAVAILABLE'));
+    expect(await first).toBe('bought');
+    expect(await pulls()).toBe(1);
+    for (const u of later) expect(await inTransaction(env.ctx.db, (tx) => lockUserCash(tx, u))).toMatchObject({ available: 50_000n });
+  });
+
+  it('two that write the same products the other way round don’t wait for each other in a ring', async () => {
+    const keys = Array.from({ length: 1200 }, (_, i) => `w${String(i).padStart(4, '0')}`);
+    const rows = keys.map((productKey) => ({ productKey, source: 'store-check:x', inStock: true, readAt: env.clock.now }));
+    for (let i = 0; i < 3; i++) await Promise.all([rows, [...rows].reverse(), rows, [...rows].reverse()].map((r) => recordStock(env.ctx.db, r, env.clock.now)));
+    expect((await stockReadings(env.ctx.db, keys)).size).toBe(1200);
   });
 
   it('many buyers, readings and re-solves at once: none deadlocks', async () => {

@@ -9,7 +9,7 @@ import { inTransaction } from '../context';
 
 /** How long a reading that says "in stock" counts: a daily check, and half a day for one that runs late. */
 export const STOCK_PROOF_MS = 36 * 60 * 60 * 1000;
-/** A reading dated later than this from now is a wrong clock's: it is refused, and a stored one counts for nothing. */
+/** A reading dated later than this from now is a wrong clock's: it is not taken, and a stored one counts for nothing. */
 export const STOCK_AHEAD_MS = 5 * 60 * 1000;
 
 export type StockReading = typeof schema.stockReadings.$inferSelect;
@@ -22,29 +22,30 @@ export const stockProven = (r: Pick<StockReading, 'inStock' | 'readAt'> | undefi
   r?.inStock === true && r.readAt.getTime() > now.getTime() - STOCK_PROOF_MS && r.readAt.getTime() <= now.getTime() + STOCK_AHEAD_MS;
 
 /**
- * Purchases and new readings take turns: a purchase holds this (shared, so buyers don't wait for each other) from its last
- * look at the stock until it commits, and what a store says is written holding it alone. So a "no" comes before that look, or
- * after the sale. Whoever writes must lock no pack, cash or ledger row after it: a purchase already has its own.
+ * Note what was read. The newest reading wins, by when it was read; of two as new, the "no".
+ *
+ * Nothing waits for a purchase, nor a purchase for this. A purchase asks once more after its last wait and before its draw
+ * (purchase.ts), in a statement of its own, so it sees every reading committed by then. A sale already past that look may
+ * finish just after a "no" arrives; every later one is refused.
  */
-const TURN = sql`hashtextextended('stock_readings', 0)`;
-/** Before a purchase's last look at the stock (unprovenStock, in a statement of its own after this). */
-export const holdStock = async (tx: Tx): Promise<void> => void (await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${TURN})`));
-
-/** Note what was read. The newest reading wins, by when it was read; of two as new, the "no". */
 export const recordStock = (db: Db, readings: readonly NewStockReading[], now: Date): Promise<void> => inTransaction(db, (tx) => recordStockWithin(tx, readings, now));
 
-/** The same in the caller's transaction, which must do nothing else after it. */
+/** The same in the caller's transaction. `now`: the one time the caller judged these readings by. */
 export async function recordStockWithin(tx: Tx, readings: readonly NewStockReading[], now: Date): Promise<void> {
   const s = schema.stockReadings;
   const newest = new Map<string, NewStockReading>();
   for (const r of readings) {
-    if (r.readAt.getTime() > now.getTime() + STOCK_AHEAD_MS) continue;
+    if (r.readAt.getTime() > now.getTime() + STOCK_AHEAD_MS) {
+      if (r.inStock) continue;
+      throw new Error(`"${r.productKey}" was read as sold out at ${r.readAt.toISOString()}, which is still to come. No reading was noted.`);
+    }
+    // One a little ahead is from now: stored as it says, it would beat a "no" read after it.
+    const readAt = r.readAt > now ? now : r.readAt;
     const other = newest.get(r.productKey);
-    if (!other || r.readAt > other.readAt || (r.readAt.getTime() === other.readAt.getTime() && !r.inStock)) newest.set(r.productKey, r);
+    if (!other || readAt > other.readAt || (readAt.getTime() === other.readAt.getTime() && !r.inStock)) newest.set(r.productKey, { ...r, readAt });
   }
-  if (!newest.size) return;
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(${TURN})`);
-  const rows = [...newest.values()].map(({ productKey, source, inStock, readAt }) => ({ productKey, source, inStock, readAt, updatedAt: now }));
+  // In one order, so two writers never wait for each other.
+  const rows = [...newest.values()].sort((a, b) => (a.productKey < b.productKey ? -1 : 1)).map(({ productKey, source, inStock, readAt }) => ({ productKey, source, inStock, readAt, updatedAt: now }));
   for (let i = 0; i < rows.length; i += 500) {
     await tx
       .insert(s)
@@ -52,7 +53,8 @@ export async function recordStockWithin(tx: Tx, readings: readonly NewStockReadi
       .onConflictDoUpdate({
         target: s.productKey,
         set: { source: sql`excluded.source`, inStock: sql`excluded.in_stock`, readAt: sql`excluded.read_at`, updatedAt: sql`excluded.updated_at` },
-        setWhere: sql`excluded.read_at > ${s.readAt} OR (excluded.read_at = ${s.readAt} AND NOT excluded.in_stock) OR ${s.readAt} > ${iso(now, STOCK_AHEAD_MS)}`,
+        // One stored in the future (our clock was set back since) keeps no "no" out, and nothing at all once it counts for nothing.
+        setWhere: sql`excluded.read_at > ${s.readAt} OR (NOT excluded.in_stock AND (excluded.read_at = ${s.readAt} OR ${s.readAt} > ${iso(now, 0)})) OR ${s.readAt} > ${iso(now, STOCK_AHEAD_MS)}`,
       });
   }
 }

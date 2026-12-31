@@ -14,6 +14,7 @@ import { createJobStepRunner, findSoldOutWins, pricingSteps } from '../src/jobs'
 import { makeOps } from '../src/ops/commands';
 import { INSTALLED_CATEGORIES, buildRegistry } from '../src/registry';
 import { seedMayAssumeStock } from '../src/stock';
+import { claimStore, uploadStore } from '../src/stock-check';
 import definition from '../src/store-check.json' with { type: 'json' };
 
 const handle = createTestDb();
@@ -315,6 +316,65 @@ describe('a Gaming pack sells only what its stores have', () => {
     later(600_000);
     await again();
     await isOut(a!.key, b!.key);
+  });
+
+  /** Each prize's last reading: is it in stock? */
+  const said = async (...keys: string[]) => (await handle.db.select().from(stock).where(inArray(stock.productKey, keys))).map((r) => r.inStock);
+  /** The five consoles' store, as read `after` seconds into the claim. */
+  const consoleRows = (claim: string, says: boolean, after: number) =>
+    ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...at('stoneagegamer').map((p) => `${p.key},${p.cents},,${p.console ? says : true},store-check:stoneagegamer,${claim}+${p.console ? after : 0}`)].join('\n');
+
+  it('"sold out" sent by hand beats an "in stock" dated ahead of it, now and after the next tick', async () => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'stoneagegamer');
+    later(60_000);
+    expect(await uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv: consoleRows(claim!, true, 180) })).toMatchObject({ done: true });
+    later(60_000);
+    csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of', ...products.filter((p) => p.console).map((p) => `${p.key},${p.cents},,false,manual,${clock.now.toISOString()}`)].join('\n');
+    await run('reprice', '--category', 'gaming', '--only-listed', '--feed', 'day.csv');
+    expect(await said(...consoles())).toEqual(Array(5).fill(false));
+    expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
+    later(5 * 60_000);
+    await tick();
+    expect((await inPack('gaming-25')).filter((k) => consoles().includes(k))).toEqual([]);
+    expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
+  });
+
+  it('a clock set back in the middle of an upload loses no "sold out"', async () => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'stoneagegamer');
+    later(60_000);
+    // At the very edge of what is taken as our clocks differing, by the time the upload began.
+    const upload = { store: 'stoneagegamer', claim: claim!, csv: consoleRows(claim!, false, 360) };
+    let asked = 0;
+    const back = { ...ctx, now: () => new Date(clock.now.getTime() - (asked++ ? 1000 : 0)) };
+    expect(await uploadStore(back, actor, upload)).toMatchObject({ done: true });
+    expect(await said(...consoles())).toEqual(Array(5).fill(false));
+    expect(await statuses()).toEqual(['paused', 'paused']);
+    later(5000);
+    expect(await uploadStore(ctx, actor, upload)).toMatchObject({ done: true, notes: ['Already uploaded.'] });
+    expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
+  });
+
+  it('tells ops the first time "sold out" can’t be saved, and takes it when it is sent again', async () => {
+    await open();
+    later(HOUR);
+    const { claim } = await claimStore(ctx, 'stoneagegamer');
+    const upload = () => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv: consoleRows(claim!, false, 0) });
+    await handle.db.execute(sql.raw('alter table stock_readings add constraint broken check (in_stock) not valid'));
+    try {
+      await expect(upload()).rejects.toThrow(/could not be saved.*still open/s);
+      expect(codes()).toEqual(['store_check_failed']);
+      expect(alerts[0]!.message).toContain(consoles()[0]);
+      await expect(upload()).rejects.toThrow(/could not be saved/);
+      expect(codes()).toEqual(['store_check_failed']);
+    } finally {
+      await handle.db.execute(sql.raw('alter table stock_readings drop constraint broken'));
+    }
+    expect(await upload()).toMatchObject({ done: true });
+    expect(await said(...consoles())).toEqual(Array(5).fill(false));
   });
 
   it('doesn’t take "in stock" from a run that read too little of the store, nor call it done', async () => {

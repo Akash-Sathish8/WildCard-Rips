@@ -133,7 +133,12 @@ type Answer = Result & { report: RebalanceReport | null; notes: string[] };
  * own price is too old leave their packs and the store is done for today. Safe to send again: the claim
  * stays open until every pack succeeded, and is answered the same after that.
  */
-export const uploadStore = (ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> => withPriceLock(ctx, () => upload(ctx, actor, u));
+export const uploadStore = (ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> =>
+  withPriceLock(ctx, () => {
+    // One time for all of it: a clock set back half way would make readings it already took look like ones still to come.
+    const now = ctx.now();
+    return upload({ ...ctx, now: () => now }, actor, u);
+  });
 
 /** Ops hear once that an upload under this claim failed: the check sends it again. */
 async function failedOnce(ctx: CoreContext, run: { id: string; error: string | null }, message: string) {
@@ -143,12 +148,17 @@ async function failedOnce(ctx: CoreContext, run: { id: string; error: string | n
 }
 
 /** What a store says of the stock of prizes that may only be won while it has them: noted first, and what it doesn't have leaves. */
-async function takeStock(ctx: CoreContext, actor: Actor, { store, claim, dryRun }: StoreUpload, read: FeedRow[], products: number, notes: string[]) {
+async function takeStock(ctx: CoreContext, actor: Actor, run: { id: string; error: string | null }, { store, claim, dryRun }: StoreUpload, read: FeedRow[], products: number, notes: string[]) {
   if (!read.length) return;
   const now = ctx.now();
   const no = read.filter((x) => x.inStock === false).map((x) => x.productKey);
   if (dryRun) return void (no.length && notes.push(`Not in stock, would leave their packs: ${no.join(', ')}`));
-  await recordStock(ctx.db, read.flatMap((x) => (x.inStock === null ? [] : [{ productKey: x.productKey, source: x.source, inStock: x.inStock, readAt: x.asOf }])), now);
+  await recordStock(ctx.db, read.flatMap((x) => (x.inStock === null ? [] : [{ productKey: x.productKey, source: x.source, inStock: x.inStock, readAt: x.asOf }])), now).catch(async (err: Error) => {
+    const message = `The ${store} upload was not applied: what it says of the stock could not be saved (${err.message}). ${no.length ? `Sold out or gone: ${no.slice(0, 10).join(', ')}${no.length > 10 ? `, and ${no.length - 10} more` : ''}. ` : ''}The claim is still open: send the same upload again.`;
+    // The database may be what failed: that must not hide why.
+    await failedOnce(ctx, run, message).catch(() => undefined);
+    throw new Error(message, { cause: err });
+  });
   const gone = read.filter((x) => x.gone).map((x) => x.productKey);
   const told = `store_check_gone:${claim}`;
   if (gone.length * 2 > products && (await reminderDue(ctx.db, told, now, ONCE_MS, () => undefined))) {
@@ -207,7 +217,7 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
   const stockRead = stock.filter((x) => x.retailCents > 0n).length;
   const scant = stockRead * 100 < strictHere * MIN_STOCK_READ;
   if (scant) note('Not believed to be in stock, too few read', stock.filter((x) => x.inStock).map((x) => x.productKey));
-  await takeStock(ctx, actor, u, stock.map((x) => (scant && x.inStock ? { ...x, inStock: null } : x)), strictHere, notes);
+  await takeStock(ctx, actor, run, u, stock.map((x) => (scant && x.inStock ? { ...x, inStock: null } : x)), strictHere, notes);
   // One that only says the stock is no price.
   const priced = fresh.filter((x) => x.retailCents > 0n);
   const lenient = priced.filter((x) => !isStrict(x.productKey));

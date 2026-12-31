@@ -12,7 +12,7 @@ import { lockUserCash } from '../ledger/ledger';
 import { copyItem } from '../inventory/items';
 import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
-import { holdStock, unprovenStock } from '../pricing/stock';
+import { unprovenStock } from '../pricing/stock';
 import type { EvCheck } from './ev';
 import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack, recordOddsRevision } from './pool';
 import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
@@ -86,8 +86,7 @@ async function alertStockUnproven(ctx: CoreContext, packId: string, keys: string
  * EV. Either all of it happens or none of it does.
  *
  * Lock order: pack row -> user cash row -> fairness seed row -> pool entry/item rows
- * -> system ledger rows (in account-code order). Where only what stores have may be won (soldOutLeaves), the stock's turn (holdStock)
- * comes after the seed row.
+ * -> system ledger rows (in account-code order).
  */
 export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Promise<PurchaseResult> {
   const [[packMeta], demo] = await Promise.all([
@@ -183,8 +182,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
 
           const { seed, serverSeed, nonce } = await claimNonce(tx, ctx.seedKey, input.userId);
           if (plugin?.soldOutLeaves) {
-            // After the last wait and before the draw, so the answer can't depend on it. What stores say from here on waits for this purchase.
-            await holdStock(tx);
+            // After the last wait and before the draw, so the answer can't depend on it. It sees every reading committed by now; one that comes later doesn't stop this sale (recordStock).
             await requireStock(tx, pack.id, ctx.now());
           }
           const result = draw({

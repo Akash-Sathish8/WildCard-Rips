@@ -43,13 +43,13 @@ the last 36 hours says it is in stock:
 - What a store says of its stock is kept on its own (`stock_readings`), whatever comes of the price: "sold out" counts at once even if
   the price is held, too few products were read, or the store then blocked us. The newest reading wins, by when it was read.
   "In stock" is only taken from a store read enough. A price sent by hand can say `false`, never `true`.
-- "Sold out" with a time that can't be right (over 5 minutes ahead) refuses the whole upload (`store_check_failed`): send it again. "In stock" from a run that read
+- "Sold out" with a time that can't be right (over 5 minutes ahead) refuses the whole upload (`store_check_failed`): send it again. A time less ahead than that is stored as now. "In stock" from a run that read
   under 70% of the store is not taken, and the store isn't done for the day.
 - **Gone.** A page that is gone (404 or 410), leads to an ordinary page of the same store, or no longer has our number or colour takes the prize out at once too. Being
   sent to a sign-in, a "back soon" or another site says nothing. A timeout, a
   block or a broken page says nothing: the last reading counts until it is 36 hours old. If more than half of a store's products
   are gone at once ops also get `store_check_gone`: the store probably changed its site.
-- A purchase checks it again under the pack's lock, and once more just before the draw, after its last wait. A reading that comes in then waits for that purchase. If one prize has no such reading the player gets "temporarily
+- A purchase checks it again under the pack's lock, and once more just before the draw, after its last wait. A reading counts at once and waits for no purchase: a sale already past that last look may finish just after it. If one prize has no such reading the player gets "temporarily
   unavailable", no money is taken, and ops get `pack_stock_unproven` (once a day a pack).
 - New packs start off sale and open once a store check has read their stores. So if the check doesn't run for a day and a
   half, Gaming stops selling: run it.

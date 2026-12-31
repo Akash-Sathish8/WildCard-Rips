@@ -247,7 +247,7 @@ async function runReprice(ctx: CoreContext, actor: Actor, opts: RebalanceOptions
       return;
     }
   }
-  // On its own, before the prices: purchases wait for it (recordStock).
+  // On its own, before the prices: it counts at once, whatever comes of them.
   if (opts.feed) await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => noteSoldOut(tx, ctx, feedRows, opts));
   // What each product is worth is decided here, once: the packs only take it.
   const decided = opts.feed

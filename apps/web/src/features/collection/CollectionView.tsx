@@ -92,14 +92,13 @@ export default function CollectionView() {
       const items = fresh.items;
       setHoldings({ items, total: cents(fresh.totalValueCents) });
       setError(null);
-      // ?sheet=item / ?sheet=ship open the first bottle (iOS DEMO_SHEET).
-      const deep = deepSheet.current;
-      if ((deep === 'item' || deep === 'ship') && !deepPull.current && items[0]) {
-        setSelected((s) => s ?? items[0]!);
-      }
       // ?pull=<id>: that bottle's sheet (the pack page's "Your bottle is waiting").
-      const wanted = deepPull.current ? items.find((i) => i.id === deepPull.current) : undefined;
+      // ?sheet=item / ?sheet=ship alone open the first one (iOS DEMO_SHEET).
+      const deep = deepSheet.current;
+      const wanted = deepPull.current ? items.find((i) => i.id === deepPull.current) : deep === 'item' || deep === 'ship' ? items[0] : undefined;
       if (wanted) setSelected((s) => s ?? wanted);
+      // Not theirs, or gone: the link is spent, and never ships the bottle they pick instead.
+      else deepSheet.current = null;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
     }

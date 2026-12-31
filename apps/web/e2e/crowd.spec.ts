@@ -624,7 +624,7 @@ test.describe('someone else signs in meanwhile', () => {
       await taken(page);
       await expect(page.getByRole('button', { name: /^Balance \$40\.00/ })).toBeVisible();
       // Their shelf loads, and a linked shipping form opens half a second after its bottle.
-      await page.waitForLoadState('networkidle');
+      await expect(page.locator('.shelf-bottle')).toBeVisible();
       await page.waitForTimeout(1_000);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(sql(`select status from pulls where user_id = '${a.id}'`)).toBe('revealed');

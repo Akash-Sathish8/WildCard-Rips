@@ -28,7 +28,7 @@ import { modelOf, stillOf } from '../../art/items3d';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ItemCard, PackSummary } from '../../api/types';
-import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { EVERYONE, packsOn, shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { fullItemLabel, itemLabel } from '../../lib/itemLabel';
 import { holdBackPrefetch } from '../../lib/network';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
@@ -60,7 +60,7 @@ const DepositSheet = lazyRetry(() => import('../wallet/DepositSheet').then((m) =
 
 const SHELF_KEY = 'packs.shelf';
 /** The Vault tab's key in `packs.shelf`, and the unisex shelf id it folds in. */
-const VAULT = 'vault';
+const VAULT = EVERYONE;
 /** The category last picked on each shared shelf (packs.category.her = "makeup:her"). */
 const categoryKey = (group: string) => `packs.category.${group}`;
 /** Before shelves came from categories, the tab was "him" or "her" under this key (and ?audience=). */
@@ -158,7 +158,8 @@ export default function PacksView() {
   const tabs = useMemo(() => shelvesFor(packs.data?.categories ?? [], all), [packs.data, all]);
   // The top switch is one tab per shelf (For Him, For Her); a shelf several categories share
   // gets a category row under it (Fragrances, Makeup, Bags). The unisex Vault shelf folds into the
-  // Vault tab, which holds every pack (behind the `vault` flag).
+  // Vault tab, which holds every pack (behind the `vault` flag); its open categories are on For Him
+  // and For Her too.
   const allGroups = useMemo(() => shelfGroups(tabs), [tabs]);
   const groups = useMemo(() => allGroups.filter((g) => g.id !== VAULT), [allGroups]);
   const vaultOn = !!packs.data?.features?.vault || allGroups.length > groups.length;
@@ -201,7 +202,7 @@ export default function PacksView() {
     }
     pickShelf((g.tabs.find((t) => t.key === remembered) ?? g.tabs[0]!).key);
   };
-  const shelf = useMemo(() => (tab ? all.filter((p) => shelfKey(p) === tab.key) : []), [all, tab]);
+  const shelf = useMemo(() => (tab ? packsOn(all, tab) : []), [all, tab]);
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
   const index = current ? shelf.indexOf(current) : 0;
   // The pages of the pack in view and the next few, fetched once the shelf has settled: opening
@@ -275,7 +276,8 @@ export default function PacksView() {
       if (aiming) go(key, () => setPicked(key));
       return;
     }
-    const next = all.find((p) => shelfKey(p) === key);
+    const to = tabs.find((t) => t.key === key);
+    const next = to && packsOn(all, to)[0];
     // The old shelf cross-fades into the new one when the look changes with it.
     changeLook(isVanity(next?.palette) ? 'vanity' : 'dark', () =>
       go(key, () => {

@@ -12,8 +12,8 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await page.goto('/packs?shelf=fragrances:him');
   await expectPacks(page);
   await expect(shelfSwitch(page).getByRole('radio')).toHaveText(['For Him', 'For Her', 'Vault']);
-  // Men's wallets sit under For Him.
-  await expect(page.getByRole('radiogroup', { name: 'Category' }).getByRole('radio')).toHaveText(['Fragrances', 'Wallets']);
+  // Men's wallets sit under For Him, with what's for everyone (Tech, Golf, LEGO).
+  await expect(page.getByRole('radiogroup', { name: 'Category' }).getByRole('radio')).toHaveText(['Fragrances', 'Wallets', 'Tech', 'Golf', 'LEGO']);
 
   await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
   const chips = page.getByRole('radiogroup', { name: 'Category' });
@@ -83,6 +83,6 @@ test('Vault, For Him, Vault again on a slow phone: the Vault is there, never a b
     await expect(chips.getByRole('radio', { name: 'All', exact: true })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByRole('region', { name: 'Fragrances' })).toBeVisible();
     await shelfSwitch(page).getByRole('radio', { name: 'For Him' }).click();
-    await expect(page.getByRole('radiogroup', { name: 'Category' }).getByRole('radio')).toHaveText(['Fragrances', 'Wallets']);
+    await expect(page.getByRole('radiogroup', { name: 'Category' }).getByRole('radio')).toHaveText(['Fragrances', 'Wallets', 'Tech', 'Golf', 'LEGO']);
   }
 });

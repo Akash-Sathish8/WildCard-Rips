@@ -10,6 +10,8 @@ export interface Shelf {
   label: string;
   /** The category's name, for the category row on a shared shelf ("Fragrances", "Makeup", "Bags"). */
   category: string;
+  /** The shelfKey of its packs: its own key, or the everyone shelf's ("tech:vault") for "tech:him" and "tech:her". */
+  packs: string;
 }
 
 /**
@@ -25,17 +27,35 @@ export interface ShelfGroup {
   tabs: Shelf[];
 }
 
+/** The shelf id of packs for everyone (Tech, Golf, LEGO): in the Vault, and on For Him and For Her too. */
+export const EVERYONE = 'vault';
+const GENDERED = ['him', 'her'];
+
 export const shelfKey = (p: Pick<PackSummary, 'categoryId' | 'shelf'>) => `${p.categoryId}:${p.shelf}`;
 
-/** The tabs for these packs, in manifest order; shelves with no packs are left out. */
+/** The packs on this tab. */
+export const packsOn = <P extends Pick<PackSummary, 'categoryId' | 'shelf'>>(packs: readonly P[], tab: Shelf): P[] => packs.filter((p) => shelfKey(p) === tab.packs);
+
+/**
+ * The tabs for these packs, in manifest order; shelves with no packs are left out. An open category
+ * for everyone is on For Him and For Her as well as the Vault (Robby, 2026-12-31), when those
+ * shelves are there; one still coming soon stays in the Vault.
+ */
 export function shelvesFor(categories: readonly CategoryManifest[], packs: readonly PackSummary[]): Shelf[] {
   const used = new Set(packs.map(shelfKey));
   const tabs: Shelf[] = [];
+  const gendered = GENDERED.flatMap((id) => {
+    const label = categories.flatMap((c) => c.shelves.filter((s) => s.id === id && used.has(`${c.id}:${id}`)))[0]?.label;
+    return label ? [{ shelf: id, label }] : [];
+  });
   for (const c of categories) {
     const own = c.shelves.length ? c.shelves.map((s) => ({ shelf: s.id, label: s.label })) : [{ shelf: '', label: c.displayName }];
     for (const s of own) {
       const key = `${c.id}:${s.shelf}`;
-      if (used.has(key)) tabs.push({ key, categoryId: c.id, ...s, category: c.displayName });
+      if (!used.has(key)) continue;
+      tabs.push({ key, categoryId: c.id, ...s, category: c.displayName, packs: key });
+      if (s.shelf !== EVERYONE || c.rippable === false) continue;
+      for (const g of gendered) if (!used.has(`${c.id}:${g.shelf}`)) tabs.push({ key: `${c.id}:${g.shelf}`, categoryId: c.id, ...g, category: c.displayName, packs: key });
     }
   }
   return tabs;

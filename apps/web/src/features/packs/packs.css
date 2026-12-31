@@ -221,14 +221,24 @@
   /* Over the boxes (the middle one is at 1), for the same reason. */
   z-index: 2;
   display: flex;
-  justify-content: center;
-  gap: 28px;
-  height: 34px;
+  align-items: flex-start;
+  /* Centred while it fits; more categories than the screen is wide scroll sideways. */
+  justify-content: safe center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  gap: clamp(16px, 5vw, 28px);
+  /* 34px to see; the last 10 hold the tap area, which the scroller would clip. */
+  height: 44px;
   margin-top: 6px;
-  padding: 0;
+  margin-bottom: -10px;
+  padding: 0 8px;
   border-radius: 0;
   background: none;
   box-shadow: none;
+}
+.pk-categories::-webkit-scrollbar {
+  display: none;
 }
 .pk-categories .pk-segmented-thumb {
   display: none;
@@ -240,6 +250,8 @@
   inset: -5px -8px;
 }
 .pk-segmented.pk-categories button {
+  flex: none;
+  height: 34px;
   border-radius: 4px;
   padding: 0 2px;
   font-size: 13.5px;

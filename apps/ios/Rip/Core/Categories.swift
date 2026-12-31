@@ -11,16 +11,35 @@ struct ShelfTab: Hashable, Sendable, Identifiable {
     var shelf: String = ""
     /// The category's name, for the category row on a shared shelf ("Fragrances", "Makeup").
     var category: String = ""
+    /// The shelfKey of its packs, when it isn't `key`: "tech:vault" for "tech:him" and "tech:her".
+    var sharedKey: String? = nil
+    var packsKey: String { sharedKey ?? key }
     var id: String { key }
 
-    /// The tabs for these packs, in manifest order; shelves with no packs are left out.
+    /// The shelf id of packs for everyone (Tech, Golf, LEGO).
+    static let everyone = "vault"
+
+    /// The tabs for these packs, in manifest order; shelves with no packs are left out. An open
+    /// category for everyone is on For Him and For Her as well as the Vault, when those shelves
+    /// are there; one still coming soon stays in the Vault.
     static func tabs(categories: [Category], packs: [PackSummary]) -> [ShelfTab] {
         let used = Set(packs.map(\.shelfKey))
         var tabs: [ShelfTab] = []
+        let gendered: [(id: String, label: String)] = ["him", "her"].compactMap { id in
+            for c in categories {
+                if let s = c.shelves?.first(where: { $0.id == id }), used.contains("\(c.id):\(id)") { return (id, s.label) }
+            }
+            return nil
+        }
         for c in categories {
             let own = (c.shelves ?? []).isEmpty ? [(id: "", label: c.displayName)] : (c.shelves ?? []).map { (id: $0.id, label: $0.label) }
             for s in own where used.contains("\(c.id):\(s.id)") {
-                tabs.append(ShelfTab(key: "\(c.id):\(s.id)", label: s.label, shelf: s.id, category: c.displayName))
+                let key = "\(c.id):\(s.id)"
+                tabs.append(ShelfTab(key: key, label: s.label, shelf: s.id, category: c.displayName))
+                guard s.id == everyone, c.rippable != false else { continue }
+                for g in gendered where !used.contains("\(c.id):\(g.id)") {
+                    tabs.append(ShelfTab(key: "\(c.id):\(g.id)", label: g.label, shelf: g.id, category: c.displayName, sharedKey: key))
+                }
             }
         }
         // Packs of a category the manifests don't list (an older server): one tab per shelf key.

@@ -25,7 +25,7 @@ struct PacksView: View {
     @State private var vaultFeature = false
     @State private var loading: Task<Void, Never>?
     /// `packs.shelf` value for the Vault tab, and the unisex shelf id it folds in.
-    static let vault = "vault"
+    static let vault = ShelfTab.everyone
 
     private var tabs: [ShelfTab] { ShelfTab.tabs(categories: app.categories, packs: packs) }
     /// Every pack lives in the Vault tab; the unisex Vault shelf has no top tab of its own.
@@ -36,7 +36,7 @@ struct PacksView: View {
         if inVault { return nil }
         return tabs.first { $0.key == shelfKey && $0.shelf != Self.vault } ?? groups.first?.tabs.first
     }
-    private var shelf: [PackSummary] { packs.filter { $0.shelfKey == tab?.key } }
+    private var shelf: [PackSummary] { packs.filter { $0.shelfKey == tab?.packsKey } }
     /// The top switch: one tab per shelf (For Him, For Her) plus Vault; a shared shelf adds a category row.
     private var groups: [ShelfGroup] { ShelfGroup.groups(tabs).filter { $0.id != Self.vault } }
     private var group: ShelfGroup? { groups.first { g in g.tabs.contains { $0.key == tab?.key } } }
@@ -457,7 +457,23 @@ private struct CategoryTabs: View {
     @Namespace private var underline
 
     var body: some View {
-        HStack(spacing: 28) {
+        // Centred while it fits; more categories than the screen is wide scroll sideways.
+        ViewThatFits(in: .horizontal) {
+            row
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) { row }
+                    .scrollIndicators(.hidden)
+                    .onChange(of: selection, initial: true) { proxy.scrollTo(selection) }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(Motion.snappy, value: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Category")
+    }
+
+    private var row: some View {
+        HStack(spacing: 20) {
             ForEach(tabs, id: \.key) { t in
                 let on = t.key == selection
                 Button { pick(t.key) } label: {
@@ -479,11 +495,8 @@ private struct CategoryTabs: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
+                .id(t.key)
             }
         }
-        .frame(maxWidth: .infinity)
-        .animation(Motion.snappy, value: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Category")
     }
 }

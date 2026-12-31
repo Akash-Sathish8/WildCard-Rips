@@ -17,7 +17,21 @@ test('every category on the shelves; one not open yet', async ({ page, context }
   await expectPacks(page);
   await expect(page.getByRole('radiogroup', { name: 'Shelf' }).getByRole('radio')).toHaveText(['For Him', 'For Her', 'Vault']);
   await page.getByRole('radio', { name: 'For Her' }).click();
-  await expect(categoryRow(page).getByRole('radio')).toHaveText(['Fragrances', 'Makeup', 'Bags']);
+  await expect(categoryRow(page).getByRole('radio')).toHaveText(['Fragrances', 'Makeup', 'Bags', 'Tech', 'Golf', 'LEGO']);
+
+  // Tech and golf are for everyone: the same packs on For Her, For Him and the Vault.
+  const shown = () => page.locator('.pk-layer:not([inert]) .pk-box-btn').evaluateAll((all) => all.map((b) => b.getAttribute('data-href')));
+  const tech = ['deuce', 'jack', 'king', 'ace'].map((tier) => `/packs/tech-${tier}`);
+  await categoryRow(page).getByRole('radio', { name: 'Tech' }).click();
+  await expect.poll(shown).toEqual(tech);
+  await page.getByRole('radio', { name: 'For Him' }).click();
+  await categoryRow(page).getByRole('radio', { name: 'Tech' }).click();
+  await expect.poll(shown).toEqual(tech);
+  // Remembered on its shelf after a reload.
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'For Him' })).toHaveAttribute('aria-checked', 'true');
+  await expect(categoryRow(page).getByRole('radio', { name: 'Tech' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: 'For Her' }).click();
 
   await categoryRow(page).getByRole('radio', { name: 'Makeup' }).click();
   await expect(page.locator('.pk-box-btn')).toHaveCount(4);

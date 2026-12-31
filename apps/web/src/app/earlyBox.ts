@@ -14,14 +14,14 @@ import { prepare } from '../art/paths';
 import { endIntro } from './intro';
 import { alpha, packColors } from '../features/packs/theme';
 import { cents, formatMoney } from '../lib/money';
-import { shelfGroups, shelfKey, shelvesFor } from '../lib/shelves';
+import { EVERYONE, packsOn, shelfGroups, shelvesFor } from '../lib/shelves';
 
 type Catalog = { packs: PackSummary[]; categories: CategoryManifest[] };
 
 /** What the shelf opens on when nobody picked anything: the packs of its first tab, in order. */
 export function firstShelf({ packs, categories }: Catalog): PackSummary[] {
-  const tab = shelfGroups(shelvesFor(categories, packs)).filter((g) => g.id !== 'vault')[0]?.tabs[0];
-  return tab ? packs.filter((p) => shelfKey(p) === tab.key) : [];
+  const tab = shelfGroups(shelvesFor(categories, packs)).filter((g) => g.id !== EVERYONE)[0]?.tabs[0];
+  return tab ? packsOn(packs, tab) : [];
 }
 
 /** Everything a box's picture shows: one drawn into the page (scripts/early-boxes.mjs) is right only while this is the same. */

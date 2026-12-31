@@ -89,11 +89,10 @@ describe('items are seen as their 3D models only', () => {
     expect(shipped.filter(({ id, json }) => ownFiles(id, json).join() !== ownFiles(id).join()).map((f) => f.id)).toEqual([]);
   });
 
-  // What anyone can own: a product with a picture has a model. Those still being made are listed, and the list only gets shorter.
+  // What anyone can own: a product with a picture has a model.
   it('every product in the catalog has a model', () => {
     const { images } = JSON.parse(readFileSync(new URL('../../../docs/bottle-images.json', import.meta.url), 'utf8')) as { images: Record<string, unknown> };
-    const waiting = JSON.parse(readFileSync(new URL('./models-to-make.json', import.meta.url), 'utf8')) as string[];
-    const have = new Set([...passedItems().map((i) => i.id), ...waiting]);
+    const have = new Set(passedItems().map((i) => i.id));
     const ids = new Set(JSON.stringify(images).match(/[\w-]+(?=\.[0-9a-f]{10}\.webp)/g));
     expect(ids.size).toBeGreaterThan(1500);
     expect([...ids].filter((id) => !have.has(id))).toEqual([]);

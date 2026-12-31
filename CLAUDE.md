@@ -2,7 +2,8 @@
 
 `main` on GitHub is production. Deploy only from `main` with `tools/deploy/api.sh` and
 `tools/deploy/web.sh` (they refuse anything else, and wait for CI to pass on the commit: on
-2026-12-15 a commit that failed CI was deployed). Never `wrangler rollback` the API: roll forward.
+2026-12-15 a commit that failed CI was deployed). Never `wrangler rollback` the API.
+Roll forward with a revert on `main` ([runbook 3.2](docs/runbook.md#32-a-bad-api-deploy)).
 
 ## Money paths: deposits, wallet pay, withdrawals, refunds, webhooks
 
@@ -44,6 +45,17 @@ passed, because tests run without the worker, on one origin, in today's WebKit. 
 - The worker never preloads or caches anything from the API.
 - `e2e/old-safari.spec.ts` plays the app as Safari before 17.2: no `linear()` easing in
   `element.animate()` (use `waapiEasing`/`curveTiming` from `design/motion.ts`).
+
+## 3D models
+
+Everything a player can pull, whatever its odds, has its own 3D model. Add a product and its model together.
+
+- `apps/api/test/picture.test.ts` fails if any product in any pack has none, and stocking refuses it.
+- `three:coverage --live` checks the real site: every item in every pack on sale, and every file its
+  model needs. The web deploy runs it, and GitHub every 6 hours (`three-live.yml`).
+- Before switching a hidden category on: `three:coverage --live --all`. The site must have its models first.
+- After changing models or `src/art/three`: `pnpm --filter @rip/web three:turn` builds each one and
+  looks at it from four sides.
 
 ## Everything else
 

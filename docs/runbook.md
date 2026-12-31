@@ -195,20 +195,22 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
      5-minute checks in a row restarts itself; the DOWN alarm then says "the API process hung twice in a
      row and was restarted". If it keeps 5xx-ing while `/health` answers, or the alarm says it "did not
      stop when told to": restart it by deploying the same `main` again, `tools/deploy/api.sh` (needs Docker;
-     about 5 minutes; up to 30 seconds of 503s). It waits for CI on that exact commit. Only if
-     production is down and CI itself is broken, use `SKIP_CI_CHECK=1 tools/deploy/api.sh` and say why in the next commit.
+     about 5 minutes; up to 30 seconds of 503s). For emergency deploys see 3.2.
   3. `ripwildcard.com` is down but the API is up: section 3.3.
 - **Check:** `/health/ready` is 200, `ops wd:list` answers, and you can rip with a demo account.
-- **Players:** "We're back. Your balance and collection were safe the whole time."
+- **Players:** "We're back online. Check Wallet and Collection for your latest balance and items. Email support@ripwildcard.com with your reference ID if anything looks off."
 
 ### 3.2 A bad API deploy
 - **See:** errors start within minutes of `api.sh`.
 - **Stop it now:** if it is writing bad data, switch to `closed` (1.2). Otherwise turn off just the feature
   that broke (1.1).
 - **Fix (roll forward, never rollback):** `git revert <bad sha>` on `main`, push, then `tools/deploy/api.sh`.
-  It waits for CI on that exact commit. Only if production is down and CI itself is broken, use
-  `SKIP_CI_CHECK=1 tools/deploy/api.sh` and say why in the next commit. If the bad commit added a migration, check that the old code still runs on the new
-  schema before you deploy the revert.
+  If the bad commit added a migration, check that the old code still runs on the new schema before
+  deploying the revert. The script waits for CI, then for `/health/ready` to report the full commit
+  SHA in `releaseSha`. The previous container may still answer 200 during the swap.
+- During a freeze, use `FREEZE_OVERRIDE=1` only for an outage fix and explain why in the handoff.
+  Only if production is down and CI itself is broken, use `SKIP_CI_CHECK=1` and explain why in the
+  next commit. Both local overrides still require a clean checkout at the tip of `main`.
 - **Check:** as in 3.1, then `node apps/web/paycheck/live-signin.mjs` (signs in against the live API), then
   CLAUDE.md rule 6 (alerts, `wd:list`, the live pay sheet).
 
@@ -705,20 +707,20 @@ the account is closed. The commands are `ops user:close <email> --dry-run`, then
 
 ### Support replies
 
-- After confirming no store can ship, before canceling, tell the player “We couldn’t source your item.
-  We’ll cancel the shipment and credit your balance with the $9.99 fee plus [amount], its full value when you pulled it.”
-- For the wrong item or damage, ask for the item name, the tracking number and a photo if there are any. For a missing
-  credit, ask for the amount, date and payment reference. Check the payment before suggesting a retry.
+Every reply about money should state the last confirmed state (matching Activity in Wallet), what the player should do, and when the next update comes. See [support.md](support.md) for templates.
+
+- After confirming no store can ship, before canceling, tell the player: "We couldn't source your item, and your shipment is currently in Getting ready. We plan to cancel the shipment and credit your balance with the $9.99 fee plus [amount], its value when you pulled it. No action is needed from you unless you have questions; we'll update you by [day, time, and time zone] once it's posted."
+- For the wrong item or damage, state the shipment status, ask for the item name, tracking number, and photos of the item, box, and label (and ask them to keep the box and label), and give `[day, time, and time zone]` for the next update. For a missing credit, say what Activity shows, ask for the amount, date, and payment reference (never card details or a second payment), and give `[day, time, and time zone]` for the next update.
 
 ### Service updates
 
 Short, honest, no blame. Post it where the creator's audience is, and answer support from the same text.
 
-- Paused: "Adding funds is paused for a few minutes while we fix something. Your balance and collection are safe."
-- Payouts stopped: "Withdrawals are paused for a little while. Every one you asked for is safe and goes out after."
-- Withdrawals slow: "Withdrawals are taking longer today. Every one will arrive; nothing is lost."
-- Sign-in: "Codes are slow right now. Sign in with Apple or Google, or try again in a few minutes."
-- Back: "Fixed. Thanks for waiting."
+- Paused: "Adding funds is temporarily paused while we check an issue. Please don't try to add funds again right now. If you already paid, check Activity in Wallet for the latest status. We'll post the next update by [time and time zone]."
+- Payouts stopped: "Withdrawals are temporarily paused while we look into a payout issue. Check Activity in Wallet for your latest status (`Processing`, `Waiting to send`, or `On hold`), and please don't submit another withdrawal for the same amount. Queued requests will be retried or returned to your balance once payouts resume. We'll post the next update by [time and time zone]."
+- Withdrawals slow: "Some withdrawals are taking longer than usual. Check Activity for the latest status. Please don't submit the same withdrawal again. We'll post the next update by [time and time zone]."
+- Sign-in: "Sign-in codes are delayed or unavailable right now. Sign in with Apple or Google if your account uses that email, or check back later. We'll post the next update by [time and time zone]."
+- Back: "The issue is resolved and services are back to normal. Check Wallet and Collection for your latest status, and email support@ripwildcard.com with your reference ID if anything still needs a look."
 
 ---
 
@@ -732,7 +734,7 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 - [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).
 - [ ] An alert text reaches the phone: `pnpm exec wrangler secret list` in `apps/api/deploy` shows
   `ALERT_SMS_EMAIL` is set; send a short email to that address from the alert inbox and see it arrive.
-- [ ] Confirm a backup operator can wake the stock Mac and see alerts. The 18:05 store check
+- [ ] Confirm a backup operator can wake the stock Mac and see alerts. The 18:15 store check
   runs during deploy freezes. Verify each store's date in `ops launch`.
 - [ ] Confirm UptimeRobot checks `/health/ready` every five minutes and alerts by email and app.
 - [ ] Decide who watches the inbox and who may run the switches in section 1.
@@ -742,7 +744,7 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 
 **No deploys from two hours before to four hours after, or between 07:30 and 11:00 ET, except to fix an outage.**
 Two hours before the event, run `tools/deploy/freeze.sh 6` on the deploy Mac (`status` says until when, `off` lifts it). `api.sh` and
-`web.sh` refuse while it lasts; only the fix for an outage runs with `FREEZE_OVERRIDE=1` (say why after).
+`web.sh` refuse while it lasts. For outage fixes see 3.2.
 The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main` in that window either.
 
 **The first hour, in order:**

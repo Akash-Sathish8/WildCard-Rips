@@ -9,7 +9,7 @@
 # The freeze is one file holding when it ends, in UTC: ~/.config/wildcard/deploy-freeze
 # (e.g. 2026-12-21T19:00:00Z). An expired one does nothing. A file that doesn't hold a time counts
 # as frozen (deploys refuse; fix it with `off` or a new freeze).
-# The fix for an outage during a freeze: FREEZE_OVERRIDE=1 tools/deploy/api.sh (say why after).
+# For an outage during a freeze see docs/runbook.md 3.2.
 set -euo pipefail
 FILE="$HOME/.config/wildcard/deploy-freeze"
 ISO='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'

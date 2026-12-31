@@ -19,6 +19,7 @@
     "three:merge": "node --no-warnings scripts/three-merge.mjs",
     "three:coverage": "node scripts/three-coverage.mjs",
     "three:live": "node scripts/three-live.mjs",
+    "three:turn": "node --no-warnings scripts/three-turn.mjs",
     "three:assets": "node --no-warnings scripts/three-assets.mjs",
     "og": "node scripts/og-images.mjs",
     "early-boxes": "node scripts/early-boxes.mjs",

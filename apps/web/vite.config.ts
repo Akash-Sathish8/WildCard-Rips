@@ -40,7 +40,7 @@ function devBottlePhotos(): Plugin {
  * (three-stills/, drawn by scripts/three-stills.mjs, not in git), named by their picture so they are
  * cached for good. `virtual:models` tells the app which there are. Development serves every
  * fitted item; the list and a build have only those that passed as real renders (_passes.json), and
- * a production build (and the e2e builds that stand in for it) none of a category that is off by default.
+ * a production build (and the e2e builds that stand in for it) none of a category held back until its launch (HELD_BACK).
  */
 function threeItems(): Plugin {
   const stills = fileURLToPath(new URL('three-stills/', import.meta.url));

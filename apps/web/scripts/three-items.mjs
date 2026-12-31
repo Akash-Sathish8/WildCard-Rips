@@ -48,10 +48,11 @@ export const passedItems = () => listed(ITEM_DIRS);
 const listed = (dirs) => dirs.flatMap((d) => JSON.parse(readFileSync(`${d}_passes.json`, 'utf8')));
 
 /**
- * Categories off by default in code (`defaultEnabled: false`; apps/api/test/categories.test.ts keeps the two
- * the same), each with its items in three-items-<category>. The live site carries nothing of them.
+ * Categories not launched yet, each with its items in three-items-<category>: the live site carries nothing of
+ * them. Take one out and deploy the web before its flag goes on, or its prizes have no 3D models. Only one that is
+ * off by default in code can be here (apps/api/test/categories.test.ts).
  */
-export const OFF_BY_DEFAULT = ['gaming'];
+export const HELD_BACK = [];
 /**
  * Categories whose every item has a model (their tests see to it), by how all their models' names start.
  * The first download has one line for each (src/art/modelIndex.ts), not one for every item.
@@ -76,4 +77,4 @@ export function namedStills(drawn, items) {
 }
 
 /** The items a build carries: all that passed, less those categories' in production. */
-export const shippedItems = (production) => listed(ITEM_DIRS.filter((d) => !production || !OFF_BY_DEFAULT.some((c) => d.endsWith(`/three-items-${c}/`))));
+export const shippedItems = (production, heldBack = HELD_BACK) => listed(ITEM_DIRS.filter((d) => !production || !heldBack.some((c) => d.endsWith(`/three-items-${c}/`))));

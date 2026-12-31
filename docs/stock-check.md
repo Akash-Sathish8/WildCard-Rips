@@ -1,6 +1,6 @@
 # The evening store check
 
-Every evening at 6 PM, the Mac reads today's price and stock for every tech, golf, LEGO, makeup,
+Every evening at 18:15 (6:15 PM), the Mac reads today's price and stock for every tech, golf, LEGO, makeup,
 wallet and gaming product from the store that sells it, and the site follows:
 
 - **Sold out** at the store: the item stays in its packs at its last good price and can still be
@@ -76,7 +76,7 @@ the last 36 hours says it is in stock:
 
 ## Running it
 
-Run `tools/stock-check/install.sh` on the stock Mac to install the 6:05 PM launchd job (`install.sh 16:05`
+Run `tools/stock-check/install.sh 18:15` on the stock Mac to install the 18:15 (6:15 PM) launchd job (`install.sh 16:05`
 for another time, `install.sh remove` stops it). Deploy freezes have no effect. `ops pack:pause <slug> <reason>` stops sales of a pack while prices keep updating.
 
 If the Mac sleeps, the backup operator should wake it and check today's run log. Let launchd
@@ -151,7 +151,7 @@ mid-run, the other can read its stores 4 hours after it claimed them.
 
 The Mac needs:
 
-- Chrome, Node 22+, pnpm, git access to the repo, and a signed-in desktop (the check opens a Chrome window).
+- Chrome, Node 22 (`.node-version`), pnpm, git access to the repo, and a signed-in desktop (the check opens a Chrome window).
 - `OPS_SECRET` in `~/.config/wildcard/prod.env` (mode 600). Nothing else from that file is used.
 - To be awake at that time: plugged in, `pmset -g | grep ' sleep'` says 0, or `sudo pmset repeat wakeorpoweron
   MTWRFSU 16:00:00`. The run keeps itself awake once started.
@@ -196,5 +196,5 @@ win or shipment request for a sold-out, stale, or unverified product triggers `S
 
 ## Files
 
-In `~/.config/wildcard/stock-check/`: `runs/<day>.log` (the 6 PM run's output), `feeds/<day>-<store>.csv` (what was uploaded), `runs/<day>.json` (what every page said),
+In `~/.config/wildcard/stock-check/`: `runs/<day>.log` (the 18:15 run's output), `feeds/<day>-<store>.csv` (what was uploaded), `runs/<day>.json` (what every page said),
 `chrome/` (the browser profile).

@@ -365,9 +365,6 @@ test('chaining Rip another during count-up drops the outgoing pull announcement'
     mo.observe(dlg, { childList: true, characterData: true, subtree: true });
   });
 
-  if (isPhone) await skip.tap();
-  else await page.keyboard.press('Enter');
-
   // Tap "Rip another, keep this" near the end of the count-up (at >= 75% of the final value,
   // before live speaks) while /vault has realistic mobile latency so the outgoing panel's count-up
   // reaches 100% during chaining.
@@ -378,10 +375,11 @@ test('chaining Rip another during count-up drops the outgoing pull announcement'
   const firstRetail = formatUsd(BigInt(firstBody.pull.fmvAtRevealCents));
   const firstRetailDollars = Number(firstBody.pull.fmvAtRevealCents) / 100;
   const secondPurchase = purchased(page);
-  const clickedAt = await page.evaluate(
+  // Watching from before Skip: on a slow machine a watch started after it can find the count-up over.
+  const clicked = page.evaluate(
     ({ retail, threshold }) =>
       new Promise<number>((resolve, reject) => {
-        const deadline = performance.now() + 5000;
+        const deadline = performance.now() + 15_000;
         const step = () => {
           const txt = document.querySelector('[role="dialog"] .decision-amount-run')?.textContent?.trim() ?? '';
           const parsed = Number(txt.replace(/[^0-9.]/g, ''));
@@ -408,6 +406,9 @@ test('chaining Rip another during count-up drops the outgoing pull announcement'
       }),
     { retail: firstRetail, threshold: firstRetailDollars * 0.75 },
   );
+  if (isPhone) await skip.tap();
+  else await page.keyboard.press('Enter');
+  const clickedAt = await clicked;
   expect(clickedAt).toBeGreaterThan(0);
   const secondRes = await secondPurchase;
   expect(secondRes.status()).toBe(200);

@@ -1,12 +1,12 @@
 # The API (apps/api) with its workspace packages. Runs TypeScript directly with tsx.
 # Built for Cloudflare Containers (apps/api/deploy) and runs anywhere Docker does.
-FROM node:22-slim
+FROM node:22.24.0-slim
 RUN corepack enable
 WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them. Only the API and what it uses
 # (plus the root, which has tsx) are installed, without development tools.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/

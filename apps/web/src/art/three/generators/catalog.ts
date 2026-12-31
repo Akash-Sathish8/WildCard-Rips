@@ -9,7 +9,7 @@ import type { Item, StageHost } from '../stage';
 import type { GamingItem } from './gaming';
 import type { JokerItem } from './joker';
 
-export type CatalogItem = GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem;
+export type CatalogItem = GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem | import('./coin').CoinItem;
 type Make = (host: StageHost) => Item;
 
 /** A picture skin looks right from where the picture was taken: that is how it is first shown. */
@@ -31,6 +31,7 @@ async function generatorOf(item: CatalogItem): Promise<Make | null> {
     const { makeJoker } = await import('./joker');
     return (host) => makeJoker(host, item);
   }
+  if (item.category === 'gold') return (await import('./coin')).prepareCoin(item);
   const address = `/three-items/${item.id}.json`;
   // Assembled from the tech family's parts, whatever it is: a putter, a trophy bottle.
   if (item.category !== 'tech' && item.category !== 'lego' && ('built' in item || (item as { model?: unknown }).model === 'built')) return (await import('./tech/built')).builtItem(item as unknown as Parameters<(typeof import('./tech/built'))['builtItem']>[0]);

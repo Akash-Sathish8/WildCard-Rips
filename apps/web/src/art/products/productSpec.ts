@@ -8,7 +8,7 @@
  *   variant string  pick a shape outright ("tote", "square", ...) instead of from the seed
  *
  * Everything is drawn in a 72×100 box (the bottle's aspect), standing on the bottom edge, so
- * every kind fits every place the bottle does. Mirrored in ProductArt.swift: change both.
+ * every kind fits every place the bottle does. Its colours are mirrored in ItemTint.swift: change both.
  */
 import type { ItemCard } from '../../api/types';
 import { bottleSpec, fnv1a64 } from '../bottle';

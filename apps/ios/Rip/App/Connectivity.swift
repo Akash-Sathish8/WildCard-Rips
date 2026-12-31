@@ -4,11 +4,19 @@ import SwiftUI
 /// Whether the device has a network path, for the "You're offline" pill (the web's matches).
 @Observable @MainActor
 final class Connectivity {
-    static let shared = Connectivity()
+    static let shared: Connectivity = {
+        let c = Connectivity()
+        c.watch()
+        return c
+    }()
     private(set) var offline = false
     private let monitor = NWPathMonitor()
 
-    private init() {
+    private let stills: ItemStills
+
+    init(stills: ItemStills = .shared) { self.stills = stills }
+
+    private func watch() {
         monitor.pathUpdateHandler = { path in
             let offline = path.status != .satisfied
             Task { @MainActor in Connectivity.shared.update(offline) }
@@ -16,8 +24,9 @@ final class Connectivity {
         monitor.start(queue: DispatchQueue(label: "connectivity"))
     }
 
-    private func update(_ value: Bool) {
+    func update(_ value: Bool) {
         guard value != offline else { return }
+        if !value { stills.reconnected() }
         withAnimation(Motion.standard) { offline = value }
         AccessibilityNotification.Announcement(value ? "You're offline" : "Back online").post()
     }

@@ -197,29 +197,30 @@ nonisolated enum ARBottle {
     }
 }
 
-/// What AR needs for an item: its photo and real height.
-struct ARSource: Sendable {
-    let imageUrl: URL
-    let heightCm: Double?
-}
-
 extension ARBottle {
-    /// Builds the USDZ for one bottle (or a shelf of them) off the main actor.
+    /// Builds the USDZ for one item (or a shelf of them) off the main actor. One without a model, or
+    /// whose still can't be fetched, stands there as the gift box.
     @MainActor
-    static func file(for sources: [ARSource], shelf: Bool) async -> URL? {
-        var loaded: [(UIImage, SurfaceMaps, Double?)] = []
-        for s in sources.prefix(24) {
-            guard let image = await ImagePipeline.shared.image(for: s.imageUrl),
-                  let maps = await ImagePipeline.shared.surfaceMaps(for: s.imageUrl) else { continue }
-            loaded.append((image, maps, s.heightCm))
-        }
-        guard !loaded.isEmpty else { return nil }
-        let items = loaded
-        return await Task.detached(priority: .userInitiated) { () -> URL? in
-            let nodes = items.compactMap { ARBottle.node(image: $0.0, maps: $0.1, heightCm: $0.2) }
-            guard let first = nodes.first else { return nil }
-            return ARBottle.usdz(shelf ? ARBottle.shelf(nodes) : first, name: shelf ? "wildcard-shelf" : "wildcard-bottle")
-        }.value
+    static func file(for items: [ItemCard], shelf: Bool, stills: ItemStills = .shared) async -> URL? {
+        await export(await pictures(of: items, stills: stills), shelf: shelf)
+    }
+
+    /// Each item's picture and real height, none left out.
+    @MainActor
+    static func pictures(of items: [ItemCard], stills: ItemStills) async -> [(UIImage, Double?)] {
+        var pictures: [(UIImage, Double?)] = []
+        for item in items.prefix(24) { pictures.append((await stills.picture(of: item).image, item.display.heightCm)) }
+        return pictures
+    }
+
+    nonisolated static func nodes(_ pictures: [(UIImage, Double?)]) -> [SCNNode] {
+        pictures.compactMap { image, height in GlassMaps.maps(for: image).flatMap { node(image: image, maps: $0, heightCm: height) } }
+    }
+
+    @concurrent nonisolated private static func export(_ pictures: [(UIImage, Double?)], shelf: Bool) async -> URL? {
+        let nodes = nodes(pictures)
+        guard let first = nodes.first else { return nil }
+        return usdz(shelf ? Self.shelf(nodes) : first, name: shelf ? "wildcard-shelf" : "wildcard-bottle")
     }
 }
 

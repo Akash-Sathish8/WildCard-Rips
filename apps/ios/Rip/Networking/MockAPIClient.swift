@@ -502,6 +502,8 @@ final class MockAPIClient: APIClient {
         if let expectedOddsVersion, expectedOddsVersion != FairnessVerifier.oddsVersion(pool) {
             throw APIError.server(status: 409, code: "ODDS_CHANGED", message: "The odds just changed. Check them and open again.")
         }
+        // A rarity this pack doesn't have today isn't waited for.
+        let wanted = pool.contains { rarityOf(itemId: $0.itemId, pack: pack) == forcedRarity } ? forcedRarity : nil
         var draw: FairnessVerifier.Draw
         var usedNonce: Int
         var attempts = 0
@@ -511,7 +513,7 @@ final class MockAPIClient: APIClient {
             draw = FairnessVerifier.draw(serverSeed: serverSeed, clientSeed: clientSeed, nonce: usedNonce, pool: pool)!
             attempts += 1
         } while attempts < 20_000 && (
-            (forcedRarity != nil && rarityOf(itemId: draw.selectedItemId, pack: pack) != forcedRarity)
+            (wanted != nil && rarityOf(itemId: draw.selectedItemId, pack: pack) != wanted)
             || (forcedItemKey != nil && itemFor(itemId: draw.selectedItemId, pack: pack).key != forcedItemKey)
         )
 

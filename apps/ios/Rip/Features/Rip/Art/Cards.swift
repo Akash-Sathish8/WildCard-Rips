@@ -28,10 +28,6 @@ struct ItemFrontCard: View {
     let item: ItemCard
     let rarity: Rarity
     var tilt: CGSize = .zero
-    /// Extra liquid lean, -1...1, for the swing after a flip.
-    var slosh: CGFloat = 0
-    /// Draw the photo as glass, lit by the rarity's colour (the collection's item sheet).
-    var glass = false
 
     var body: some View {
         let tint = item.stageTint
@@ -57,9 +53,7 @@ struct ItemFrontCard: View {
                         .frame(height: max(h / 400, 0.75))
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, h * 0.05)
-                    ItemVisual(item: item, tilt: tilt, slosh: slosh,
-                               glass: glass ? GlassStyle(env: rarity.highlight, envStrength: 0.7,
-                                                         dispersion: rarity == .legendary ? 1 : rarity == .epic ? 0.6 : 0) : nil)
+                    ItemVisual(item: item, tilt: tilt, urgent: true)
                         .padding(.top, h * 0.07)
                         .padding(.bottom, h * 0.05)
                         .padding(.horizontal, w * 0.14)
@@ -81,9 +75,8 @@ struct ItemFrontCard: View {
 
                 // Label
                 VStack(alignment: .leading, spacing: h * 0.004) {
-                    Text((item.display.brand ?? "").uppercased())
+                    Text(item.display.brand ?? "")
                         .font(.system(size: w * 0.04, weight: .semibold))
-                        .tracking(w * 0.008)
                         .foregroundStyle(Color(hex: 0xA1A1AA))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)

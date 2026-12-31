@@ -58,13 +58,12 @@ struct CollectionView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Find a collector", systemImage: "magnifyingglass") { findingCollector = true }
                 }
-                if VaultFlags.ar, let items = holdings?.items, items.contains(where: { $0.item.imageUrl != nil }) {
+                if VaultFlags.ar, let items = holdings?.items, !items.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Your shelves in AR", systemImage: "arkit") {
                             buildingShelf = true
                             Task {
-                                let sources = items.compactMap { p in p.item.imageUrl.map { ARSource(imageUrl: $0, heightCm: p.item.display.heightCm) } }
-                                if let url = await ARBottle.file(for: sources, shelf: true) { shelfAR = ARFile(url: url) }
+                                if let url = await ARBottle.file(for: items.map(\.item), shelf: true) { shelfAR = ARFile(url: url) }
                                 buildingShelf = false
                             }
                         }
@@ -178,7 +177,7 @@ struct CollectionItemSheet: View {
             ScrollView {
                 VStack(spacing: 20) {
                     // The card's label already reads brand, name and details: no title repeating it.
-                    ItemFrontCard(item: pull.item, rarity: pull.rarity, glass: true).frame(width: 200)
+                    ItemFrontCard(item: pull.item, rarity: pull.rarity).frame(width: 200)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(pull.item.title)
                         .accessibilityAddTraits(.isHeader)
@@ -215,12 +214,12 @@ struct CollectionItemSheet: View {
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
-                        if VaultFlags.ar, let url = pull.item.imageUrl {
-                            // Life-size in AR Quick Look; the model is made on the phone from the photo.
+                        if VaultFlags.ar {
+                            // Life-size in AR Quick Look; the model is made on the phone from the still.
                             Button("View in AR") {
                                 buildingAR = true
                                 Task {
-                                    if let file = await ARBottle.file(for: [ARSource(imageUrl: url, heightCm: pull.item.display.heightCm)], shelf: false) {
+                                    if let file = await ARBottle.file(for: [pull.item], shelf: false) {
                                         bottleAR = ARFile(url: file)
                                     } else {
                                         error = "Couldn’t open AR for this \(app.noun(for: pull.item.categoryId).one)."

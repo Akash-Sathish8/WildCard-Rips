@@ -311,11 +311,9 @@ struct VaultOpeningView: View {
     @ViewBuilder
     private func bottle(d: CGFloat, tint: RGB) -> some View {
         if let item = pulled {
-            // As glass, lit by the vault's light; the top tiers split it into colour.
             // A legendary's glints twinkle around the bottle, so they go when it leaves.
-            ItemVisual(item: item, glint: reduceMotion || exit != nil ? nil : glint,
-                       glass: GlassStyle(env: tint.color, envStrength: (revealed ? 1 : 0.35) * (0.8 + 0.12 * Double(rank)),
-                                         dispersion: rank == 4 ? 1 : rank == 3 ? 0.6 : 0))
+            // In the dark until the blast: whatever there is by then is there with the light and the name.
+            ItemVisual(item: item, size: .boxed, glint: reduceMotion || exit != nil ? nil : glint, always: true, urgent: true)
                 .frame(width: d * VaultMetrics.revealBox(aspect: item.display.aspect).width,
                        height: d * VaultMetrics.revealBox(aspect: item.display.aspect).height)
                 .brightness(revealed ? 0 : -1)
@@ -380,9 +378,8 @@ struct VaultOpeningView: View {
         let rise = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.55)
         return VStack(spacing: 8) {
             if let brand = item.display.brand {
-                Text(brand.uppercased())
+                Text(brand)
                     .font(.ripCaption)
-                    .tracking(1.4)
                     .foregroundStyle(rarity.highlight.opacity(0.85))
                     .opacity(up ? 1 : 0)
                     .offset(y: up || reduceMotion ? 0 : 8)
@@ -734,6 +731,9 @@ struct VaultOpeningView: View {
         snap {
             detonatedAt = nil; exploding = false; ringOn = false; mineHits = [nil, nil, nil]; pings = []
             atmosphere = true; particles = !reduceMotion; revealAt = now
+            // Lit and whole at once, with nothing left in front of it: the panel brings its name and price.
+            silhouette = true; revealed = true
+            minesGone = true; doorOpacity = 0; hingesOff = true
         }
         withAnimation(reduceMotion ? Motion.fade : Motion.standard) {
             shown = true
@@ -742,7 +742,7 @@ struct VaultOpeningView: View {
             heat = 0; dim = 0; ambient = 0; rattle = 0; push = reduceMotion ? 1 : 0.96
             screenFlash = 0; doorOpacity = 0; hingesOff = true; scorch = 1
             tier = rank; light = Self.glow(rank: rank); surge = 0; wash = Self.spill(rank: rank); smoke = 0.16
-            silhouette = true; revealed = true; forward = true; glint = 1
+            forward = true; glint = 1
             tell = 0; inner = 0; innerSwing = 1
         }
         feel(.reveal(rank))

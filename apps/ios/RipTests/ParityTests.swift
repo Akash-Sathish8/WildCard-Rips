@@ -211,9 +211,4 @@ import Testing
         let first = try #require(all.first?.item.categoryId)
         #expect(CollectionSort.filter(all, category: first).allSatisfy { $0.item.categoryId == first })
     }
-
-    @Test func showcaseKeysMatchTheWeb() {
-        #expect(Showcase.key("Creed Aventus EDP 100 ml") == "creed-aventus-edp-100")
-        #expect(Showcase.key("Parfums de Marly Layton EDP 125 ml") == "parfums-de-marly-layton-edp-125")
-    }
 }

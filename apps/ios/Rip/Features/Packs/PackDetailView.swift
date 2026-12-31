@@ -16,7 +16,7 @@ private struct PackHero: View {
             .frame(height: 336)
             .background { PackPanel(theme: theme, spotRadius: 260) }
             .overlay {
-                PackArt(name: detail.name, tier: detail.tier, palette: detail.palette, heroURL: detail.topItems.first?.imageUrl,
+                PackArt(name: detail.name, tier: detail.tier, palette: detail.palette, best: detail.topItems,
                         tilt: tilt.tilt, sheen: .idle(delay: 0))
                     .frame(width: 216)
                     .rotation3DEffect(.degrees(Double(tilt.tilt.width) * 8), axis: (0, 1, 0), perspective: 0.6)

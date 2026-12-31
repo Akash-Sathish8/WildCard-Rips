@@ -143,8 +143,7 @@ extension XCUIApplication {
 }
 
 extension XCUIElementQuery {
-    /// An element by its label, ignoring case: the brand's buttons set their titles in caps
-    /// (the display face, `.textCase(.uppercase)`), and SwiftUI reports the label as drawn.
+    /// An element by its label, ignoring case.
     func named(_ label: String) -> XCUIElement {
         matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
     }

@@ -206,7 +206,7 @@ struct ShipmentsView: View {
                         }
                         if let item = s.item {
                             HStack(spacing: 10) {
-                                ShipmentThumb(url: item.imageUrl).frame(width: 40, height: 40)
+                                ShipmentThumb(item: item).frame(width: 40, height: 40)
                                 Text(item.title).font(.ripSubheadline).foregroundStyle(Theme.textPrimary).lineLimit(2)
                             }
                             .padding(.vertical, 2)
@@ -258,29 +258,27 @@ struct ShipmentsView: View {
     }
 }
 
-/// The photo of what's in a parcel, on the same dark plate as BottleThumb (a box while it loads or
-/// when there is no photo).
+/// What's in a parcel, on the same dark plate as BottleThumb.
 private struct ShipmentThumb: View {
-    let url: URL?
-    @State private var image: UIImage?
+    let item: ShipmentItem
 
     var body: some View {
         ZStack {
             Theme.surfacePressed
             RadialGradient(colors: [.white.opacity(0.14), .white.opacity(0)], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 30)
-            if let image {
-                Image(uiImage: image).resizable().interpolation(.high).scaledToFit().padding(.vertical, 4)
-            } else {
-                Image(systemName: "shippingbox").foregroundStyle(Color.white.opacity(0.35))
+            StillView(item: item, size: .small) { picture in
+                ZStack {
+                    if let picture {
+                        Image(uiImage: picture.image).resizable().interpolation(.high).scaledToFit().padding(4)
+                            .id(picture.look)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(picture?.isGift == true ? nil : Motion.fade, value: picture?.look)
             }
         }
         .clipShape(.rect(cornerRadius: 8, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.08)) }
         .accessibilityHidden(true)
-        .task(id: url) {
-            guard let url else { return }
-            if let hit = ImagePipeline.shared.cached(url) { image = hit; return }
-            image = await ImagePipeline.shared.image(for: url)
-        }
     }
 }

@@ -43,6 +43,7 @@ async function generatorOf(item: CatalogItem): Promise<Make | null> {
     if ((item as GolfItem).skin) await (await import('./golf/skin')).loadGolfItem(address, item as GolfItem);
     return golf.generatorFor(item as GolfItem);
   }
+  if ('goods' in item) return (await import('./goods')).goodsOf(item as unknown as import('./goods').GoodsItem);
   if (item.category === 'tech') return (await import('./tech')).generatorFor(item as TechItem);
   if (item.category === 'lego') return (await import('./lego')).prepareLego(item, address);
   if ('tube' in item) {

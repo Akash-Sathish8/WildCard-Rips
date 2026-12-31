@@ -259,7 +259,8 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 ### Deploys
 
 - Both refuse anything but a clean, pushed `main` whose CI passed (`tools/deploy/guard.sh`).
-- `api.sh` needs Docker Desktop and waits for `/health/ready`. Never `wrangler rollback` the API.
+- `api.sh` needs Docker Desktop and jq. It waits for `/health/ready` to report the deployed commit.
+  Never `wrangler rollback` the API. See [runbook 3.2](runbook.md#32-a-bad-api-deploy).
 - `web.sh` runs the pay check (Whop's and Google's real scripts in Chrome under `_headers`), signs in
   on iPhone Safari, Mac Safari and Chrome before and after, and rolls the web back on a failed check.
 - After a money deploy, look: alert inbox, `ops wd:list`, the live pay sheet (CLAUDE.md rule 6).

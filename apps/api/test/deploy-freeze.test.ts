@@ -28,9 +28,23 @@ function run(cmd: string, args: string[], home: string, env: Record<string, stri
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 const freeze = (home: string, ...args: string[]) => run('bash', [freezeSh, ...args], home);
-/** deploy_guard with the branch checks skipped: only the freeze is left to refuse. */
+/** Run the full guard against a clean, up-to-date checkout with passing CI. */
 const guard = (home: string, env: Record<string, string> = {}) =>
-  run('bash', ['-c', `set -euo pipefail; source "${root}/tools/deploy/guard.sh"; deploy_guard "${root}"; echo GUARD_PASSED`], home, { DEPLOY_ANY_BRANCH: '1', ...env });
+  run('bash', ['-c', `
+    set -euo pipefail
+    git() {
+      case "$3 $4" in
+        'rev-parse --abbrev-ref') echo "$BRANCH" ;;
+        'rev-parse HEAD'|'rev-parse origin/main') echo abc1234 ;;
+        'status --porcelain'|'fetch -q') ;;
+        *) exit 2 ;;
+      esac
+    }
+    gh() { echo 'completed success test-url'; }
+    source "${root}/tools/deploy/guard.sh"
+    deploy_guard "${root}"
+    echo GUARD_PASSED
+  `], home, { BRANCH: 'main', ...env });
 const isoIn = (ms: number) => `${new Date(Date.now() + ms).toISOString().slice(0, 19)}Z`;
 
 describe('the deploy freeze', () => {
@@ -48,7 +62,7 @@ describe('the deploy freeze', () => {
     const status = freeze(home, 'status');
     expect(status).toMatchObject({ code: 0 });
     expect(status.out).toContain(`frozen until ${until}`);
-    // DEPLOY_ANY_BRANCH (and SKIP_CI_CHECK) don't lift it.
+    // Skipping CI doesn't lift the freeze.
     const refused = guard(home, { SKIP_CI_CHECK: '1' });
     expect(refused.code).toBe(1);
     expect(refused.out).toContain(`Refusing to deploy: Deploys are frozen until ${until}`);
@@ -80,6 +94,14 @@ describe('the deploy freeze', () => {
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/DEPLOY FREEZE OVERRIDDEN \(FREEZE_OVERRIDE=1\): Deploys are frozen until/);
     expect(r.out).toMatch(/GUARD_PASSED/);
+  });
+
+  it('still requires main when both emergency overrides are set', () => {
+    const home = newHome();
+    freeze(home, '4');
+    const r = guard(home, { BRANCH: 'other', FREEZE_OVERRIDE: '1', SKIP_CI_CHECK: '1' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("Refusing to deploy: on 'other'");
   });
 
   it('a freeze file that does not hold a time refuses (fails closed)', () => {

@@ -195,8 +195,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
      5-minute checks in a row restarts itself; the DOWN alarm then says "the API process hung twice in a
      row and was restarted". If it keeps 5xx-ing while `/health` answers, or the alarm says it "did not
      stop when told to": restart it by deploying the same `main` again, `tools/deploy/api.sh` (needs Docker;
-     about 5 minutes; up to 30 seconds of 503s). It waits for CI on that exact commit. Only if
-     production is down and CI itself is broken, use `SKIP_CI_CHECK=1 tools/deploy/api.sh` and say why in the next commit.
+     about 5 minutes; up to 30 seconds of 503s). For emergency deploys see 3.2.
   3. `ripwildcard.com` is down but the API is up: section 3.3.
 - **Check:** `/health/ready` is 200, `ops wd:list` answers, and you can rip with a demo account.
 - **Players:** "We're back. Your balance and collection were safe the whole time."
@@ -206,9 +205,12 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Stop it now:** if it is writing bad data, switch to `closed` (1.2). Otherwise turn off just the feature
   that broke (1.1).
 - **Fix (roll forward, never rollback):** `git revert <bad sha>` on `main`, push, then `tools/deploy/api.sh`.
-  It waits for CI on that exact commit. Only if production is down and CI itself is broken, use
-  `SKIP_CI_CHECK=1 tools/deploy/api.sh` and say why in the next commit. If the bad commit added a migration, check that the old code still runs on the new
-  schema before you deploy the revert.
+  If the bad commit added a migration, check that the old code still runs on the new schema before
+  deploying the revert. The script waits for CI, then for `/health/ready` to report the full commit
+  SHA in `releaseSha`. The previous container may still answer 200 during the swap.
+- During a freeze, use `FREEZE_OVERRIDE=1` only for an outage fix and explain why in the handoff.
+  Only if production is down and CI itself is broken, use `SKIP_CI_CHECK=1` and explain why in the
+  next commit. Both local overrides still require a clean checkout at the tip of `main`.
 - **Check:** as in 3.1, then `node apps/web/paycheck/live-signin.mjs` (signs in against the live API), then
   CLAUDE.md rule 6 (alerts, `wd:list`, the live pay sheet).
 
@@ -742,7 +744,7 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 
 **No deploys from two hours before to four hours after, or between 07:30 and 11:00 ET, except to fix an outage.**
 Two hours before the event, run `tools/deploy/freeze.sh 6` on the deploy Mac (`status` says until when, `off` lifts it). `api.sh` and
-`web.sh` refuse while it lasts; only the fix for an outage runs with `FREEZE_OVERRIDE=1` (say why after).
+`web.sh` refuse while it lasts. For outage fixes see 3.2.
 The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main` in that window either.
 
 **The first hour, in order:**

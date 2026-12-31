@@ -3,12 +3,11 @@
 # exactly origin/main. Other worktrees hold old wrangler configs for the SAME production workers
 # (pre-apex CORS, old payment settings), so deploying from them would break the live site.
 # It must also have passed CI (ci_guard below).
-# Sourced by tools/deploy/*.sh. Emergency override: DEPLOY_ANY_BRANCH=1 (say why in the commit after).
+# For outage procedures see docs/runbook.md 3.2.
 # First of all, no deploy during a deploy freeze (freeze_guard below).
 deploy_guard() {
   local root="$1"
   freeze_guard "$root"
-  [ "${DEPLOY_ANY_BRANCH:-}" = 1 ] && { echo "deploy guard skipped (DEPLOY_ANY_BRANCH=1)" >&2; return 0; }
   local branch; branch="$(git -C "$root" rev-parse --abbrev-ref HEAD)"
   [ "$branch" = main ] || { echo "Refusing to deploy: on '$branch', production deploys come from main." >&2; exit 1; }
   [ -z "$(git -C "$root" status --porcelain)" ] || { echo "Refusing to deploy: uncommitted changes. Commit (and push) first." >&2; exit 1; }
@@ -24,7 +23,6 @@ deploy_guard() {
 # (90: 45 ran out on 2026-12-15). After the wait, the commit must still be origin/main: a fix pushed
 # meanwhile is never rolled back by deploying the older commit.
 # Fails closed: no gh, no answer from GitHub, or no run for the commit is a refusal.
-# Emergency only (CI itself broken, production down): SKIP_CI_CHECK=1, and say why in the commit after.
 ci_guard() {
   local root="$1"
   [ "${SKIP_CI_CHECK:-}" = 1 ] && { echo "CI check skipped (SKIP_CI_CHECK=1)" >&2; return 0; }
@@ -63,8 +61,7 @@ ci_guard() {
 
 # The deploy freeze (O5, tools/deploy/freeze.sh: launch day, 2h before the post to 4h after). While
 # it lasts, nothing deploys; an expired freeze does nothing. A freeze file that can't be read refuses
-# too (fails closed), and so does a missing freeze.sh. DEPLOY_ANY_BRANCH and SKIP_CI_CHECK don't lift it.
-# Only the fix for an outage: FREEZE_OVERRIDE=1, and say why in the handoff.
+# too (fails closed), and so does a missing freeze.sh. Skipping CI doesn't lift the freeze.
 freeze_guard() {
   local root="$1" said code=0
   said="$("$root/tools/deploy/freeze.sh" status 2>&1)" || code=$?
@@ -73,6 +70,6 @@ freeze_guard() {
     echo "!!!!!!!! DEPLOY FREEZE OVERRIDDEN (FREEZE_OVERRIDE=1): $said Deploying anyway. Say why in the handoff. !!!!!!!!" >&2
     return 0
   fi
-  echo "Refusing to deploy: $said Only the fix for an outage deploys now: FREEZE_OVERRIDE=1 (lift it early: tools/deploy/freeze.sh off)." >&2
+  echo "Refusing to deploy: $said For an outage see docs/runbook.md 3.2." >&2
   exit 1
 }

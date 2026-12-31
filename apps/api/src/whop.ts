@@ -13,13 +13,13 @@
  * Docs: https://docs.whop.com (checkout configurations, payments, payouts, webhooks). Auth is an
  * account API key as a Bearer token.
  */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { DomainError, type Alert, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { DomainError, openSend, type Alert, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
-import { inTransaction, schema } from '@rip/db';
+import { inTransaction, schema, type PayoutRefusal, type PayoutSend } from '@rip/db';
 import type { Env } from './env';
 import { inWords, reasonSaid, statusSaid, whatWasSaid, whyNoAnswer, type Said } from './provider-said';
-import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount } from './payouts';
+import { endsSend, mismatch, PayoutRefused, PayoutUnresolved, PayoutWaiting, REPEAT_FOR_MS, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount, type TransferLegParams } from './payouts';
 import type { DeliverableAlertSink } from './providers';
 import { sendAlertSafely } from './reminders';
 
@@ -181,9 +181,6 @@ export function idempotencyHeader(key: string): string {
   if (Buffer.byteLength(key) <= WHOP_IDEMPOTENCY_KEY_MAX_BYTES) return key;
   return `${key.slice(0, 120).replace(/[^\x21-\x7e]/g, '_')}:sha256:${sha256(key)}`;
 }
-
-/** Per withdrawal and leg: how many transfers Whop refused outright (whopPayouts' moveMoney). One per process, whichever provider object asked. */
-const refusedTransfers = new Map<string, number>();
 
 export function whopClient(cfg: WhopConfig) {
   const doFetch = cfg.fetch ?? fetch;
@@ -636,7 +633,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       const since = dateOrNull(payment.created_at) ?? dateOrNull(payment.paid_at);
       if (!since) throw new Error(`Whop gave no date for payment ${paymentId}: its refunds can't be listed`);
       const out: PaymentRefund[] = [];
-      for (const r of await listAll<RefundRow>(call, '/refunds', { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
+      for (const r of await listAll<RefundRow>(cfg, call, '/refunds', isRefund, { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
         // The same reading as `reversals` below, so each refund is known by one id everywhere.
         if (!r.id || r.payment_id !== paymentId || r.status !== 'succeeded' || (r.account_id && r.account_id !== cfg.accountId)) continue;
         out.push({ id: r.id, amountCents: centsFromDecimal(r.amount?.amount) });
@@ -660,6 +657,8 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
         let after: string | null = null;
         let oldest: number | null = null;
         let more = false;
+        // Within a window each page moves on; windows overlap on purpose.
+        const seen = new Set<string>();
         for (let page = 0; page < PAID_PAGES; page++) {
           const query = new URLSearchParams({ account_id: cfg.accountId, 'statuses[]': 'paid', created_after: since.toISOString() });
           if (before !== null) query.set('created_before', new Date(before).toISOString());
@@ -667,17 +666,18 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
           query.set('direction', 'desc');
           query.set('first', '100');
           if (after) query.set('after', after);
-          const res: { data?: PaymentRow[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call('GET', `/payments?${query.toString()}`);
-          for (const r of res.data ?? []) {
+          const res: ListPage<PaymentRow> = await listPage<PaymentRow>(cfg, call, `/payments?${query.toString()}`, (r) => isText(r.status) && !seen.has(r.id as string) && !!seen.add(r.id as string));
+          if (res.next && (!res.items.length || seen.has(`after ${res.next}`))) unreadable(cfg, '/payments', 'its pages do not move on');
+          seen.add(`after ${res.next}`);
+          for (const r of res.items) {
             const created = dateOrNull(r.created_at)?.getTime() ?? null;
             if (created !== null && (oldest === null || created < oldest)) oldest = created;
             const p = paidFrom(r, cfg.accountId);
             if (p && !out.has(p.paymentId)) out.set(p.paymentId, p);
           }
-          more = res.page_info?.has_next_page === true;
+          more = res.next !== null;
           if (!more) break;
-          after = res.page_info?.end_cursor ?? null;
-          if (!after) throw new Error('Whop says there are more payments but gave no cursor');
+          after = res.next;
         }
         if (!more) return [...out.values()];
         // One millisecond over the oldest read: a payment created in the same instant is not skipped
@@ -690,14 +690,14 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
     async reversals(since) {
       const out: PaymentReversal[] = [];
       // Refunds that went through (pending, failed and canceled ones moved no money).
-      for (const r of await listAll<RefundRow>(call, '/refunds', { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
+      for (const r of await listAll<RefundRow>(cfg, call, '/refunds', isRefund, { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
         // A refund on a player's own sub-account is never ours (the webhook refuses those too).
         if (!r.id || !r.payment_id || r.status !== 'succeeded' || (r.account_id && r.account_id !== cfg.accountId)) continue;
         out.push({ kind: 'refund', id: r.id, paymentId: r.payment_id, amountCents: centsFromDecimal(r.amount?.amount), createdAt: dateOrNull(r.created_at) ?? since });
       }
       // Chargebacks: not inquiries (Whop: they move no money unless one escalates, as a new dispute
       // status), and not one already won (the money came back).
-      for (const d of await listAll<DisputeRow>(call, '/disputes', { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
+      for (const d of await listAll<DisputeRow>(cfg, call, '/disputes', isDispute, { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
         if (!d.id || !d.payment?.id || d.inquiry === true || !d.status || d.status.startsWith('warning_') || d.status === 'won' || (d.account_id && d.account_id !== cfg.accountId)) continue;
         out.push({ kind: 'dispute', id: d.id, paymentId: d.payment.id, amountCents: centsFromDecimal(d.amount), createdAt: dateOrNull(d.created_at) ?? since });
       }
@@ -717,21 +717,113 @@ const PAID_PAGES = 20;
 /** Pages of a hundred looked through by listAll before it gives up (throws: "none" must mean none). */
 const LIST_PAGES = 20;
 
-/** Every row of one of Whop's cursor lists. Throws when it can't see them all. */
-async function listAll<T>(call: ReturnType<typeof whopClient>, path: string, params: Record<string, string>): Promise<T[]> {
-  const out: T[] = [];
+type Row = Record<string, unknown>;
+/** One page of a list: its rows, and the cursor of the next (null: that was the last). */
+type ListPage<T> = { items: T[]; next: string | null };
+
+const isObject = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === 'string' && v !== '';
+/** There, and the kind it should be, or null. A field that is missing is not a field that is empty. */
+const isNullOr = (v: unknown, ok: (v: unknown) => boolean): boolean => v === null || (v !== undefined && ok(v));
+
+/** Ops hear, and it throws. */
+function unreadable(cfg: WhopConfig, path: string, what: string): never {
+  const message = `Whop's list of ${path.slice(1)} can't be read (${what}): it proves nothing`;
+  try {
+    cfg.onError?.({ method: 'GET', path, status: 200, type: null, code: 'unreadable_list', message });
+  } catch {
+    // Reporting is the extra.
+  }
+  throw new Error(message);
+}
+
+/**
+ * One page of a Whop list, or a throw. What isn't in a list decides money (no payout yet: send one;
+ * no refund: keep the credit), so an answer that isn't a whole page (an HTML page with a 200, no
+ * `data`, no `page_info`, a row without the fields it is matched on) is never read as an empty one.
+ * Ops hear of it like any refusal (onError). `ok`: the row has what the caller matches on (every row has an id).
+ */
+async function listPage<T>(cfg: WhopConfig, call: ReturnType<typeof whopClient>, path: string, ok: (row: Row) => boolean): Promise<ListPage<T>> {
+  const res = await call<unknown>('GET', path);
+  const wrong = (what: string): never => unreadable(cfg, path.split('?')[0]!, what);
+  if (!isObject(res) || !Array.isArray(res.data)) return wrong('no data');
+  const page = res.page_info;
+  if (!isObject(page) || typeof page.has_next_page !== 'boolean') return wrong('no page_info');
+  const cursor = page.end_cursor ?? null;
+  if (cursor !== null && typeof cursor !== 'string') return wrong('a cursor that is not text');
+  if (page.has_next_page && !cursor) return wrong('says there are more but gave no cursor: cannot rule out what is in them');
+  if (!res.data.every((row: unknown) => isObject(row) && isText(row.id) && ok(row))) return wrong('a row without the fields it is known by, or one seen before');
+  return { items: res.data as T[], next: page.has_next_page ? (cursor as string) : null };
+}
+
+const isRefund = (r: Row) => isText(r.status) && isNullOr(r.payment_id, isText);
+const isDispute = (d: Row) => isText(d.status) && isNullOr(d.payment, (p) => isObject(p) && isText(p.id));
+/** Known by metadata or notes: Whop sends both on every payout, null when empty. */
+const isPayout = (p: Row) =>
+  isText(p.status) && (p.metadata !== undefined || p.notes !== undefined) && isNullOr(p.metadata ?? null, isObject) && isNullOr(p.notes ?? null, (n) => typeof n === 'string');
+const isTransfer = (t: Row) => isText(t.status) && isNullOr(t.metadata, isObject);
+
+/**
+ * One of Whop's cursor lists, page by page, to its end. Throws when it can't see it all: too many
+ * pages, or pages that don't move on (a cursor or a row seen before, a page with nothing on it that
+ * says there is more). Rows left out behind those are not rows that don't exist.
+ */
+async function* listPages<T>(cfg: WhopConfig, call: ReturnType<typeof whopClient>, path: string, ok: (row: Row) => boolean, params: Record<string, string>, max: number): AsyncGenerator<T[]> {
+  const cursors = new Set<string>();
+  const ids = new Set<string>();
   let after: string | null = null;
-  for (let page = 0; page < LIST_PAGES; page++) {
+  for (let page = 0; page < max; page++) {
     const q = new URLSearchParams({ ...params, first: '100' });
     if (after) q.set('after', after);
-    const res: { data?: T[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call('GET', `${path}?${q.toString()}`);
-    out.push(...(res.data ?? []));
-    if (!res.page_info?.has_next_page) return out;
-    after = res.page_info.end_cursor ?? null;
-    if (!after) throw new Error(`Whop says there are more ${path.slice(1)} but gave no cursor`);
+    const res: ListPage<T & { id: string }> = await listPage<T & { id: string }>(cfg, call, `${path}?${q.toString()}`, (row) => ok(row) && !ids.has(row.id as string) && !!ids.add(row.id as string));
+    if (res.next && (!res.items.length || cursors.has(res.next))) return unreadable(cfg, path, 'its pages do not move on');
+    yield res.items;
+    if (!res.next) return;
+    cursors.add(res.next);
+    after = res.next;
   }
-  throw new Error(`more than ${LIST_PAGES * 100} ${path.slice(1)} to look through`);
+  throw new Error(`more than ${max * 100} ${path.slice(1)} to look through: what isn't seen can't be ruled out (ops: check Whop)`);
 }
+
+/** Every row of one of Whop's cursor lists. Throws when it can't see them all. */
+async function listAll<T>(cfg: WhopConfig, call: ReturnType<typeof whopClient>, path: string, ok: (row: Row) => boolean, params: Record<string, string>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const rows of listPages<T>(cfg, call, path, ok, params, LIST_PAGES)) out.push(...rows);
+  return out;
+}
+
+/**
+ * The codes that say a payout, a transfer or a quote was refused and made nothing (Whop's docs and API
+ * reference, read 2026-12-30, and what it has answered us). A code that isn't here (`upstream_timeout`,
+ * one we've never seen) says nothing about what was made. Left out on purpose: idempotency codes, and
+ * `transfer_balance_unverified`, which Whop says to send again with the same key.
+ */
+const REFUSAL_CODES = new Set([
+  'bad_request', 'invalid_request', 'invalid_request_error', 'invalid_parameters', 'parameter_missing', 'unprocessable_entity', 'not_found', 'invalid_api_version', 'invalid_key',
+  'withdrawal_amount_over_available', 'insufficient_balance', 'insufficient_funds',
+  'amount_below_minimum', 'payout_amount_below_method_minimum', 'payout_amount_above_method_maximum',
+  'invalid_payout_quote', 'payout_quote_amount_conflict', 'payout_quote_recipient_amount_invalid',
+  'bank_warning_not_acknowledged', 'business_two_factor_required', 'new_payout_method_hold', 'payout_method_invalid', 'payout_method_speed_unsupported',
+  'transfer_destination_bank_deposit_only', 'transfer_unavailable',
+]);
+/** Our key refused, or missing a permission. It says nothing about a payout or transfer that was asked for. */
+const keyStatus = (err: WhopError): boolean => err.status === 401 || err.status === 403;
+
+/**
+ * Whop said no to this payout or transfer, and it made nothing: a listed code, or none and one of its
+ * types for a bad request. Anything else (a 401 or 403, a proxy's page, an empty error, an unlisted
+ * code) says nothing about what was made. Only the answer to a request's first send counts: refused
+ * when it is repeated (its quote used or over), the first one may still have gone through.
+ */
+const refusedOutright = (err: unknown): err is WhopError => {
+  if (!(err instanceof WhopError) || !err.permanent || keyStatus(err)) return false;
+  const { code } = (err.body as { error?: { code?: unknown } | null } | null)?.error ?? {};
+  const none = code === undefined || code === null || (typeof code === 'string' && !code.trim());
+  return none ? err.decision.clear : typeof code === 'string' && REFUSAL_CODES.has(code);
+};
+
+const unclearAnswer = (what: string, err: unknown) =>
+  new PayoutUnresolved(`${err instanceof WhopError && keyStatus(err) ? `This looks like our Whop API key's access (${err.status}: revoked, or missing a permission): check it. ` : ''}${what}: ${err instanceof Error ? err.message : String(err)}`);
 
 // ---------------------------------------------------------------------------
 // Withdrawals: the player's bank as a recipient payout method, then a payout to it
@@ -860,6 +952,8 @@ type WhopTransfer = {
   destination?: { id?: string } | null;
   fee?: Money;
   metadata?: Record<string, unknown> | null;
+  notes?: string | null;
+  created_at?: string | null;
   failure_code?: string | null;
   failure_reason?: string | null;
 };
@@ -868,6 +962,7 @@ const transferCents = (t: WhopTransfer): Cents | null => centsFromDecimal(typeof
 
 /** out: our balance → the player's sub-account. back: the sub-account → ours (the payout didn't go). */
 type TransferLeg = 'out' | 'back';
+type SendParams = Parameters<PayoutsProvider['sendPayout']>[0];
 
 type SavedMethod = { id?: string; institution_name?: string | null; account_reference?: string | null };
 
@@ -914,8 +1009,12 @@ export interface WhopPayout {
   delayed?: boolean | null;
   /** The bank network's reference (an ACH trace number). Null until the transfer is submitted. */
   trace_code?: string | null;
+  /** What was asked for, the fee included. */
+  amount?: string | number | null;
   net_amount?: string | number | null;
+  currency?: string | null;
   failure?: { code?: string | null; message?: string | null } | null;
+  created_at?: string | null;
   metadata?: Record<string, unknown> | null;
   /** Free text we send (`Wildcard withdrawal <id>`), echoed on every read. */
   notes?: string | null;
@@ -963,9 +1062,9 @@ const dateOrNull = (v: unknown): Date | null => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
-/** A Whop payout as the withdrawal's view of it; null when it carries no id or no status. */
+/** A Whop payout as the withdrawal's view of it; null when it carries no id of Whop's shape, or no status. */
 export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState | null {
-  if (!p || typeof p.id !== 'string' || !p.id || typeof p.status !== 'string' || !p.status) return null;
+  if (!p || typeof p.id !== 'string' || !WHOP_PAYOUT_ID.test(p.id) || typeof p.status !== 'string' || !p.status) return null;
   const detail = p.status_detail && p.status_detail !== p.status ? ` (${statusSaid(p.status_detail)})` : '';
   const withdrawalId = payoutWithdrawalId(p);
   const phase = WHOP_PAYOUT_PHASE[p.status] ?? 'unknown';
@@ -982,11 +1081,11 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
     receiveCents: centsFromDecimal(p.net_amount),
     failure: reasonSaid(p.failure?.code, p.failure?.message),
     withdrawalId,
+    amountCents: centsFromDecimal(p.amount),
+    currency: typeof p.currency === 'string' ? p.currency.toLowerCase() : null,
+    createdAt: dateOrNull(p.created_at),
   };
 }
-
-/** An answer to a payout that can't be read as a refusal: the withdrawal stays open and is tried again, and ops hear (alertPayoutError). */
-const unclearAnswer = (err: WhopError) => new Error(`Whop's answer isn't one we can read as a refusal, retrying later: ${err.message}`);
 
 /**
  * Whop's error codes for a payout the balance it is paid from doesn't cover. It documents the first,
@@ -1000,6 +1099,17 @@ const NAME_UNCONFIRMED_CODE = 'bank_warning_not_acknowledged';
 
 /** Pages of a hundred payouts looked through for a withdrawal's earlier payout before giving up (fail closed). */
 const PAYOUT_LOOKUP_PAGES = 30;
+
+/** Whop's word that this payout failed, was refused or came back. */
+const cameBack = (p: WhopPayout): boolean => WHOP_PAYOUT_PHASE[p.status ?? ''] === 'bounced';
+
+/** A send repeated as it was, or a throw: Whop may have forgotten its key, and would take it for a new one. */
+function repeated(what: string, send: PayoutSend): PayoutSend & { body: Row } {
+  if (!send.body || Date.now() - Date.parse(send.firstSentAt ?? '') >= REPEAT_FOR_MS || !send.firstSentAt) {
+    throw new PayoutUnresolved(`the ${what} was never answered clearly and is no longer repeated: it settles once Whop lists it`);
+  }
+  return { ...send, body: send.body, sentAt: new Date().toISOString() };
+}
 
 /** Whop's payout ids. Anything else in withdrawals.reference is a transfer ops recorded by hand. */
 const WHOP_PAYOUT_ID = /^wdrl_[A-Za-z0-9]+$/;
@@ -1068,6 +1178,14 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       },
     });
 
+  /** The payout, when it is the withdrawal's beyond doubt (it names it, for its amount); else a throw. */
+  const checked = <T extends WhopPayout>(w: { id: string; amountCents: Cents }, p: T): T => {
+    const state = whopPayoutState(p);
+    const wrong = state ? mismatch(w, state) : "it has no id of Whop's shape, or no status";
+    if (wrong) throw new PayoutUnresolved(`Whop's payout ${isText(p?.id) && WHOP_PAYOUT_ID.test(p.id) ? p.id : '(no id we know)'} can't be taken for withdrawal ${w.id}'s: ${wrong} (ops: check Whop)`);
+    return p;
+  };
+
   /**
    * The payout Whop already has for a withdrawal, or null. We name the withdrawal in metadata (our
    * account) and in notes (both; the only place on a sub-account, where Whop refuses metadata), and
@@ -1079,32 +1197,30 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
    * On a sub-account, a payout made by a key (`source` api, or not said) that names no withdrawal is
    * one we can't rule out as this one (Whop dropped the note?): it throws rather than send a second.
    * One the player made themselves on Whop (`dashboard`, `automatic`) is theirs and passed over.
+   *
+   * One that came back is returned only when no other is on its way: it alone never means "not paid".
    */
-  const earlierPayout = async (withdrawalId: string, createdAt?: Date, accountId: string = cfg.accountId): Promise<WhopPayout | null> => {
+  const earlierPayout = async (withdrawalId: string, amount: Cents, createdAt?: Date, accountId: string = cfg.accountId): Promise<WhopPayout | null> => {
     const since = new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString();
-    let after: string | null = null;
-    for (let page = 0; page < PAYOUT_LOOKUP_PAGES; page++) {
-      const listed: { data?: WhopPayout[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call<{ data?: WhopPayout[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } }>(
-        'GET',
-        `/payouts?account_id=${encodeURIComponent(accountId)}&created_after=${encodeURIComponent(since)}&first=100${after ? `&after=${encodeURIComponent(after)}` : ''}`,
-      ).catch((err: unknown) => {
-        throw new Error(`could not list earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
-      });
-      const found = (listed.data ?? []).find((p) => payoutWithdrawalId(p) === withdrawalId);
-      if (found) return found;
-      if (accountId !== cfg.accountId) {
-        const unplaced = (listed.data ?? []).find((p) => payoutWithdrawalId(p) === null && (p.source === 'api' || p.source == null));
+    let bounced: WhopPayout | null = null;
+    try {
+      for await (const rows of listPages<WhopPayout>(cfg, call, '/payouts', isPayout, { account_id: accountId, created_after: since }, PAYOUT_LOOKUP_PAGES)) {
+        const mine = rows.filter((p) => payoutWithdrawalId(p) === withdrawalId);
+        for (const p of mine) checked({ id: withdrawalId, amountCents: amount }, p);
+        const live = mine.find((p) => !cameBack(p));
+        if (live) return live;
+        bounced ??= mine[0] ?? null;
+        const unplaced = accountId === cfg.accountId ? undefined : rows.find((p) => payoutWithdrawalId(p) === null && (p.source === 'api' || p.source == null));
         if (unplaced) {
           throw new Error(
             `payout ${unplaced.id ?? '(no id)'} on the player's Whop sub-account ${accountId} names no withdrawal (its notes aren't ours): cannot rule out that it is withdrawal ${withdrawalId}'s, so nothing is sent (ops: check Whop)`,
           );
         }
       }
-      if (!listed.page_info?.has_next_page) return null;
-      after = listed.page_info.end_cursor ?? null;
-      if (!after) throw new Error('Whop says there are more payouts but gave no cursor: cannot rule out an earlier payout (ops: check Whop)');
+    } catch (err) {
+      throw new Error(`could not look up earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
     }
-    throw new Error(`more than ${PAYOUT_LOOKUP_PAGES * 100} payouts since this withdrawal was asked for: cannot rule out an earlier one (ops: check Whop)`);
+    return bounced;
   };
 
   // --- The player's own sub-account (Plaid banks) --------------------------------------------------
@@ -1118,83 +1234,120 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
 
   /**
    * The one transfer of each leg a withdrawal has (`out`: ours → the sub-account; `back`: the
-   * sub-account → ours), found by its metadata. Throws when it can't see them all (fail closed).
+   * sub-account → ours), found by its metadata. A failed one (nothing moved) only when there is no other. Throws when it can't
+   * see them all (fail closed).
    */
-  const earlierTransfer = async (leg: TransferLeg, withdrawalId: string, origin: string, destination: string, createdAt?: Date): Promise<WhopTransfer | null> => {
+  const earlierTransfer = async (leg: TransferLeg, withdrawalId: string, amount: Cents, origin: string, destination: string, createdAt?: Date): Promise<WhopTransfer | null> => {
     const since = new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString();
-    let after: string | null = null;
-    for (let page = 0; page < PAYOUT_LOOKUP_PAGES; page++) {
-      const q = new URLSearchParams({ origin_id: origin, destination_id: destination, created_after: since, first: '100' });
-      if (after) q.set('after', after);
-      const listed: { data?: WhopTransfer[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call<{ data?: WhopTransfer[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } }>('GET', `/transfers?${q.toString()}`).catch(
-        (err: unknown) => {
-          throw new Error(`could not list earlier Whop transfers: ${err instanceof Error ? err.message : String(err)}`);
-        },
-      );
-      const found = (listed.data ?? []).find((t) => t.metadata?.withdrawal_id === withdrawalId && t.metadata?.leg === leg);
-      if (found) return found;
-      if (!listed.page_info?.has_next_page) return null;
-      after = listed.page_info.end_cursor ?? null;
-      if (!after) throw new Error('Whop says there are more transfers but gave no cursor: cannot rule out an earlier one (ops: check Whop)');
+    let failed: WhopTransfer | null = null;
+    try {
+      for await (const rows of listPages<WhopTransfer>(cfg, call, '/transfers', isTransfer, { origin_id: origin, destination_id: destination, created_after: since }, PAYOUT_LOOKUP_PAGES)) {
+        const mine = rows.filter((t) => t.metadata?.withdrawal_id === withdrawalId && t.metadata?.leg === leg);
+        for (const t of mine) checkedTransfer(t, { withdrawalId, amount }, leg, origin, destination);
+        const made = mine.find((t) => t.status !== 'failed');
+        if (made) return made;
+        failed ??= mine[0] ?? null;
+      }
+    } catch (err) {
+      throw new Error(`could not look up earlier Whop transfers: ${err instanceof Error ? err.message : String(err)}`);
     }
-    throw new Error(`more than ${PAYOUT_LOOKUP_PAGES * 100} transfers since this withdrawal was asked for: cannot rule out an earlier one (ops: check Whop)`);
+    return failed;
   };
 
   /**
-   * Move `amount` from one of our balances to the other, once per withdrawal and leg (Whop's idempotence key).
-   * Whop answers a key with the same 4xx for 24 hours, even once the cause is gone (our balance topped
-   * up, a permission granted): after a refusal outright (a 4xx: Whop made nothing) the next try takes a
-   * new key. Only that moves the key on; an unclear answer (a timeout, a 5xx) keeps it, so a retry can
-   * never make a second transfer. After a restart the count starts over: each tick walks one refused
-   * key forward (Whop replays it) until a new one goes, and the caller looks for a transfer first anyway.
+   * The transfer, when it is this withdrawal's beyond doubt, before its status (failed too) is
+   * believed: the id asked for, between these accounts, naming the withdrawal and the leg, for this
+   * amount. Whop gives all of them on every transfer; the amount is null until it has succeeded.
    */
-  const moveMoney = async (leg: TransferLeg, withdrawalId: string, userId: string, origin: string, destination: string, amount: Cents) => {
-    const base = `withdrawal:${withdrawalId}:transfer:${leg}`;
-    const refused = refusedTransfers.get(base) ?? 0;
-    const key = refused ? `${base}:${refused}` : base;
-    const t = await call<WhopTransfer>('POST', '/transfers', {
-      idempotencyKey: key,
-      body: {
-        type: 'balance',
-        amount: dollars(amount),
-        currency: 'usd',
-        origin_id: origin,
-        destination_id: destination,
-        idempotence_key: key,
-        metadata: { withdrawal_id: withdrawalId, user_id: userId, leg },
-        notes: leg === 'out' ? `Wildcard withdrawal ${withdrawalId}` : `Wildcard withdrawal ${withdrawalId}: returned`,
-      },
-    }).catch((err: unknown) => {
-      if (err instanceof WhopError && err.permanent) refusedTransfers.set(base, refused + 1);
+  const checkedTransfer = (t: WhopTransfer, w: { withdrawalId: string; amount: Cents }, leg: TransferLeg, origin: string, destination: string, id?: string): WhopTransfer => {
+    const it = isObject(t) ? t : {};
+    const cents = transferCents(it);
+    const wrong =
+      !isText(it.id) || !isText(it.status) ? 'it has no id or status'
+      : id !== undefined && it.id !== id ? `${id} was asked for`
+      : it.origin?.id !== origin || it.destination?.id !== destination ? `it is from ${it.origin?.id ?? '(not said)'} to ${it.destination?.id ?? '(not said)'}`
+      : it.metadata?.withdrawal_id !== w.withdrawalId || it.metadata?.leg !== leg ? 'it does not name this withdrawal'
+      : cents !== w.amount && (it.status === 'succeeded' || (it.amount !== null && it.amount !== undefined)) ? `it is for ${cents ?? 'an unknown amount'}c`
+      : null;
+    if (wrong) throw new PayoutUnresolved(`Whop's transfer ${isText(it.id) ? it.id : '(no id)'} can't be taken for withdrawal ${w.withdrawalId}'s of ${w.amount}c from ${origin} to ${destination}: ${wrong} (ops: check Whop)`);
+    return it;
+  };
+  const readTransfer = async (id: string, w: { withdrawalId: string; amount: Cents }, leg: TransferLeg, origin: string, destination: string): Promise<WhopTransfer> =>
+    checkedTransfer(await call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(id)}`), w, leg, origin, destination, id);
+
+  const transferBody = (key: string, leg: TransferLeg, withdrawalId: string, userId: string, origin: string, destination: string, amount: Cents) => ({
+    type: 'balance',
+    amount: dollars(amount),
+    currency: 'usd',
+    origin_id: origin,
+    destination_id: destination,
+    idempotence_key: key,
+    metadata: { withdrawal_id: withdrawalId, user_id: userId, leg },
+    notes: leg === 'out' ? `Wildcard withdrawal ${withdrawalId}` : `Wildcard withdrawal ${withdrawalId}: returned`,
+  });
+
+  /**
+   * Make a leg's transfer, saved before it goes. While its answer is unclear only the same one is sent
+   * again. Refused outright the first time, it moved nothing: the next try has a new key (Whop answers
+   * a key with the same 4xx for 24 hours, even once the cause is gone).
+   */
+  const move = async (leg: TransferLeg, p: TransferLegParams, origin: string, destination: string): Promise<WhopTransfer> => {
+    const base = `withdrawal:${p.withdrawalId}:transfer:${leg}`;
+    // The last one of this leg, or one there is no record of (it may have been this leg's).
+    const before = p.transferSend && (!p.transferSend.key || p.transferSend.key.startsWith(base)) ? p.transferSend : null;
+    const open = openSend(p.transferSend);
+    if (open && open !== before) throw new PayoutUnresolved(`another transfer of this withdrawal (${open.key || 'not on record'}) is unanswered`);
+    const key = before ? `${base}:${randomUUID()}` : base;
+    const now = new Date().toISOString();
+    const send = open
+      ? repeated('transfer', open)
+      : { key, body: transferBody(key, leg, p.withdrawalId, p.userId, origin, destination, p.amount) as Row, first: !before, quotedAt: null, firstSentAt: now, sentAt: now, resolvedAt: null };
+    // Saved first: if the answer is lost, nothing is refunded until it's known whether it was made.
+    await p.onTransferSending?.(send);
+    let made: WhopTransfer;
+    try {
+      made = await call<WhopTransfer>('POST', '/transfers', { idempotencyKey: send.key, body: send.body });
+    } catch (err) {
+      if (open || !refusedOutright(err)) throw unclearAnswer(`Whop hasn't said whether the transfer was made`, err);
+      await p.onTransferOver?.(send.key);
       throw err;
-    });
-    refusedTransfers.delete(base);
-    return t;
+    }
+    return checkedTransfer(made, p, leg, origin, destination);
   };
 
   /** A transfer as it stands now: Whop may answer `processing` at first (most settle in seconds). */
-  const transferNow = async (t: WhopTransfer): Promise<WhopTransfer> => {
-    if (t.status !== 'processing' || !t.id) return t;
-    return call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(t.id)}`);
-  };
+  const transferNow = async (t: WhopTransfer, w: { withdrawalId: string; amount: Cents }, leg: TransferLeg, origin: string, destination: string): Promise<WhopTransfer> =>
+    t.status === 'processing' ? readTransfer(t.id!, w, leg, origin, destination) : t;
 
   /**
    * Bring a withdrawal's money back from the sub-account to ours. Returns the return transfer's id
    * once it has succeeded; throws (temporary) while it hasn't, or when the sub-account doesn't hold
    * the amount.
    */
-  const bringBack = async (withdrawalId: string, userId: string, source: string, amount: Cents, createdAt?: Date): Promise<string> => {
-    let back = await earlierTransfer('back', withdrawalId, source, cfg.accountId, createdAt);
+  const bringBack = async (p: TransferLegParams, source: string): Promise<string> => {
+    const { withdrawalId, amount, createdAt } = p;
+    let back = await earlierTransfer('back', withdrawalId, amount, source, cfg.accountId, createdAt);
+    const open = openSend(p.transferSend);
+    if (back?.status === 'failed' && open && !open.first) back = null; // maybe an older one's
     if (!back) {
-      const available = await availableIn(source);
+      // The transfer in may not be done at Whop yet: its money can't go back until it is.
+      const settling = async (): Promise<PayoutWaiting | null> => {
+        const out = p.transferId ? await readTransfer(p.transferId, p, 'out', cfg.accountId, source).catch(() => null) : null;
+        return out?.status === 'processing' ? new PayoutWaiting(`the transfer to the player's Whop sub-account ${source} is still processing (${out.id}): it is brought back once it is done`) : null;
+      };
+      const available = open ? amount : await availableIn(source);
       if (available === null || available < amount) {
-        throw new Error(`the money is not back in the player's Whop sub-account ${source} yet (available ${available ?? 'unknown'}c, needs ${amount}c): not transferred back`);
+        throw (await settling()) ?? new Error(`the money is not back in the player's Whop sub-account ${source} yet (available ${available ?? 'unknown'}c, needs ${amount}c): not transferred back`);
       }
-      back = await moveMoney('back', withdrawalId, userId, source, cfg.accountId, amount);
+      back = await move('back', p, source, cfg.accountId).catch(async (err: unknown) => {
+        if (!(err instanceof WhopError)) throw err;
+        // Refused for now: asked again next tick, with a new key.
+        const forNow = err.decision.codes.some((c) => c === 'transfer_unavailable' || INSUFFICIENT_CODES.has(c));
+        throw (await settling()) ?? (forNow ? new PayoutWaiting(`Whop doesn't take the transfer back from the player's Whop sub-account ${source} yet (${err.message})`) : err);
+      });
     }
-    back = await transferNow(back);
-    if (!back.id) throw new Error('Whop returned no transfer');
-    if (back.status === 'succeeded') return back.id;
+    back = await transferNow(back, p, 'back', source, cfg.accountId);
+    if (back.status === 'succeeded') return back.id!;
     if (back.status === 'failed') {
       throw new Error(`the transfer back from the player's Whop sub-account ${source} failed (${back.id}: ${reasonSaid(back.failure_code, back.failure_reason) ?? 'no reason given'}): ops must move it back by hand`);
     }
@@ -1293,109 +1446,192 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
   };
 
   /**
+   * The payout Whop already has for this withdrawal: the one its webhook named, else one it lists. Null
+   * says only that none is known: never that a send we have no answer to made none. One that came back
+   * and may be an older send's leaves the open one open (endsSend).
+   */
+  const alreadyThere = async (p: SendParams, accountId: string): Promise<WhopPayout | null> => {
+    const w = { id: p.withdrawalId, amountCents: p.amount };
+    const named = p.reference ? checked(w, await call<WhopPayout>('GET', `/payouts/${encodeURIComponent(p.reference)}`)) : null;
+    if (named && named.id !== p.reference) throw new PayoutUnresolved(`Whop answered with payout ${named.id} when asked for ${p.reference}`);
+    const found = named && !cameBack(named) ? named : ((await earlierPayout(p.withdrawalId, p.amount, p.createdAt, accountId)) ?? named);
+    if (!found || !cameBack(found)) return found;
+    const open = openSend(p.send);
+    if (open && !endsSend(open, dateOrNull((named ?? found).created_at))) return null;
+    return named ?? found;
+  };
+
+  /**
+   * Quote and send a payout, at most one of them ever made. What is sent is saved first. Until its
+   * outcome is certain only the same request is sent again, as Whop asks ("retry with the same
+   * quote_token and the same Idempotency-Key"), and only the payout itself settles it: a refusal of a
+   * repeat, a quote that ran out, and a list without it all leave it open. A new quote is made only
+   * after Whop refused the last one's first send outright.
+   *
+   * A refusal for good is saved (onRefused) before anything else is asked of Whop, then thrown as
+   * PayoutRefused, however late it came: a quote that has run out since changes nothing. Not for good:
+   * a balance short of it (`funds`), which waits.
+   */
+  const payOnce = async (p: SendParams, accountId: string, payout: Row, extra: Row, funds: { waits: (why: string) => PayoutWaiting; short: () => Promise<PayoutWaiting | null> }): Promise<WhopPayout> => {
+    const w = { id: p.withdrawalId, amountCents: p.amount };
+    const post = (send: { key: string; body: Row }) => call<WhopPayout>('POST', '/payouts', { idempotencyKey: send.key, body: send.body });
+    const open = openSend(p.send);
+    if (open) {
+      const send = repeated('payout', open);
+      await p.onSending?.(send);
+      return checked(
+        w,
+        await post(send).catch((err: unknown) => {
+          throw unclearAnswer("Whop hasn't said whether the payout was made", err);
+        }),
+      );
+    }
+    /** What to throw for an outright refusal. `key`: the send it answered. */
+    const refused = async (err: WhopError, key?: string): Promise<Error> => {
+      const { codes } = err.decision;
+      if (codes.some((c) => INSUFFICIENT_CODES.has(c))) {
+        if (key) await p.onSendOver?.(key);
+        return funds.waits(err.message);
+      }
+      const nameUnconfirmed = codes.includes(NAME_UNCONFIRMED_CODE);
+      await p.onRefused?.({ why: err.message, nameUnconfirmed });
+      // Money ran short in between (another payout spent it): told by Whop's code, else by the balance, never by its words.
+      const short = codes.length ? null : await funds.short();
+      if (short) {
+        await p.onRefusalDropped?.();
+        return short;
+      }
+      return new PayoutRefused(err.message, false, nameUnconfirmed);
+    };
+    const q = await call<{ quote_token?: string; server_time?: string } | null>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${p.withdrawalId}:quote:${Date.now()}`, body: payout }).catch(async (err: unknown) => {
+      // Nothing was sent; but an answer that isn't Whop's own no is no reason to refund.
+      if (refusedOutright(err)) throw await refused(err);
+      throw new Error(`Whop gave no payout quote, asked again later: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    if (!isText(q?.quote_token)) throw new Error('Whop returned no payout quote');
+    const now = new Date().toISOString();
+    const send = {
+      // The token's hash, not the token: it is ~630 characters and Whop refuses a key over 255
+      // bytes (which left every withdrawal unpaid and retrying until 2026-12-11).
+      key: `withdrawal:${p.withdrawalId}:${sha256(q.quote_token)}`,
+      body: { ...payout, quote_token: q.quote_token, ...extra },
+      first: !p.send || (p.send.first && !p.send.key),
+      quotedAt: dateOrNull(q.server_time)?.toISOString() ?? null,
+      firstSentAt: now,
+      sentAt: now,
+      resolvedAt: null,
+    };
+    await p.onSending?.(send);
+    let made: WhopPayout;
+    try {
+      made = await post(send);
+    } catch (err) {
+      if (!refusedOutright(err)) throw unclearAnswer("Whop hasn't said whether the payout was made", err);
+      const why = await refused(err, send.key);
+      const found = await earlierPayout(p.withdrawalId, p.amount, p.createdAt, accountId);
+      if (found && !cameBack(found)) return found;
+      throw why;
+    }
+    return checked(w, made);
+  };
+
+  /**
    * A withdrawal to a method on the player's sub-account: our balance → the sub-account (a transfer,
    * recorded before anything else), then a payout from it. Every step finds what an earlier attempt
    * already did before doing it again. A payout refused for good brings the money back before
    * saying so; anything unclear leaves it where it is and asks again next tick.
    */
-  const sendOwnPayout = async (p: Parameters<PayoutsProvider['sendPayout']>[0], source: string) => {
-    const { withdrawalId, userId, amount, account, createdAt } = p;
+  const sendOwnPayout = async (asked: SendParams, source: string) => {
+    let p = asked;
+    const { withdrawalId, amount, account, createdAt } = p;
     const settle = (po: WhopPayout) => {
       if (!po.id) throw new Error('Whop returned no payout');
       // Reversed too: a payout found on a retry that has already come back is no payout.
       return { reference: po.id, state: whopPayoutState(po) ?? undefined, refused: po.status === 'failed' || po.status === 'denied' || po.status === 'canceled' || po.status === 'reversed' };
     };
-    const refuse = async (why: string, earlier = false): Promise<never> => {
-      // Whop's reason, kept before the money moves: the transfer back can take a while,
-      // and the try that finishes it only knows that a transfer back exists.
-      if (!earlier) await p.onRefusing?.(why);
-      // The money is in the sub-account: back to ours first, then refused (which refunds the player).
-      const back = await bringBack(withdrawalId, userId, source, amount, createdAt);
-      await p.onReturned?.(back);
-      throw new PayoutRefused(why, earlier);
+    // The money is in the sub-account: back to ours first, then refused (which refunds the player).
+    // Decided first, and kept: the transfer back can take a while, and no later try may send again.
+    const refuse = async (r: PayoutRefusal, decided = false, earlier = false): Promise<never> => {
+      if (!decided) {
+        await p.onRefused?.(r);
+        await p.onRefusing?.(r.why);
+      }
+      if (p.transferId && !p.returnedId) await p.onReturned?.(await bringBack(p, source));
+      throw new PayoutRefused(r.why, earlier, false, r.reference ?? null);
     };
 
     // 1. A payout already there (an earlier attempt that crashed or timed out after Whop took it).
-    const earlier = await earlierPayout(withdrawalId, createdAt, source);
+    const earlier = await alreadyThere(p, source);
     if (earlier) {
       const s = settle(earlier);
-      if (s.refused) return refuse(`payout ${s.reference} is ${earlier.status}`);
+      if (s.refused) return refuse({ why: `payout ${s.reference} is ${earlier.status}`, reference: s.reference });
       return { reference: s.reference, state: s.state };
     }
-    // An earlier attempt was refused and its money already came back: the refusal stands (that
-    // attempt recorded Whop's reason through onRefusing).
-    if (p.transferId && (await earlierTransfer('back', withdrawalId, source, cfg.accountId, createdAt))) return refuse('an earlier try was refused', true);
+    if (p.send?.refused) return refuse(p.send.refused, true);
+    // One that ops reclaim, or a version that saved no decision: its money is on its way back, or is back, and the refusal stands
+    // (that attempt recorded Whop's reason through onRefusing).
+    const returning = p.transferSend?.key.includes(':transfer:back');
+    if (p.transferId && (returning || (await earlierTransfer('back', withdrawalId, amount, source, cfg.accountId, createdAt)))) {
+      if (openSend(p.send)) throw new PayoutUnresolved("the money came back from the player's Whop sub-account while a payout from it is unanswered");
+      return refuse({ why: 'an earlier try was refused' }, true, true);
+    }
+    // A person moved it back (wd:returned): nothing is quoted or sent again, whatever else the sub-account holds.
+    if (p.returnedId) {
+      throw new PayoutUnresolved(
+        `the money is back with us, nothing more is sent: ops wd:reject ${withdrawalId} <reason> refunds it${openSend(p.send) ? " once it's known the unanswered payout wasn't made (wd:unresolved)" : ''} (${p.returnedId})`,
+      );
+    }
 
     // 2. The money into the sub-account, once.
-    let out: WhopTransfer | null = p.transferId ? await call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(p.transferId)}`) : await earlierTransfer('out', withdrawalId, cfg.accountId, source, createdAt);
+    const moving = openSend(p.transferSend);
+    let out: WhopTransfer | null = p.transferId ? await readTransfer(p.transferId, p, 'out', cfg.accountId, source) : await earlierTransfer('out', withdrawalId, amount, cfg.accountId, source, createdAt);
+    if (out?.status === 'failed' && moving && !moving.first) out = null; // maybe an older one's
     if (!out) {
-      const short = await shortOf(amount);
+      const short = moving ? null : await shortOf(amount);
       if (short) throw short;
-      // Marked first: if the answer is lost, the withdrawal can't be refunded until it's known
-      // whether Whop made the transfer (findTransfer).
-      await p.onTransferStarting?.();
-      try {
-        out = await moveMoney('out', withdrawalId, userId, cfg.accountId, source, amount);
-      } catch (err) {
-        if (err instanceof WhopError && err.permanent) {
-          // Refused outright (a 4xx: Whop made nothing): nothing moved, so the marker goes.
-          await p.onTransferFailed?.();
-          // Our balance spent in between (another payout): it waits for funds, like any payout.
-          const short = await shortOf(amount);
-          if (short) throw short;
-        }
-        throw err;
-      }
+      out = await move('out', p, cfg.accountId, source).catch(async (err: unknown) => {
+        // Our balance spent in between (another payout): it waits for funds, like any payout.
+        throw (err instanceof WhopError && (await shortOf(amount))) || err;
+      });
     }
-    if (!out.id) throw new Error('Whop returned no transfer');
-    if (out.id !== p.transferId) await p.onTransfer?.(out.id);
-    out = await transferNow(out);
+    if (out.id !== p.transferId) await p.onTransfer?.(out.id!);
+    p = { ...p, transferId: out.id!, transferSend: null };
+    out = await transferNow(out, p, 'out', cfg.accountId, source);
     if (out.status === 'failed') {
       // Whop says a failed transfer is final and moved nothing: nothing to bring back.
-      await p.onTransferFailed?.();
-      throw new PayoutRefused(`the transfer to the player's Whop sub-account failed (${out.id}: ${reasonSaid(out.failure_code, out.failure_reason) ?? 'no reason given'})`);
+      const why = `the transfer to the player's Whop sub-account failed (${out.id}: ${reasonSaid(out.failure_code, out.failure_reason) ?? 'no reason given'})`;
+      await p.onTransferFailed?.({ why });
+      throw new PayoutRefused(why);
     }
     if (out.status !== 'succeeded') throw new PayoutWaiting(`the transfer to the player's Whop sub-account is ${out.status ? statusSaid(out.status) : 'in an unknown state'} (${out.id})`);
-    const credited = transferCents(out);
-    if (credited !== amount) {
-      throw new Error(`the transfer ${out.id} put ${credited ?? 'an unknown amount'}c in the player's Whop sub-account, not ${amount}c: not paid out (ops: check Whop)`);
-    }
 
     // 3. The payout from the sub-account, once the money there can be paid out (a transfer may land
     // as pending first): short of it, it waits for the next tick, quietly.
-    const there = await availableIn(source).catch(() => null);
+    // Not for a payout already sent: an empty sub-account may be its doing, and repeating it tells.
+    const there = openSend(p.send) ? null : await availableIn(source).catch(() => null);
     if (there !== null && there < amount) throw new PayoutWaiting(`the player's Whop sub-account has ${there}c available, needs ${amount}c (the transfer ${out.id} is still settling)`);
     // The player bears its fee (platform_covers_fees false on the quote and the payout alike).
     const payout = { account_id: source, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard', platform_covers_fees: false };
     let paid: WhopPayout;
     try {
-      const q = await call<{ quote_token?: string }>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${withdrawalId}:quote:${Date.now()}`, body: payout });
-      if (!q.quote_token) throw new Error('Whop returned no payout quote');
-      paid = await call<WhopPayout>('POST', '/payouts', {
-        idempotencyKey: `withdrawal:${withdrawalId}:${sha256(q.quote_token)}`,
-        // No metadata: from a sub-account Whop answers 400 "Metadata is not supported on this payout"
-        // (2026-12-15). The withdrawal is named in notes, which earlierPayout reads.
-        body: { ...payout, quote_token: q.quote_token, notes: payoutNote(withdrawalId) },
+      // No metadata: from a sub-account Whop answers 400 "Metadata is not supported on this payout"
+      // (2026-12-15). The withdrawal is named in notes, which earlierPayout reads.
+      paid = await payOnce(p, source, payout, { notes: payoutNote(withdrawalId) }, {
+        waits: (why) => new PayoutWaiting(why),
+        short: async () => {
+          const there = await availableIn(source).catch(() => null);
+          return there !== null && there < amount ? new PayoutWaiting(`the player's Whop sub-account has ${there}c available, needs ${amount}c`) : null;
+        },
       });
     } catch (err) {
-      if (err instanceof WhopError) {
-        const { codes, clear } = err.decision;
-        if (codes.some((c) => c.startsWith('idempotency_'))) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
-        if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
-        if (err.permanent) {
-          // Short of settled money in the sub-account (by Whop's code, or by the sub-account's own
-          // balance read again, should it send none): wait, never bounce it back.
-          if (codes.some((c) => INSUFFICIENT_CODES.has(c))) throw new PayoutWaiting(err.message);
-          const there = await availableIn(source).catch(() => null);
-          if (there !== null && there < amount) throw new PayoutWaiting(`the player's Whop sub-account has ${there}c available, needs ${amount}c (${err.message})`);
-          if (!clear) throw unclearAnswer(err);
-          return refuse(err.message);
-        }
+      if (err instanceof PayoutRefused) {
+        await p.onRefusing?.(err.message);
+        return refuse({ why: err.message }, true);
       }
       throw err;
     }
     const s = settle(paid);
-    if (s.refused) return refuse(`payout ${s.reference} is ${paid.status}`);
+    if (s.refused) return refuse({ why: `payout ${s.reference} is ${paid.status}`, reference: s.reference });
     return { reference: s.reference, state: s.state };
   };
 
@@ -1442,87 +1678,67 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     },
 
     async sendPayout(p) {
-      const { withdrawalId, userId, amount, account, createdAt } = p;
+      const { withdrawalId, userId, amount, account } = p;
       if (account.source) return sendOwnPayout(p, account.source);
       const payout = { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard' };
-      const settle = (p: WhopPayout) => {
-        if (!p.id) throw new Error('Whop returned no payout');
-        if (p.status === 'failed' || p.status === 'denied' || p.status === 'canceled') throw new PayoutRefused(`payout ${p.id} is ${p.status}`);
+      const settle = async (po: WhopPayout) => {
+        if (!po.id) throw new Error('Whop returned no payout');
+        if (po.status === 'failed' || po.status === 'denied' || po.status === 'canceled') {
+          const why = `payout ${po.id} is ${po.status}`;
+          await p.onRefused?.({ why, reference: po.id });
+          throw new PayoutRefused(why, false, false, po.id);
+        }
         // Where it is and when it should land, as far as Whop says at this point (payout-watch.ts asks again).
-        return { reference: p.id, state: whopPayoutState(p) ?? undefined };
+        return { reference: po.id, state: whopPayoutState(po) ?? undefined };
       };
       // A retry after an unclear answer: the payout may already exist. Never send a second one. This
-      // lookup is the guard (each attempt uses a new quote, so a new idempotency key): it fails closed,
-      // and its own errors only ever mean "try again later", never "refused".
-      const earlier = await earlierPayout(withdrawalId, createdAt);
+      // lookup fails closed: its own errors only ever mean "try again later", never "refused". It is the
+      // first guard; the second is that an unclear send is repeated as it was (payOnce).
+      const earlier = await alreadyThere(p, cfg.accountId);
       if (earlier) return settle(earlier);
+      // Decided on an earlier try, which ended before the money went back.
+      const { refused } = p.send ?? {};
+      if (refused) throw new PayoutRefused(refused.why, false, refused.nameUnconfirmed, refused.reference ?? null);
       // Whop pays out of settled money only: short of it, the withdrawal waits (in progress) for the next
       // tick. A balance Whop won't show doesn't block it: Whop's own answer decides.
       const short = await shortOf(amount);
-      if (short) throw short;
-      try {
-        // The amount includes the fee: the player receives the quote's net amount. The payout body must
-        // match its quote (Whop refuses a payout that adds fields such as statement_descriptor).
-        const q = await call<{ quote_token?: string }>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${withdrawalId}:quote:${Date.now()}`, body: payout });
-        if (!q.quote_token) throw new Error('Whop returned no payout quote');
-        const paid = await call<WhopPayout>('POST', '/payouts', {
-          // One key per quote: Whop answers 400 idempotency_key_mismatch when a key comes back with a
-          // different body (a new quote_token), which must never read as a refusal. The token's hash,
-          // not the token: it is ~630 characters and Whop refuses a key over 255 bytes (which left
-          // every withdrawal unpaid and retrying until 2026-12-11).
-          idempotencyKey: `withdrawal:${withdrawalId}:${sha256(q.quote_token)}`,
-          body: {
-            ...payout,
-            quote_token: q.quote_token,
-            // Left out, Whop skips the name check. True only when the player confirmed it.
-            ...(p.nameConfirmed === undefined ? {} : { acknowledge_bank_warning: p.nameConfirmed }),
-            metadata: { withdrawal_id: withdrawalId, user_id: userId },
-            notes: payoutNote(withdrawalId),
-          },
-        });
-        return settle(paid);
-      } catch (err) {
-        if (err instanceof WhopError) {
-          const { codes, clear } = err.decision;
-          // Idempotency trouble means "unclear", not "no": leave it in progress and look again next tick.
-          // By Whop's documented codes (idempotency_key_mismatch, idempotency_request_in_progress), never its words.
-          if (codes.some((c) => c.startsWith('idempotency_'))) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
-          // Our key refused (revoked, a permission taken away) is our problem, never the player's: the
-          // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
-          // than every withdrawal bouncing back to its player.
-          if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
-          if (err.permanent && codes.includes(NAME_UNCONFIRMED_CODE)) throw new PayoutRefused(err.message, false, true);
-          // Settled money ran short in between (another payout spent it): wait for funds, don't
-          // refuse. Told by Whop's code, else by our balance read again, never by its words.
-          if (err.permanent && codes.some((c) => INSUFFICIENT_CODES.has(c))) throw new PayoutWaiting(err.message, 'funds');
-          if (err.permanent) {
-            const short = await shortOf(amount);
-            if (short) throw short;
-          }
-          if (err.permanent && !clear) throw unclearAnswer(err);
-          if (err.permanent) throw new PayoutRefused(err.message);
-        }
-        throw err;
-      }
+      if (short) throw openSend(p.send) ? new PayoutUnresolved(`a payout is unanswered, and our balance is short of sending it again (${short.message})`) : short;
+      // The amount includes the fee: the player receives the quote's net amount. The payout body must
+      // match its quote (Whop refuses a payout that adds fields such as statement_descriptor).
+      return settle(
+        await payOnce(p, cfg.accountId, payout, {
+          // Left out, Whop skips the name check. True only when the player confirmed it.
+          ...(p.nameConfirmed === undefined ? {} : { acknowledge_bank_warning: p.nameConfirmed }),
+          metadata: { withdrawal_id: withdrawalId, user_id: userId },
+          notes: payoutNote(withdrawalId),
+        }, { waits: (why) => new PayoutWaiting(why, 'funds'), short: () => shortOf(amount) }),
+      );
     },
 
-    async findPayout({ withdrawalId, createdAt, source }) {
-      return whopPayoutState(await earlierPayout(withdrawalId, createdAt, source ?? cfg.accountId));
+    async findPayout({ withdrawalId, amount, createdAt, source }) {
+      return whopPayoutState(await earlierPayout(withdrawalId, amount, createdAt, source ?? cfg.accountId));
     },
 
-    async reclaim({ withdrawalId, userId, source, amount, createdAt }) {
-      return bringBack(withdrawalId, userId, source, amount, createdAt);
-    },
+    reclaim: (p) => bringBack(p, p.source),
 
-    async findTransfer({ withdrawalId, source, createdAt }) {
-      const t = await earlierTransfer('out', withdrawalId, cfg.accountId, source, createdAt);
+    async findTransfer({ withdrawalId, amount, source, createdAt, leg = 'out' }) {
+      const [from, to] = leg === 'out' ? [cfg.accountId, source] : [source, cfg.accountId];
+      const t = await earlierTransfer(leg, withdrawalId, amount, from, to, createdAt);
       // A failed one moved nothing.
       return t?.id && t.status !== 'failed' ? t.id : null;
     },
 
     async transferState(id) {
       const t = await call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(id)}`);
-      return { status: t.status ?? 'unknown', origin: t.origin?.id ?? null, destination: t.destination?.id ?? null, amountCents: transferCents(t) };
+      return {
+        id: t.id ?? null,
+        status: t.status ?? 'unknown',
+        origin: t.origin?.id ?? null,
+        destination: t.destination?.id ?? null,
+        amountCents: transferCents(t),
+        withdrawalId: isText(t.metadata?.withdrawal_id) ? t.metadata.withdrawal_id : (/^Wildcard withdrawal ([0-9a-f-]{36})/i.exec(t.notes ?? '')?.[1]?.toLowerCase() ?? null),
+        createdAt: dateOrNull(t.created_at),
+      };
     },
 
     async payoutState(reference) {

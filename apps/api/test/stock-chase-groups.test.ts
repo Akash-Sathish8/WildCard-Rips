@@ -202,6 +202,48 @@ it('two runs at once stock and restock one set', async () => {
   expect(await handle.db.select().from(schema.packs)).toEqual(was);
 });
 
+it('a restock books its units before it locks the pack, and adds them in one statement', async () => {
+  await fresh();
+  await ops['catalog:stock']!(images);
+  const [pack] = await handle.db.select().from(schema.packs);
+  const whole = await loadActivePool(handle.db, pack!.id);
+  await handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
+  // Only SELECT ... FOR UPDATE/SHARE takes RowShareLock on packs: held while an item is written, buyers would be waiting for it.
+  await handle.db.execute(sql.raw(`
+    CREATE SEQUENCE test_adds;
+    CREATE FUNCTION test_watch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF TG_TABLE_NAME = 'pool_entries' THEN PERFORM nextval('test_adds');
+      ELSIF EXISTS (SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND relation = 'packs'::regclass AND mode = 'RowShareLock') THEN RAISE EXCEPTION 'the pack is locked while its units are booked';
+      END IF;
+      RETURN NULL; END $$;
+    CREATE TRIGGER test_items AFTER INSERT ON items FOR EACH STATEMENT EXECUTE FUNCTION test_watch();
+    CREATE TRIGGER test_adds AFTER INSERT ON pool_entries FOR EACH STATEMENT EXECUTE FUNCTION test_watch();`));
+  try {
+    await ops['catalog:restock']!(images);
+    expect((await handle.db.execute<{ n: string }>(sql`SELECT last_value AS n FROM test_adds WHERE is_called`)).map((r) => Number(r.n))).toEqual([1]);
+  } finally {
+    await handle.db.execute(sql.raw('DROP TRIGGER test_items ON items; DROP TRIGGER test_adds ON pool_entries; DROP FUNCTION test_watch(); DROP SEQUENCE test_adds;'));
+  }
+  expect(await expectExact(pack!.id)).toHaveLength(whole.length);
+});
+
+it('a pack archived by hand while its new units are booked gets none of them', async () => {
+  await fresh();
+  await ops['catalog:stock']!(images);
+  const [pack] = await handle.db.select().from(schema.packs);
+  await handle.db.delete(schema.poolEntries).where(and(eq(schema.poolEntries.packId, pack!.id), isNotNull(schema.poolEntries.chaseGroup)));
+  const before = await booked();
+  await handle.db.execute(sql.raw(`
+    CREATE FUNCTION test_archive() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE packs SET status = 'archived'; RETURN NULL; END $$;
+    CREATE TRIGGER test_archive AFTER INSERT ON items FOR EACH STATEMENT EXECUTE FUNCTION test_archive();`));
+  try {
+    await expect(ops['catalog:restock']!(images)).rejects.toThrow(/changed by hand/);
+  } finally {
+    await handle.db.execute(sql.raw('DROP TRIGGER test_archive ON items; DROP FUNCTION test_archive();'));
+  }
+  expect(await booked()).toEqual(before);
+});
+
 it('a restock that would take a pack off sale adds nothing and leaves it on sale', async () => {
   await fresh();
   const catalog = await twoGroups.catalog!();

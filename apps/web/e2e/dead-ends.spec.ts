@@ -83,6 +83,18 @@ test('Collection loads by itself when the connection comes back', async ({ page,
   await expect(page.locator('main')).toContainText('$');
 });
 
+test('a shipping link to a bottle that is gone does not ship the one picked instead', async ({ page, context }) => {
+  const user = createUser({ tag: 'gone-link' });
+  await deposit(user, 100);
+  await ripPack(user, PACK.slug);
+  await signIn(context, user);
+  await page.goto('/collection?pull=00000000-0000-4000-8000-000000000000&sheet=ship');
+  await page.locator('.shelf-bottle').click();
+  await expect(page.getByRole('dialog').filter({ hasText: /Sell back/ })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole('dialog', { name: 'Ship to me' })).toHaveCount(0);
+});
+
 test('a rip left undecided: the pack page says the bottle is waiting and opens it', async ({ page, context }) => {
   const user = createUser({ tag: 'waiting' });
   await deposit(user, 100);

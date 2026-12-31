@@ -11,6 +11,7 @@ import type { PayoutAccount, PayoutOption, Wallet, WalletTransaction, Withdrawal
 import { ChipRow, PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { useAccountReady, useRequireAccount } from '../auth/AccountGate';
+import { linkedSheet } from '../../lib/linkedSheet';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { relativeTime } from '../../lib/rules';
 import { DepositSheet } from './DepositSheet';
@@ -97,15 +98,15 @@ export default function WalletView() {
 
   // `?sheet=deposit` opens Add funds once (a deep link, or Try again after a failed payment);
   // the sheet's own history entry makes Back close it.
-  const [depositing, setDepositing] = useState(() => params.get('sheet') === 'deposit' && accountReady);
-  const depositLink = useRef(params.get('sheet') === 'deposit' && !accountReady);
+  const [depositing, setDepositing] = useState(() => linkedSheet() === 'deposit' && accountReady);
+  const depositLink = useRef(linkedSheet() === 'deposit' && !accountReady);
   useEffect(() => {
     if (!depositLink.current) return;
     depositLink.current = false;
     requireAccount(() => setDepositing(true), 'funds');
   }, [requireAccount]);
   // `?sheet=verify` (Profile's identity row): start the ID check once the wallet is in.
-  const verifyLink = useRef(params.get('sheet') === 'verify');
+  const verifyLink = useRef(linkedSheet() === 'verify');
   // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.
   useLayoutEffect(() => {
     if (!params.has('sheet')) return;

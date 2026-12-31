@@ -1,6 +1,9 @@
 /** Pads from Videogames New York, measured on the shop's photo; no picture is used, no lettering, no logos. 1 = 100 mm. */
 import { box, cut, ring, tube } from '../kit.mjs';
-import { dense, disc, F, flat, gem, inset, lighter, oblong, pill, pose, range, screw, stick } from './retro-fighters.mjs';
+import { proto64 } from './estarland-gear.mjs';
+import { dense, disc, F, flat, gem, inset, lighter, oblong, pill, pose, range, recolour, screw, stick } from './retro-fighters.mjs';
+import { saturn } from './retro-pads.mjs';
+import { doubleShock } from './retro-pads-c.mjs';
 
 const deg = 180 / Math.PI, r4 = (v) => +v.toFixed(4);
 /** The photo shows the pad on a slant: turned level, its middle at x 0, its lowest point at 0. */
@@ -27,5 +30,14 @@ function neoMini() {
     joints: [{ label: 'Tilt the stick', at: [...S, z + 0.02], axis: [1, -0.5, 0], by: 16, press: 1 }], view: [-0.3, 0.2],
   };
 }
-const pad = neoMini();
-export default { 'g-videogamesnewyork-ng-sys-conb': { ...pad, parts: pad.parts.map(lighter) } };
+const light = (m) => ({ ...m, parts: m.parts.map(lighter) });
+/** Old Skool's black pad for the PlayStation 4: the red one's shape, in two blacks with lit blue lines. */
+const BLACK = { d3122c: '34363c', b30f25: '2b2d32', '7d0a1a': '121316', f04a5e: '5b5e67' };
+const shock = (wireless) => light(recolour(doubleShock({ ink: '2f6bff', wireless }), BLACK));
+export default {
+  'g-videogamesnewyork-ng-sys-conb': light(neoMini()),
+  'g-videogamesnewyork-osn64ctr': proto64({ solid: 1, shell: '8f9195', deep: '85878b', core: '55585f', edge: '7f8186', pale: '85878b' }),
+  'g-videogamesnewyork-os-7128': saturn({ plate: false }),
+  'g-videogamesnewyork-double-shock-4-wired': shock(false),
+  'g-videogamesnewyork-double-shock-4-wireless': shock(true),
+};

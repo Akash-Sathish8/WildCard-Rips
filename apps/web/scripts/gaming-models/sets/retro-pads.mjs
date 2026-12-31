@@ -33,13 +33,13 @@ function gn6() {
 }
 
 /** The licensed Saturn pad, black: broad wings, a sunken round dish with a cross in one piece, a small lens-shaped key, two keys at the shoulders. */
-function saturn() {
+function saturn({ plate = true } = {}) {
   const half = [[0, 0.58], [0.28, 0.6], [0.58, 0.67], [0.86, 0.6], [1.1, 0.32], [1.2, -0.08], [1.18, -0.4], [1.02, -0.6], [0.82, -0.55], [0.56, -0.33], [0.28, -0.22], [0, -0.19]], F = 0.17, z = F + 0.004, c = '2c2d33', key = '3b3d45', [dx, dy] = [-0.66, 0.08];
   return {
     parts: [
       cut(even(half), F * 2, c, [0, 0, 0], { o: 1, e: 0.1, f: 'satin' }), cut(even(half.map(([x, y]) => [x * 1.004, 0.05 + (y - 0.05) * 1.006])), 0.018, '17181b', [0, 0, -0.02], { o: 1, e: 0.004, f: 'satin' }),
       // A plate a shade glossier across the middle, up to the lead.
-      cut(rounded([[-0.27, 0.22, 0.06], [0.27, 0.22, 0.06], [0.32, 0.5, 0.06], [-0.32, 0.5, 0.06]]), 0.012, '1f2025', [0, 0, z], { e: 0.004, f: 'gloss' }),
+      ...(plate ? [cut(rounded([[-0.27, 0.22, 0.06], [0.27, 0.22, 0.06], [0.32, 0.5, 0.06], [-0.32, 0.5, 0.06]]), 0.012, '1f2025', [0, 0, z], { e: 0.004, f: 'gloss' })] : []),
       turn([[0, -0.01], [0.27, -0.01, 0.01], [0.33, 0.02, 0.02], [0.37, 0.022, 0.01], [0.385, -0.02]], '1f2025', [dx, dy, z], { r: FACE, f: 'satin' }),
       turn([[0, 0.028], [0.12, 0.03], [0.25, 0.05, 0.01], [0.27, 0.03, 0.01], [0.27, 0]], '2f3037', [dx, dy, z], { r: FACE, f: 'satin' }), ...cross(dx, dy, z + 0.05, 0.5, 0.16, 0.06, key), disc(dx, dy, z + 0.083, 0.04, 0.008, '1b1c20'),
       cut(rounded([[-0.15, 0, 0.02], [-0.06, 0.05, 0.05], [0.06, 0.05, 0.05], [0.15, 0, 0.02], [0.06, -0.05, 0.05], [-0.06, -0.05, 0.05]]), 0.05, key, [0, 0.02, z + 0.012], { e: 0.012, f: 'satin' }),
@@ -126,4 +126,4 @@ export default {
   [g('sag0cptnpls-zz-1c')]: captain({ clear: 1, shell: 'a3cf2a', deep: '5f7f16', core: '3f5a10', edge: '7fa31f', pale: '3f424b', dpad: 'f0ea6a', keys: ['6be03a', '2b2d33', '2b2d33', '6be03a'] }),
 };
 
-export { plug9, six, sleeve };
+export { plug9, saturn, six, sleeve };

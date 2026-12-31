@@ -61,15 +61,16 @@ const motors = (z, spots, c) => spots.flatMap(([x, y, r]) => [disc(x, y, z, r, 0
 
 const HALF64 = [[0, 1.897], [0.231, 1.884], [0.34, 1.822], [0.415, 1.72], [0.612, 1.707], [0.802, 1.666], [0.925, 1.51], [0.986, 1.224], [0.993, 0.884], [0.966, 0.578], [0.898, 0.449], [0.816, 0.435], [0.741, 0.53], [0.673, 0.748], [0.585, 0.884], [0.462, 0.904], [0.36, 0.802], [0.272, 0.558], [0.184, 0.238], [0.095, 0.041], [0, 0]];
 /** Proto64: the console's own pad again, in see-through plastic: long middle grip, a thin tall stick in an eight-sided well. */
-function proto64({ shell, core, deep, edge, pale }) {
+function proto64({ shell, core, deep, edge, pale, solid }) {
   const F = 0.17, z = F, [sx, sy, dx, dy, cx, cy] = [0, 0.85, -0.62, 1.306, 0.655, 1.374];
   return {
     parts: [
-      ...skins(HALF64, F, shell, deep, null, [0, 1.15]), ...motors(0.143, [[0, 0.4, 0.075], [0.83, 0.72, 0.066]], core), blob([0.15, 0.55, 0.16, 2.3, 1.35, 1.3], deep, [0, 0.68, -0.1]), blob([0.115, 0.42, 0.13, 2.3, 1.35, 1.3], deep, [0.81, 0.9, -0.11], { r: [0, 0, 3], m: 1 }), blob([0.165, 0.58, 0.18, 2.3, 1.35, 1.3], shell, [0, 0.68, -0.11], { f: 'clear' }), blob([0.13, 0.44, 0.15, 2.3, 1.35, 1.3], shell, [0.81, 0.9, -0.12], { r: [0, 0, 3], m: 1, f: 'clear' }),
-      ...[[0.33, 1.6]].map(([x, y]) => disc(x, y, 0.146, 0.022, 0.016, 'c9ccd4', { f: 'metal', m: 1 })),
+      // Solid: one opaque shell, a sunken label field at the top.
+      ...(solid ? [cut(even(HALF64), F * 2, shell, [0, 0, 0], { o: 1, e: 0.085, f: 'satin' }), cut(even(scaled(HALF64, 1.003, [0, 1])), 0.014, core, [0, 0, -0.02], { o: 1, e: 0.004, f: 'matte' }), cut(oblong(0.6, 0.12, 0.05), 0.012, edge, [0, 1.68, F - 0.003], { e: 0.004 })] : [...skins(HALF64, F, shell, deep, null, [0, 1.15]), ...motors(0.143, [[0, 0.4, 0.075], [0.83, 0.72, 0.066]], core)]), blob([0.15, 0.55, 0.16, 2.3, 1.35, 1.3], deep, [0, 0.68, -0.1]), blob([0.115, 0.42, 0.13, 2.3, 1.35, 1.3], deep, [0.81, 0.9, -0.11], { r: [0, 0, 3], m: 1 }), blob([0.165, 0.58, 0.18, 2.3, 1.35, 1.3], shell, [0, 0.68, -0.11], { f: solid ? 'satin' : 'clear' }), blob([0.13, 0.44, 0.15, 2.3, 1.35, 1.3], shell, [0.81, 0.9, -0.12], { r: [0, 0, 3], m: 1, f: solid ? 'satin' : 'clear' }),
+      ...(solid ? [] : [[0.33, 1.6]]).map(([x, y]) => disc(x, y, 0.146, 0.022, 0.016, 'c9ccd4', { f: 'metal', m: 1 })),
       // The well, its eight sides, and the stick.
       cyl([0.215, 0.24, 0.07, 0.02], pale, [sx, sy, z], { r: FACE, f: 'satin' }), cut(round(0.165, 8, [0, 0], PI / 8), 0.02, '2b2d33', [sx, sy, z + 0.034], { e: 0.004, f: 'matte' }), ring([0.178, 0.01], edge, [sx, sy, z + 0.036]),
-      { ...cyl([0.045, 0.056, 0.2, 0.01], 'c3c7d1', [sx, sy, z + 0.12], { r: FACE }), j: 0 }, { ...turn([[0, 0], [0.09, 0, 0.012], [0.103, 0.03, 0.014], [0.082, 0.044, 0.01], [0.062, 0.03], [0.045, 0.042], [0, 0.038]], 'e3e6ec', [sx, sy, z + 0.215], { r: FACE, f: 'satin' }), j: 0 },
+      { ...cyl([0.045, 0.056, 0.2, 0.01], solid ? '7b7f88' : 'c3c7d1', [sx, sy, z + 0.12], { r: FACE }), j: 0 }, { ...turn([[0, 0], [0.09, 0, 0.012], [0.103, 0.03, 0.014], [0.082, 0.044, 0.01], [0.062, 0.03], [0.045, 0.042], [0, 0.038]], solid ? '9ba0a8' : 'e3e6ec', [sx, sy, z + 0.215], { r: FACE, f: 'satin' }), j: 0 },
       disc(dx, dy, z + 0.006, 0.225, 0.03, edge, { f: 'satin' }), ...cross(dx, dy, z + 0.04, 0.32, 0.105, 0.07, '3a3c44'), disc(dx, dy, z + 0.077, 0.03, 0.006, '26282e'),
       disc(0, 1.27, z + 0.012, 0.062, 0.06, START), disc(0.36, 1.27, z + 0.014, 0.076, 0.065, B), disc(0.5, 1.11, z + 0.014, 0.076, 0.065, A), disc(cx, cy, z + 0.004, 0.235, 0.02, edge, { f: 'satin' }), ...four(cx, cy, z + 0.036, 0.06, 0.126, C, 0.06),
       // Shoulders, the port in the top ridge, the trigger behind, the well for a memory pack.
@@ -461,4 +462,4 @@ export default {
   [g(84227)]: supaboy({ shell: 'c3c5cc', rim: '7b7f8b', face: '34363d', dish: 'aaadb8', channel: '8f929d', keys: ['6f9fe0', 'e8757a', 'f0d07a', '7cc49a'], dpad: '4d505a', pills: '5b5f6a', accent: '9a9daa', top: 'a5a8b3' }),
 };
 
-export { captain, cross, disc, even, four, lead, oblong, plug, pose, range, retro85, round, scaled, scout, skins };
+export { captain, cross, disc, even, four, lead, oblong, plug, pose, proto64, range, retro85, round, scaled, scout, skins };

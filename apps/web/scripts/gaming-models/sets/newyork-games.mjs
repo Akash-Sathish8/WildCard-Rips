@@ -3,7 +3,7 @@
  * told by a setting, objects and vehicles we made up. No characters, no cover art, no lettering, nothing copied from the games.
  */
 import { box, cut, hull } from '../kit.mjs';
-import { b, clear, cloud, cy, cz, game, glow, gloss, halo, isle, k, lie, many, metal, orb, p, panes, put, rock, rod, round, s, slab, stand, SW, t } from './estarland-games.mjs';
+import { b, clear, cloud, coupe, cy, cz, game, glow, gloss, halo, isle, k, lie, many, metal, ONE, orb, p, panes, put, rock, rod, round, s, slab, stand, SW, t } from './estarland-games.mjs';
 
 const id = (key) => `g-videogamesnewyork-${key}`;
 const UP = { r: [90, 0, 0] }, satin = { f: 'satin' };
@@ -89,6 +89,17 @@ const wheelStation = (kind) => game(kind, [
 ]);
 
 
+/** A mountain road at dusk: an orange coupe leads, a dark patrol car behind it with its lights going. */
+const pine = (x, y, z, q) => put([cy(0.018, 0.08, '5a4032', 0, 0.04, 0), k(0.1, 0.03, 0.14, '1f5a4c', 0, 0.07, 0), k(0.078, 0.02, 0.13, '276b59', 0, 0.16, 0), k(0.055, 0, 0.13, '2f7d67', 0, 0.25, 0)], [x, y, z], 0, q);
+const pass = () => game(ONE, [
+  isle(1.42, 0.9, 0.08, '3f5a4a', { seed: 2.6 }), put([slab(1.5, 0.34, 0.02, '34363f', { rr: 0.03 }), ...[-0.6, -0.36, -0.12, 0.12, 0.36, 0.6].map((x) => b(0.12, 0.006, 0.018, 'f6e7a8', x, 0.02, 0, glow)), ...[-1, 1].map((v) => b(1.46, 0.006, 0.014, 'e9ecf2', 0, 0.02, v * 0.15))], [0, 0.076, 0.17], [0, 12, 0]),
+  // The sun going down behind three peaks.
+  cz(0.34, 0.03, 'ff8a3c', 0.14, 0.86, -0.32, { n: 48, ...glow }), cz(0.25, 0.034, 'ffc15a', 0.14, 0.86, -0.318, { n: 48, ...glow }),
+  ...[[-0.36, 0.86, 0.36, '4a4f78', -0.26], [0.42, 0.7, 0.34, '3d4268', -0.24], [0.04, 0.54, 0.34, '5a608c', -0.2]].map(([x, h, w, c, z]) => [p([[-w, 0], [w, 0], [0, h]], 0.06, c, x, 0.06, z), p([[-w * 0.24, h * 0.76], [-w * 0.08, h * 0.7], [w * 0.04, h * 0.78], [w * 0.14, h * 0.7], [w * 0.24, h * 0.76], [0, h]], 0.066, 'eef1f8', x, 0.06, z)]),
+  pine(-0.62, 0.07, -0.02, 1.1), pine(-0.44, 0.07, -0.1, 0.8), pine(0.6, 0.07, -0.1, 1.2), pine(0.42, 0.07, -0.13, 0.85), pine(-0.64, 0.05, 0.36, 0.7),
+  ...put(coupe('f0761e', '2a2c33'), [0.33, 0.1, 0.13], [0, 104, 0], 0.72),
+  ...put([coupe('23262f', '14161b'), b(0.2, 0.03, 0.05, '3a3d46', 0, 0.318, -0.08), b(0.08, 0.034, 0.054, 'ff3b3b', -0.055, 0.32, -0.08, glow), b(0.08, 0.034, 0.054, '3f7bff', 0.055, 0.32, -0.08, glow), b(0.012, 0.09, 0.3, 'f1f3f7', 0.196, 0.09, 0, { m: 1, ...gloss })], [-0.32, 0.1, 0.25], [0, 100, 0], 0.72),
+]);
 /** The small white case of the folding handheld, wider than it is tall, a card at its corner; the scene is kept. */
 const smallCase = ({ parts, joints }) => {
   const w = 1.42, h = 1.3;
@@ -109,5 +120,6 @@ export default {
   [id('g-darius-hd-switch')]: violetClouds(),
   [id('hyper-sentinel-switch')]: neonPlates(),
   [id('risk-system-switch')]: nearMiss(),
+  [id('need-for-speed-hot-pursuit-xbox-one')]: pass(),
   [id('stellar-interface-switch')]: wheelStation(SW),
 };

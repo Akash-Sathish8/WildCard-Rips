@@ -313,7 +313,7 @@ struct VaultOpeningView: View {
         if let item = pulled {
             // A legendary's glints twinkle around the bottle, so they go when it leaves.
             // In the dark until the blast: whatever there is by then is there with the light and the name.
-            ItemVisual(item: item, size: .boxed, glint: reduceMotion || exit != nil ? nil : glint, always: true)
+            ItemVisual(item: item, size: .boxed, glint: reduceMotion || exit != nil ? nil : glint, always: true, urgent: true)
                 .frame(width: d * VaultMetrics.revealBox(aspect: item.display.aspect).width,
                        height: d * VaultMetrics.revealBox(aspect: item.display.aspect).height)
                 .brightness(revealed ? 0 : -1)

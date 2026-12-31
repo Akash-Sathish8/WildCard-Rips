@@ -80,9 +80,11 @@ struct ItemVisual: View {
     var glint: Double? = nil
     /// Something from the first frame, a gift box if need be: for a view that is hidden at first.
     var always = false
+    /// An opened item or the reveal: its still goes ahead of the tiles'.
+    var urgent = false
 
     var body: some View {
-        StillView(item: item, size: size, patience: always ? .zero : .milliseconds(120)) { picture in
+        StillView(item: item, size: size, patience: always ? .zero : .milliseconds(120), urgent: urgent) { picture in
             ZStack(alignment: .bottom) {
                 if let picture {
                     StandingStill(image: picture.image, tilt: tilt, reflection: reflection, glint: glint)

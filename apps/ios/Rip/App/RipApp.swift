@@ -6,6 +6,8 @@ struct RipApp: App {
     @State private var model = AppModel.makeDefault()
 
     init() {
+        // Which items have a picture: on its way before the first screen needs one.
+        ItemStills.shared.start()
         // The system page dots (How it works) in the app's ink, in both themes.
         UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Theme.textPrimary)
         UIPageControl.appearance().pageIndicatorTintColor = UIColor(Theme.hairlineStrong)

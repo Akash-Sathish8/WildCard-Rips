@@ -108,6 +108,8 @@ final class ItemStills {
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var checkedAt = Date.distantPast
     @ObservationIgnored private var failures = 0
+    /// The last answer wasn't the list. False while the first one is awaited.
+    @ObservationIgnored private var listFailed = false
     @ObservationIgnored private var retryAt = Date.distantPast
     /// The list being kept on the phone: one write after the other, so the newest is the one left.
     @ObservationIgnored private var keeping: Task<Void, Never>?
@@ -135,10 +137,13 @@ final class ItemStills {
         var failures = 0
         var due = ContinuousClock.now
         var waiting: [UUID: Caller] = [:]
+        /// Those of them somebody is waiting for.
+        var urgent: Set<UUID> = []
         var retry: Task<Void, Never>?
     }
 
-    /// How many stills are on their way at once, however many are wanted.
+    /// How many tiles' stills are on their way at once, however many are wanted. One somebody is
+    /// waiting for (an opened item, the reveal, Share) doesn't queue with them.
     nonisolated static let atOnce = 6
 
     /// How long a missing still is left alone each time, also by a view that comes back; the last one repeats.
@@ -207,11 +212,11 @@ final class ItemStills {
     func has(_ item: some Pictured) -> Bool { url(item) != nil }
 
     /// What is shown from the first frame: the still when it is in memory; the same item's at another
-    /// size; the gift box when it has no still, the last load failed or is slow, or there is no list.
-    /// Nil only for a first load.
+    /// size; the gift box when it has no still, the last load failed or is slow, or the list
+    /// couldn't be fetched. Nil only for a first load.
     func ready(_ item: some Pictured, _ size: StillList.Size = .large) -> ItemPicture? {
         guard let id = item.modelId else { return .gift }
-        guard let list else { return reading == nil ? .gift : nil }
+        guard let list else { return listFailed ? .gift : nil }
         let sizes: [StillList.Size] = switch size {
         case .large: [.large, .small, .boxed]
         case .small: [.small, .large, .boxed]
@@ -229,7 +234,7 @@ final class ItemStills {
     }
 
     /// The item's still, or the gift box when it has no model or its still can't be fetched.
-    func picture(of item: some Pictured, _ size: StillList.Size = .large) async -> ItemPicture {
+    func picture(of item: some Pictured, _ size: StillList.Size = .large, urgent: Bool = false) async -> ItemPicture {
         guard item.modelId != nil else { return .gift }
         await listed()
         // Nobody is waiting for it any more: don't start a download.
@@ -240,12 +245,12 @@ final class ItemStills {
         }
         // It failed a moment ago: wait for its turn.
         if let entry = missing[url], ContinuousClock.now < entry.due { return .gift }
-        return await still(url).map { ItemPicture(image: $0, url: url) } ?? .gift
+        return await still(url, urgent: urgent).map { ItemPicture(image: $0, url: url) } ?? .gift
     }
 
     /// The one place a still is loaded: in turn, once for everyone who wants it. Nil when it doesn't
     /// come or the caller is gone; one nobody waits for any more loses its turn.
-    private func still(_ url: URL) async -> UIImage? {
+    private func still(_ url: URL, urgent: Bool) async -> UIImage? {
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { caller in
@@ -255,7 +260,12 @@ final class ItemStills {
                     queue.append(url)
                 }
                 loads[url]?.waiting[id] = caller
-                startLoads()
+                if urgent, loads[url]?.started == false {
+                    queue.removeAll { $0 == url }
+                    begin(url)
+                } else {
+                    startLoads()
+                }
             }
         } onCancel: {
             Task { @MainActor in
@@ -271,16 +281,19 @@ final class ItemStills {
 
     private func startLoads() {
         while running < Self.atOnce, !queue.isEmpty {
-            let url = queue.removeFirst()
-            loads[url]?.started = true
             running += 1
-            Task {
-                let image = await load(url)
-                running -= 1
-                if let image { arrived(image, at: url) } else { failed(url) }
-                for caller in loads.removeValue(forKey: url)?.waiting.values.map({ $0 }) ?? [] { caller.resume(returning: image) }
-                startLoads()
-            }
+            begin(queue.removeFirst()) { self.running -= 1 }
+        }
+    }
+
+    private func begin(_ url: URL, ended: @escaping () -> Void = {}) {
+        loads[url]?.started = true
+        Task {
+            let image = await load(url)
+            ended()
+            if let image { arrived(image, at: url) } else { failed(url) }
+            for caller in loads.removeValue(forKey: url)?.waiting.values.map({ $0 }) ?? [] { caller.resume(returning: image) }
+            startLoads()
         }
     }
 
@@ -306,14 +319,14 @@ final class ItemStills {
 
     /// For as long as something is on screen: the item's picture, then its still when that arrives
     /// after a gift box had to stand in. Returns once what was shown is final for this list.
-    func follow(_ item: some Pictured, _ size: StillList.Size = .large, show: (ItemPicture) -> Void) async {
+    func follow(_ item: some Pictured, _ size: StillList.Size = .large, urgent: Bool = false, show: (ItemPicture) -> Void) async {
         while !Task.isCancelled {
-            let picture = await picture(of: item, size)
+            let picture = await picture(of: item, size, urgent: urgent)
             guard !Task.isCancelled else { return }
             show(picture)
             guard picture.isGift, item.modelId != nil else { return }
             if let url = url(item, size) {
-                if let image = await arrival(of: url) { show(ItemPicture(image: image, url: url)) }
+                if let image = await arrival(of: url, urgent: urgent) { show(ItemPicture(image: image, url: url)) }
                 return
             }
             // Not in the list: final. No list yet: it is asked for again when the site has been left alone long enough.
@@ -336,7 +349,7 @@ final class ItemStills {
     }
 
     /// Waits for a still that didn't come, while it is tried again. Nil when the caller is gone.
-    private func arrival(of url: URL) async -> UIImage? {
+    private func arrival(of url: URL, urgent: Bool) async -> UIImage? {
         if let image = cached(url) { return image }
         let id = UUID()
         return await withTaskCancellationHandler {
@@ -345,6 +358,7 @@ final class ItemStills {
                 let entry = missing[url] ?? Missing()
                 missing[url] = entry
                 entry.waiting[id] = caller
+                if urgent { entry.urgent.insert(id) }
                 if entry.retry == nil { entry.retry = retrying(url, entry) }
             }
         } onCancel: {
@@ -355,6 +369,7 @@ final class ItemStills {
     private func leave(_ url: URL, _ id: UUID) {
         guard let entry = missing[url], let caller = entry.waiting.removeValue(forKey: id) else { return }
         caller.resume(returning: nil)
+        entry.urgent.remove(id)
         guard entry.waiting.isEmpty else { return }
         // When it may be tried again is kept for whoever wants it next.
         entry.retry?.cancel()
@@ -366,7 +381,7 @@ final class ItemStills {
             while !Task.isCancelled {
                 if ContinuousClock.now < entry.due {
                     try? await Task.sleep(until: entry.due)
-                } else if await still(url) != nil { return }
+                } else if await still(url, urgent: !entry.urgent.isEmpty) != nil { return }
             }
         }
     }
@@ -384,7 +399,7 @@ final class ItemStills {
 
     /// Fetches the still ahead of its view: the won item's, while the vault is still shut.
     func preload(_ item: some Pictured, _ size: StillList.Size) {
-        Task { _ = await picture(of: item, size) }
+        Task { _ = await picture(of: item, size, urgent: true) }
     }
 
     /// The item on a pack's box: its best one with a model. Nil (the box shows its seal) when none
@@ -420,6 +435,9 @@ final class ItemStills {
         startAsking()
     }
 
+    /// Asks for the list as the app starts, before a screen needs it.
+    func start() { startAsking() }
+
     /// Waits for a list when there is none; one that is there is used as it is, and renewed behind.
     private func listed() async {
         await reading?.value
@@ -447,10 +465,12 @@ final class ItemStills {
             asking = nil
             guard let data, let new else {
                 failures += 1
+                listFailed = true
                 retryAt = now().addingTimeInterval(Self.backoff(failures: failures))
                 return
             }
             failures = 0
+            listFailed = false
             checkedAt = now()
             if new != list { list = new }
             if let file {
@@ -473,6 +493,8 @@ struct StillView<Item: Pictured, Content: View>: View {
     var stills: ItemStills = .shared
     /// With the frame it takes to draw, 0.15 s. Zero: never nothing.
     var patience: Duration = .milliseconds(120)
+    /// Somebody is waiting for this one: it goes ahead of the tiles.
+    var urgent = false
     @ViewBuilder let content: (ItemPicture?) -> Content
 
     private struct Subject: Hashable {
@@ -482,7 +504,7 @@ struct StillView<Item: Pictured, Content: View>: View {
 
     var body: some View {
         // Another item, or another size of it, starts from nothing: never the last one's picture.
-        LoadedStill(item: item, size: size, stills: stills, patience: patience, content: content)
+        LoadedStill(item: item, size: size, stills: stills, patience: patience, urgent: urgent, content: content)
             .id(Subject(id: item.modelId, size: size))
             .transition(.identity)
     }
@@ -493,14 +515,16 @@ private struct LoadedStill<Item: Pictured, Content: View>: View {
     let size: StillList.Size
     let stills: ItemStills
     let patience: Duration
+    let urgent: Bool
     let content: (ItemPicture?) -> Content
     @State private var shown: ItemPicture?
 
-    init(item: Item, size: StillList.Size, stills: ItemStills, patience: Duration, content: @escaping (ItemPicture?) -> Content) {
+    init(item: Item, size: StillList.Size, stills: ItemStills, patience: Duration, urgent: Bool, content: @escaping (ItemPicture?) -> Content) {
         self.item = item
         self.size = size
         self.stills = stills
         self.patience = patience
+        self.urgent = urgent
         self.content = content
         _shown = State(initialValue: stills.ready(item, size) ?? (patience == .zero ? .gift : nil))
     }
@@ -508,7 +532,7 @@ private struct LoadedStill<Item: Pictured, Content: View>: View {
     var body: some View {
         content(shown)
             .task(id: stills.url(item, size)) {
-                await stills.follow(item, size) { found in
+                await stills.follow(item, size, urgent: urgent) { found in
                     // A still already on screen isn't swapped for a gift box because the connection went.
                     if !found.isGift || shown?.isGift != false { shown = found }
                 }

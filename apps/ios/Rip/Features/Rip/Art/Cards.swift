@@ -53,7 +53,7 @@ struct ItemFrontCard: View {
                         .frame(height: max(h / 400, 0.75))
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, h * 0.05)
-                    ItemVisual(item: item, tilt: tilt)
+                    ItemVisual(item: item, tilt: tilt, urgent: true)
                         .padding(.top, h * 0.07)
                         .padding(.bottom, h * 0.05)
                         .padding(.horizontal, w * 0.14)

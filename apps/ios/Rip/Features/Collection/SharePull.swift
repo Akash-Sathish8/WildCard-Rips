@@ -58,7 +58,7 @@ final class ShareCardMaker {
 
     /// Returns when the card is final: the item's still, or the gift box for an item with no model.
     func make(_ pull: PullView, link: URL, stills: ItemStills = .shared) async {
-        await stills.follow(pull.item) { picture in
+        await stills.follow(pull.item, urgent: true) { picture in
             // Nothing new to draw, and never back from the still to the gift box.
             if card(for: pull) != nil, picture.isGift { return }
             let renderer = ImageRenderer(content: SharePullCard(pull: pull, picture: picture, link: link))

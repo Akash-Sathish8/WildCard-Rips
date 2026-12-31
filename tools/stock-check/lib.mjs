@@ -209,8 +209,9 @@ export function readStoneAge(html, option) {
   if (!option) return options.length ? failed(`it comes in ${options.map((o) => o.label).join(', ')} and nothing says which is ours`) : ok(cents, cents, sells);
   const mine = options.filter((o) => o.label === option);
   if (mine.length !== 1) return notFound(`no "${option}" on its page any more`);
-  const lists = (k) => new RegExp(`"${k}":\\[([\\d,]*)\\]`).exec(html)?.[1].split(',').includes(mine[0].id) ?? false;
-  return ok(cents, cents, sells && lists('in_stock_attributes') && lists('available_variant_values') && !lists('disabled_option_values'));
+  const lists = (k) => new RegExp(`"${k}":\\[([\\d,]*)\\]`).exec(html)?.[1].split(',').includes(mine[0].id);
+  // Some pages leave out which can be bought: then the in-stock list and the page's own "purchasable" say it. One that leaves ours out means no.
+  return ok(cents, cents, sells && lists('in_stock_attributes') === true && lists('available_variant_values') !== false && !lists('disabled_option_values'));
 }
 /** A page's choices: [{ id, label }]. */
 export function stoneAgeOptions(html) {

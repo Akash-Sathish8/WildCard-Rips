@@ -54,6 +54,10 @@ describe('the evening check reads Gaming’s stores', () => {
     expect(readStoneAge(colours(), 'Prime')).toMatchObject({ inStock: false });
     expect(readStoneAge(colours(false), 'Crimson')).toMatchObject({ inStock: false });
     expect(readStoneAge(colours(true, '10714'), 'Crimson')).toMatchObject({ inStock: false });
+    expect(readStoneAge(colours().replace('10713,10714,10715', '10713,10715'), 'Crimson')).toMatchObject({ inStock: false });
+    expect(readStoneAge(colours().replace('"in_stock_attributes":[10714,10715],', ''), 'Crimson')).toMatchObject({ inStock: false });
+    // Pages that don't list which can be bought.
+    expect(readStoneAge(colours().replace('"available_variant_values":[10713,10714,10715],', ''), 'Crimson')).toMatchObject({ inStock: true });
     expect(readStoneAge(colours(), 'Gold').status).toBe('notfound');
     expect(readStoneAge(colours(), null).status).toBe('error');
     // Its choices gone from the page: not "one thing only".

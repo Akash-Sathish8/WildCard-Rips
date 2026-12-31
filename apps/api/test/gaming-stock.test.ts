@@ -5,7 +5,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
-  ensureSystemAccounts, ensureUserCashAccount, inTransaction, loadActivePool, postDepositSettled, purchasePack, recordStock, repriceAndRebalance, setPriceOverrides, STOCK_PROOF_MS,
+  ensureSystemAccounts, ensureUserCashAccount, inTransaction, loadActivePool, nextStockSeq, postDepositSettled, purchasePack, recordStock, repriceAndRebalance, setPriceOverrides, STOCK_PROOF_MS,
   type Alert, type CoreContext, type DomainError,
 } from '@rip/core';
 import type { Env } from '../src/env';
@@ -54,7 +54,7 @@ const allInStock = async () => {
   await handle.db.insert(prices).values(products.map((p) => ({ productKey: p.key, retailCents: p.cents, costCents: p.cents, inStock: true, source: `store-check:${p.store}`, asOf: clock.now, priceSource: `store-check:${p.store}`, priceAsOf: clock.now, updatedAt: clock.now })));
   await inStock(products);
 };
-const inStock = (list: Product[], is = true) => recordStock(handle.db, list.map((p) => ({ productKey: p.key, source: `store-check:${p.store}`, inStock: is, readAt: clock.now })), clock.now);
+const inStock = async (list: Product[], is = true) => recordStock(handle.db, list.map((p) => ({ productKey: p.key, source: `store-check:${p.store}`, inStock: is, readAt: clock.now })), await nextStockSeq(handle.db), clock.now);
 /** On sale, everything in stock. */
 const open = async () => {
   await allInStock();
@@ -376,47 +376,48 @@ describe('a Gaming pack sells only what its stores have', () => {
     await fn().finally(() => handle.db.execute(sql.raw(`alter table ${table} drop constraint broken`)));
   };
 
-  it.each([['dated ahead', 72], ['on time', 30]])('the same file sent again after a failure doesn’t undo a "sold out" from in between (%s)', async (_, after) => {
+  it.each([['dated ahead', 72, 10_000], ['on time', 30, 10_000], ['our clock set back since', 60, -1000]])('the same file sent again after a failure doesn’t undo a "sold out" from in between (%s)', async (_, after, passed) => {
     await open();
     later(HOUR);
     const { claim } = await claimStore(ctx, 'stoneagegamer');
     later(60_000);
     const upload = () => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv: consoleRows(claim!, true, after) });
-    const readAt = async () => (await handle.db.select().from(stock).where(inArray(stock.productKey, consoles()))).map((x) => x.readAt.toISOString());
-    const taken = Array(5).fill(new Date(clock.now.getTime() - (after === 30 ? 30_000 : 0)).toISOString());
     await unwritable('product_prices', () => expect(upload()).rejects.toThrow(/preview failed/));
     expect(await said(...consoles())).toEqual(Array(5).fill(true));
-    expect(await readAt()).toEqual(taken);
-    later(5000);
-    // With nothing in between, it says the same again, at the same time.
-    await unwritable('product_prices', () => expect(upload()).rejects.toThrow(/preview failed/));
-    expect(await readAt()).toEqual(taken);
-    later(5000);
+    later(passed);
     await soldOutByHand();
     later(15_000);
     expect(await upload()).toMatchObject({ done: true });
     await stayOut();
   });
 
-  it('nor does one refused at first for its time, once it is taken', async () => {
+  /** A file of the consoles' store refused for one other prize, "sold out" at a time that can't be right. */
+  const refusedRows = (claim: string, ahead: number, says = false) => {
+    const other = at('stoneagegamer').find((p) => !p.console)!;
+    const row = (is: boolean, after: number) => `${other.key},${other.cents},,${is},store-check:stoneagegamer,${claim}+${after}`;
+    return consoleRows(claim, true, 72).replace(row(true, 0), row(says, ahead));
+  };
+  it.each([
+    ['the same', (c: string) => refusedRows(c, 361), 1],
+    ['with other line endings', (c: string) => refusedRows(c, 361).replaceAll('\n', '\r\n'), 1],
+    ['corrected', (c: string) => refusedRows(c, 30), 1],
+    ['the first of two refused', (c: string) => refusedRows(c, 361), 2],
+  ])('nor does one refused at first for its time, sent again %s', async (_, again, refused) => {
     await open();
     later(HOUR);
     const { claim } = await claimStore(ctx, 'stoneagegamer');
     later(60_000);
-    // One other prize "sold out" at a time that can't be right: the file is refused.
-    const other = at('stoneagegamer').find((p) => !p.console)!;
-    const file = consoleRows(claim!, true, 420).replace(`${other.key},${other.cents},,true,store-check:stoneagegamer,${claim}+0`, `${other.key},${other.cents},,false,store-check:stoneagegamer,${claim}+420`);
     const upload = (csv: string) => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv });
-    await expect(upload(file)).rejects.toThrow(/can't be right/);
+    for (let i = 0; i < refused; i++) await expect(upload(refusedRows(claim!, 361 + i))).rejects.toThrow(/can't be right/);
     later(10_000);
     await soldOutByHand();
-    later(120_000);
-    expect(await upload(file)).toMatchObject({ done: true });
-    expect(await said(other.key)).toEqual([false]);
+    later(15_000);
+    expect(await upload(again(claim!))).toMatchObject({ done: true });
+    expect(await said(at('stoneagegamer').find((p) => !p.console)!.key)).toEqual([false]);
     await stayOut();
   });
 
-  it('one refused for its time can be sent again corrected', async () => {
+  it('one refused for its time can be sent again corrected, and its "sold out" counts', async () => {
     await open();
     later(HOUR);
     const { claim } = await claimStore(ctx, 'stoneagegamer');
@@ -426,6 +427,61 @@ describe('a Gaming pack sells only what its stores have', () => {
     expect(await said(...consoles())).toEqual(Array(5).fill(true));
     later(10_000);
     expect(await upload(30)).toMatchObject({ done: true });
+    await stayOut();
+  });
+
+  it('a check begun after "sold out" brings the prizes back, also with our clock set back', async () => {
+    await open();
+    later(HOUR);
+    await soldOutByHand();
+    later(-60_000);
+    expect(await refusal('gaming-25')).toBe('PACK_UNAVAILABLE');
+    expect(await check('stoneagegamer')).toMatchObject({ done: true });
+    expect(await said(...consoles())).toEqual(Array(5).fill(true));
+    expect((await inPack('gaming-25')).filter((k) => consoles().includes(k))).toHaveLength(5);
+    expect(await refusal('gaming-25')).toBe('bought');
+  });
+
+  it.each([
+    ['the older last', 'no', [1, 0], true], ['the older last', 'yes', [1, 0], false],
+    ['the newer last', 'no', [0, 1], true], ['the newer last', 'yes', [0, 1], false],
+    ['both at once', 'no', null, true], ['both at once', 'yes', null, false],
+  ] as const)('of two checks of a store the one begun last counts: %s, the older says %s', async (_, __, order, newerSays) => {
+    await open();
+    later(HOUR);
+    // Only one is let in at a time: the first is put aside while the second begins.
+    const older = await claimStore(ctx, 'stoneagegamer');
+    const its = eq(schema.jobRuns.job, `store_check:stoneagegamer:${older.claim}`);
+    await handle.db.update(schema.jobRuns).set({ startedAt: new Date(clock.now.getTime() - 48 * HOUR) }).where(its);
+    const newer = await claimStore(ctx, 'stoneagegamer');
+    await handle.db.update(schema.jobRuns).set({ startedAt: clock.now }).where(its);
+    later(60_000);
+    // The older one's times say it is the newer.
+    const send = [
+      () => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: older.claim!, csv: consoleRows(older.claim!, !newerSays, 50) }),
+      () => uploadStore(ctx, actor, { store: 'stoneagegamer', claim: newer.claim!, csv: consoleRows(newer.claim!, newerSays, 5) }),
+    ];
+    if (order) for (const i of order) await send[i]!();
+    else await Promise.all(send.map((f) => f()));
+    expect(await said(...consoles())).toEqual(Array(5).fill(newerSays));
+    expect(await refusal('gaming-25')).toBe(newerSays ? 'bought' : 'PACK_UNAVAILABLE');
+  });
+
+  it('a claim without a number, from before an update, can say "sold out" but not "in stock"', async () => {
+    await open();
+    const [a, ...rest] = consoles();
+    const unnumbered = async (rows: (claim: string) => string) => {
+      later(HOUR + 60_000);
+      const { claim } = await claimStore(ctx, 'stoneagegamer');
+      await handle.db.update(schema.jobRuns).set({ report: null }).where(eq(schema.jobRuns.job, `store_check:stoneagegamer:${claim}`));
+      return uploadStore(ctx, actor, { store: 'stoneagegamer', claim: claim!, csv: rows(claim!) });
+    };
+    await inStock(products.filter((p) => p.key === a), false);
+    // Not done for today: it is read again in an hour, with a number.
+    expect(await unnumbered((c) => consoleRows(c, true, 0))).toMatchObject({ done: false, why: expect.stringContaining('before an update') });
+    expect(await said(a!)).toEqual([false]);
+    expect(await said(...rest)).toEqual(Array(4).fill(true));
+    await unnumbered((c) => consoleRows(c, false, 0));
     await stayOut();
   });
 

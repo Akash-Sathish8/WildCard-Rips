@@ -14,7 +14,7 @@ import type { Volatility } from '../packs/volatility';
 import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
 import type { FeedRow } from './feed';
 import { withPriceLock } from './lock';
-import { recordStockWithin, STOCK_PROOF_MS, stockProven, stockReadings } from './stock';
+import { nextStockSeq, recordStockWithin, STOCK_PROOF_MS, stockProven, stockReadings } from './stock';
 
 /** A feed must quote at least this share of the products in the packs, or the run aborts. */
 export const MIN_FEED_COVERAGE_BPS = 8_000;
@@ -35,8 +35,9 @@ export interface RebalanceOptions {
    * `categories` limits the feed to those categories' packs (a supplier that only sells makeup);
    * packs of other categories are re-solved on current prices, as with no feed. Omitted: every pack.
    * `askedAt`: just before it was asked for. A product whose price was set or held since keeps that one.
+   * `stockSeq`: the number of the store check it is from (nextStockSeq).
    */
-  feed: { name: string; rows: readonly FeedRow[]; categories?: readonly string[]; askedAt?: Date } | null;
+  feed: { name: string; rows: readonly FeedRow[]; categories?: readonly string[]; askedAt?: Date; stockSeq?: bigint } | null;
   /** Run everything, then roll each pack back. No alerts. */
   dryRun?: boolean;
   /** Apply price moves beyond ±50% (once, after correcting made-up prices). */
@@ -248,7 +249,7 @@ async function runReprice(ctx: CoreContext, actor: Actor, opts: RebalanceOptions
     }
   }
   // On its own, before the prices: it counts at once, whatever comes of them.
-  if (opts.feed) await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => noteSoldOut(tx, ctx, feedRows, opts));
+  if (opts.feed) await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => noteSoldOut(tx, ctx, feedRows, opts.feed?.stockSeq));
   // What each product is worth is decided here, once: the packs only take it.
   const decided = opts.feed
     ? await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => storePrices(tx, ctx.now(), feedRows, opts))
@@ -378,16 +379,14 @@ interface Decided {
  * Where a category only has what its stores have (soldOutLeaves), a person or a supplier who says "sold out" is believed
  * too, whatever comes of the price. "In stock" is only a store's to say: its upload notes that (apps/api/src/stock-check.ts).
  */
-async function noteSoldOut(tx: Tx, ctx: CoreContext, rows: readonly FeedRow[], opts: RebalanceOptions): Promise<void> {
+async function noteSoldOut(tx: Tx, ctx: CoreContext, rows: readonly FeedRow[], seq?: bigint): Promise<void> {
   const strict = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
   const out = strict.length ? rows.filter((r) => r.inStock === false) : [];
   if (!out.length) return;
   const it = schema.items;
   const keys = new Set((await tx.selectDistinct({ key: it.productKey }).from(it).where(and(inArray(it.categoryId, strict), inArray(it.productKey, out.map((r) => r.productKey))))).map((r) => r.key));
   const now = ctx.now();
-  // A price set by hand is dated now (storePrices), and so is what it says of the stock.
-  const readAt = (r: FeedRow) => (opts.onlyListed && !isStoreReading(r.source) ? now : r.asOf);
-  await recordStockWithin(tx, out.filter((r) => keys.has(r.productKey)).map((r) => ({ productKey: r.productKey, source: r.source, inStock: false, readAt: readAt(r) })), now);
+  await recordStockWithin(tx, out.filter((r) => keys.has(r.productKey)).map((r) => ({ productKey: r.productKey, source: r.source, inStock: false, readAt: now })), seq ?? (await nextStockSeq(tx)), now);
 }
 
 /**

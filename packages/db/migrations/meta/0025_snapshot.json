@@ -1,5 +1,5 @@
 {
-  "id": "b6e64747-3bf5-44d5-bee8-b11e7301953f",
+  "id": "0359d89a-9001-444d-a9ac-be556a25af40",
   "prevId": "01bda9a2-ca16-415f-8368-0eee518ebf3b",
   "version": "7",
   "dialect": "postgresql",
@@ -3965,6 +3965,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
         "read_at": {
           "name": "read_at",
           "type": "timestamp with time zone",
@@ -4945,7 +4951,18 @@
     }
   },
   "schemas": {},
-  "sequences": {},
+  "sequences": {
+    "public.stock_seq": {
+      "name": "stock_seq",
+      "schema": "public",
+      "increment": "1",
+      "startWith": "1",
+      "minValue": "1",
+      "maxValue": "9223372036854775807",
+      "cache": "1",
+      "cycle": false
+    }
+  },
   "roles": {},
   "policies": {},
   "views": {},

@@ -15,7 +15,7 @@ import { hash as hashPassword } from '@node-rs/argon2';
 import { eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { openDatabase } from '../database';
-import { consoleAlerts, parseSeedKey, recordStock, repriceAndRebalance, startDeposit, type Actor, type CoreContext } from '@rip/core';
+import { consoleAlerts, nextStockSeq, parseSeedKey, recordStock, repriceAndRebalance, startDeposit, type Actor, type CoreContext } from '@rip/core';
 import { loadEnv } from '../env';
 import { TERMS_VERSION } from '../profile';
 import { fakePayments } from '../providers';
@@ -78,7 +78,7 @@ async function main() {
       const products = await db.selectDistinctOn([i.productKey], { productKey: i.productKey, retailCents: i.oracleFmvCents }).from(i).where(inArray(i.categoryId, strict)).orderBy(i.productKey);
       const rows = products.filter((x) => x.productKey && x.retailCents).map((x) => ({ productKey: x.productKey!, retailCents: x.retailCents!, source: 'seed', asOf: now, priceSource: 'seed', priceAsOf: now }));
       if (rows.length) await db.insert(p).values(rows).onConflictDoNothing();
-      await recordStock(db, rows.map(({ productKey }) => ({ productKey, source: 'seed', inStock: true, readAt: now })), now);
+      await recordStock(db, rows.map(({ productKey }) => ({ productKey, source: 'seed', inStock: true, readAt: now })), await nextStockSeq(db), now);
       await repriceAndRebalance(ctx, actor, { feed: null, onlyAutoPaused: true });
     } else if (strict.length) console.log(`Off sale until a store check (or seed with NODE_ENV=development): ${strict.join(', ')}.`);
 

@@ -41,10 +41,11 @@ the last 36 hours says it is in stock:
   pauses (`pack_auto_paused`) and goes back on sale by itself. An upload is never held back for a person, and a price set by
   hand keeps nothing in.
 - What a store says of its stock is kept on its own (`stock_readings`), whatever comes of the price: "sold out" counts at once even if
-  the price is held, too few products were read, or the store then blocked us. The newest reading wins, by when it was read.
+  the price is held, too few products were read, or the store then blocked us. The newest wins, by number and never by clock: a store
+  check takes its number before it reads the store, "sold out" by hand when it is saved. So "in stock" only undoes a "sold out" from before
+  its check began, however often or late it is sent.
   "In stock" is only taken from a store read enough. A price sent by hand can say `false`, never `true`.
-- "Sold out" with a time that can't be right (over 5 minutes ahead) refuses the whole upload (`store_check_failed`): send it again. A time less ahead than that is stored as now. The same file sent
-  again counts from when it was first sent, so it never undoes a "sold out" from in between. "In stock" from a run that read
+- "Sold out" with a time that can't be right (over 5 minutes ahead) refuses the whole upload (`store_check_failed`): send it again. A time less ahead than that is stored as now. "In stock" from a run that read
   under 70% of the store is not taken, and the store isn't done for the day.
 - **Gone.** A page that is gone (404 or 410), leads to an ordinary page of the same store, or no longer has our number or colour takes the prize out at once too. Being
   sent to a sign-in, a "back soon" or another site says nothing. A timeout, a

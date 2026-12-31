@@ -23,6 +23,7 @@ import {
   parseFeedCsv,
   pausePack,
   purchasePack,
+  nextStockSeq,
   recordStock,
   refreshItemPrice,
   repriceAndRebalance,
@@ -324,7 +325,7 @@ describe('repriceAndRebalance', () => {
         const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
         const start = env.clock.now;
         const inStock = (productKey: string) => ({ productKey, source: 'store-check:x', inStock: true, readAt: env.clock.now });
-        await recordStock(env.ctx.db, Object.keys(full).map(inStock), start);
+        await recordStock(env.ctx.db, Object.keys(full).map(inStock), await nextStockSeq(env.ctx.db), start);
         const soldOut = feedOf(full, { k3: { inStock: false, asOf: start } });
         const r = await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
         expect(r.packs[0]!.pulled).toEqual([{ itemId: ids[3], productKey: 'k3', reason: 'out_of_stock' }]);
@@ -338,7 +339,7 @@ describe('repriceAndRebalance', () => {
         await repriceAndRebalance(env.ctx, env.admin, { feed: known });
         expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
         env.clock.now = new Date(start.getTime() + 1000);
-        await recordStock(env.ctx.db, [inStock('k3')], env.clock.now);
+        await recordStock(env.ctx.db, [inStock('k3')], await nextStockSeq(env.ctx.db), env.clock.now);
         const back = await repriceAndRebalance(env.ctx, env.admin, { feed: known });
         env.clock.now = start;
         expect(back.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);

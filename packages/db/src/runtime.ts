@@ -312,6 +312,9 @@ export class Runtime {
    * That connection can drop while `fn` still runs. So each holder takes the next number (`attempts` of
    * the lock's job_runs row), and every transaction and every write of `fn` first checks that the lock still
    * answers and the number is still its own, keeping the row from the next holder until it ends.
+   *
+   * So when that connection drops and no write was turned away for it, all of `fn` is saved: the caller gets
+   * what `fn` came to, not an error for work that was done.
    */
   async withLock<T>(name: string, waitMs: number, fn: () => Promise<T>): Promise<T | undefined> {
     if (this.inTransaction()) throw new Error(`the ${name} lock is taken outside a transaction`);
@@ -319,6 +322,8 @@ export class Runtime {
     const row = `lock:${name}`;
     const lost = (cause?: unknown) => new LockLost(`the ${name} lock was lost: stopped, and nothing more was written`, { cause });
     for (const from = performance.now(); ; ) {
+      let work: Promise<T> | undefined;
+      let refused = false;
       const got = await this.begin('', async () => {
         await this.setTimeouts();
         const [lock] = (await this.route(`SELECT set_config('idle_in_transaction_session_timeout', '0', true), pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS ok`, [name], 'object')) as Array<{ ok: boolean }>;
@@ -335,12 +340,22 @@ export class Runtime {
         )) as Array<{ attempts: number }>;
         const fence = async () => {
           await this.als.run({ sql, open: true }, () => this.route('SELECT 1', [], 'array')).catch((err) => {
+            refused = true;
             throw lost(err);
           });
           const [now] = (await this.route('SELECT attempts FROM job_runs WHERE job = $1 FOR SHARE', [row], 'object')) as Array<{ attempts: number }>;
-          if (now?.attempts !== mine!.attempts) throw lost();
+          if (now?.attempts !== mine!.attempts) {
+            refused = true;
+            throw lost();
+          }
         };
-        return { value: await this.als.run({ sql, open: false, fence }, fn) };
+        work = this.als.run({ sql, open: false, fence }, fn);
+        return { value: await work };
+      }).catch(async (err: unknown) => {
+        if (!work) throw err;
+        const value = await work; // what it threw, if it did
+        if (refused) throw err;
+        return { value };
       });
       if (got) return got.value;
       if (performance.now() - from >= waitMs) return undefined;

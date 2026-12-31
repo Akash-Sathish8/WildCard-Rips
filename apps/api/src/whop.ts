@@ -60,6 +60,8 @@ export interface WhopFailure {
   /** Characters of Whop's message that aren't shown. */
   hidden?: number;
   message: string;
+  /** What the call was for, by an id of ours or Whop's record (`withdrawal <id>`, `payment pay_…`), when it names one. */
+  ref?: string;
 }
 
 /** Whop's settings when its keys are set (PAYMENTS_PROVIDER or PAYOUTS_PROVIDER whop, or still taking its webhooks), else null. */
@@ -194,7 +196,8 @@ export function whopClient(cfg: WhopConfig) {
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
     const report = (failure: Omit<WhopFailure, 'method' | 'path'>, same = sameAnswer(failure)) => {
       try {
-        cfg.onError?.({ method, path: pathTemplate(path), ...failure }, same);
+        const ref = refOf(path, opts.idempotencyKey);
+        cfg.onError?.({ method, path: pathTemplate(path), ...failure, ...(ref ? { ref } : {}) }, same);
       } catch {
         // Reporting is the extra: it never changes what the caller gets.
       }
@@ -246,6 +249,17 @@ const PATH_PARTS = new Set([
 
 /** A path as a kind of call: no query, ids as `:id`. */
 const pathTemplate = (path: string): string => path.split('?')[0]!.split('/').map((part) => (PATH_PARTS.has(part) ? part : ':id')).join('/');
+
+const KEY_REF = /^(deposit|wallet|withdrawal|kyc-account):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?::|$)/i;
+const KEY_NAMES: Record<string, string> = { deposit: 'deposit', wallet: 'deposit', withdrawal: 'withdrawal', 'kyc-account': 'player' };
+const PATH_REF = /^\/(payment|payout|transfer)s\/((?:pay|wdrl|ctt)_[A-Za-z0-9]+)(?:\/|\?|$)/;
+/** What a call is about, for a person to look up: only an id, read from our own key or the path, never from the body or the answer. */
+function refOf(path: string, key?: string): string | null {
+  const ours = KEY_REF.exec(key ?? '');
+  if (ours) return `${KEY_NAMES[ours[1]!.toLowerCase()]} ${ours[2]}`;
+  const theirs = PATH_REF.exec(path);
+  return theirs ? `${theirs[1]} ${theirs[2]}` : null;
+}
 
 /** Made anew by each process and kept nowhere: `sameAnswer` can't be worked back to an answer without it. */
 const SAME_KEY = randomBytes(32);
@@ -458,13 +472,26 @@ function summaryFor(counted: Counted): Alert {
 
 function alertFor(f: WhopFailure): Alert {
   const call = `${f.method} ${f.path}`;
-  if (f.status === 0) return { severity: 'warning', code: 'WHOP_NO_ANSWER', message: `Whop did not answer ${call} (${f.message.slice(0, 200)}).`, data: { ...f } };
+  const first = f.ref ? ` First for ${f.ref}.` : '';
+  const said = f.status === 0 ? `Whop did not answer ${call} (${f.message.slice(0, 200)}).${first}` : `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}${first && `.${first}`}`;
+  const data = { ...f };
   return {
     severity: isCritical(f) ? 'critical' : 'warning',
-    code: f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
-    message: `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}`,
-    data: { ...f },
+    code: f.status === 0 ? 'WHOP_NO_ANSWER' : f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
+    message: said,
+    text: `${said}\n\n${nextStep(f)} The same answer is not emailed again for 6 hours.\n\n${JSON.stringify(data, null, 2)}`,
+    data,
   };
+}
+
+/** What to do about it (docs/runbook.md 5.8). */
+function nextStep(f: WhopFailure): string {
+  if (isCritical(f)) return "Next: check our key, its permissions and the account in Whop's dashboard (runbook 4 and 5.6).";
+  const kind = f.ref?.split(' ')[0];
+  if (kind === 'withdrawal' || kind === 'payout' || kind === 'transfer') return "Next: `ops wd:list` shows what is still waiting. Find this one in Whop's dashboard before doing anything by hand (runbook 4.5).";
+  if (kind === 'deposit' || kind === 'payment') return "Next: `ops deposit:check --dry-run` shows any payment not credited. Look this one up in Whop's dashboard (runbook 4.1 and 4.2).";
+  if (kind === 'player') return "Next: `ops user:identity <id>` shows the player. Look at Whop's dashboard (runbook 5.4).";
+  return "Next: look at Whop's dashboard at the time of this email; a deposit or withdrawal it stopped has its own alert (runbook 5.8).";
 }
 
 /** Integer cents as Whop's decimal dollars (2500n → 25). */

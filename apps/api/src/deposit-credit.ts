@@ -267,12 +267,12 @@ const FREE = new Date(0);
 const OWED_PER_TICK = 10;
 
 /** Send an owed alert claimed at `at`: forgotten once delivered, free for the next tick when not. Never throws. */
-async function sendOwed(ctx: CoreContext, log: FastifyBaseLogger, key: string, at: Date, alert: Alert): Promise<boolean> {
-  const delivered = await sendAlertSafely(ctx.alerts, alert, (err) => log.error({ err, ...alert.data }, 'could not send deposit-paid-twice alert'));
+export async function sendOwed(ctx: CoreContext, log: FastifyBaseLogger, key: string, at: Date, alert: Alert): Promise<boolean> {
+  const delivered = await sendAlertSafely(ctx.alerts, alert, (err) => log.error({ err, ...alert.data }, 'could not send an alert that is owed'));
   const settle = delivered
     ? forgetReminders(ctx.db, [key], at)
     : ctx.db.insert(schema.alertReminders).values({ key, toldAt: FREE }).onConflictDoUpdate({ target: schema.alertReminders.key, set: { toldAt: FREE }, setWhere: eq(schema.alertReminders.toldAt, at) });
-  await settle.catch((err: unknown) => log.error({ err, ...alert.data }, 'could not update the deposit-paid-twice alert still to tell'));
+  await settle.catch((err: unknown) => log.error({ err, ...alert.data }, 'could not update the alert still to tell'));
   return delivered;
 }
 

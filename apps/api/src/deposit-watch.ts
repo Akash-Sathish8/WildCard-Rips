@@ -15,12 +15,12 @@
  * A wallet charge that never got an answer and that Whop's list doesn't settle either is told to ops once.
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, like, lte, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Alert, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
-import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts } from './deposit-credit';
+import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts, sendOwed } from './deposit-credit';
 import type { DeliverableAlertSink } from './providers';
-import { ONCE_MS, forgetReminders, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { ONCE_MS, SENDING_MS, forgetReminders, reminderDue, remindersDue, sendAlertSafely, sendReminderAlert } from './reminders';
 import { recordedReason } from './provider-said';
 
 /** How far back Whop's payments are checked each tick. */
@@ -40,6 +40,10 @@ const STUCK_PER_TICK = 20;
 const STUCK_PREFIX = 'charge_stuck:';
 /** A credit that threw is tried again next tick; ops hear of it this often, not every tick. */
 const failedKey = (paymentId: string) => `deposit_credit_failed:${paymentId}`;
+
+/** Credited here with ops still to be told: once credited nothing else brings that alert back, so it is kept until delivered. */
+const CREDITED_PREFIX = 'deposit_credited_untold:';
+const creditedKey = (paymentId: string) => CREDITED_PREFIX + paymentId;
 
 /** A refunded payment the watch has looked at: again in six hours, not every tick. */
 const refundedKey = (paymentId: string) => `deposit_refunded_away:${paymentId}`;
@@ -187,6 +191,25 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
     .from(schema.deposits)
     .where(inArray(schema.deposits.id, [...new Set(paid.map((p) => p.depositId!))]));
   const byId = new Map(deposits.map((d) => [d.id, d]));
+  const r = schema.alertReminders;
+  const free = () => lte(r.toldAt, new Date(ctx.now().getTime() - SENDING_MS));
+  // Payments credited by an earlier tick whose alert never went out: almost always none.
+  const untold = opts.dryRun
+    ? new Set<string>()
+    : new Set(
+        await ctx.db.select({ key: r.key }).from(r).where(and(like(r.key, `${CREDITED_PREFIX}%`), free())).then(
+          (rows) => rows.map((x) => x.key),
+          (err: unknown) => (log.error({ err }, 'could not read the credited-deposit alerts still to tell'), []),
+        ),
+      );
+  const creditedAlert = (p: PaidPayment, dep: (typeof deposits)[number]): Alert => ({
+    severity: 'critical',
+    code: 'DEPOSIT_CREDITED_WITHOUT_WEBHOOK',
+    message: `A ${formatUsd(dep.amountCents)} deposit was paid ${minutesSince(p)} minutes ago and ${payments.name}'s webhook never credited it. It is credited now (from ${payments.name}'s own payment list), so the player has the money, but the webhook is not arriving: check its deliveries and signing key in the ${payments.name} dashboard.`,
+    data: dataOf(p, dep),
+  });
+  const minutesSince = (p: PaidPayment) => Math.round((now - p.paidAt.getTime()) / 60_000);
+  const dataOf = (p: PaidPayment, dep: (typeof deposits)[number]) => ({ depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), paidCents: p.amountCents?.toString() ?? null, paidAt: p.paidAt.toISOString() });
 
   for (const p of paid) {
     const dep = byId.get(p.depositId!);
@@ -196,6 +219,15 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
     }
     if (dep.status === 'succeeded' && dep.providerRef === p.paymentId) {
       result.alreadyCredited++;
+      if (untold.has(creditedKey(p.paymentId))) {
+        const at = ctx.now();
+        // Claimed by updating, so two ticks at once tell it once. After one failure the rest wait for the next tick.
+        const claimed = await ctx.db.update(r).set({ toldAt: at }).where(and(eq(r.key, creditedKey(p.paymentId)), free())).returning({ key: r.key }).catch((err: unknown) => {
+          log.error({ err, paymentId: p.paymentId }, 'could not claim the credited-deposit alert still to tell; the next tick tries again');
+          return [];
+        });
+        if (claimed.length && !(await sendOwed(ctx, log, creditedKey(p.paymentId), at, creditedAlert(p, dep)))) untold.clear();
+      }
       continue;
     }
     result.missed.push(p.paymentId);
@@ -208,13 +240,14 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       result.unresolved++;
       continue;
     }
-    const data = { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), paidCents: p.amountCents?.toString() ?? null, paidAt: p.paidAt.toISOString() };
-    const minutes = Math.round((now - p.paidAt.getTime()) / 60_000);
+    const data = dataOf(p, dep);
+    const minutes = minutesSince(p);
 
     if (dep.status === 'pending') {
       let credited = false;
       let threw = false;
-      let why = 'it could not be credited (see the alert before this one, if any)';
+      const wrongAmount = p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents;
+      let why = wrongAmount ? "the amount or currency isn't the deposit's, so it never will be" : 'it could not be credited (see the alert before this one, if any)';
       try {
         credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
       } catch (err) {
@@ -225,16 +258,9 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       if (credited) {
         await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
         result.credited++;
-        await sendAlertSafely(
-          ctx.alerts,
-          {
-            severity: 'critical',
-            code: 'DEPOSIT_CREDITED_WITHOUT_WEBHOOK',
-            message: `A ${formatUsd(dep.amountCents)} deposit was paid ${minutes} minutes ago and ${payments.name}'s webhook never credited it. It is credited now (from ${payments.name}'s own payment list), so the player has the money, but the webhook is not arriving: check its deliveries and signing key in the ${payments.name} dashboard.`,
-            data,
-          },
-          (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send missed-deposit credited alert'),
-        );
+        const at = ctx.now();
+        await reminderDue(ctx.db, creditedKey(p.paymentId), at, SENDING_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not record the credited-deposit alert as still to tell; sending it anyway'));
+        await sendOwed(ctx, log, creditedKey(p.paymentId), at, creditedAlert(p, dep));
         continue;
       }
       result.unresolved++;
@@ -256,7 +282,11 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
         {
           severity: 'critical',
           code: 'DEPOSIT_PAID_NOT_CREDITED',
-          message: `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a ${formatUsd(dep.amountCents)} deposit that is still not credited: ${why}. Credit or refund it by hand (${payments.name} payment ${p.paymentId}).`,
+          message: `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a ${formatUsd(dep.amountCents)} deposit that is still not credited: ${why}. ${
+            wrongAmount
+              ? `Refund it in the ${payments.name} dashboard (payment ${p.paymentId}) and tell the player`
+              : `${threw ? 'It is tried again every 5 minutes. ' : ''}\`ops deposit:credit ${p.paymentId}\` credits it now or says why not; if it can't, refund it in the ${payments.name} dashboard`
+          }.`,
           data,
         },
         (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-not-credited alert'),

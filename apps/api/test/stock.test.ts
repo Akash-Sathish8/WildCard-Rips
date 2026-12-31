@@ -5,7 +5,7 @@ import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type CoreContext } from '@rip/core';
 import { INSTALLED_CATEGORIES, buildRegistry } from '../src/registry';
-import { collectPackMix } from '../src/ops/pack-mix';
+import { collectPackMix, formatPackMix } from '../src/ops/pack-mix';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
 
@@ -61,6 +61,10 @@ describe('ops catalog:stock', () => {
       const flagged = (await report()).filter((r) => r.mix?.review.length);
       expect(flagged).toHaveLength(1);
       expect(flagged[0]).toMatchObject({ slug: 'lego-deuce', level: 'classic', mix: { review: expect.arrayContaining(['repeat', 'concentration']) } });
+      // Each flag says what the figure was in the offer it is compared with.
+      const before = healthy.find((r) => r.slug === 'lego-deuce' && r.level === 'classic')!.mix!;
+      const line = formatPackMix(await report()).find((l) => l.includes('lego-deuce classic'))!;
+      expect(line).toContain(`REVIEW repeat (was ${(before.repeatPpm / 10_000).toFixed(4)}%), concentration (was ${(before.topPpm / 10_000).toFixed(4)}%)`);
     } finally {
       await ctx.db.update(e).set({ weight: entry!.weight }).where(eq(e.id, entry!.id));
     }

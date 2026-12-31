@@ -8,6 +8,7 @@ import type { TubeItem } from '../../../../scripts/three-fit/schema-tubes';
 import type { Item, StageHost } from '../stage';
 import type { GamingItem } from './gaming';
 import type { JokerItem } from './joker';
+import type { MakeupItem } from './makeup';
 
 export type CatalogItem = GamingItem | JokerItem | ThreeItem | GolfItem | TubeItem | CaseItem | TechItem | LegoItem;
 type Make = (host: StageHost) => Item;
@@ -31,6 +32,7 @@ async function generatorOf(item: CatalogItem): Promise<Make | null> {
     const { makeJoker } = await import('./joker');
     return (host) => makeJoker(host, item);
   }
+  if ('parted' in item) return (await import('./makeup')).makeupItem(item as unknown as MakeupItem);
   const address = `/three-items/${item.id}.json`;
   // Assembled from the tech family's parts, whatever it is: a putter, a trophy bottle.
   if (item.category !== 'tech' && item.category !== 'lego' && ('built' in item || (item as { model?: unknown }).model === 'built')) return (await import('./tech/built')).builtItem(item as unknown as Parameters<(typeof import('./tech/built'))['builtItem']>[0]);

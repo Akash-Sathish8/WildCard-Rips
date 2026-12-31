@@ -161,18 +161,20 @@ export class SprayBreath {
       }
       clearTimeout(this.rest);
       void this.ctx.resume().catch(() => {});
+      this.gain!.gain.cancelScheduledValues(this.ctx.currentTime);
       this.gain!.gain.setTargetAtTime(0.09, this.ctx.currentTime, 0.012);
     } catch {
       // No sound here: the spray is silent.
     }
   }
 
-  stop(): void {
+  /** Fades out, `after` seconds from now. */
+  stop(after = 0): void {
     const { ctx, gain } = this;
     if (!ctx || !gain) return;
-    gain.gain.setTargetAtTime(0, ctx.currentTime, 0.045);
+    gain.gain.setTargetAtTime(0, ctx.currentTime + after, 0.045);
     clearTimeout(this.rest);
-    this.rest = window.setTimeout(() => void ctx.suspend().catch(() => {}), 400);
+    this.rest = window.setTimeout(() => void ctx.suspend().catch(() => {}), 400 + after * 1000);
   }
 
   dispose(): void {

@@ -655,14 +655,14 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     detonate();
 
     // 5. The vault stands open, full of smoke, and its own light comes up behind it.
-    const climb = CLIMB_GAPS.slice(0, rank).reduce((a, b) => a + b, 0);
     anim(easeOut(T(0.6)), { light: 0.62, wash: 0.45, dim: 0.1 });
     pause(0.3);
 
     setLit(0, null);
     set('doorOpacity', 0);
     anim(easeOut(T(0.5)), { silhouette: 1, smoke: 0.62 });
-    anim(easeInOut(T(0.9 + climb + SWEEP.length * SWEEP_GAP * (input.quick ? 0.7 : 1))), { push: 1.07 });
+    // The same for every pull: a longer one would give away how far the light has to climb.
+    anim(easeInOut(T(0.9 + SWEEP.length * SWEEP_GAP * (input.quick ? 0.7 : 1))), { push: 1.07 });
     pause(0.42);
 
     // 6. The light runs through every colour...

@@ -171,6 +171,18 @@ export class Closure {
     this.p.set(side.x * far, this.h / 2, side.z * far);
     this.body.sleep();
   }
+  /** Set down: upright on the floor, and still. Left to the physics, some caps slide for minutes. */
+  private stand(): void {
+    const { body } = this;
+    this.place = this.carry = null;
+    this.p.y = this.h / 2;
+    const { y, w } = body.quaternion;
+    const n = Math.hypot(y, w);
+    body.quaternion.set(0, n ? y / n : 0, 0, n ? w / n : 1);
+    body.velocity.setZero();
+    body.angularVelocity.setZero();
+    body.sleep();
+  }
   /** Beside the bottle, on the side it was pulled to. */
   private towards(p: CANNON.Vec3): THREE.Vector3 {
     const far = Math.hypot(p.x, p.z);
@@ -201,7 +213,8 @@ export class Closure {
   }
   private stop(): void {
     this.spraying = false;
-    if (this.puff <= 0) this.breath.stop();
+    // On the sound's own clock: with the page out of sight no picture comes to end it.
+    this.breath.stop(Math.max(0, this.puff));
   }
   /** Let go close to the neck: the magnet takes it. */
   private letGo(): void {
@@ -259,7 +272,7 @@ export class Closure {
         // Over the shoulder first, then down.
         const gap = Math.hypot(place.x - capP.x, place.z - capP.z);
         this.carry = new THREE.Vector3(place.x, gap > 0.1 ? Math.max(capP.y, spec.cap!.seat + this.h) : this.h / 2, place.z);
-        if (gap < 0.02 && capP.y < this.h / 2 + 0.04) this.place = this.carry = null;
+        if (gap < 0.02 && capP.y < this.h / 2 + 0.01) this.stand();
       }
       if (this.carry) {
         const v = this.carry.clone().sub(this.spot()).multiplyScalar(this.place ? 11 : 24).clampLength(0, this.place ? 7 : 40);

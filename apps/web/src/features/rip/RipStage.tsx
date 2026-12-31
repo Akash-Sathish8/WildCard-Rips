@@ -216,6 +216,8 @@ export function RipStage({ pack: packProp, userId: userIdProp, volatility: volat
       Sounds.play('land-win', 0.7);
       const r = pillRef.current?.getBoundingClientRect();
       setPillAt(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null);
+      // Sold: it neither turns nor sprays on its way.
+      liveNow.rest?.();
       setExit('toBalance');
       setTimeout(caught, 1500);
     } else {

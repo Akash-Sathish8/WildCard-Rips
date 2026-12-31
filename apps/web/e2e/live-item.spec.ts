@@ -151,14 +151,19 @@ test('Rip another in the middle of it: the bottle stops there, and the next pack
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
   await skipOpening(stage);
   await expect.poll(() => page.evaluate('window.__three?.state().showing'), { timeout: 30_000 }).toBe(true);
+  // While its panel leaves (380 ms), the last quarter of a second before it is gone.
   const after = page.evaluate(
     () =>
       new Promise<number>((done) => {
-        const s = (window as unknown as { __three: Hook & { frames: number } }).__three;
-        document.addEventListener('click', () => setTimeout(() => {
-          const drawn = s.frames;
-          setTimeout(() => done(s.frames - drawn), 150);
-        }, 1_000), { once: true, capture: true });
+        const s = (window as unknown as { __three: Hook & { frames: number; canvas: HTMLCanvasElement } }).__three;
+        const drawn: [at: number, frames: number][] = [];
+        const look = () => {
+          const now = performance.now();
+          if (!s.canvas.isConnected) return done(s.frames - drawn.find(([at]) => now - at < 250)![1]);
+          drawn.push([now, s.frames]);
+          requestAnimationFrame(look);
+        };
+        look();
       }),
   );
   await stage.getByRole('button', { name: /^Rip another, keep this/ }).click();
@@ -166,6 +171,49 @@ test('Rip another in the middle of it: the bottle stops there, and the next pack
   await skipOpening(stage);
   await expect(live(page)).toBeVisible({ timeout: 30_000 });
   await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeEnabled();
+});
+
+test('a bottle touched before it is shown off is left to the player', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-first' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  // The moment it is there, before its own timer.
+  await page.evaluate(() => {
+    const look = () => {
+      const s = (window as unknown as { __three?: Hook }).__three;
+      if (s) s.act('cap');
+      else requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  await skipOpening(page.getByRole('dialog', { name: `Opening ${PACK.name}` }));
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(700);
+  expect(await three(page, (s) => s.state().showing)).toBe(false);
+  await atRest(page);
+  expect(await three(page, (s) => s.state().cap)).toBe('free');
+});
+
+test('sold in the middle of it: the bottle neither turns nor sprays on its way', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-sold' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await skipOpening(stage);
+  await expect.poll(() => page.evaluate('window.__three?.state().showing'), { timeout: 30_000 }).toBe(true);
+  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
+  await expect(stage.getByRole('button', { name: /^Rip another ·/ })).toBeVisible();
+  const end = await page.evaluate(() => {
+    const s = (window as unknown as { __three?: Hook }).__three;
+    return s ? s.state().showing : false;
+  });
+  expect(end).toBe(false);
 });
 
 test('the pull turns under a finger; the vault behind it does not take the drag', async ({ page, context }) => {

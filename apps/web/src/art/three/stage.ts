@@ -176,6 +176,8 @@ export class Stage implements StageHost {
   private toPitch: number | null = null;
   /** Being shown off: how long, from which turn, and since when it sprays. */
   private shown: { t: number; from: number; uncapped: boolean; still: number | null; spraying: boolean } | null = null;
+  /** The player has had it in hand: it is never shown off or stirred after that. */
+  private touched = false;
   /** The turn as the parts feel it. */
   private readonly was = { yaw: START.yaw, pitch: START.pitch, yawV: 0, pitchV: 0 };
 
@@ -267,6 +269,16 @@ export class Stage implements StageHost {
       e.preventDefault();
       this.zoomBy(Math.exp(-e.deltaY * 0.0022));
     });
+    // Out of sight no picture comes to let go of the nozzle.
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (!document.hidden || !this.shown?.spraying) return;
+        this.shown.spraying = false;
+        this.item?.act('spray', false);
+      },
+      { signal: this.off.signal },
+    );
     canvas.addEventListener('webglcontextlost', () => onLost(), { signal: this.off.signal });
     this.sizes = new ResizeObserver(() => this.resize());
     this.sizes.observe(canvas);
@@ -340,6 +352,7 @@ export class Stage implements StageHost {
     disposeObject(this.root);
     this.root.clear();
     this.item = this.drag = this.shown = null;
+    this.touched = false;
     this.restingAt = null;
     this.turning = false;
   }
@@ -630,7 +643,7 @@ export class Stage implements StageHost {
    */
   present(): void {
     const { item } = this;
-    if (!item || this.drag || this.shown) return;
+    if (!item || this.touched || this.shown) return;
     if (this.reduced) {
       if (this.can('cap')) item.act('cap', true);
       if (this.can('spray')) {
@@ -664,6 +677,11 @@ export class Stage implements StageHost {
     // The last one runs out first.
     if (at > SPRAYS[SPRAYS.length - 1]![1] + 0.1) this.endShow();
   }
+  /** The player's now. */
+  private take(): void {
+    this.touched = true;
+    this.endShow();
+  }
   /** Over, or someone took hold of it: it stays as it is. */
   private endShow(): void {
     const { shown } = this;
@@ -689,7 +707,7 @@ export class Stage implements StageHost {
 
   /** Keyboard: a push. */
   push(turn: number, tilt: number): void {
-    this.endShow();
+    this.take();
     this.toPitch = null;
     if (this.reduced) {
       this.yaw += turn * 0.26;
@@ -702,19 +720,20 @@ export class Stage implements StageHost {
   }
 
   zoomBy(k: number): void {
+    this.take();
     this.zoomTo = clamp(this.zoomTo * k, 0.7, 2.6);
     this.wake();
   }
 
   act(id: string, down = true): void {
-    if (down) this.endShow();
+    if (down) this.take();
     this.item?.act(id, down);
     this.onChange();
     this.wake();
   }
 
   nudge(): void {
-    if (this.reduced || this.drag || this.shown) return;
+    if (this.reduced || this.touched || this.shown) return;
     this.item?.nudge();
     this.wake();
   }
@@ -797,7 +816,7 @@ export class Stage implements StageHost {
     if (!item || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (this.alone && Math.abs(this.canvas.getBoundingClientRect().width - this.width) > 1) this.resize();
     this.canvas.setPointerCapture(e.pointerId);
-    this.endShow();
+    this.take();
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 2) {
       this.drag?.grab?.end?.(false);

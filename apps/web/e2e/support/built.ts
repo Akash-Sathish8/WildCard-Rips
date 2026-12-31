@@ -265,9 +265,14 @@ export async function firstVisit(page: Page, cdp: CDPSession, url: string, ready
   let bytes = 0;
   let held: string[] = [];
   const open = new Set<string>();
-  cdp.on('Network.requestWillBeSent', (e) => e.request.url.startsWith('http') && open.add(e.requestId));
+  // Items' pictures aren't counted: they are only on a machine that has drawn them, and elsewhere the gift box stands in.
+  const pictures = new Set<string>();
+  cdp.on('Network.requestWillBeSent', (e) => {
+    if (e.request.url.startsWith('http')) open.add(e.requestId);
+    if (/\/assets\/(stills\/|gift-)/.test(e.request.url)) pictures.add(e.requestId);
+  });
   cdp.on('Network.loadingFinished', (e) => {
-    bytes += e.encodedDataLength;
+    if (!pictures.has(e.requestId)) bytes += e.encodedDataLength;
     open.delete(e.requestId);
   });
   cdp.on('Network.loadingFailed', (e) => open.delete(e.requestId));

@@ -56,9 +56,9 @@ export async function quoteItem(ctx: CoreContext, item: Item, productKey: string
 
 /**
  * The products whose feed price is no longer what these quotes were made from. Until the caller's transaction
- * ends no feed can save prices: one that comes after waits, then finds what the caller saved and prices it.
- * Call it last, with the pack locked. The reprice job saves prices before it locks any pack, so neither
- * holds what the other is waiting for.
+ * ends no feed can save prices: one that comes after waits, then prices what the caller saved, except in a
+ * new pack the job had not listed yet (that one gets the next feed's prices). Call it last, with the pack
+ * locked. The reprice job saves prices before it locks any pack, so neither holds what the other is waiting for.
  */
 export async function feedPricesMoved(tx: Tx, quotes: ReadonlyArray<{ productKey: string; fedCents: Cents | null }>): Promise<string[]> {
   if (!quotes.length) return [];

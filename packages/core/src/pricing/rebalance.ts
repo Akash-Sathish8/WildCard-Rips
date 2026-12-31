@@ -173,8 +173,7 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     opts.packIds?.length ? inArray(schema.packs.id, [...opts.packIds]) : undefined,
     opts.onlyAutoPaused ? and(eq(schema.packs.status, 'paused'), inArray(schema.packs.pausedBy, [...AUTO_PAUSES])) : undefined,
   );
-  const listPacks = () => ctx.db.select().from(schema.packs).where(packFilter).orderBy(asc(schema.packs.slug));
-  const packs = await listPacks();
+  const packs = await ctx.db.select().from(schema.packs).where(packFilter).orderBy(asc(schema.packs.slug));
 
   // Which packs the feed prices: all of them, or only its categories' (the others re-solve on current prices).
   const feedScope = opts.feed?.categories ? new Set(opts.feed.categories) : null;
@@ -208,18 +207,7 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
       return finish();
     }
   }
-  // Packs stocked since the list above, on the prices from before this feed: they get its prices too, but
-  // weren't in the coverage check, so what it doesn't quote stays as it is.
-  const newPacks = new Set<string>();
-  if (feed && !opts.dryRun) {
-    await upsertProductPrices(ctx, feedRows);
-    const listed = new Set(packs.map((p) => p.id));
-    for (const p of await listPacks()) {
-      if (listed.has(p.id)) continue;
-      newPacks.add(p.id);
-      packs.push(p);
-    }
-  }
+  if (feed && !opts.dryRun) await upsertProductPrices(ctx, feedRows);
 
   // Live-priced categories (bullion) follow their oracle: every unit in stock or owned is requoted
   // first, so the odds below are solved on today's prices.
@@ -240,7 +228,7 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     }
     try {
       const { packReport, packAlerts } = await inTransaction(ctx.db, async (tx) => {
-        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, priced(pack) ? feed : null, newPacks.has(pack.id) ? { ...opts, onlyListed: true } : opts, heldKeys);
+        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, priced(pack) ? feed : null, opts, heldKeys);
         if (opts.dryRun) throw new DryRunRollback(out.packReport);
         return out;
       });

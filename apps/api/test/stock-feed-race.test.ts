@@ -136,24 +136,6 @@ it('first-time stocking takes the price the feed saved while it was being prepar
   await expectSettled(pack!.id);
 });
 
-it('a pack stocked after the reprice listed the packs, but before it saved its prices, gets them too', async () => {
-  const [first] = await products();
-  // The stocking runs whole just as the reprice, its packs listed, is about to save its prices.
-  const insert = db.insert.bind(db);
-  const spy = vi.spyOn(db, 'insert').mockImplementation(((table: typeof schema.productPrices) => {
-    const real = insert(table);
-    if (table !== schema.productPrices) return real;
-    spy.mockRestore();
-    type Values = Parameters<typeof real.values>[0];
-    type Conflict = Parameters<ReturnType<typeof real.values>['onConflictDoUpdate']>[0];
-    return { values: (v: Values) => ({ onConflictDoUpdate: async (c: Conflict) => { await ops['catalog:stock']!(images); await real.values(v).onConflictDoUpdate(c); } }) };
-  }) as never);
-  await reprice([first!.key]);
-  const [pack] = await db.select().from(schema.packs);
-  expect(new Set(await pooled(pack!.id, first!.key))).toEqual(new Set([dearer(first!.valueCents)]));
-  await expectSettled(pack!.id);
-});
-
 it('after the check the feed waits for the stocking to be saved, for a product it never quoted too', async () => {
   const [first] = await products();
   const price = async () => (await db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, first!.key)))[0]?.retailCents;

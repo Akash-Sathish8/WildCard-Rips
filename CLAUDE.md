@@ -2,7 +2,8 @@
 
 `main` on GitHub is production. Deploy only from `main` with `tools/deploy/api.sh` and
 `tools/deploy/web.sh` (they refuse anything else, and wait for CI to pass on the commit: on
-2026-12-15 a commit that failed CI was deployed). Never `wrangler rollback` the API: roll forward.
+2026-12-15 a commit that failed CI was deployed). Never `wrangler rollback` the API.
+Roll forward with a revert on `main` ([runbook 3.2](docs/runbook.md#32-a-bad-api-deploy)).
 
 ## Money paths: deposits, wallet pay, withdrawals, refunds, webhooks
 

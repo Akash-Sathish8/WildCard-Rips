@@ -19,6 +19,12 @@ export function readNordstrom(blocks: string[], html: string): Read;
 export function readSephora(linkStore: unknown, skuId: string): Read;
 export function readTarget(json: unknown, tcin: string, knownCents: number): Read;
 
+export function readMiniatureMarket(html: string): Read;
+export function readPowerA(html: string): Read;
+export function readElectronicExpress(html: string): Read;
+export function readStoneAge(html: string, option: string | null): Read;
+export function stoneAgeOptions(html: string): Array<{ id: string; label: string }>;
+
 export const MIN_READ_SHARE: number;
 
 export interface Product {

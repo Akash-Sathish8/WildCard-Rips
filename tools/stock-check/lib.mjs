@@ -139,6 +139,56 @@ export function readNordstrom(blocks, html) {
   return ok(pick.regular ?? pick.selling, pick.selling, offers.some((o) => o.ships));
 }
 
+const meta = (html, name) => new RegExp(`<meta[^>]*(?:property|itemprop)="${name}"[^>]*content="([^"]*)"`, 'i').exec(html)?.[1];
+
+/** Miniature Market: the product's own price and availability tags. */
+export function readMiniatureMarket(html) {
+  const cents = dollarsToCents(meta(html, 'product:price:amount'));
+  return cents ? ok(cents, cents, schemaInStock(meta(html, 'availability'))) : failed('no price on the page');
+}
+
+/** PowerA: its page data says "in_stock": "false" for everything; the sold-out button, shown or hidden, is what's true. */
+export function readPowerA(html) {
+  const cents = dollarsToCents(/"brand_name":\s*"[^"]*",\s*"price":\s*"([\d.]+)"/.exec(html)?.[1]);
+  if (!cents) return failed('no price on the page');
+  const soldOut = /<button[^>]*id="OutOfStock"[^>]*class="([^"]*)"/.exec(html)?.[1];
+  const inStock = soldOut === undefined ? null : /\bhidden\b/.test(soldOut) && /id="AddToCart"/.test(html);
+  return ok(cents, cents, inStock);
+}
+
+/** Electronic Express: the product's own sku details come first; the branches' shelves after them. */
+export function readElectronicExpress(html) {
+  const m = /"skuDetails":\{"hasStock":(true|false)[\s\S]{0,200}?"effectivePrice":"\$([\d.,]+)","listPrice":\{"price":"\$([\d.,]+)"/.exec(html);
+  const cents = dollarsToCents(m?.[2]);
+  return cents ? ok(Math.max(dollarsToCents(m[3]) ?? cents, cents), cents, m[1] === 'true') : failed('no price on the page');
+}
+
+/**
+ * Stone Age Gamer: the page's price, and whether it can be ordered. A page with colours or sizes says which
+ * are in stock; ours is the one named by `option` (null: the page is for one thing only). Never another one's stock.
+ */
+export function readStoneAge(html, option) {
+  const cents = dollarsToCents(meta(html, 'product:price:amount'));
+  const has = (k) => new RegExp(`"${k}":(true|false)`).exec(html)?.[1] === 'true';
+  if (!cents || !/"instock":(true|false)/.test(html)) return failed('no product data on the page');
+  const options = stoneAgeOptions(html);
+  if (!options.length) return ok(cents, cents, has('instock') && has('purchasable'));
+  if (!option) return failed(`it comes in ${options.map((o) => o.label).join(', ')} and nothing says which is ours`);
+  const mine = options.filter((o) => o.label === option);
+  if (mine.length !== 1) return notFound(`no "${option}" on its page any more`);
+  const listed = /"in_stock_attributes":\[([\d,]*)\]/.exec(html)?.[1];
+  return ok(cents, cents, listed === undefined ? null : listed.split(',').includes(mine[0].id));
+}
+/** A page's choices: [{ id, label }]. */
+export function stoneAgeOptions(html) {
+  const seen = new Map();
+  for (const m of html.matchAll(/data-product-attribute-value="(\d+)"[^>]*>([\s\S]{0,600}?)<\/(?:label|option)>/g)) {
+    const label = /title="([^"]+)"/.exec(m[2])?.[1] ?? m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (label) seen.set(m[1], label);
+  }
+  return [...seen].map(([id, label]) => ({ id, label }));
+}
+
 /** Sephora's page data (<script id="linkStore">): the chosen sku, by its id. */
 export function readSephora(linkStore, skuId) {
   const product = linkStore?.page?.product;

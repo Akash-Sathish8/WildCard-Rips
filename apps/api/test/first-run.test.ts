@@ -135,7 +135,7 @@ describe('the first runs on what an earlier version left', () => {
     const others = new Set(keys(false));
     expect(gaming.filter((k) => others.has(k))).toEqual([]);
     // The check on a Mac takes its products from this list and nowhere else.
-    expect(definition.categories.map((c) => c.id)).toEqual(['tech', 'golf', 'lego', 'makeup', 'wallets']);
+    expect(definition.categories.map((c) => c.id)).toEqual(['tech', 'golf', 'lego', 'makeup', 'wallets', 'gaming']);
     expect((await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'gaming'))).length).toBe(0);
 
     clock.now = new Date(clock.now.getTime() + 24 * 3_600_000);

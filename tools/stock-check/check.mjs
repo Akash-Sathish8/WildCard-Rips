@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * The daily store check: reads today's price and stock for every product of the store-bought
- * categories (tech, golf, LEGO, makeup, wallets) from the store itself, and hands each store's to
+ * categories (tech, golf, LEGO, makeup, wallets, gaming) from the store itself, and hands each store's to
  * `ops stock:upload`. Sold-out items stay in their packs (a win is bought elsewhere); prices follow the store.
  *
  *   node tools/stock-check/check.mjs [--upload dry|apply] [--only target,lego] [--limit 5]
  *
- * Target and PGA TOUR Superstore are read over plain HTTPS. Ulta, Sephora, Nordstrom and LEGO only
+ * Target, PGA TOUR Superstore and Gaming's stores (gaming-pages.json) are read over plain HTTPS. Ulta, Sephora, Nordstrom and LEGO only
  * give their data to a real browser, so this opens Chrome (a window you'll see) and reads them one
  * page at a time, slowly. It never gets past a human check: a store that asks is left for the day,
  * by every Mac, and the API keeps its last readings. Apple's exact parts ("MD4A4LL/A") are read over
@@ -27,7 +27,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { buildFeed, failed, feedCsv, notFound, readApple, readEkster, readLd, readNordstrom, readPga, readSephora, readTarget, readUlta } from './lib.mjs';
+import { buildFeed, failed, feedCsv, notFound, readApple, readEkster, readElectronicExpress, readLd, readMiniatureMarket, readNordstrom, readPga, readPowerA, readSephora, readStoneAge, readTarget, readUlta } from './lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOME = join(homedir(), '.config', 'wildcard', 'stock-check');
@@ -106,11 +106,11 @@ function checkTime(store) {
 class OutOfTime extends Error {}
 
 // ---- Stores read over HTTPS ------------------------------------------------------------------
-async function get(store, url, accept = 'application/json') {
+async function get(store, url, accept = 'application/json', agent = UA) {
   for (let attempt = 1; ; attempt++) {
     checkTime(store);
     try {
-      const res = await fetch(url, { headers: { 'user-agent': UA, accept }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
+      const res = await fetch(url, { headers: { 'user-agent': agent, accept }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
       if (res.status === 404) return { status: 404, url: res.url, text: '' };
       // 429, and Target's 435, mean "slow down": wait a minute or two, then try again.
       if (res.status === 429 || res.status === 435) throw Object.assign(new Error(`HTTP ${res.status} (slow down)`), { slowDown: true });
@@ -125,7 +125,22 @@ async function get(store, url, accept = 'application/json') {
 
 const ldBlocks = (html) => [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 
+/** Gaming's stores have no address by SKU: each product's page, and which of its colours or sizes is ours. */
+const PAGES = JSON.parse(readFileSync(join(ROOT, 'tools/stock-check/gaming-pages.json'), 'utf8'));
+const page = (read) => ({ url: (p) => PAGES[p.key].url, accept: 'text/html', agent: 'wildcard-store-check', wait: 2_500, read: (r, p) => read(r.text, PAGES[p.key], p) });
+const fromLd = page((html, { sku }) => readLd(ldBlocks(html), sku));
 const HTTPS = {
+  stoneagegamer: page((html, { option }) => readStoneAge(html, option ?? null)),
+  miniaturemarket: page(readMiniatureMarket),
+  powera: page(readPowerA),
+  electronicexpress: page(readElectronicExpress),
+  centralcomputer: fromLd,
+  colamco: fromLd,
+  steelseries: fromLd,
+  ultrapro: fromLd,
+  videogamesnewyork: fromLd,
+  retrofighters: fromLd,
+  hyte: fromLd,
   target: {
     url: (p) => `https://redsky.target.com/redsky_aggregations/v1/web/pdp_client_v1?key=9f36aeafbe60771e321a7cc95a78140772ab3e96&tcin=${p.sku}&pricing_store_id=3991`,
     wait: 4_000,
@@ -166,14 +181,19 @@ function leave(store, why, rest, reads) {
 async function readOverHttps(store, list, reads) {
   const s = HTTPS[store];
   let refused = 0;
+  let lastUrl, lastAnswer;
   for (const [i, p] of list.entries()) {
-    const r = await get(store, s.url(p), s.accept);
+    const url = s.url(p);
+    // Colours on one page: read it once.
+    const again = url === lastUrl;
+    const r = again ? lastAnswer : await get(store, url, s.accept, s.agent);
+    [lastUrl, lastAnswer] = [url, r];
     if (r.status === 404) reads[p.key] = dated(store, notFound('the store has no such item'));
     else if (r.status !== 200) reads[p.key] = dated(store, failed(r.error ?? `HTTP ${r.status}`));
     else reads[p.key] = dated(store, s.read(r, p));
     refused = isRefusal(r.status) ? refused + 1 : 0;
     if (refused >= MAX_REFUSED || (refused && i === list.length - 1)) return leave(store, `the store refused us (${r.error ?? `HTTP ${r.status}`})`, list.slice(i + 1), reads);
-    await sleep(s.wait);
+    if (!again) await sleep(s.wait);
   }
 }
 

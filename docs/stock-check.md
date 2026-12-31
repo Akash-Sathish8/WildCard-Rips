@@ -1,7 +1,7 @@
 # The evening store check
 
-Every evening at 6 PM, the Mac reads today's price and stock for every tech, golf, LEGO, makeup and
-wallet product from the store that sells it, and the site follows:
+Every evening at 6 PM, the Mac reads today's price and stock for every tech, golf, LEGO, makeup,
+wallet and gaming product from the store that sells it, and the site follows:
 
 - **Sold out** at the store: the item stays in its packs at its last good price and can still be
   won (decided 2026-12-27). A win of it, or of an item whose stock reading is stale or unverified,
@@ -19,6 +19,9 @@ moved over 50% (`held`), when its last reading is over 3 days old though the res
 (`unpriced`), and when the product is gone for good or its page was removed (`tools/catalog/apply_check.py`,
 `ops pool:remove`: never put back). A sold-out page that shows no price is unreadable: the item keeps its
 last reading.
+
+Gaming's stores have no address by SKU, so each product's page (and which of its colours is ours) is in
+`tools/stock-check/gaming-pages.json`: a product added to Gaming needs a line there, or the tests fail.
 
 Fragrances follow [their own refresh](fragrance-prices.md). Apple parts like `MD4A4LL/A` are read
 on their own pages. Check the eight page names like `imac` and `iphone-air` by hand when Apple
@@ -40,7 +43,7 @@ catch up. If the job didn't start or setup failed, run it on that Mac.
 ```
 
 It updates its own checkout and refuses overlap on that Mac. Leave Chrome
-open for Ekster, Ulta, Sephora, Nordstrom and LEGO. Target, PGA TOUR Superstore and Apple use HTTPS.
+open for Ekster, Ulta, Sephora, Nordstrom and LEGO. Target, PGA TOUR Superstore, Apple and Gaming's stores use HTTPS.
 Failures and skips show a Mac notification. Check each store's last stock date (UTC) in `ops launch`
 before retrying. A run where no store finished can be run again that day: the API says which stores it may read.
 

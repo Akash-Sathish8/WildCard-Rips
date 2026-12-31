@@ -184,7 +184,137 @@ function irons(i,img) {
   return kit(skin,pieces,[.055,.06]);
 }
 
+function interpolate(line,y) {
+  const k=line.findIndex(([b])=>b>=y);
+  if(k<=0) return line[k===0?0:line.length-1][1];
+  const [[a,x],[b,z]]=line.slice(k-1,k+1);
+  return x+(z-x)*(y-a)/(b-a);
+}
+
+// Join two padded surfaces at their shared silhouette. Sample the same grid on
+// both sides so the fingers can curve without opening a seam along their edges.
+function leather(mask,w,h,cx,cy,i) {
+  const step=8, vertices=[],faces=[],byPoint=new Map();
+  const at=(x,y)=>x>=0&&x<w&&y>=0&&y<h&&mask[Math.round(y)*w+Math.round(x)];
+  const distance=Float32Array.from(mask,v=>v?100:0);
+  for(const dir of [1,-1]) for(let j=0;j<w*h;j++) {
+    const p=dir===1?j:w*h-1-j;
+    const get=q=>distance[q]??0;
+    distance[p]=Math.min(distance[p],1+get(p-dir),1+get(p-dir*w),1.414+get(p-dir*(w-1)),1.414+get(p-dir*(w+1)));
+  }
+  function vertex(x,y,sign,edge) {
+    const k=[x,y,edge?0:sign].join();
+    if(byPoint.has(k)) return byPoint.get(k);
+    const radius=32, d=edge?0:Math.min(radius,distance[y*w+x]);
+    const finger=i===0||i===37?1-y/h:y/h;
+    const curl=[38,39,44,45,37].includes(i)?1:.22;
+    const z=sign*Math.sqrt(d*(2*radius-d))*(.84+.22*Math.sin(finger*Math.PI))
+      -curl*85*Math.max(0,(finger-.59)/.41)**2+6*Math.cos(x/48)*Math.sin(finger*Math.PI);
+    const index=vertices.length/3;
+    vertices.push(...[(x-cx)/h,(cy-y)/h,z/h].map(v=>Math.round(v*24000)));
+    byPoint.set(k,index);
+    return index;
+  }
+  for(let y=-step;y<h;y+=step)for(let x=-step;x<w;x+=step) {
+    const corners=[[x,y],[x,y+step],[x+step,y+step],[x+step,y]];
+    const inside=corners.map(([u,v])=>at(u,v)?1:0);
+    if(!inside.some(Boolean)) continue;
+    const loop=[];
+    for(let j=0;j<4;j++) {
+      const [u,v]=corners[j], next=(j+1)%4;
+      if(inside[j])loop.push([u,v,false]);
+      if(inside[j]!==inside[next]) {
+        const [a,b]=corners[next];
+        let t=1;
+        while(t<step && !!at(u+(a-u)*t/step,v+(b-v)*t/step)===!!inside[j])t++;
+        loop.push([u+(a-u)*(t-.5)/step,v+(b-v)*(t-.5)/step,true]);
+      }
+    }
+    for(const sign of [1,-1]){
+      const indices=loop.map(([u,v,e])=>vertex(u,v,sign,e));
+      if(sign<0)indices.reverse();
+      for(let k=1;k+1<indices.length;k++)faces.push(indices[0],indices[k],indices[k+1]);
+    }
+  }
+  const bytes=Buffer.concat([Buffer.from(new Int16Array(vertices).buffer),Buffer.from(new Uint16Array(faces).buffer)]);
+  const file=ids[i]+'.mesh.bin';
+  writeFileSync(target+file,bytes);
+  return {file,body:{t:'mesh',unit:1/24000,part:[0,vertices.length/3,faces.length/3],crease:1.45}};
+}
+
+function glove(i,img) {
+  if(i===16) img=photo(15);
+  const {w,h,d}=img;
+  const mask=alphaMask(img);
+  // Isolate the nearer glove in each pair. Remove the round hang tag.
+  const edge={
+    0:[[0,300],[222,266],[245,277],[276,306],[316,338],[345,333],[405,285],[510,231]],
+    12:[[0,128],[179,169],[226,155],[263,149],[330,148],[401,159],[416,185],[424,222],[489,228]],
+    23:[[0,260],[48,259],[52,219],[60,151],[88,153],[154,141],[219,115],[286,98],[394,81],[454,84],[467,95],[472,124],[510,129],[558,146]],
+    37:[[0,369],[315,315],[356,301],[400,277],[463,235],[505,212],[540,209]]
+  }[i];
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const p=y*w+x;
+    if(edge&&((i===0||i===37)?x>interpolate(edge,y):x<interpolate(edge,y))) mask[p]=0;
+    if(i===23&&y<49)mask[p]=0;
+    if(i===23&&y>=53&&y<109&&x>206&&x<261&&!mask[p]) {
+      mask[p]=1;
+      d.set([216,220,223,255],p*4);
+    }
+    if(i===0&&x>=257&&y>218&&y<=410) {
+      const left=interpolate([[218,260],[304,236],[387,257],[410,248]],y);
+      const right=interpolate([[218,257],[283,272],[341,263],[350,274],[360,284],[376,285],[410,272]],y);
+      const thumb=Math.hypot(x-359,y-256);
+      mask[p]=+(x>=left&&x<=right || (thumb<32 || (x>=260&&x<363&&Math.abs(y-256+.86*(x-359))<43)));
+    }
+    if(i===37&&y>337&&y<478&&x>245&&d[p*4+2]>d[p*4]+18)d.set([230,229,227,255],p*4);
+    if(i===0&&x>248&&y>218&&y<410&&x>246+(y-222)*.12) {
+      const a=Math.round(208+19*Math.cos((x-269)/30));
+      d.set([a,a,a+2,255],p*4);
+    }
+    if(!mask[p]) d[p*4+3]=0;
+  }
+  // Narrow gaps at bent fingers.
+  const splits={
+    23:[[180,397,187],[227,381,231],[273,342,273]],
+    37:[[128,229,171],[203,225,266],[261,244,333]],
+    38:[[48,431,43],[123,433,125],[193,420,198],[246,388,262]],
+    39:[[47,440,46],[124,424,130],[188,428,202],[247,398,266]],
+    44:[[175,412,158],[248,409,220],[308,398,269]],
+    45:[[179,432,170],[251,414,229],[305,410,282]]
+  };
+  for(const [x,y,x1] of splits[i]??[]) {
+    const end=i===37?0:h;
+    for(let j=Math.min(y,end);j<Math.max(y,end);j++) {
+      const u=Math.round(x+(x1-x)*(j-y)/(end-y));
+      mask.fill(0,j*w+u-4,j*w+u+4);
+    }
+  }
+  const points=outline(mask,w,h,1.9);
+  const X=points.map(p=>p[0]),Y=points.map(p=>p[1]);
+  const l=Math.min(...X),r=Math.max(...X),top=Math.min(...Y),b=Math.max(...Y);
+  const {file,body}=leather(mask,w,h,(l+r)/2,(top+b)/2,i);
+  const twin=[13,16,23,37].includes(i), spread=i===16?.226:.108;
+  const pieces=(twin?[-1,1]:[0]).map(j=>({
+    ...body,rough:.73,
+    color:i===13?'#1a191b':'#e6e5e4',photo:{rect:[l,top,r,b],crop:[(w-r+l)/2+j*spread*h,(h-b+top)/2+j*.04*h,(w+r-l)/2+j*spread*h,(h+b-top)/2+j*.04*h],face:.08},
+    at:[j*spread,-j*.04,j*.072],rear:[0,h+4,w,h*2+4]
+  }));
+  if(i===13) {
+    delete pieces[0].photo;
+    delete pieces[0].rear;
+    pieces[0].q=[0,1,0,0];
+    pieces[0].faces={nz:[0,h+4,w,h*2+4],pz:[l,top,r,b]};
+  }
+  const skin=warp(bleed(img),w,h*2+4,(a,b)=>[a,Math.min(h-1,b)]);
+  const result=kit(skin,pieces,[.035,-.075]);
+  result.model.kit.file=file;
+  Object.assign(result.model.kit.camera,{c:[w/2,h/2],f:50*h});
+  return result;
+}
+
 function fit(i,img) {
+  if([0,12,13,14,15,16,23,37,38,39,44,45].includes(i)) return glove(i,img);
   if(necks[i]) return irons(i,img);
   if((i>=2&&i<=10)||i===41) return display(i,img);
   if([31,32,33,40,46,48,49].includes(i)) return dozen(i,img);
@@ -208,6 +338,35 @@ try {
       const c=Object.assign(document.createElement('canvas'),{width:image.width,height:image.height});
       const g=c.getContext('2d');
       g.drawImage(image,0,0);
+      if([0,12,13,14,15,16,23,37,38,39,44,45].includes(index)) {
+        const h=(c.height-4)/2,w=c.width;
+        g.translate(0,h+4);
+        if(index===0||index===37){g.translate(w,h);g.rotate(Math.PI);}
+        const dark=index===13;
+        const grad=g.createLinearGradient(0,0,w,0);
+        for(const [t,a] of [[0,201],[.25,229],[.6,241],[1,212]]) {
+          const v=dark?a-193:a;
+          grad.addColorStop(t,'rgb('+v+','+v+','+(v+1)+')');
+        }
+        g.fillStyle=grad;
+        g.fillRect(0,0,w,h);
+        g.lineWidth=2;
+        g.strokeStyle=dark?'#101015':'#c6c4c0';
+        for(const y of [.073,.09,.125,.147,.535,.55,.731,.743,.843,.855]) {
+          g.beginPath();
+          g.moveTo(0,h*y);
+          g.quadraticCurveTo(w*.5,h*y+19,w,h*y);
+          g.stroke();
+        }
+        g.setLineDash([4,3]);
+        for(const t of [.51,.759,.867]){
+          g.beginPath();
+          g.moveTo(0,h*t);
+          g.quadraticCurveTo(w*.5,h*t+19,w,h*t);
+          g.stroke();
+        }
+        g.beginPath();g.moveTo(w*.76,h*.28);g.bezierCurveTo(w*.45,h*.37,w*.59,h*.56,w*.77,h*.63);g.stroke();
+      }
       if(index===47) {
         g.fillStyle='#e4e5e8';
         g.fillRect(0,0,512,512);
@@ -237,7 +396,7 @@ try {
       return c.toDataURL('image/webp',.93).split(',')[1];
     },[encodePng(img).toString('base64'),i]);
     const item={v:1,id,title:titles[id],category:'golf',flags:[],view:{box:[0,0,source.w,source.h]},camera:{angles},skin:{file,width:img.w,height:img.h,projection:model.atlas?'unfolded':'front'},model};
-    const text=JSON.stringify(item,(_,v)=>typeof v==='number'?+v.toFixed(6):v);
+    const text=JSON.stringify(item,(_,v)=>typeof v==='number'?+v.toFixed(v===1/24000?10:6):v);
     if(text.length>15000) throw Error(id+' too large');
     writeFileSync(target+file,Buffer.from(data,'base64'));
     writeFileSync(target+id+'.json',text);

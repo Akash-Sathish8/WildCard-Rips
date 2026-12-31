@@ -149,7 +149,7 @@ test('ripped while the rest of the list is still out: one item, by the same name
   await page.getByRole('button', { name: /^Ship it/ }).click();
   const ship = page.getByRole('dialog', { name: 'Ship to me' });
   await ship.getByRole('button', { name: 'Ship it' }).click();
-  await expect(ship.getByRole('status')).toContainText('On its way soon');
+  await expect(ship.getByRole('status')).toContainText('Getting ready');
   await page.goto('/profile/shipments');
   await expect(page.locator('.shipment-title')).toHaveText(fullLabel);
   const order = ops('ship:list').split('\n');

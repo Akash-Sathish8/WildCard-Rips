@@ -5,7 +5,7 @@
  * 13 Dec 2026). Dark brand look. Behind the `vault` feature flag (GET /packs -> features).
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { frontOf, stillOf } from '../../art/items3d';
+import { frontOf, giftHere, stillOf } from '../../art/items3d';
 import { useNavigate } from 'react-router';
 import type { CategoryManifest, PackSummary } from '../../api/types';
 import { ChipRow } from '../../design/components';
@@ -208,7 +208,7 @@ export function VaultView({ packs, categories, category, onCategoryChange }: {
               <button key={c.id} type="button" className="vv-soon-tile" onClick={() => onCategoryChange(c.id)}>
                 <span className="vv-soon-thumbs" aria-hidden="true">
                   {previews(all).map((i) => (
-                    <img key={i.id} src={i.url} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.hidden = true)} />
+                    <img key={i.id} src={i.url} alt="" loading="lazy" decoding="async" onError={(e) => void (e.currentTarget.src = giftHere)} />
                   ))}
                 </span>
                 <span className="vv-soon-name">{c.displayName}</span>

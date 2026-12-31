@@ -784,7 +784,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
  */
 const ShelfBox = memo(function ShelfBox({ pack, rotates }: { pack: PackSummary; rotates: boolean }) {
   const heroes = useMemo(() => pack.topItems.filter((i) => modelOf(i)), [pack.topItems]);
-  const front: ItemCard | null = heroes[0] ?? pack.topItems[0] ?? null;
+  const front: ItemCard | null = heroes[0] ?? null;
   return (
     <span className="pk-box" data-paused={pack.status === 'paused' || undefined}>
       <PackBox pack={pack} front={front} heroes={heroes} rotatesHero={rotates} style={{ width: '100%' }} />

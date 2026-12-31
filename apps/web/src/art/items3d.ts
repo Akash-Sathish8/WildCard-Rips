@@ -5,6 +5,7 @@
  * A new model needs no code: its JSON and a line in _passes.json (vite.config.ts threeItems).
  */
 import models from 'virtual:models';
+import gift from './gift.webp?inline';
 import { readModels } from './modelIndex';
 
 type Pictured = { imageUrl?: string | null };
@@ -24,8 +25,8 @@ export function modelOf(item: Pictured | null | undefined): string | null {
 /** What is shown of an item: its own model, else the gift box. */
 export const shownModel = (item: Pictured | null | undefined): string | null => modelOf(item) ?? (item && drawn(GIFT) ? GIFT : null);
 
-/** The gift box's still: for an item whose own can't be fetched. */
-export const giftStill = (small: boolean): string | null => stillOf(pictured(GIFT), small ? 'small' : undefined);
+/** The gift box, small, in the app itself: for an item whose still can't be fetched. */
+export const giftHere: string = gift;
 
 /**
  * The still of what is shown of the item, cut out, standing on its foot. `small`: for tiles in lists.

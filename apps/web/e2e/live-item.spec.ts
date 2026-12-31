@@ -159,7 +159,7 @@ test('no model: the gift box, in 3D', async ({ page }) => {
   await page.goto(`/packs/${PACK.slug}`);
   await page.locator('.pk-pool-list .pk-row').first().click();
   await expect(live(page)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.art-none')).toHaveCount(0);
+  await expect(page.locator('.item-stage [data-gift]')).toHaveCount(1);
   await shot(page, 'no-model');
 });
 

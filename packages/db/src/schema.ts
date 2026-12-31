@@ -21,6 +21,7 @@ import {
   json as pgJson,
   jsonb,
   pgEnum,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
@@ -701,6 +702,22 @@ export const productPrices = pgTable(
   },
   (t) => [check('product_prices_retail_positive', sql`${t.retailCents} > 0`)],
 );
+
+/**
+ * What a store last said of its stock, whatever came of the price: for the categories that only have what
+ * their stores have (soldOutLeaves). Written by recordStock in core only: the highest `seq` wins, no clock.
+ */
+export const stockSeq = pgSequence('stock_seq');
+export const stockReadings = pgTable('stock_readings', {
+  productKey: text('product_key').primaryKey(),
+  source: text('source').notNull(),
+  inStock: bool('in_stock').notNull(),
+  /** From stock_seq: a store check's is taken before it reads the store, a person's "sold out" when it is written. */
+  seq: bigint('seq', { mode: 'bigint' }).notNull(),
+  /** Only for how long it counts. */
+  readAt: ts('read_at').notNull(),
+  updatedAt: ts('updated_at').notNull().default(NOW_MS),
+});
 
 // ---------------------------------------------------------------------------
 // Packs, pools, fairness, pulls

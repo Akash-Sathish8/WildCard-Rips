@@ -3,10 +3,11 @@
  * what an upload may change. It checks what it is told itself. docs/stock-check.md.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
-import { inTransaction, parseFeedCsv, repriceAndRebalance, withPriceLock, type Actor, type CoreContext, type FeedRow, type RebalanceReport } from '@rip/core';
+import { and, desc, eq, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
+import { dropUnprovenStock, inTransaction, nextStockSeq, parseFeedCsv, recordStockWithin, stockReadings, STOCK_AHEAD_MS, repriceAndRebalance, withPriceLock, type Actor, type Alert, type CoreContext, type FeedRow, type RebalanceReport } from '@rip/core';
 import { schema, type DbOrTx } from '@rip/db';
 import { loadCatalogs } from './catalog';
+import { SENDING_MS, sendAlertSafely } from './reminders';
 import definition from './store-check.json' with { type: 'json' };
 
 const MIN = 60_000;
@@ -19,12 +20,14 @@ const DAY_MS = 24 * 60 * MIN;
 const MAX_REMOVED = 10;
 /** A store counts as read when this share (%) of its products in packs got a price. */
 const MIN_READ = 80;
+/** Of a store that may only sell what it has (Gaming), "in stock" counts when this share (%) of what we read there got a price: the check's own rule (MIN_READ_SHARE). */
+const MIN_STOCK_READ = 70;
 /** A store saying more than this share (%) is sold out is not believed for stock (a misread page). */
 const MAX_SOLD_OUT = 40;
 
 /**
- * What the check reads: store-check.json, which the check itself reads too. Golf and LEGO are worth what
- * their store sells them for today; the rest, its regular price (decided 2026-12-30). `readableSku`: that store's
+ * What the check reads: store-check.json, which the check itself reads too. Golf, LEGO and Gaming are worth
+ * what their store sells them for today; the rest, its regular price (decided 2026-12-30). `readableSku`: that store's
  * other products have no page we can read (Apple's listed by page name): a person checks them.
  */
 const CATEGORIES = new Map(definition.categories.map((c) => [c.id, c]));
@@ -39,8 +42,11 @@ const easternDay = (t: Date) => t.toLocaleDateString('en-CA', { timeZone: 'Ameri
 type Result = { done: boolean; why: string | null };
 /** A claim is a job_runs row: running, then succeeded (done today), released (not), held (too many out) or failed (it blocked us). */
 type Ended = 'succeeded' | 'released' | 'held' | 'failed';
-/** `feed`: the one file sent under it. `until`: a held one can be accepted. `readAt`: enough of the store was read, by then: acceptedPrices judges by it what is too old. */
-type Report = { feed?: string; result?: Result; until?: string; readAt?: string };
+/**
+ * `seq`: its number (nextStockSeq), taken before the store is read: all it says of the stock is as new as that, however often
+ * and whenever it is sent. `feed`: the one file sent under it. `until`: a held one can be accepted. `readAt`: enough of the store was read, by then: acceptedPrices judges by it what is too old.
+ */
+type Report = { seq?: string; feed?: string; result?: Result; until?: string; readAt?: string };
 
 async function newestClaim(db: DbOrTx, name: ReturnType<typeof eq>) {
   const [row] = await db.select().from(r).where(name).orderBy(desc(r.startedAt)).limit(1);
@@ -68,7 +74,7 @@ export async function claimStore(ctx: CoreContext, store: string): Promise<Claim
       if (tooSoon) return no(`read ${minutes(last.endedAt)} min ago (an hour apart at least)`);
     }
     const claim = randomUUID();
-    await tx.insert(r).values({ job: job(store, claim), runDate, status: 'running', startedAt: now });
+    await tx.insert(r).values({ job: job(store, claim), runDate, status: 'running', startedAt: now, report: { seq: String(await nextStockSeq(tx)) } });
     return { claimed: true, why: null, done: false, claim };
   });
 }
@@ -130,7 +136,64 @@ type Answer = Result & { report: RebalanceReport | null; notes: string[] };
  * own price is too old leave their packs and the store is done for today. Safe to send again: the claim
  * stays open until every pack succeeded, and is answered the same after that.
  */
-export const uploadStore = (ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> => withPriceLock(ctx, () => upload(ctx, actor, u));
+export const uploadStore = (ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> =>
+  withPriceLock(ctx, () => upload(ctx, actor, u));
+
+/** Ops hear once that an upload under this claim failed: the check sends it again. */
+async function failedOnce(ctx: CoreContext, run: { id: string; error: string | null }, message: string) {
+  if (run.error) return;
+  await ctx.alerts.send({ severity: 'warning', code: 'store_check_failed', message });
+  await ctx.db.update(r).set({ error: message.slice(0, 200) }).where(eq(r.id, run.id));
+}
+
+const OWED = 'store_alert:';
+/**
+ * Send what ops are still owed about most of a store leaving at once. It is noted with the readings it is about (`failed`: not
+ * sent yet), as sending it may fail and nothing would show it later. Once a claim.
+ */
+export async function sendOwedAlerts(ctx: CoreContext): Promise<void> {
+  const now = ctx.now();
+  // `running`: being sent, unless whoever did died.
+  const owed = await ctx.db
+    .update(r)
+    .set({ status: 'running', startedAt: now })
+    .where(and(like(r.job, `${OWED}%`), or(eq(r.status, 'failed'), and(eq(r.status, 'running'), lte(r.startedAt, new Date(now.getTime() - SENDING_MS))))))
+    .returning({ id: r.id, alert: r.report });
+  for (const { id, alert } of owed) {
+    const sent = await sendAlertSafely(ctx.alerts, alert as unknown as Alert, () => undefined);
+    await ctx.db.update(r).set(sent ? { status: 'succeeded', finishedAt: now } : { status: 'failed' }).where(eq(r.id, id));
+  }
+}
+
+/** What a store says of the stock of prizes that may only be won while it has them: noted first, and what it doesn't have leaves. */
+async function takeStock(ctx: CoreContext, actor: Actor, run: { id: string; runDate: string; error: string | null }, { store, claim, dryRun }: StoreUpload, read: FeedRow[], seq: bigint | undefined, products: number, notes: string[]) {
+  if (!read.length) return;
+  const now = ctx.now();
+  const no = read.filter((x) => x.inStock === false).map((x) => x.productKey);
+  if (dryRun) return void (no.length && notes.push(`Not in stock, would leave their packs: ${no.join(', ')}`));
+  /** Most of a store at once is more likely its site than its shelves. */
+  const most = (code: string, keys: string[], what: string): Alert | null =>
+    keys.length * 2 <= products ? null : {
+      severity: 'critical',
+      code,
+      message: `${keys.length} of the ${products} products we read at ${store} ${what}, so they left their packs. The store may have changed its site: check it, and tools/stock-check/gaming.mjs (docs/stock-check.md). ${keys.slice(0, 10).join(', ')}${keys.length > 10 ? `, and ${keys.length - 10} more` : ''}.`,
+      data: { store, productKeys: keys },
+    };
+  await inTransaction(ctx.db, async (tx) => {
+    const before = await stockReadings(tx, no);
+    await recordStockWithin(tx, read.flatMap((x) => (x.inStock === null ? [] : [{ productKey: x.productKey, source: x.source, inStock: x.inStock, readAt: x.asOf }])), seq ?? (await nextStockSeq(tx)), now);
+    const alert = most('store_check_gone', read.filter((x) => x.gone).map((x) => x.productKey), 'have no page there any more') ?? most('store_check_sold_out', no.filter((key) => before.get(key)?.inStock), 'were in stock and are not any more');
+    if (alert) await tx.insert(r).values({ job: OWED + claim, runDate: run.runDate, status: 'failed', startedAt: now, report: { ...alert } }).onConflictDoNothing();
+  }).catch(async (err: Error) => {
+    const message = `The ${store} upload was not applied: what it says of the stock could not be saved (${err.message}). ${no.length ? `Sold out or gone: ${no.slice(0, 10).join(', ')}${no.length > 10 ? `, and ${no.length - 10} more` : ''}. ` : ''}The claim is still open: send the same upload again.`;
+    // The database may be what failed: that must not hide why.
+    await failedOnce(ctx, run, message).catch(() => undefined);
+    throw new Error(message, { cause: err });
+  });
+  // One that can't be sent now goes with the next tick.
+  await sendOwedAlerts(ctx).catch(() => undefined);
+  await dropUnprovenStock(ctx, actor);
+}
 
 async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<Answer> {
   const { store, claim } = u;
@@ -140,36 +203,66 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
   const feed = createHash('sha256').update(u.csv).digest('hex');
   if (run.report.feed && run.report.feed !== feed) throw new Error(`This claim on ${store} already sent a different file. Nothing was changed.`);
   const { result, until } = run.report;
-  if (result && !(until && u.acceptRemovals)) return { ...result, report: null, notes: ['Already uploaded.'] };
+  if (result && !(until && u.acceptRemovals)) {
+    await sendOwedAlerts(ctx).catch(() => undefined);
+    return { ...result, report: null, notes: ['Already uploaded.'] };
+  }
   if (until && now > new Date(until)) throw new Error(`This upload could be accepted until ${utc(until)}. Nothing was changed.`);
   if (!result && (run.status !== 'running' || run.endedAt <= now)) throw notOpen(store, claim);
 
-  const sent = parseFeedCsv(u.csv, { id: claim, at: run.startedAt });
   const { here, stores } = await readProducts(ctx, store);
+  // Where only what stores have may be won (soldOutLeaves), what they say of their stock counts whatever comes of the rest of
+  // this upload, and "sold out" is always believed: a misread page takes a prize out, never leaves one in.
+  const strict = new Set(ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id));
+  const isStrict = (key: string) => strict.has(here.get(key)?.category ?? '');
+  const strictHere = [...here.keys()].filter(isStrict).length;
+  // One we don't know (this Mac has another catalog) is ignored below, but only where everything is Gaming's may it lack a price.
+  const stockOnly = (key: string) => (here.has(key) ? isStrict(key) : strictHere > 0 && strictHere === here.size && !stores.has(key));
+  const sent = parseFeedCsv(u.csv, { id: claim, at: run.startedAt, stockOnly });
   const foreign = sent.filter((x) => x.source !== `store-check:${store}` || (stores.get(x.productKey) ?? store) !== store);
   if (foreign.length) throw new Error(`These rows are not ${store}'s: ${foreign.map((x) => x.productKey).join(', ')}. Nothing was changed.`);
-  if (!u.dryRun && !run.report.feed) await ctx.db.update(r).set({ report: { feed } }).where(eq(r.id, run.id));
 
-  const isFresh = (x: FeedRow) => x.asOf.getTime() >= now.getTime() - DAY_MS && x.asOf <= now;
+  const save = async (more: Report) => void (await ctx.db.update(r).set({ report: Object.assign(run.report, more) }).where(eq(r.id, run.id)));
+  // The API's clocks may differ by a little: no "sold out" is lost to that.
+  const isFresh = (x: FeedRow) => x.asOf.getTime() >= now.getTime() - DAY_MS && x.asOf.getTime() <= now.getTime() + (isStrict(x.productKey) ? STOCK_AHEAD_MS : 0);
   const ours = sent.filter((x) => here.has(x.productKey));
+  const lost = ours.filter((x) => isStrict(x.productKey) && x.inStock === false && !isFresh(x)).map((x) => x.productKey);
+  if (lost.length) {
+    const message = `The ${store} upload was not applied: it says these are sold out or gone, at a time that can't be right: ${lost.slice(0, 10).join(', ')}${lost.length > 10 ? `, and ${lost.length - 10} more` : ''}. Nothing was changed. Send it again; if it stays, check the clocks.`;
+    if (!u.dryRun) await failedOnce(ctx, run, message);
+    throw new Error(message);
+  }
+  if (!u.dryRun && !run.report.feed) await save({ feed });
+
   const fresh = ours.filter(isFresh);
   const notes: string[] = [];
   const note = (what: string, keys: string[]) => void (keys.length && notes.push(`${what}: ${keys.join(', ')}`));
   note('Ignored, not a product we read there', sent.filter((x) => !here.has(x.productKey)).map((x) => x.productKey));
   note('Ignored, not read under this claim', ours.filter((x) => !isFresh(x)).map((x) => x.productKey));
 
-  const soldOut = fresh.filter((x) => x.inStock === false).length;
-  const misread = soldOut * 100 > fresh.length * MAX_SOLD_OUT;
-  const rows = fresh.map((x) => {
+  const stock = fresh.filter((x) => isStrict(x.productKey));
+  const stockRead = stock.filter((x) => x.retailCents > 0n).length;
+  const scant = stockRead * 100 < strictHere * MIN_STOCK_READ;
+  // A claim from before they had numbers can't say whether its "in stock" is newer than a "sold out" we have.
+  const seq = run.report.seq ? BigInt(run.report.seq) : undefined;
+  const unnumbered = strictHere > 0 && !seq;
+  if (scant) note('Not believed to be in stock, too few read', stock.filter((x) => x.inStock).map((x) => x.productKey));
+  await takeStock(ctx, actor, run, u, stock.map((x) => ((scant || unnumbered) && x.inStock ? { ...x, inStock: null } : x)), seq, strictHere, notes);
+  // One that only says the stock is no price.
+  const priced = fresh.filter((x) => x.retailCents > 0n);
+  const lenient = priced.filter((x) => !isStrict(x.productKey));
+  const soldOut = lenient.filter((x) => x.inStock === false).length;
+  const misread = soldOut * 100 > lenient.length * MAX_SOLD_OUT;
+  const rows = priced.map((x) => {
     const { category, cents } = here.get(x.productKey)!;
-    return { ...x, inStock: misread ? null : x.inStock, catalogCents: CATEGORIES.get(category)!.salePriced ? cents : undefined };
+    return { ...x, inStock: misread && !isStrict(x.productKey) ? null : x.inStock, catalogCents: CATEGORIES.get(category)!.salePriced ? cents : undefined };
   });
 
   const asked = await onSale(ctx, [...here.keys()]);
   const listed = new Set(rows.map((x) => x.productKey));
   /** Not read enough of (`partly`): nothing leaves, for any reason. */
   const reprice = async (partly: boolean, dryRun: boolean) => {
-    const done = await repriceAndRebalance(ctx, actor, { feed: { name: `store-check-${store}`, rows }, onlyListed: true, dryRun, ...(partly ? { keepHeld: true } : { storeRead: { store, at: now } }) });
+    const done = await repriceAndRebalance(ctx, actor, { feed: { name: `store-check-${store}`, rows, stockSeq: seq }, onlyListed: true, dryRun, ...(partly ? { keepHeld: true } : { storeRead: { store, at: now } }) });
     const failed = done.packs.filter((x) => x.outcome === 'error').map((x) => `${x.slug} (${x.note})`);
     if (done.aborted || failed.length) throw new Error(done.aborted ?? `these packs failed: ${failed.join(', ')}`);
     return done;
@@ -177,13 +270,18 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
   /** Why the store doesn't count as read, or null. */
   const unread = (plan: RebalanceReport, heldCounts: boolean) => {
     if (u.blocked) return u.blocked;
-    if (misread) return `${soldOut} of ${fresh.length} read as sold out: stock not believed`;
+    if (scant) return `only ${stockRead} of the ${strictHere} products we read there got a price`;
+    if (unnumbered) return 'its claim is from before an update: what is in stock there doesn\'t count';
+    if (misread) return `${soldOut} of ${lenient.length} read as sold out: stock not believed`;
     const refused = new Set([...(heldCounts ? [] : plan.held.filter((x) => !x.stays)), ...(plan.older ?? [])].map((x) => x.productKey));
     const read = asked.filter((x) => listed.has(x.key!) && !refused.has(x.key!)).length;
     return rows.length && read * 100 >= asked.length * MIN_READ ? null : `only ${read} of its ${asked.length} products in packs got a price`;
   };
-  const removed = (plan: RebalanceReport) => [...new Set(plan.packs.flatMap((x) => x.pulled.map((y) => y.productKey!)))];
-  const paused = (plan: RebalanceReport) => plan.packs.filter((x) => x.statusAfter === 'paused' && x.statusBefore !== 'paused').map((x) => x.slug);
+  // From a strict category's packs they always leave, however many, and the pack pauses if it must: ops hear of it from
+  // the rebalance. Waiting for a person would drop the readings too, and keep selling what nobody can buy.
+  const strictPacks = new Set(strict.size ? (await ctx.db.select({ id: packs.id }).from(packs).where(inArray(packs.categoryId, [...strict]))).map((x) => x.id) : []);
+  const removed = (plan: RebalanceReport) => [...new Set(plan.packs.filter((x) => !strictPacks.has(x.packId)).flatMap((x) => x.pulled.map((y) => y.productKey!)))];
+  const paused = (plan: RebalanceReport) => plan.packs.filter((x) => x.statusAfter === 'paused' && x.statusBefore !== 'paused' && !strictPacks.has(x.packId)).map((x) => x.slug);
   const isTooMany = (plan: RebalanceReport) => !u.acceptRemovals && (removed(plan).length > MAX_REMOVED || paused(plan).length > 0);
 
   // Run it dry first: what would leave, for any reason?
@@ -198,11 +296,7 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
     if (why) plan = await reprice((partly = true), true);
   } catch (err) {
     const message = `The ${store} upload was not applied, its preview failed: ${(err as Error).message}. Nothing was changed.`;
-    // Once: the check sends it again.
-    if (!u.dryRun && !run.error) {
-      await ctx.alerts.send({ severity: 'warning', code: 'store_check_failed', message });
-      await ctx.db.update(r).set({ error: message.slice(0, 200) }).where(eq(r.id, run.id));
-    }
+    if (!u.dryRun) await failedOnce(ctx, run, message);
     throw new Error(message);
   }
   const out = removed(plan);
@@ -215,7 +309,7 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
     const answer = { done: false, why };
     if (!u.dryRun) {
       await ctx.alerts.send({ severity: 'warning', code: 'store_check_leaving', message: `The ${store} upload was not applied. ${notes.at(-1)}` });
-      await endClaim(ctx, store, claim, u.blocked ? 'failed' : 'held', u.blocked ?? why, { feed, result: answer, until });
+      await endClaim(ctx, store, claim, u.blocked ? 'failed' : 'held', u.blocked ?? why, { ...run.report, result: answer, until });
     }
     return { ...answer, report: plan, notes };
   }
@@ -225,10 +319,10 @@ async function upload(ctx: CoreContext, actor: Actor, u: StoreUpload): Promise<A
 
   const readAt = why ? undefined : now.toISOString();
   // Before the packs: should one fail, what is too old is so for all of them all the same.
-  if (readAt) await ctx.db.update(r).set({ report: { ...run.report, feed, readAt } }).where(eq(r.id, run.id));
+  if (readAt) await save({ readAt });
   const report = await reprice(partly, false).catch((err: Error) => {
     throw new Error(`${err.message}. The claim is still open: send the same upload again.`);
   });
-  await endClaim(ctx, store, claim, u.blocked ? 'failed' : why ? 'released' : 'succeeded', u.blocked ?? why, { feed, result: answer, readAt });
+  await endClaim(ctx, store, claim, u.blocked ? 'failed' : why ? 'released' : 'succeeded', u.blocked ?? why, { ...run.report, result: answer, readAt, until: undefined });
   return { ...answer, report, notes };
 }

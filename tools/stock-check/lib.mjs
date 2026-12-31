@@ -6,7 +6,7 @@
 
 /** A read that worked. Prices are cents. `regularCents` is the store's list price,
  * `currentCents` what it sells for today (a sale). An item's value is one or the other (buildFeed), `inStock` whether it can be ordered for delivery
- * (null: the page didn't say). */
+ * (null: the page didn't say). No prices at all: it is our product and can't be bought (Gaming's stores only). */
 export const ok = (regularCents, currentCents, inStock) => ({ status: 'ok', regularCents, currentCents: currentCents ?? regularCents, inStock });
 /** The store has no page for it any more (a search that lands nowhere, a 404). */
 export const notFound = (why) => ({ status: 'notfound', why });
@@ -47,6 +47,10 @@ export function ldOffers(blocks) {
   }
   return offers;
 }
+
+/** A page's product data. `unquoted`: also from tags whose type has no quotes, as Colamco writes them. */
+export const ldBlocks = (html, unquoted = false) =>
+  [...html.matchAll(unquoted ? /<script[^>]*type=["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/g : /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 
 /** One product page's JSON-LD -> a read (Ulta, LEGO, PGA TOUR Superstore). With `sku`, an offer
  * that names another sku (a shade we don't stock) is not ours: unreadable. */
@@ -199,7 +203,8 @@ export const MIN_READ_SHARE = 0.7;
  * products: [{ key, retailer, valueCents, fixed?, salePriced? }]; reads: key -> read with `readAfter` (seconds after the claim).
  * A `fixed` product isn't read. A `salePriced` one (golf, LEGO) is worth what its store sells it for
  * today, sale included; any other its regular price. The regular price goes along: the API tells a sale
- * from a misread by it. Nothing is taken from a store read too little (`trusted`).
+ * from a misread by it. Nothing is taken from a store read too little (`trusted`), but that an `onlyInStock` product (Gaming)
+ * is sold out or gone: that is always sent, without a price where there is none to trust.
  */
 export function buildFeed({ products, reads }) {
   const stores = {};
@@ -225,9 +230,13 @@ export function buildFeed({ products, reads }) {
     s.trusted = asked > 0 && s.read / asked >= MIN_READ_SHARE;
   }
   const rows = products
-    .filter((p) => !p.fixed && reads[p.key]?.status === 'ok' && stores[p.retailer].trusted)
-    .map((p) => {
+    .filter((p) => !p.fixed && reads[p.key])
+    .flatMap((p) => {
       const r = reads[p.key];
+      const gone = r.status === 'notfound';
+      if (r.status !== 'ok' || r.currentCents === null || !stores[p.retailer].trusted) {
+        return p.onlyInStock && (gone || (r.status === 'ok' && r.inStock === false)) ? { key: p.key, inStock: false, ...(gone ? { gone } : {}), source: `store-check:${p.retailer}`, asOf: `+${r.readAfter}` } : [];
+      }
       return {
         key: p.key,
         retailCents: p.salePriced ? Math.min(r.currentCents, r.regularCents) : r.regularCents,
@@ -244,5 +253,5 @@ export function buildFeed({ products, reads }) {
 /** Each row names the claim it was read under: the API takes it under no other. */
 export function feedCsv(rows, claim) {
   const cell = (v) => (v === null || v === undefined ? '' : String(v));
-  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', ...rows.map((r) => [r.key, r.retailCents, r.costCents, cell(r.inStock), r.source, `${claim}${r.asOf}`, r.regularCents].map(cell).join(','))].join('\n') + '\n';
+  return ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', ...rows.map((r) => [r.key, r.retailCents, r.costCents, r.gone ? 'gone' : r.inStock, r.source, `${claim}${r.asOf}`, r.regularCents].map(cell).join(','))].join('\n') + '\n';
 }

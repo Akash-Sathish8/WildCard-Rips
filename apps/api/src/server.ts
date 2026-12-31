@@ -17,7 +17,7 @@ import { fakePayouts, manualPayouts, retryWithdrawalPayouts } from './payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopErrorAlerts, whopPayments, whopPayouts } from './whop';
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
-import { createJobStepRunner, runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
+import { createJobStepRunner, pricingSteps, runDbVerifyTick, runMaintenanceTick } from './jobs';
 import { buyFrom } from './buy-from';
 import { loadCatalogs, lookupCatalogs, productKeysBySku, supplierSkus } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
@@ -125,7 +125,7 @@ const app = await buildApp({
           await step('ledger check', () => runDbVerifyTick(ctx, () => verifyLedger(db)));
           await step('maintenance', () => runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC));
           // Prices, pausing and resuming packs: failing quietly would leave packs off sale.
-          await step('pricing', () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) }));
+          await pricingSteps(step, ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) });
         },
         lanes: {
           // Beside the tick, never in it: a slow or stuck payout provider, or a long backlog, used to

@@ -127,7 +127,7 @@ describe('the first runs on what an earlier version left', () => {
     expect(alerts.some((a) => a.code === 'reprice_held' && a.message.includes('stay in their packs at the old price'))).toBe(true);
   });
 
-  it('a gaming product is not one the check reads, prices or takes from an upload', async () => {
+  it('a gaming product is taken only from its own store’s upload', async () => {
     const catalogs = await loadCatalogs(ctx.registry);
     const keys = (gaming: boolean) => catalogs.filter((c) => (c.categoryId === 'gaming') === gaming).flatMap((c) => Object.values(c.pools).flat().map((p) => p.key));
     const gaming = keys(true);
@@ -135,7 +135,7 @@ describe('the first runs on what an earlier version left', () => {
     const others = new Set(keys(false));
     expect(gaming.filter((k) => others.has(k))).toEqual([]);
     // The check on a Mac takes its products from this list and nowhere else.
-    expect(definition.categories.map((c) => c.id)).toEqual(['tech', 'golf', 'lego', 'makeup', 'wallets']);
+    expect(definition.categories.map((c) => c.id)).toEqual(['tech', 'golf', 'lego', 'makeup', 'wallets', 'gaming']);
     expect((await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'gaming'))).length).toBe(0);
 
     clock.now = new Date(clock.now.getTime() + 24 * 3_600_000);
@@ -143,7 +143,7 @@ describe('the first runs on what an earlier version left', () => {
     csv = ['product_key,retail_cents,cost_cents,in_stock,source,as_of,regular_cents', `${gaming[0]!},5000,5000,true,store-check:lego,${id}+0,5000`].join('\n');
     const priced = () => handle.db.select().from(schema.productPrices).where(inArray(schema.productPrices.productKey, gaming)).orderBy(schema.productPrices.productKey);
     const before = [await pools(), await priced()];
-    expect(await run('stock:upload', 'lego', id, '--feed', 'day.csv')).toContain(`Ignored, not a product we read there: ${gaming[0]!}`);
+    await expect(run('stock:upload', 'lego', id, '--feed', 'day.csv')).rejects.toThrow(`These rows are not lego's: ${gaming[0]!}`);
     expect([await pools(), await priced()]).toEqual(before);
   });
 });

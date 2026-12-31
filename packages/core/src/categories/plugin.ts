@@ -53,6 +53,13 @@ export interface CategoryPlugin<TAttrs = unknown> {
    */
   livePrices?: boolean;
 
+  /**
+   * Only what its store has: an item is in the packs only while a reading of the last STOCK_PROOF_MS says it is in
+   * stock. Without one it leaves and comes back with the next; meanwhile its packs can't be bought.
+   * Default false: a sold-out item stays winnable, and a win is bought from another site.
+   */
+  soldOutLeaves?: boolean;
+
   /** Optional presentation hints so generic UIs can render an item card. */
   presentItem?(attrs: TAttrs): ItemPresentation;
 

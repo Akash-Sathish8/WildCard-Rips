@@ -14,6 +14,7 @@ import type { Volatility } from '../packs/volatility';
 import { acceptedPrices, isStoreReading, MAX_MOVE_BPS, movedTooFar, pricedBy, STORE_CHECK_STALE_MS, type AcceptedPrice, type StoredPrice, type StoreRead } from './accepted';
 import type { FeedRow } from './feed';
 import { withPriceLock } from './lock';
+import { nextStockSeq, recordStockWithin, STOCK_PROOF_MS, stockProven, stockReadings } from './stock';
 
 /** A feed must quote at least this share of the products in the packs, or the run aborts. */
 export const MIN_FEED_COVERAGE_BPS = 8_000;
@@ -21,7 +22,7 @@ export const MIN_FEED_COVERAGE_BPS = 8_000;
 export const CATALOG_PRICE = 'catalog';
 /**
  * Pool entries the job took out and may put back. A null reason is a manual removal. 'out_of_stock'
- * is no longer written (sold-out items stay winnable); entries removed with it before come back.
+ * is only written where the category says so (soldOutLeaves); elsewhere sold-out items stay winnable, and entries removed with it before come back.
  */
 export const JOB_REMOVAL_REASONS = ['unpriced', 'out_of_stock', 'held'] as const;
 export type JobRemovalReason = (typeof JOB_REMOVAL_REASONS)[number];
@@ -34,8 +35,9 @@ export interface RebalanceOptions {
    * `categories` limits the feed to those categories' packs (a supplier that only sells makeup);
    * packs of other categories are re-solved on current prices, as with no feed. Omitted: every pack.
    * `askedAt`: just before it was asked for. A product whose price was set or held since keeps that one.
+   * `stockSeq`: the number of the store check it is from (nextStockSeq).
    */
-  feed: { name: string; rows: readonly FeedRow[]; categories?: readonly string[]; askedAt?: Date } | null;
+  feed: { name: string; rows: readonly FeedRow[]; categories?: readonly string[]; askedAt?: Date; stockSeq?: bigint } | null;
   /** Run everything, then roll each pack back. No alerts. */
   dryRun?: boolean;
   /** Apply price moves beyond ±50% (once, after correcting made-up prices). */
@@ -162,7 +164,7 @@ const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
  * to its target EV, one pack at a time, each in one transaction holding the pack lock (the same lock
  * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price or whose price moved over
  * ±50% are taken out of their pack (and put back on a later run once that's resolved). A bottle
- * its store says is sold out stays in at its last good price: a win is bought elsewhere and shipped. Packs paused by the EV guard or by this job are resumed when back in band;
+ * its store says is sold out stays in at its last good price (a win is bought elsewhere and shipped), unless its category is soldOutLeaves. Packs paused by the EV guard or by this job are resumed when back in band;
  * packs paused by an admin are left alone. One price command runs at a time (withPriceLock).
  */
 export function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
@@ -246,6 +248,8 @@ async function runReprice(ctx: CoreContext, actor: Actor, opts: RebalanceOptions
       return;
     }
   }
+  // On its own, before the prices: it counts at once, whatever comes of them.
+  if (opts.feed) await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => noteSoldOut(tx, ctx, feedRows, opts.feed?.stockSeq));
   // What each product is worth is decided here, once: the packs only take it.
   const decided = opts.feed
     ? await inTransactionOrDryRun(ctx.db, !!opts.dryRun, (tx) => storePrices(tx, ctx.now(), feedRows, opts))
@@ -369,6 +373,20 @@ interface Decided {
   /** Those held for review this time. */
   held: Map<string, Held>;
   older: OlderRow[];
+}
+
+/**
+ * Where a category only has what its stores have (soldOutLeaves), a person or a supplier who says "sold out" is believed
+ * too, whatever comes of the price. "In stock" is only a store's to say: its upload notes that (apps/api/src/stock-check.ts).
+ */
+async function noteSoldOut(tx: Tx, ctx: CoreContext, rows: readonly FeedRow[], seq?: bigint): Promise<void> {
+  const strict = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
+  const out = strict.length ? rows.filter((r) => r.inStock === false) : [];
+  if (!out.length) return;
+  const it = schema.items;
+  const keys = new Set((await tx.selectDistinct({ key: it.productKey }).from(it).where(and(inArray(it.categoryId, strict), inArray(it.productKey, out.map((r) => r.productKey))))).map((r) => r.key));
+  const now = ctx.now();
+  await recordStockWithin(tx, out.filter((r) => keys.has(r.productKey)).map((r) => ({ productKey: r.productKey, source: r.source, inStock: false, readAt: now })), seq ?? (await nextStockSeq(tx)), now);
 }
 
 /**
@@ -558,7 +576,8 @@ async function rebalancePack(
 ): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
   const pack = await lockPack(tx, packId);
   // Its prices are the oracle's of the moment (bullion), not those we store.
-  const live = !!registry.get(pack.categoryId).livePrices;
+  const { livePrices, soldOutLeaves } = registry.get(pack.categoryId);
+  const live = !!livePrices;
   const packAlerts: Alert[] = [];
   const autoPaused = isAutoPaused(pack);
   const skip = skipReason(pack, opts);
@@ -599,6 +618,7 @@ async function rebalancePack(
   const restores: Array<{ entryId: string; itemId: string; productKey: string | null }> = [];
   const heldBack: Held[] = [];
 
+  const stock = soldOutLeaves ? await stockReadings(tx, candidates.flatMap((c) => c.productKey ?? [])) : null;
   for (const c of candidates) {
     const key = c.productKey ?? '';
     const listed = decided.listed.has(key);
@@ -608,10 +628,12 @@ async function rebalancePack(
 
     // Where this bottle should be: in the pack, or out for a reason. Sold out at its store is not a
     // reason (decision 2026-12-27): it stays winnable at its last good price, and a win is bought
-    // from another site and shipped (SOLD_OUT_WIN).
+    // from another site and shipped (SOLD_OUT_WIN). Unless its category only has what its
+    // stores have: then no recent reading that says in stock is a reason, whatever else is so.
     const active = c.entryStatus === 'active';
     let want: 'active' | JobRemovalReason;
-    if (c.overrideCents !== null) want = 'active';
+    if (stock && !stockProven(stock.get(key), now)) want = 'out_of_stock';
+    else if (c.overrideCents !== null) want = 'active';
     // A price of the previous version (`old`) takes nothing out.
     else if (held && !(active && (opts.keepHeld || price?.old))) want = 'held';
     else if (known ? known.omitted || price?.tooOld : fed && !opts.onlyListed) want = 'unpriced';
@@ -641,6 +663,15 @@ async function rebalancePack(
   }
 
   if (heldBack.length) packAlerts.push(heldAlert(heldBack, false));
+  const gone = [...new Set(pulls.filter((p) => p.reason === 'out_of_stock').map((p) => p.productKey ?? p.itemId))];
+  if (gone.length) {
+    packAlerts.push({
+      severity: 'warning',
+      code: 'prizes_not_in_stock',
+      message: `${gone.length} ${gone.length === 1 ? 'prize' : 'prizes'} left "${pack.name}" (${pack.slug}): sold out at the store, or not read as in stock in the last ${STOCK_PROOF_MS / 3_600_000} hours. They come back when the store check finds them in stock: ${gone.slice(0, 10).join(', ')}${gone.length > 10 ? `, and ${gone.length - 10} more` : ''}.`,
+      data: { packId, productKeys: gone },
+    });
+  }
 
   if (priceChanges.length) {
     const source = `feed:${fed ? opts.feed!.name : 'none'}`;

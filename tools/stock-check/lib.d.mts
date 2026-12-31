@@ -1,6 +1,7 @@
 // Types for lib.mjs, for the tests in apps/api/test/stock-check.test.ts.
 export type Read =
   | { status: 'ok'; regularCents: number; currentCents: number; inStock: boolean | null }
+  | { status: 'ok'; regularCents: null; currentCents: null; inStock: false; why: string }
   | { status: 'notfound'; why: string }
   | { status: 'error'; why: string };
 
@@ -29,14 +30,18 @@ export interface Product {
   fixed?: boolean;
   /** Worth what its store sells it for today (a sale counts), not its regular price. */
   salePriced?: boolean;
+  /** In its packs only while its store has it (Gaming): "sold out" and "gone" are always sent. */
+  onlyInStock?: boolean;
 }
 export interface FeedRow {
   key: string;
-  retailCents: number;
+  /** None on a row that only says the stock. */
+  retailCents?: number;
   /** The store's regular price: above retailCents, a sale. */
-  regularCents: number;
-  costCents: number;
+  regularCents?: number;
+  costCents?: number;
   inStock: boolean | null;
+  gone?: true;
   source: string;
   asOf: string;
 }
@@ -53,3 +58,4 @@ export interface StoreSummary {
 }
 export function buildFeed(input: { products: Product[]; reads: Record<string, Read & { readAfter?: number }> }): { rows: FeedRow[]; stores: Record<string, StoreSummary> };
 export function feedCsv(rows: FeedRow[], claim: string): string;
+export function ldBlocks(html: string, unquoted?: boolean): string[];

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { categoryEnabled, categoryManifest } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
-import { createGamingPlugin, GAMING_SOURCES, gamingPackSellable, gamingSellable, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
+import { createGamingPlugin, GAMING_CONSOLES, GAMING_SOURCES, gamingPackSellable, gamingSellable, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
 
 const item = { brand: 'Nintendo', product: 'Nintendo Switch 2 System', type: 'Console' as const, platform: 'Nintendo Switch 2', condition: 'new' as const, retailer: 'nintendo' as const, retailerSku: '123669', serial: 'g-1', valueCents: '49999' };
 const catalog = parseGamingCatalog(catalogJson);
@@ -35,20 +35,21 @@ describe('gaming', () => {
     expect(gamingTitle({ brand: 'PowerA', product: 'Enhanced Wired Controller', platform: null, type: 'Controller' })).toBe('PowerA Enhanced Wired Controller');
   });
 
-  it('is hidden from players and cannot be opened unless switched on', () => {
+  it('is hidden from players until switched on, and cannot be opened without its consoles', () => {
     const plugin = createGamingPlugin();
     expect(plugin.defaultEnabled).toBe(false);
+    expect(plugin.soldOutLeaves).toBe(true);
     expect(plugin.rippable).toBe(false);
     expect(categoryManifest(plugin).rippable).toBe(false);
     expect(categoryEnabled(plugin, [], 'US-NY')).toBe(false);
     expect(categoryEnabled(plugin, [], null)).toBe(false);
   });
 
-  it('stays unopenable when switched on, until every console is confirmed', () => {
+  it('opens when switched on only with every console confirmed', () => {
     const on = [{ flag: 'category:gaming', region: '*', enabled: true }];
     const one = { product: 'Nintendo Switch 2', store: 'microcenter', priceCents: 49999 };
     const ok = { ...one, confirmed: true }, open = { ...one, confirmed: false };
-    for (const consoles of [undefined, null, [], [open], [ok, open], [ok, ok]]) {
+    for (const consoles of [undefined, null, [], [open], [ok, open]]) {
       const plugin = createGamingPlugin({ consoles });
       expect(categoryEnabled(plugin, on, 'US-NY')).toBe(true);
       expect(categoryManifest(plugin).rippable).toBe(false);
@@ -57,10 +58,11 @@ describe('gaming', () => {
     expect(gamingSellable([])).toBe(false);
     expect(gamingSellable([ok, open])).toBe(false);
     expect(gamingSellable([ok, ok])).toBe(true);
-    // The catalog's consoles are all unconfirmed on purpose until they are hand-checked before launch.
-    expect(catalogJson.consoles.length).toBe(11);
-    expect(catalogJson.consoles.every((c) => c.confirmed === false)).toBe(true);
-    expect(gamingSellable(catalogJson.consoles)).toBe(false);
+    // What the API sells by is the list the packs were built with, all confirmed, and still hidden by default.
+    expect(GAMING_CONSOLES).toEqual(catalogJson.consoles.map((c) => ({ product: c.name, store: c.store, priceCents: c.priceCents, confirmed: c.confirmed })));
+    const live = createGamingPlugin({ consoles: GAMING_CONSOLES });
+    expect(categoryManifest(live).rippable).not.toBe(false);
+    expect(categoryEnabled(live, [], 'US-NY')).toBe(false);
   });
 
   it('sells a pack only with every console confirmed, or from owned stock only with every unit in hand', () => {
@@ -80,17 +82,16 @@ describe('gaming', () => {
     expect(categoryManifest(createGamingPlugin()).chaseNoun).toEqual({ one: 'console', many: 'consoles' });
   });
 
-  it('sells $15 and $25 packs, each with new and retro consoles at their own fixed odds, bought on a win', () => {
+  it('sells $15 and $25 packs, each with retro consoles at fixed odds, bought on a win', () => {
     expect(catalogJson.stockModel).toBe('buy_on_win');
     expect(catalog.packs.map((p) => [p.slug, p.priceCents, p.pool, p.targetEvBps, p.classicShape, p.offerWild ?? true])).toEqual([
       ['gaming-15', 1500n, 'g15', 8800, 'centered', false],
       ['gaming-25', 2500n, 'g25', 8670, 'centered', true],
     ]);
     expect(Object.keys(catalog.pools).sort()).toEqual(['g15', 'g25']);
-    const NEW = { steady: 1000, classic: 500, wild: 250 };
     expect(catalog.packs.map((p) => p.chaseOneIn)).toEqual([
-      { new: NEW, retro: { steady: 400, classic: 200, wild: 100 } },
-      { new: NEW, retro: { steady: 200, classic: 100, wild: 50 } },
+      { retro: { steady: 400, classic: 200, wild: 100 } },
+      { retro: { steady: 200, classic: 100, wild: 50 } },
     ]);
     const listed = new Map(catalogJson.consoles.map((c) => [c.key, c.group]));
     for (const pack of catalog.packs) {

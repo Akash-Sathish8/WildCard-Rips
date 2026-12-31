@@ -17,6 +17,7 @@ import {
   compactAllPullSnapshots,
   itemCard,
   correctDrift,
+  dropUnprovenStock,
   csvFeed,
   DEMO_ACCOUNT_FLAG,
   pruneExpired,
@@ -26,6 +27,7 @@ import {
   repriceAndRebalance,
   RepriceFailed,
   skuFeed,
+  stockProven,
   STORE_CHECK_STALE_MS,
   isStoreReading,
   type Actor,
@@ -38,7 +40,7 @@ import {
   type RebalanceReport,
   withPriceLock,
 } from '@rip/core';
-import { STORE_CHECK_CATEGORIES } from './stock-check';
+import { sendOwedAlerts, STORE_CHECK_CATEGORIES } from './stock-check';
 import { UNAVAILABLE_ITEM } from './shipment-watch';
 import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertDelivered, sendAlertSafely, sendReminderAlert } from './reminders';
 
@@ -203,6 +205,22 @@ export interface TickResult {
   daily: { ran: boolean; report?: RebalanceReport; error?: string };
 }
 
+const unlessBusy = <T>(run: Promise<T>) => run.catch((err) => {
+  if (err instanceof PricesBusy) return null;
+  throw err;
+});
+
+/**
+ * The tick's price work, in steps so that no failure stops another, or goes unheard (createJobStepRunner). First, prizes
+ * no recent reading says are in stock leave, where that is the category's rule (soldOutLeaves). Purchases are refused until then.
+ * Last, what ops are still owed about a store check.
+ */
+export async function pricingSteps(step: ReturnType<typeof createJobStepRunner>, ctx: CoreContext, config: JobsConfig, feed?: PriceFeed | null): Promise<void> {
+  await step('stock', () => unlessBusy(dropUnprovenStock(ctx, ACTOR)));
+  await step('pricing', () => runTick(ctx, config, feed));
+  await step('store alerts', () => sendOwedAlerts(ctx));
+}
+
 export async function runTick(
   ctx: CoreContext,
   config: JobsConfig,
@@ -210,10 +228,6 @@ export async function runTick(
 ): Promise<TickResult> {
   // 1. Packs the EV guard paused: re-solve on current prices and put them back on sale.
   // Both skipped while another price command runs: the next tick is five minutes away.
-  const unlessBusy = <T>(run: Promise<T>) => run.catch((err) => {
-    if (err instanceof PricesBusy) return null;
-    throw err;
-  });
   const resumed = await unlessBusy(repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true }));
   if (!resumed) await watchPriceLock(ctx);
 
@@ -347,11 +361,13 @@ export async function findSoldOutWins(
       inStock: schema.productPrices.inStock,
       source: schema.productPrices.source,
       asOf: schema.productPrices.asOf,
+      stock: schema.stockReadings,
       shipmentId: schema.shipments.id,
     })
     .from(schema.pulls)
     .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
     .leftJoin(schema.productPrices, eq(schema.productPrices.productKey, schema.items.productKey))
+    .leftJoin(schema.stockReadings, eq(schema.stockReadings.productKey, schema.items.productKey))
     .leftJoin(schema.shipments, and(eq(schema.shipments.pullId, schema.pulls.id), eq(schema.shipments.status, 'requested')))
     .where(
       and(
@@ -365,7 +381,11 @@ export async function findSoldOutWins(
     .orderBy(asc(schema.pulls.createdAt), asc(schema.items.productKey), asc(schema.pulls.id));
 
   const flags: SoldOutWinRecord[] = [];
-  for (const r of rows) {
+  const onlyInStock = new Set(ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id));
+  for (const { stock, ...price } of rows) {
+    // Where only what stores have may be won, only what they said of the stock counts (stock_readings), for as long as it does for a purchase.
+    const strict = onlyInStock.has(price.item.categoryId);
+    const r = strict ? { ...price, inStock: stock?.inStock ?? null, source: stock?.source ?? null, asOf: stock?.readAt ?? null } : price;
     if (!r.item.productKey) continue;
     // No price row at all: normal for a category without a store check, unverified for one with.
     const neverRead = r.source === null || r.asOf === null || r.source === CATALOG_PRICE;
@@ -375,7 +395,7 @@ export async function findSoldOutWins(
     let reason: SoldOutWinReason | null = null;
     if (neverRead) reason = 'unverified_stock';
     else if (r.inStock === false) reason = 'sold_out';
-    else if (isStoreCheck && now.getTime() - asOfDate.getTime() >= STORE_CHECK_STALE_MS) reason = 'stale_stock';
+    else if (strict ? !stockProven(stock ?? undefined, now) : isStoreCheck && now.getTime() - asOfDate.getTime() >= STORE_CHECK_STALE_MS) reason = 'stale_stock';
     // A price set by hand on a product no store check has read says nothing of its stock.
     else if ((isStoreCheck || (r.source === 'manual' && STORE_CHECK_CATEGORIES.includes(r.item.categoryId))) && r.inStock === null) reason = 'unverified_stock';
     if (!reason) continue;
@@ -460,6 +480,20 @@ export async function lastStoreReads(db: CoreContext['db']): Promise<Record<stri
   return Object.fromEntries(rows.map((r) => [r.source.slice('store-check:'.length), r.last ? new Date(r.last).toISOString().slice(0, 10) : null]));
 }
 
+/** The stores of the packs that only have what stores have (soldOutLeaves), those out of stock now too. */
+async function storesInPacks(ctx: CoreContext): Promise<string[]> {
+  const categories = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
+  if (!categories.length) return [];
+  const { items: i, poolEntries: e, packs } = schema;
+  const rows = await ctx.db
+    .selectDistinct({ store: sql<string | null>`${i.attributes} ->> 'retailer'` })
+    .from(e)
+    .innerJoin(i, eq(i.id, e.itemId))
+    .innerJoin(packs, eq(packs.id, e.packId))
+    .where(and(inArray(packs.categoryId, categories), inArray(packs.status, ['active', 'paused'])));
+  return rows.flatMap((r) => r.store ?? []);
+}
+
 async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
   // Once a day. A failed delivery releases just that warning for the next tick.
   const storesKey = `store_check_stale:${day}`;
@@ -468,8 +502,9 @@ async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
   if (!due.length) return;
 
   const cutoff = new Date(now.getTime() - STORE_CHECK_STALE_MS);
-  const [storeReads, staleProductRows] = await Promise.all([
+  const [storeReads, neverRead, staleProductRows] = await Promise.all([
     lastStoreReads(ctx.db),
+    storesInPacks(ctx),
     ctx.db
       .select({ productKey: schema.productPrices.productKey, source: schema.productPrices.source, asOf: schema.productPrices.asOf })
       .from(schema.productPrices)
@@ -479,6 +514,8 @@ async function checkStoreCheck(ctx: CoreContext, now: Date, day: string) {
     await forgetReminders(ctx.db, due, now);
     throw err;
   });
+  // A store whose prizes are in packs that only have what stores have, and that nobody ever read.
+  for (const store of neverRead) storeReads[store] ??= null;
   const reads = Object.entries(storeReads);
   // At the morning tick, last evening's feed should be dated yesterday (or today if it ran late).
   const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);

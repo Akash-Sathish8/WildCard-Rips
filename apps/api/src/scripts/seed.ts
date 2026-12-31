@@ -12,15 +12,15 @@
  *   pnpm db:seed    (migrates DATABASE_URL first)
  */
 import { hash as hashPassword } from '@node-rs/argon2';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { openDatabase } from '../database';
-import { consoleAlerts, parseSeedKey, startDeposit, type Actor, type CoreContext } from '@rip/core';
+import { consoleAlerts, nextStockSeq, parseSeedKey, recordStock, repriceAndRebalance, startDeposit, type Actor, type CoreContext } from '@rip/core';
 import { loadEnv } from '../env';
 import { TERMS_VERSION } from '../profile';
 import { fakePayments } from '../providers';
 import { buildRegistry, INSTALLED_CATEGORIES } from '../registry';
-import { stockCatalogPacks } from '../stock';
+import { seedMayAssumeStock, stockCatalogPacks } from '../stock';
 
 /**
  * The seeded demo account. In production this is App Review's login: set
@@ -69,6 +69,18 @@ async function main() {
       log: (line) => console.log(line),
     });
     if (created.length === 0) console.log('Every catalog pack is already seeded.');
+
+    // No store check runs here: categories that only have what their stores have (soldOutLeaves) start as if one just had. Only where NODE_ENV says development or test.
+    const strict = ctx.registry.list().filter((c) => c.soldOutLeaves).map((c) => c.id);
+    if (seedMayAssumeStock(process.env.NODE_ENV) && strict.length) {
+      const { items: i, productPrices: p } = schema;
+      const now = ctx.now();
+      const products = await db.selectDistinctOn([i.productKey], { productKey: i.productKey, retailCents: i.oracleFmvCents }).from(i).where(inArray(i.categoryId, strict)).orderBy(i.productKey);
+      const rows = products.filter((x) => x.productKey && x.retailCents).map((x) => ({ productKey: x.productKey!, retailCents: x.retailCents!, source: 'seed', asOf: now, priceSource: 'seed', priceAsOf: now }));
+      if (rows.length) await db.insert(p).values(rows).onConflictDoNothing();
+      await recordStock(db, rows.map(({ productKey }) => ({ productKey, source: 'seed', inStock: true, readAt: now })), await nextStockSeq(db), now);
+      await repriceAndRebalance(ctx, actor, { feed: null, onlyAutoPaused: true });
+    } else if (strict.length) console.log(`Off sale until a store check (or seed with NODE_ENV=development): ${strict.join(', ')}.`);
 
     if (!SEED_DEMO) {
       console.log('Users: admin@rip.local (admin). No demo account (SEED_DEMO=0).');

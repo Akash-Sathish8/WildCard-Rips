@@ -23,6 +23,8 @@ import {
   parseFeedCsv,
   pausePack,
   purchasePack,
+  nextStockSeq,
+  recordStock,
   refreshItemPrice,
   repriceAndRebalance,
   rotateSeed,
@@ -315,6 +317,36 @@ describe('repriceAndRebalance', () => {
       expect(r.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);
       expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'active', removedReason: null });
       await expectOnTarget(packId);
+    });
+
+    it('leaves where the category only has what its store has, stays out, and comes back with the stock', async () => {
+      widgetsPlugin.soldOutLeaves = true;
+      try {
+        const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+        const start = env.clock.now;
+        const inStock = (productKey: string) => ({ productKey, source: 'store-check:x', inStock: true, readAt: env.clock.now });
+        await recordStock(env.ctx.db, Object.keys(full).map(inStock), await nextStockSeq(env.ctx.db), start);
+        const soldOut = feedOf(full, { k3: { inStock: false, asOf: start } });
+        const r = await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
+        expect(r.packs[0]!.pulled).toEqual([{ itemId: ids[3], productKey: 'k3', reason: 'out_of_stock' }]);
+        await expectOnTarget(packId);
+        // Neither a run with no feed nor another sold-out evening puts it back.
+        await repriceAndRebalance(env.ctx, env.admin, { feed: null });
+        await repriceAndRebalance(env.ctx, env.admin, { feed: soldOut });
+        expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'removed', removedReason: 'out_of_stock' });
+        // Nor a supplier's "in stock": only its store's.
+        const known = feedOf(full, { k3: { inStock: true, asOf: start } });
+        await repriceAndRebalance(env.ctx, env.admin, { feed: known });
+        expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
+        env.clock.now = new Date(start.getTime() + 1000);
+        await recordStock(env.ctx.db, [inStock('k3')], await nextStockSeq(env.ctx.db), env.clock.now);
+        const back = await repriceAndRebalance(env.ctx, env.admin, { feed: known });
+        env.clock.now = start;
+        expect(back.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);
+        await expectOnTarget(packId);
+      } finally {
+        delete widgetsPlugin.soldOutLeaves;
+      }
     });
 
     it('and comes back on a run with no feed, when it has a price', async () => {

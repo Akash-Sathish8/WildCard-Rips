@@ -38,6 +38,7 @@ function frames(p: T.Vector3[], closed: boolean) {
     // Towards the viewer, as far as the line lets it; carried on where it runs straight at them.
     const f = new T.Vector3(0, 0, 1).addScaledVector(t, -t.z);
     if (f.lengthSq() < 0.05) f.copy(out).addScaledVector(t, -out.dot(t));
+    if (f.lengthSq() < 0.05) f.set(0, 1, 0).addScaledVector(t, -t.y);
     f.normalize();
     if (i && f.dot(out) < 0) f.negate();
     out.copy(f);

@@ -26,19 +26,28 @@ export interface Area {
   self: Float32Array;
 }
 
-/** The traced outline has short straight pieces: its gentle bends are made round, its corners stay. */
+/** Its bends are made round, its corners stay, and long straight sides stay straight. */
 export function gentle(line: Pt[]): Pt[] {
-  let l = line;
-  for (let pass = 0; pass < 3; pass++)
-    l = l.flatMap((p, i) => {
-      const a = l[(i + l.length - 1) % l.length]!, b = l[(i + 1) % l.length]!;
-      const [ux, uy, vx, vy] = [p[0] - a[0], p[1] - a[1], b[0] - p[0], b[1] - p[1]];
-      const [u, v] = [Math.hypot(ux, uy) || 1, Math.hypot(vx, vy) || 1];
-      if ((ux * vx + uy * vy) / (u * v) < 0.8) return [p];
-      const r = Math.min(0.25, 14 / u), s = Math.min(0.25, 14 / v);
-      return [[p[0] - ux * r, p[1] - uy * r], [p[0] + vx * s, p[1] + vy * s]] as Pt[];
+  const n = line.length;
+  const way = line.map((p, i) => {
+    const q = line[(i + 1) % n]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1e-6;
+    return { x: (q[0] - p[0]) / l, y: (q[1] - p[1]) / l, l };
+  });
+  return line.flatMap((p, i) => {
+    const q = line[(i + 1) % n]!, d = way[i]!, before = way[(i + n - 1) % n]!, after = way[(i + 1) % n]!;
+    // At a bend the line runs between the two sides' ways, nearer the longer one's; at a corner each side keeps its own.
+    const at = (a: typeof d, b: typeof d) => {
+      if (a.x * b.x + a.y * b.y < 0.78) return d;
+      const [x, y] = [a.x * a.l + b.x * b.l, a.y * a.l + b.y * b.l], l = Math.hypot(x, y);
+      return { x: x / l, y: y / l };
+    };
+    const [u, v] = [at(before, d), at(d, after)];
+    const parts = Math.min(24, Math.max(1, Math.round(d.l / 7)));
+    return Array.from({ length: parts }, (_, k): Pt => {
+      const t = k / parts, [a, b, c, e] = [t * t * (2 * t - 3) + 1, t * (1 - t) ** 2 * d.l, t * t * (3 - 2 * t), t * t * (t - 1) * d.l];
+      return [p[0] * a + u.x * b + q[0] * c + v.x * e, p[1] * a + u.y * b + q[1] * c + v.y * e];
     });
-  return l;
+  });
 }
 
 /** `inset`: the sheet is cut this far inside the outline; the last bit is rounded off in rings (body.ts). */

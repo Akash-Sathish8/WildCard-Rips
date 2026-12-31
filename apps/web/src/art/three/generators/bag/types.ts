@@ -15,10 +15,10 @@ export interface Mat {
 
 interface Common {
   m: string;
-  /** The photo is on what faces the front. Bodies, panels and straps: unless 0. Plates and the rest: only if 1. */
-  photo?: 0 | 1;
-  /** The same piece again behind the bag. */
-  back?: 1;
+  /** The photo is on what faces the front. Bodies, panels and straps: unless 0. Plates and the rest: only if 1. 2: only in front of the bag's middle, for a strap that goes on behind it. */
+  photo?: 0 | 1 | 2;
+  /** 1: the same piece again behind the bag. 2: only behind. */
+  back?: 1 | 2;
 }
 
 /** The bag itself: the photo's outline with depth. */
@@ -45,6 +45,8 @@ export interface Body extends Common {
   /** Gathers: how many across, how deep, from this height (full) to that (gone). */
   folds?: { n: number; deep: number; y: [number, number]; at?: number };
   z?: number;
+  /** A cord along the front and back edges: what it is made of, how thick. */
+  piping?: [string, number];
 }
 /** A flap, pocket, tab: lies on the body and follows it. */
 export interface Over extends Common {
@@ -101,7 +103,8 @@ export interface BagItem {
   bag: {
     /** The photo's width and height. */
     size: Pt;
-    skin: string;
+    /** The photo, all of its edges carried on outwards. Without it the bag is built from its colours alone. */
+    skin?: string;
     /** The photo with what is draped over the body taken away. */
     under?: string;
     /** What the back looks like: the photo with all hardware and lettering taken away. */
@@ -109,6 +112,8 @@ export interface BagItem {
     /** The repeated patch, and its size. */
     tile?: string;
     tileSize?: Pt;
+    /** Where in the photo it lies: a print goes on round the side from there. */
+    tileAt?: Pt;
     mats: Record<string, Mat>;
     parts: BagPart[];
     view?: [yaw: number, pitch: number];

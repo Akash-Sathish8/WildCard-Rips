@@ -49,7 +49,7 @@ function pressed(b: Body, x0: number, x1: number) {
       const s = (px * q.b[1] - py * q.b[0]) * turn, t = (py * q.a[0] - px * q.a[1]) * turn;
       z += q.deep * (Math.abs(Math.sin(Math.PI * s) * Math.sin(Math.PI * t)) ** 0.42 - 0.85);
     }
-    for (const s of seams) z -= s.deep * Math.exp(-((far(x, y, s.p) / s.w) ** 2));
+    for (const s of seams) z -= s.deep * Math.exp(-far(x, y, s.p) / s.w);
     if (f) z += f.deep * Math.cos(((x - (f.at ?? (x0 + x1) / 2)) / (x1 - x0)) * f.n * 2 * Math.PI) * (1 - smooth(f.y[0], f.y[1], y));
     return z;
   };
@@ -68,6 +68,8 @@ export interface Made {
   /** How far forward the front is. */
   front: (x: number, y: number) => number;
   behind: (x: number, y: number) => number;
+  /** The front edge all the way round, for piping. */
+  edge?: T.Vector3[][];
 }
 
 function meshOf(pos: number[], index: number[]): T.BufferGeometry {
@@ -133,12 +135,14 @@ export function bodyOf(b: Body): Made {
   const join = (l: number[], r: number[]) => l.slice(1).forEach((_, k) => index.push(l[k]!, r[k]!, r[k + 1]!, l[k]!, r[k + 1]!, l[k + 1]!));
   // The wall between: folded in at the sides, a lip where it is open.
   const COLUMNS = [0.9, 0.45, 0, -0.45, -0.9];
+  // The mouth: where the edge looks up, and the dips and folds between.
+  const open = (r: { y: number; px: number; py: number }) => r.y < -0.55 || (r.y < 0.3 && r.py < top + (foot - top) * 0.2 && Math.abs(r.px - (x0 + x1) / 2) < (x1 - x0) * 0.36);
   const columns = new Map<number, number[]>();
   const column = (i: number) => {
     let c = columns.get(i);
     if (!c) {
       const r = rim.get(i)!;
-      if (b.mouth && r.y < -0.55)
+      if (b.mouth && open(r))
         c = [1, -1].flatMap((s) => [[0.5, 1.2], [3.2, 1.2], [4, -2], [4, -30]].map(([into, up]) => (pos.push(r.px, -r.py + up!, mid + s * Math.max(0.2, r.z - into!)), pos.length / 3 - 1)));
       else {
         const fold = (b.tuck ?? 0) * r.x * r.x * (1 - smooth(top, foot, r.py));
@@ -164,7 +168,19 @@ export function bodyOf(b: Body): Made {
   }
   carryOn(a, z);
   const front = reading(a, z);
-  return { geometry: meshOf(pos, index), front: (x, y) => mid + front(x, y), behind: (x, y) => mid - front(x, y) };
+  const next = new Map(a.edge);
+  const edge: T.Vector3[][] = [];
+  while (b.piping && next.size) {
+    const loop: T.Vector3[] = [];
+    for (let k = next.keys().next().value!; next.has(k); ) {
+      const to = next.get(k)!, r = rim.get(k)!, last = loop.at(-1), p = new T.Vector3(r.px, -r.py, r.z);
+      if (!last || last.distanceTo(p) > 4) loop.push(p);
+      next.delete(k);
+      k = to;
+    }
+    if (loop.length > 8) edge.push(loop);
+  }
+  return { geometry: meshOf(pos, index), front: (x, y) => mid + front(x, y), behind: (x, y) => mid - front(x, y), edge };
 }
 
 export function overOf(o: Over, body: Made, over = 0): Made {

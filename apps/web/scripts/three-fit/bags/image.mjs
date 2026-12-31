@@ -198,20 +198,25 @@ export function cleaned(p, line, from) {
     return d[(y * w + x) * 4 + c];
   };
   const copy = new Uint8ClampedArray(d);
+  const rims = [0, 1, 2].map((c) => (o) => (from ? d[o * 4 + c] - src(o, c) : d[o * 4 + c]));
+  const usuals = rims.map((rim) => {
+    const edge = hole.flatMap((o) => [o - 1, o + 1, o - w, o + w].filter((k) => at[k] < 0).map(rim)).sort((a, b) => a - b);
+    return edge[edge.length >> 1] ?? 0;
+  });
+  // What touches the hole and is something else (a flap, a chain, the end of the bag) has no say in it.
+  const own = (k) => rims.every((rim, c) => Math.abs(rim(k) - usuals[c]) < 26);
+  const around = hole.map((o) => [o - 1, o + 1, o - w, o + w].filter((k) => at[k] >= 0 || own(k)));
   for (let c = 0; c < 3; c++) {
     // What has to be added to the patch: known on the edge, smooth inside.
-    const v = new Float32Array(hole.length), rim = (o) => (from ? d[o * 4 + c] - src(o, c) : d[o * 4 + c]);
-    let mean = 0, n = 0;
-    for (const o of hole) for (const k of [o - 1, o + 1, o - w, o + w]) if (at[k] < 0) {
-      mean += rim(k);
-      n++;
-    }
-    v.fill(n ? mean / n : 0);
+    const v = new Float32Array(hole.length), rim = rims[c], usual = usuals[c];
+    v.fill(usual);
     for (let i = 0; i < 700; i++)
       hole.forEach((o, q) => {
+        const near = around[q];
+        if (!near.length) return;
         let s = 0;
-        for (const k of [o - 1, o + 1, o - w, o + w]) s += at[k] < 0 ? rim(k) : v[at[k]];
-        v[q] += 1.85 * (s / 4 - v[q]);
+        for (const k of near) s += at[k] < 0 ? rim(k) : v[at[k]];
+        v[q] += 1.85 * (s / near.length - v[q]);
       });
     hole.forEach((o, q) => (copy[o * 4 + c] = v[q] + (from ? src(o, c) : (((Math.sin(o * 12.9898) * 43758.5453) % 1) * 2.5))));
   }
@@ -246,5 +251,13 @@ export function levelled({ w, h, d }, [x0, y0, x1, y1], keep = 0) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out[(y * W + x) * 4 + c] = px(x, y, c) - (1 - keep) * ((sx / xx) * (x - W / 2) + (sy / yy) * (y - H / 2));
   }
   for (let i = 3; i < out.length; i += 4) out[i] = 255;
+  return { w: W, h: H, d: out };
+}
+
+/** Only this much of the photo (pixels), and in it only what is in the outline: nothing else of the picture is kept anywhere. */
+export function cropped({ w, h, d }, [x0, y0, x1, y1], only) {
+  const [X, Y] = [Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0))];
+  const [W, H] = [Math.min(w, Math.ceil(x1)) - X, Math.min(h, Math.ceil(y1)) - Y], out = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!only || inside(x + X + 0.5, y + Y + 0.5, only)) out.set(d.subarray(((y + Y) * w + x + X) * 4, ((y + Y) * w + x + X) * 4 + 4), (y * W + x) * 4);
   return { w: W, h: H, d: out };
 }

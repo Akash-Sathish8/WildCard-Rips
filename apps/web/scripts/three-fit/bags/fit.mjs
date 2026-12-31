@@ -2,12 +2,13 @@
  * Writes bags (three-items-bags/<id>.json and pictures) from their photos and the values set by hand in data/*.mjs.
  *   node scripts/three-fit/bags/fit.mjs <photo dir> [id or part of one …]
  *   node scripts/three-fit/bags/fit.mjs <photo dir> --grid <out dir> <id …>   the photo with a ruler, to read the values off
+ *   node scripts/three-fit/bags/fit.mjs --passes    writes _passes.json: every bag marked `passed: 1` in its data file
  * Everything is in thousandths of the photo's longer side, y down.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { cleaned, decode, filled, inside, largest, levelled, median, opened, poly, simpler, traced } from './image.mjs';
+import { cleaned, cropped, decode, filled, inside, largest, levelled, median, opened, poly, simpler, traced } from './image.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const OUT = fileURLToPath(new URL('../../../three-items-bags/', import.meta.url));
@@ -35,6 +36,11 @@ const KINDS = {
 };
 
 export function fitBag(id, title, hand, photo) {
+  if (hand.crop) {
+    // `crop` and `only` are in thousandths of the whole photo; everything else in thousandths of what they leave.
+    const k = Math.max(photo.w, photo.h) / 1000;
+    photo = cropped(photo, hand.crop.map((v) => v * k), hand.only?.map(([x, y]) => [x * k, y * k]));
+  }
   const { w, h } = photo;
   const S = 1000 / Math.max(w, h);
   const px = (line) => poly(line).map(([x, y]) => [x / S, y / S]);
@@ -126,17 +132,19 @@ export function fitBag(id, title, hand, photo) {
 
   const skin = filled(photo);
   const copy = () => ({ w, h, d: new Uint8ClampedArray(skin.d) });
-  const files = { skin };
+  /** `photo: 0`: nothing of the photo is worn, the bag is built from its colours alone. */
+  const bare = hand.photo === 0;
+  const files = bare ? {} : { skin };
   const clean = (p, list) => {
     for (const c of list) cleaned(p, px(c.at), c.from?.map((v) => v / S));
     return p;
   };
   const draped = (hand.clean ?? []).filter((c) => c.draped);
-  if (draped.length) files.under = clean(copy(), draped);
-  if (hand.rear !== 0) files.rear = clean(copy(), hand.clean ?? []);
-  if (hand.tile) files.tile = levelled(files.under ?? skin, hand.tile.map((v) => v / S));
+  if (draped.length && !bare) files.under = clean(copy(), draped);
+  if (hand.rear !== 0 && !bare) files.rear = clean(copy(), hand.clean ?? []);
+  if (hand.tile && !bare) files.tile = levelled(files.rear ?? files.under ?? skin, hand.tile.map((v) => v / S));
   const names = { skin: `${id}.skin.webp`, under: `${id}.under.skin.webp`, rear: `${id}.rear.webp`, tile: `${id}.tile.skin.webp` };
-  const bag = { size: [r1(w * S), r1(h * S)], ...Object.fromEntries(Object.keys(files).map((k) => [k, names[k]])), ...(hand.tile && { tileSize: [hand.tile[2] - hand.tile[0], hand.tile[3] - hand.tile[1]] }), mats, parts, ...(hand.view && { view: hand.view }) };
+  const bag = { size: [r1(w * S), r1(h * S)], ...Object.fromEntries(Object.keys(files).map((k) => [k, names[k]])), ...(files.tile && { tileSize: [hand.tile[2] - hand.tile[0], hand.tile[3] - hand.tile[1]], tileAt: [hand.tile[0], hand.tile[1]] }), mats, parts, ...(hand.view && { view: hand.view }) };
   return { json: { v: 1, id, category: 'bags', title, bag }, files: Object.fromEntries(Object.entries(files).map(([k, f]) => [names[k], { ...f, rear: k === 'rear' }])) };
 }
 
@@ -166,7 +174,11 @@ export async function encoder() {
 }
 /* global document, ImageData, createImageBitmap */
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes('--passes')) {
+  const list = Object.entries(await handSet()).filter(([, v]) => v.passed).map(([id, v]) => ({ id, title: v.title })).sort((a, b) => (a.id < b.id ? -1 : 1));
+  writeFileSync(`${OUT}_passes.json`, `${JSON.stringify(list, null, 1)}\n`);
+  console.log(`${list.length} passed`);
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const photos = args.shift();
   const enc = await encoder();
@@ -175,9 +187,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     mkdirSync(out, { recursive: true });
     await enc.page.setViewportSize({ width: 1040, height: 1040 });
     for (const id of args.slice(2)) {
-      const src = `data:image/webp;base64,${readFileSync(`${photos}/${id}.webp`).toString('base64')}`;
+      const hand = (await handSet())[id];
+      let src = `data:image/webp;base64,${readFileSync(`${photos}/${id}.webp`).toString('base64')}`;
+      // Cropped: the ruler is on what is left, enlarged.
+      if (hand?.crop) {
+        const p = decode(`${photos}/${id}.webp`), k = Math.max(p.w, p.h) / 1000;
+        src = `data:image/webp;base64,${(await enc.webp(cropped(p, hand.crop.map((v) => v * k), hand.only?.map(([x, y]) => [x * k, y * k])), 1)).toString('base64')}`;
+      }
       const line = (i) => `<line x1="${i}" y1="0" x2="${i}" y2="1000" class="${i % 100 ? 's' : ''}"/><line y1="${i}" x1="0" y2="${i}" x2="1000" class="${i % 100 ? 's' : ''}"/>${i % 100 ? '' : `<text x="${i + 2}" y="1014">${i}</text><text x="1003" y="${i + 4}">${i}</text>`}`;
-      await enc.page.setContent(`<style>body{margin:0;background:#d8dade}img{position:absolute;left:0;top:0;transform-origin:0 0}svg{position:absolute;left:0;top:0}line{stroke:#e0266f;stroke-width:1;opacity:.55}.s{opacity:.2}text{font:12px sans-serif}</style><img src="${src}"><svg width="1040" height="1040">${Array.from({ length: 51 }, (_, i) => line(i * 20)).join('')}</svg><script>const i=document.images[0];i.decode().then(()=>{i.style.width=1000*Math.min(1,i.naturalWidth/i.naturalHeight)+'px'})</script>`);
+      await enc.page.setContent(`<style>body{margin:0;background:#d8dade}img{position:absolute;left:0;top:0;transform-origin:0 0}svg{position:absolute;left:0;top:0}line{stroke:#e0266f;stroke-width:1;opacity:.55}.s{opacity:.2}text{font:12px sans-serif}</style><img src="${src}"><svg width="1040" height="1040">${Array.from({ length: 51 }, (_, i) => line(i * 20)).join('')}</svg><script>{const i=document.images[0];i.decode().then(()=>{i.style.width=1000*Math.min(1,i.naturalWidth/i.naturalHeight)+'px'})}</script>`);
       await enc.page.waitForTimeout(120);
       await enc.page.screenshot({ path: `${out}/${id}.grid.png` });
       console.log(`${out}/${id}.grid.png`);

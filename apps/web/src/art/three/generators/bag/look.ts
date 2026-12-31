@@ -5,14 +5,14 @@
 import * as T from 'three';
 import type { BagItem, Finish, Mat } from './types';
 
-export interface Pictures { skin: T.Texture; under?: T.Texture | undefined; rear?: T.Texture | undefined; tile?: T.Texture | undefined }
+export interface Pictures { skin?: T.Texture | undefined; under?: T.Texture | undefined; rear?: T.Texture | undefined; tile?: T.Texture | undefined }
 
 const HOW: Record<Finish, T.MeshPhysicalMaterialParameters & { grain: number; size: number }> = {
-  leather: { roughness: 0.52, specularIntensity: 0.45, envMapIntensity: 0.6, grain: 0.4, size: 70 },
+  leather: { roughness: 0.52, specularIntensity: 0.2, envMapIntensity: 0.55, grain: 0.4, size: 110 },
   smooth: { roughness: 0.4, specularIntensity: 0.42, envMapIntensity: 0.6, grain: 0.04, size: 70 },
-  pebble: { roughness: 0.54, specularIntensity: 0.45, envMapIntensity: 0.6, grain: 1, size: 90 },
+  pebble: { roughness: 0.54, specularIntensity: 0.2, envMapIntensity: 0.55, grain: 0.9, size: 150 },
   patent: { roughness: 0.2, clearcoat: 0.8, clearcoatRoughness: 0.08, envMapIntensity: 0.8, grain: 0, size: 70 },
-  suede: { roughness: 1, sheen: 0.5, sheenRoughness: 0.6, specularIntensity: 0.08, envMapIntensity: 0.55, grain: 0.35, size: 45 },
+  suede: { roughness: 1, sheen: 0.25, sheenRoughness: 0.6, specularIntensity: 0.08, envMapIntensity: 0.55, grain: 0.35, size: 45 },
   cloth: { roughness: 0.95, specularIntensity: 0.1, envMapIntensity: 0.5, grain: 0.5, size: 40 },
   metal: { roughness: 0.22, metalness: 1, clearcoat: 0.3, clearcoatRoughness: 0.12, grain: 0, size: 70 },
   satin: { roughness: 0.42, metalness: 0.9, grain: 0, size: 70 },
@@ -60,6 +60,7 @@ export interface Wear {
   photo?: boolean | undefined;
   under?: boolean | undefined;
   round?: boolean | undefined;
+  near?: boolean | undefined;
   rear?: boolean | undefined;
   zones?: [number, number, string, number?][] | undefined;
   /** The colour inside an open bag, and where its mouth is. */
@@ -75,16 +76,17 @@ export function lookOf(mat: Mat, wear: Wear, item: BagItem, pictures: Pictures, 
   if (how.sheen) m.sheenColor = color.clone().lerp(new T.Color(1, 1, 1), 0.3);
   const bump = rough * (mat.grain ?? 1);
   const tile = !!mat.tile && !!pictures.tile;
-  const photo = !!wear.photo, rear = !!wear.rear && !!pictures.rear;
+  const photo = !!wear.photo && !!pictures.skin, rear = !!wear.rear && !!pictures.rear;
   const zones = wear.zones?.length ? wear.zones : undefined;
   const picture = wear.under && pictures.under ? pictures.under : pictures.skin;
   const [w, h] = item.bag.size;
   m.onBeforeCompile = (o) => {
     Object.assign(o.uniforms, {
-      bagPhoto: { value: picture },
+      bagPhoto: { value: picture ?? null },
       bagRear: { value: pictures.rear ?? null },
       bagTile: { value: pictures.tile ?? null },
       bagTiles: { value: new T.Vector2(...(item.bag.tileSize ?? [100, 100])) },
+      bagFrom: { value: new T.Vector2(...(item.bag.tileAt ?? [0, 0])) },
       bagSize: { value: new T.Vector2(w, h) },
       bagGrain: { value: grain },
       bagHow: { value: new T.Vector2(bump, size) },
@@ -99,7 +101,7 @@ export function lookOf(mat: Mat, wear: Wear, item: BagItem, pictures: Pictures, 
       .replace('#include <common>', /* glsl */ `#include <common>
         varying vec3 bagP; varying vec3 bagN;
         uniform sampler2D bagPhoto; uniform sampler2D bagRear; uniform sampler2D bagTile; uniform sampler2D bagGrain;
-        uniform vec2 bagSize; uniform vec2 bagTiles; uniform vec2 bagHow; uniform vec3 bagInside; uniform vec2 bagMouth;
+        uniform vec2 bagSize; uniform vec2 bagTiles; uniform vec2 bagFrom; uniform vec2 bagHow; uniform vec3 bagInside; uniform vec2 bagMouth;
         ${zones ? `uniform vec2 bagZone[${zones.length}]; uniform vec3 bagZoneOf[${zones.length}];` : ''}
         // Laid on from the three sides, each where the surface faces it.
         vec4 laid(sampler2D t, vec3 p, vec3 n, vec2 s) {
@@ -109,26 +111,26 @@ export function lookOf(mat: Mat, wear: Wear, item: BagItem, pictures: Pictures, 
       .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
         vec3 bagM = normalize(bagN);
         vec3 bagInk = diffuseColor.rgb;
-        ${tile ? 'bagInk = laid(bagTile, bagP, bagM, bagTiles).rgb;' : ''}
+        ${tile ? 'bagInk = laid(bagTile, bagP - vec3(bagFrom.x, -bagFrom.y, 0.0), bagM, bagTiles).rgb;' : ''}
         ${zones ? `for (int i = 0; i < ${zones.length}; i++) bagInk = mix(bagInk, bagZoneOf[i], smoothstep(bagZone[i].x - 1.0, bagZone[i].x + 1.0, -bagP.y) * (1.0 - smoothstep(bagZone[i].y - 1.0, bagZone[i].y + 1.0, -bagP.y)));` : ''}
         vec2 bagAt = vec2(bagP.x, -bagP.y) / bagSize;
         float bagShare = 0.0;
-        ${photo ? `bagShare = smoothstep(${wear.round ? '0.5, 0.85, abs(bagM.z)' : wear.under ? '0.2, 0.6, bagM.z' : '0.1, 0.4, bagM.z'}); bagInk = mix(bagInk, texture2D(bagPhoto, bagAt).rgb, bagShare);` : ''}
+        ${photo ? `bagShare = smoothstep(${wear.round ? '0.5, 0.85, abs(bagM.z)' : wear.under ? '0.2, 0.6, bagM.z' : '0.1, 0.4, bagM.z'}); ${wear.near ? 'bagShare *= smoothstep(0.0, 30.0, bagP.z);' : ''} bagInk = mix(bagInk, texture2D(bagPhoto, bagAt).rgb, bagShare);` : ''}
         ${rear ? 'float bagBack = smoothstep(0.2, 0.6, -bagM.z); bagInk = mix(bagInk, texture2D(bagRear, bagAt).rgb, bagBack); bagShare = max(bagShare, bagBack);' : ''}
         float bagIn = 0.0;
         ${wear.inside ? 'if (!gl_FrontFacing) { bagIn = 1.0; bagShare = 0.0; bagInk = bagInside * mix(1.0, 0.25, smoothstep(bagMouth.x, bagMouth.y, -bagP.y)); }' : ''}
         // The photo brings its own light: it is mostly shown as it is, and the room adds to it.
-        diffuseColor.rgb = bagInk * ${metal ? 'mix(1.0, 0.45, bagShare)' : 'mix(0.72, 0.26, bagShare)'};
-        vec3 bagGlow = bagInk * ${metal ? '0.62 * bagShare' : 'mix(0.24, 0.8, bagShare)'};`)
+        diffuseColor.rgb = bagInk * ${metal ? 'mix(1.0, 0.45, bagShare)' : 'mix(0.52, 0.22, bagShare)'};
+        vec3 bagGlow = bagInk * ${metal ? 'mix(0.2, 0.62, bagShare)' : `mix(${mat.f === 'thread' ? '0.5' : '0.26'}, 0.81, bagShare)`};`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - 0.45 * bagShare;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - ${metal ? '0.3' : '0.84'} * bagShare; material.specularF90 *= 1.0 - ${metal ? '0.3' : '0.84'} * bagShare;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bagGlow;')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         {
           // The grain, as slopes: how its height changes from one pixel to the next.
-          float high = laid(bagGrain, bagP, bagM, vec2(bagHow.y)).g * bagHow.x * (1.0 - 0.75 * bagShare);
+          float high = laid(bagGrain, bagP, bagM, vec2(bagHow.y)).g * bagHow.x * (1.0 - 0.75 * bagShare) * (1.0 - smoothstep(3.5, 9.0, length(dFdx(bagP)) + length(dFdy(bagP))));
           ${photo ? `vec3 lum = texture2D(bagPhoto, bagAt).rgb; high += bagShare * ${metal ? '0.4' : '1.6'} * sqrt(dot(lum, vec3(0.3, 0.6, 0.1)));` : ''}
-          ${tile ? 'vec3 lit = laid(bagTile, bagP, bagM, bagTiles).rgb; high += (1.0 - bagShare) * 2.0 * sqrt(dot(lit, vec3(0.3, 0.6, 0.1)));' : ''}
+          ${tile ? 'vec3 lit = laid(bagTile, bagP - vec3(bagFrom.x, -bagFrom.y, 0.0), bagM, bagTiles).rgb; high += (1.0 - bagShare) * 2.0 * sqrt(dot(lit, vec3(0.3, 0.6, 0.1)));' : ''}
           vec3 sx = dFdx(bagP), sy = dFdy(bagP);
           float unit = length(sx) + length(sy) + 1e-5;
           vec2 slope = vec2(dFdx(high), dFdy(high)) / unit * 1.6;
@@ -136,6 +138,6 @@ export function lookOf(mat: Mat, wear: Wear, item: BagItem, pictures: Pictures, 
           normal = normalize(normal - clamp(slope.x, -0.5, 0.5) * vx - clamp(slope.y, -0.5, 0.5) * vy);
         }`);
   };
-  m.customProgramCacheKey = () => ['bag', mat.f, tile, photo, rear, !!wear.round, zones?.length, !!wear.inside].join(' ');
+  m.customProgramCacheKey = () => ['bag', mat.f, tile, photo, rear, !!wear.round, !!wear.near, zones?.length, !!wear.inside].join(' ');
   return m;
 }

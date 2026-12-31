@@ -11,7 +11,7 @@ import type { BagItem, BagPart } from './types';
 
 async function picture(name: string | undefined, item: BagItem): Promise<T.Texture | undefined> {
   if (!name) return;
-  if (!name.startsWith(item.id) || !/^[\w-]+(\.\w+)?\.(skin|rear)\.webp$/.test(name)) throw new Error('Invalid item skin');
+  if (!name.startsWith(item.id) || !/^[\w.-]+$/.test(name)) throw new Error('Invalid item skin');
   const image = new Image();
   image.src = `/three-items/${name}`;
   await image.decode();
@@ -25,7 +25,7 @@ export async function prepareBag(item: BagItem): Promise<(host: StageHost) => It
   const { bag } = item;
   const [skin, under, rear, tile] = await Promise.all([bag.skin, bag.under, bag.rear, bag.tile].map((n) => picture(n, item)));
   if (tile) tile.wrapS = tile.wrapT = T.MirroredRepeatWrapping;
-  return () => makeBag(item, { skin: skin!, under, rear, tile });
+  return () => makeBag(item, { skin, under, rear, tile });
 }
 
 export function makeBag(item: BagItem, pictures: Pictures): Item {
@@ -58,6 +58,11 @@ export function makeBag(item: BagItem, pictures: Pictures): Item {
         const b = bodyOf(part);
         body ??= b;
         made = b.geometry;
+        for (const loop of b.edge ?? [])
+          for (const s of [1, -1]) {
+            const path = new T.CatmullRomCurve3(loop.map((p) => new T.Vector3(p.x, p.y, (part.z ?? 0) + s * p.z)), true);
+            model.add(new T.Mesh(new T.TubeGeometry(path, loop.length * 2, part.piping![1] / 2, 7, true), look(part.piping![0], {})));
+          }
         const ys = part.line.map((p) => p[1]);
         wear = { photo: part.photo !== 0, under: true, rear: true, zones: part.zones, inside: part.mouth, mouth: part.mouth ? [Math.min(...ys), Math.max(...ys)] : undefined };
         break;
@@ -65,14 +70,14 @@ export function makeBag(item: BagItem, pictures: Pictures): Item {
       case 'over': {
         const xs = part.line.map((p) => p[0]), ys = part.line.map((p) => p[1]);
         const o = overOf(part, { ...body!, front });
-        panels.push({ made: o, part, box: [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)] });
+        if (part.back !== 2) panels.push({ made: o, part, box: [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)] });
         made = o.geometry;
         wear = { photo: part.photo !== 0, under: true };
         break;
       }
       case 'strap':
         made = strapOf(part, on);
-        wear = { photo: part.photo !== 0, round: true };
+        wear = { photo: part.photo !== 0, round: true, near: part.photo === 2 };
         break;
       case 'plate': made = plateOf(part, on); break;
       case 'chain': made = chainOf(part, on); break;
@@ -85,7 +90,7 @@ export function makeBag(item: BagItem, pictures: Pictures): Item {
     if (made instanceof T.InstancedMesh) made.material = material;
     const mesh = made instanceof T.InstancedMesh ? made : new T.Mesh(made, material);
     mesh.name = part.k;
-    model.add(mesh);
+    if (part.back !== 2) model.add(mesh);
     if (part.back) {
       // Turned round the bag's middle plane, not mirrored: its triangles keep their way.
       if (made instanceof T.InstancedMesh) {

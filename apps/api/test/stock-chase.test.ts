@@ -26,7 +26,7 @@ beforeAll(async () => {
 afterAll(() => handle.close());
 
 it('catalog:restock brings each console back in its own group, each group at exactly its published chance', async () => {
-  await ops['catalog:stock']!(['--images', 'https://img.example.com/items']);
+  await ops['catalog:stock']!(['--category', 'gaming', '--images', 'https://img.example.com/items']);
   const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'gaming')).limit(1);
   const oneIn = { new: BigInt(pack!.chaseOneInClassic!), retro: BigInt(pack!.chaseRetroOneInClassic!) };
   const consoles = (await loadActivePool(handle.db, pack!.id)).filter((p) => p.chaseGroup);

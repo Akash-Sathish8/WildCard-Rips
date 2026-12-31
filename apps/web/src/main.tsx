@@ -12,6 +12,7 @@ import { applyParity } from './app/parity';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { installPreloadRecovery } from './app/recovery';
 import { installProblemReports } from './app/problems';
+import { CountVisits } from './app/visits';
 import { installViewportVars } from './design/viewport';
 import { rememberCreator } from './lib/creator';
 import { landOnPacks } from './lib/home';
@@ -55,6 +56,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <CountVisits />
         <ErrorBoundary>
           <AppProvider>
             <App />

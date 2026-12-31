@@ -2,7 +2,8 @@
  * A creator's link: ripwildcard.com/?c=name, or the same on any page (/packs/daily-wear?c=name).
  * The first one this visitor arrives by is kept in this browser and sent with the calls that can
  * create an account (api/client.ts); the API stores it only when they do (docs/creator-links.md).
- * No cookie, nothing outside our own site, and never sent before that.
+ * Before that it goes only with our own count of visits (app/visits.ts), which knows nobody.
+ * No cookie, nothing outside our own site.
  */
 export const CREATOR_PARAM = 'c';
 const KEY = 'rip.creator';

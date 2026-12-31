@@ -1,5 +1,5 @@
 /**
- * In front of every request (run_worker_first): http goes to https; everything else is the asset
+ * In front of every request (run_worker_first): /v counts a visit; http goes to https; everything else is the asset
  * server's answer, with two fixes for /assets/* and Apple's two files. The single-page fallback
  * answers every unknown path with index.html, and /assets/* carries a year-long immutable cache
  * (public/_headers). So a hashed file that isn't there (a tab left open across a deploy asking
@@ -167,7 +167,7 @@ const COMPRESSED = /^\/assets\/[^/]+\.(js|css)$/;
 const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
 
 /** The well-compressed copy, for a browser that reads Brotli (all of today's do); null: send the file as usual. */
-async function smallest(request: IncomingRequest, url: URL, env: Env): Promise<Response | null> {
+async function smallest(request: IncomingRequest, url: URL, env: SiteEnv): Promise<Response | null> {
   const kind = COMPRESSED.exec(url.pathname)?.[1];
   if (!kind || request.method !== 'GET' || request.headers.has('range')) return null;
   // Cloudflare rewrites Accept-Encoding on its way here; this is what the browser itself said.
@@ -198,9 +198,108 @@ function missing(page: Response): Response {
   return new Response(page.body, { status: 404, headers });
 }
 
+/** One page opened, as the data worker counts it. It makes a one-day code of ip and agent, and keeps neither. */
+export interface Visit {
+  path: string;
+  referrer: string | null;
+  creator: string | null;
+  device: 'mobile' | 'tablet' | 'desktop';
+  country: string | null;
+  ip: string;
+  agent: string;
+}
+
+/** What this worker is given. VISITS is missing in previews and tests: then nothing is counted. */
+type SiteEnv = Omit<Env, 'VISITS'> & { VISITS?: { count(v: Visit): Promise<void> } };
+
+/** Under this many bytes: a visit is a path, a site and a name. */
+const VISIT_BYTES = 1024;
+/** As src/lib/creator.ts creatorName leaves it (test/visits.test.ts holds the two together). */
+const CREATOR = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const HOSTNAME = /^(?=.{1,100}$)([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z]([a-z0-9-]*[a-z0-9])$/i;
+
+/** Programs, not people: the preview fetchers, and the rest that run a page or post to it. (Cubot makes phones.) */
+const BOT = new RegExp(`${PREVIEW_BOT.source}|(?<!cu)bot\\b|crawl|spider|scrap|headless|lighthouse|phantomjs|puppeteer|playwright|selenium|pagespeed|gtmetrix|pingdom|bingpreview|web preview|ia_archiver|meta-external|^(curl|wget|python|node|axios|go-http-client|okhttp|java|ruby|php)\\b`, 'i');
+/** Pinterest's in-app browser is a person; its crawler has the same name without the brackets. */
+const isBot = (agent: string): boolean => !agent || BOT.test(agent.replace(/\[Pinterest\/\w+\]/i, ''));
+
+/** By what the browser says. An iPad's Safari says it is a Mac, so it counts as a desktop. */
+function deviceOf(agent: string): Visit['device'] {
+  if (/iPad|Tablet|Kindle|Silk|PlayBook|Android(?!.*Mobi)/i.test(agent)) return 'tablet';
+  return /Mobi|iPhone|iPod|Android/i.test(agent) ? 'mobile' : 'desktop';
+}
+
+/** A page of the app with nobody's name in it: what src/app/visits.ts visitPath sends. */
+const countable = (path: string): boolean =>
+  path === '/u' || (/^\/[\w/-]{0,99}$/.test(path) && APP_PAGE.test(path) && !/^\/(u|auth|wallet\/return)(\/|$)/i.test(path));
+
+/** The body as text, or null once it is too long: the rest is never read. */
+async function shortBody(request: IncomingRequest): Promise<string | null> {
+  if (!request.body || Number(request.headers.get('content-length') ?? 0) >= VISIT_BYTES) return null;
+  const reader = request.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  const decoder = new TextDecoder();
+  let text = '';
+  for (let size = 0; ; ) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size >= VISIT_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/** The visit in this request, or null if it isn't one of ours, isn't whole or isn't a person's. */
+async function visitIn(request: IncomingRequest): Promise<Visit | null> {
+  const ours = request.headers.get('origin') === 'https://ripwildcard.com' || request.headers.get('sec-fetch-site') === 'same-origin';
+  const agent = request.headers.get('user-agent') ?? '';
+  if (!ours || isBot(agent)) return null;
+  try {
+    const { path, ref = null, c = null } = JSON.parse((await shortBody(request)) ?? 'null') as Record<string, unknown>;
+    if (typeof path !== 'string' || !countable(path)) return null;
+    if (ref !== null && (typeof ref !== 'string' || !HOSTNAME.test(ref))) return null;
+    if (c !== null && (typeof c !== 'string' || !CREATOR.test(c))) return null;
+    const country: string = request.cf?.country ?? '';
+    return {
+      path,
+      referrer: ref,
+      creator: c,
+      device: deviceOf(agent),
+      country: /^[A-Z]{2}$/.test(country) && country !== 'XX' ? country : null,
+      ip: request.headers.get('cf-connecting-ip') ?? '',
+      agent: agent.slice(0, 512),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** POST /v (src/app/visits.ts). The same answer whatever becomes of it, and before the count is made. */
+async function countVisit(request: IncomingRequest, env: SiteEnv, ctx?: Pick<ExecutionContext, 'waitUntil'>): Promise<Response> {
+  const headers = { 'cache-control': 'no-store' };
+  if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, allow: 'POST' } });
+  const visits = env.VISITS;
+  const visit = visits ? await visitIn(request) : null;
+  if (visits && visit) {
+    const count = async () => {
+      try {
+        await visits.count(visit);
+      } catch (e) {
+        // Lost, and in the worker's log. Not the message: it is another worker's, and could quote the visit.
+        console.warn(`A visit was not counted (${e instanceof Error ? e.name : 'unknown'})`);
+      }
+    };
+    ctx?.waitUntil(count());
+  }
+  return new Response(null, { status: 204, headers });
+}
+
 export default {
-  async fetch(request: IncomingRequest, env: Env): Promise<Response> {
+  async fetch(request: IncomingRequest, env: SiteEnv, ctx?: Pick<ExecutionContext, 'waitUntil'>): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/v') return countVisit(request, env, ctx);
     // Plain http renders a blank page (the CSP upgrades the bundle to https, which is then
     // cross-origin and blocked): send every http visit to https first.
     if (url.protocol === 'http:') {
@@ -248,4 +347,4 @@ export default {
     }
     return res;
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<SiteEnv>;

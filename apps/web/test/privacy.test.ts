@@ -35,6 +35,13 @@ describe('the privacy page', () => {
     expect(read('../public/privacy.html')).toContain('The website uses Cloudflare Web Analytics');
   });
 
+  it('says that we count visits ourselves, with what, and for how long', () => {
+    expect(read('../src/main.tsx')).toContain('<CountVisits />');
+    const said = /We also count visits ourselves:[\s\S]*?stored in your browser\./.exec(read('../public/privacy.html'))?.[0];
+    for (const part of ['the page', 'site or creator link you came from', 'device type and country', 'IP address and browser', 'once a day', 'deleted within two days']) expect(said).toContain(part);
+    expect(read('../src/app/visits.ts')).not.toMatch(/localStorage|sessionStorage|document\.cookie/);
+  });
+
   it('says what a public collection shows, and that browsers report problems', () => {
     const privacy = read('../public/privacy.html');
     expect(privacy).toMatch(/collection public, anyone can see your username, items, their rarity and pack names, and their total value/);

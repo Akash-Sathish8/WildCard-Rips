@@ -17,7 +17,7 @@ import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
 import { useStableCallback } from './chrome';
 import { ItemStage } from '../../art/ItemStage';
-import { stillOf } from '../../art/items3d';
+import { modelOf, stillOf } from '../../art/items3d';
 import { fullItemLabel, keepUnits } from '../../lib/itemLabel';
 import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
@@ -125,7 +125,7 @@ export function CollectionItemSheet({
 
   // Life-size in AR (iPhone and iPad Safari). Made on the device from its 3D model's still.
   const [arBusy, setArBusy] = useState(false);
-  const arUrl = stillOf(pull.item);
+  const arUrl = modelOf(pull.item) && stillOf(pull.item);
   const canAR = arUrl !== null && canQuickLook();
   const viewInAR = async () => {
     if (!arUrl) return;

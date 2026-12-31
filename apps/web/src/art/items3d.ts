@@ -5,6 +5,7 @@
  * A new model needs no code: its JSON and a line in _passes.json (vite.config.ts threeItems).
  */
 import models from 'virtual:models';
+import gift from './gift.svg?inline';
 import { readModels } from './modelIndex';
 
 type Pictured = { imageUrl?: string | null };
@@ -12,18 +13,27 @@ type Pictured = { imageUrl?: string | null };
 /** A model's still: its hash, and whether it comes in a box of its own (LEGO). */
 const drawn = readModels(models);
 
-/** The item's 3D model, or null when it has none yet. */
+/** Stands in, in 3D, for an item whose model isn't there: nothing is ever a tile with a name on it. */
+const GIFT = 'wildcard-gift';
+
+/** The item's own 3D model, or null when it has none yet. */
 export function modelOf(item: Pictured | null | undefined): string | null {
   const id = item?.imageUrl?.split('/').pop()!.split('.')[0];
   return id && drawn(id) ? id : null;
 }
 
+/** What is shown of an item: its own model, else the gift box. */
+export const shownModel = (item: Pictured | null | undefined): string | null => modelOf(item) ?? (item && drawn(GIFT) ? GIFT : null);
+
+/** The same gift box, drawn in a few lines in the app itself: for an item whose still can't be fetched, with or without a connection. */
+export const giftHere: string = gift;
+
 /**
- * The still of the item's model, cut out, standing on its foot. `small`: for tiles in lists.
+ * The still of what is shown of the item, cut out, standing on its foot. `small`: for tiles in lists.
  * `boxed`: as it comes out of a rip, a LEGO set in its shut box; everything else looks the same.
  */
 export function stillOf(item: Pictured | null | undefined, as?: 'small' | 'boxed'): string | null {
-  const id = modelOf(item);
+  const id = shownModel(item);
   if (!id) return null;
   const { hash, box } = drawn(id)!;
   return `/assets/stills/${id}.${hash}${as === 'small' ? '.s' : as === 'boxed' && box ? '.b' : ''}.webp`;

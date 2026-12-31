@@ -784,7 +784,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
  */
 const ShelfBox = memo(function ShelfBox({ pack, rotates }: { pack: PackSummary; rotates: boolean }) {
   const heroes = useMemo(() => pack.topItems.filter((i) => modelOf(i)), [pack.topItems]);
-  const front: ItemCard | null = heroes[0] ?? pack.topItems[0] ?? null;
+  const front: ItemCard | null = heroes[0] ?? null;
   return (
     <span className="pk-box" data-paused={pack.status === 'paused' || undefined}>
       <PackBox pack={pack} front={front} heroes={heroes} rotatesHero={rotates} style={{ width: '100%' }} />
@@ -905,7 +905,7 @@ function PageDots({ count, index }: { count: number; index: number }) {
   );
 }
 
-/** The pack's three most valuable bottles, each with its chance, and how much of the player's want list is in here. */
+/** The pack's three most valuable bottles, each with its chance, and how much of the player's favorites are in here. */
 function TopPulls({ pack }: { pack: PackSummary }) {
   const wants = useWants();
   const wanted = wants.packs[pack.id] ?? 0;
@@ -913,7 +913,7 @@ function TopPulls({ pack }: { pack: PackSummary }) {
     <section className="pk-top">
       <div className="pk-top-head">
         <h2 className="eyebrow">Top pulls</h2>
-        {wanted > 0 && <span className="pk-top-wants"><BookmarkIcon size={12} />{wanted} on your want list</span>}
+        {wanted > 0 && <span className="pk-top-wants"><BookmarkIcon size={12} />{wanted} in your favorites</span>}
       </div>
       <ul>
         {pack.topItems.slice(0, 3).map((item) => {
@@ -922,7 +922,7 @@ function TopPulls({ pack }: { pack: PackSummary }) {
           const n = item.oneIn ?? null;
           const want = wants.has(productKey({ item }));
           return (
-            <li key={item.id} aria-label={[fullItemLabel(item), formatMoney(value), n && `1 in ${n.toLocaleString('en-US')}`, want && 'on your want list'].filter(Boolean).join(', ')}>
+            <li key={item.id} aria-label={[fullItemLabel(item), formatMoney(value), n && `1 in ${n.toLocaleString('en-US')}`, want && 'in your favorites'].filter(Boolean).join(', ')}>
               <BottleThumb item={item} />
               <span className="pk-top-text" aria-hidden="true">
                 <span className="pk-top-name">{want && <BookmarkIcon className="pk-want" size={12} />}{itemLabel(item)}</span>

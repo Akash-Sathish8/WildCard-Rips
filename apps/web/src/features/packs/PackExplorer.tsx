@@ -14,7 +14,7 @@ import { stillOf } from '../../art/items3d';
 import { BookmarkIcon } from '../../design/icons';
 import { useWants } from './wants';
 
-const FILTERS = ['All', 'Near price', 'Want list'] as const;
+const FILTERS = ['All', 'Near price', 'Favorites'] as const;
 type Filter = (typeof FILTERS)[number];
 export function PackExplorer({ detail }: { detail: PackDetail }) {
   const [filter, setFilter] = useState<Filter>('All');
@@ -65,7 +65,7 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
           const value = cents(row.item.fmvCents);
           if (value < low || value > high) return false;
         }
-        if (filter === 'Want list' && !wants.has(productKey(row))) return false;
+        if (filter === 'Favorites' && !wants.has(productKey(row))) return false;
         return !query || [fullItemLabel(row.item), ...row.item.facts.map((f) => f.value)].join(' ').toLowerCase().includes(query);
       });
   const wanted = new Set(groups.map(({ row }) => productKey(row)).filter(wants.has)).size;
@@ -79,14 +79,14 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
         value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="pk-filters" role="group" aria-label="Browse products">
         {FILTERS.map((name) => (
-          <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}{name === 'Want list' && wanted > 0 ? ` (${wanted})` : ''}</button>
+          <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}{name === 'Favorites' && wanted > 0 ? ` (${wanted})` : ''}</button>
         ))}
       </div>
       <div className="pk-match t-footnote" role="status">
         {filter === 'Near price' && `${formatMoneyCompact(low)}–${formatMoneyCompact(high)} · `}
         {matching.length > 0
           ? `${matching.length} ${matching.length === 1 ? 'product' : 'products'} · ${chance(matching.reduce((sum, g) => sum + g.weight, 0))} of all pulls`
-          : filter === 'Want list' && !search ? 'Open an item to add it to your want list.' : 'No matching products in this pack.'}
+          : filter === 'Favorites' && !search ? 'Open an item to add it to your favorites.' : 'No matching products in this pack.'}
       </div>
       {rows.length > 0 && (
         <ul className="card pk-pool-list">
@@ -106,7 +106,7 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
                       <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
                     ))}</dl>
                     <span className="t-footnote">Exact odds · {weight.toLocaleString('en-US')} in {total.toLocaleString('en-US')}</span>
-                    <SecondaryButton compact disabled={!wants.ready} onClick={() => wants.toggle(key)}>{wants.has(key) ? 'Remove from want list' : 'Add to want list'}</SecondaryButton>
+                    <SecondaryButton compact disabled={!wants.ready} onClick={() => wants.toggle(key)}>{wants.has(key) ? 'Remove from favorites' : 'Add to favorites'}</SecondaryButton>
                     <span className="t-footnote" role={wants.problem(key) ? 'alert' : undefined}>{wants.problem(key) ?? WANT_NOTE[wants.kept]}</span>
                   </div>
                 )}
@@ -148,7 +148,7 @@ function OddsRowView({ row, count, chance, want }: { row: OddsRow; count: number
           <span className="pk-row-title">{title}</span>
           <span className="pk-row-sub">
             <span className="pk-dot" style={{ background: rarityColor(row.rarity) }} aria-hidden="true" />
-            {want && <><BookmarkIcon className="pk-want" size={12} /><span className="visually-hidden">On your want list. </span></>}
+            {want && <><BookmarkIcon className="pk-want" size={12} /><span className="visually-hidden">In your favorites. </span></>}
             {sub}
           </span>
         </div>

@@ -51,8 +51,18 @@ describe('items are seen as their 3D models only', () => {
     const find = readModels(packed);
     expect(all.filter((m) => { const got = find(m.id); return got?.hash !== m.hash || got.box !== m.box; })).toEqual([]);
     expect(find('no-such-model')).toBeNull();
-    expect(packed.length).toBeLessThanOrEqual(all.length * 10 + 10);
+    expect(packed.length).toBeLessThanOrEqual(all.length * 9 + 200);
     expect(() => packModels([all[0]!, all[0]!])).toThrow(/twice/);
+  });
+
+  it('a list with one model, or far between, is read the same', () => {
+    for (const n of [1, 2, 3, 40]) {
+      const few = Array.from({ length: n }, (_, i) => ({ id: `model-${n}-${i}`, hash: i % 2 ? 'a' : 'Zz9000', box: i % 3 === 0 }));
+      const find = readModels(packModels(few));
+      expect(few.map((m) => ({ id: m.id, ...find(m.id) }))).toEqual(few);
+      expect(find('no-such-model')).toBeNull();
+    }
+    expect(readModels(packModels([]))('model')).toBeNull();
   });
 
   it('the Joker gallery contains all new models and only renderable items', () => {

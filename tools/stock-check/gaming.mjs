@@ -323,6 +323,7 @@ export function readRetroFighters(html, ours) {
     return judge(cents, {
       'its colour in stock': either(own.is_in_stock, true, false),
       'its colour for sale': either(own.is_purchasable, true, false),
+      'its colour shown': either(own.variation_is_visible, true, false),
       'its colour active': either(own.variation_is_active, true, false),
       'no back-orders': either(own.backorders_allowed, false, true),
       'how many it has': plenty(own.max_qty),

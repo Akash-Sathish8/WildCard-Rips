@@ -222,7 +222,7 @@ describe('stores whose product data says it', () => {
     const vg = `not in stock ${PRICE.videogamesnewyork}`;
     for (const [from, to] of [['"instock":true', '"instock":false'], ['"purchasable":true', '"purchasable":false'], ['"stock_message":null', '"stock_message":"Pre-order only"'], ['value="Add to Cart"', 'value="Pre-Order Now"'], ['id="form-action-addToCart"', 'id="form-action-addToCart" style="display:none"']] as Array<[string | RegExp, string]>) expect(say('videogamesnewyork', at('videogamesnewyork', [from, to])), to).toBe(vg);
     const rf = `not in stock ${PRICE.retrofighters}`;
-    for (const [from, to] of [['is_in_stock&quot;: true', 'is_in_stock&quot;: false'], ['is_purchasable&quot;: true', 'is_purchasable&quot;: false'], ['backorders_allowed&quot;: false', 'backorders_allowed&quot;: true'], ['>Add to cart<', '>Pre-Order Now<']] as Array<[string | RegExp, string]>) expect(say('retrofighters', at('retrofighters', [from, to])), to).toBe(rf);
+    for (const [from, to] of [['is_in_stock&quot;: true', 'is_in_stock&quot;: false'], ['is_purchasable&quot;: true', 'is_purchasable&quot;: false'], ['variation_is_visible&quot;: true', 'variation_is_visible&quot;: false'], ['backorders_allowed&quot;: false', 'backorders_allowed&quot;: true'], ['>Add to cart<', '>Pre-Order Now<']] as Array<[string | RegExp, string]>) expect(say('retrofighters', at('retrofighters', [from, to])), to).toBe(rf);
     expect(say('retrofighters', at('retrofighters', [`&quot;${pages[KEYS.retrofighters]!.sku}&quot;`, '&quot;other&quot;']))).toBe('error');
   });
 

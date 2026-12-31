@@ -296,7 +296,7 @@ describe('the run (check.mjs), with a stand-in for ops and no network', () => {
   it('reads nothing when the API does not answer or does not know the claim', () => {
     const r = run('*) echo "unknown command stock:claim" >&2; exit 1;;', '--upload', 'apply');
     expect(r).toMatchObject({ code: 1, pages: [] });
-    expect(r.ops).toHaveLength(8);
+    expect(r.ops).toHaveLength(18);
     expect(r.ops.every((l) => l.startsWith('stock:claim '))).toBe(true);
   });
 

@@ -137,7 +137,6 @@ const HTTPS = {
   centralcomputer: fromLd,
   colamco: fromLd,
   steelseries: fromLd,
-  ultrapro: fromLd,
   videogamesnewyork: fromLd,
   retrofighters: fromLd,
   hyte: fromLd,

@@ -24,10 +24,10 @@ describe('the privacy page', () => {
     }
   });
 
-  it('says the want list is kept in the browser, or with the account, as the code does', () => {
+  it('says favorites are kept in the browser, or with the account, as the code does', () => {
     expect(read('../src/features/packs/browserWants.ts')).toContain('localStorage.setItem(SAVED_KEY');
     expect(read('../src/api/client.ts')).toContain("'/me/wants'");
-    expect(collected).toMatch(/<strong>Want list\.<\/strong>[^<]*your browser[^<]*your account once you sign in/);
+    expect(collected).toMatch(/<strong>Favorites\.<\/strong>[^<]*your browser[^<]*your account once you sign in/);
   });
 
   it('names the page counter that the site’s headers allow', () => {

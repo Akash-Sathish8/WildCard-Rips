@@ -5,7 +5,7 @@ import { defineConfig, type Plugin, type ResolvedConfig, type Rolldown } from 'v
 import react from '@vitejs/plugin-react';
 import { itemFile, OWN_FILE, ownFiles, shippedItems } from './scripts/three-items.mjs';
 import { INLINED, inlineText, missingHashes } from './scripts/inline.mjs';
-import { HASH, packModels } from './src/art/modelIndex.ts';
+import { packModels } from './src/art/modelIndex.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -44,11 +44,7 @@ function devBottlePhotos(): Plugin {
  */
 function threeItems(): Plugin {
   const stills = fileURLToPath(new URL('three-stills/', import.meta.url));
-  /** The stills there are, under the short hash they are served by. */
-  const index = () => {
-    const all = (existsSync(`${stills}_index.json`) ? JSON.parse(readFileSync(`${stills}_index.json`, 'utf8')) : {}) as Record<string, { hash: string; box?: true }>;
-    return Object.fromEntries(Object.entries(all).map(([id, s]) => [id, { ...s, hash: s.hash.slice(0, HASH) }]));
-  };
+  const index = () => (existsSync(`${stills}_index.json`) ? JSON.parse(readFileSync(`${stills}_index.json`, 'utf8')) : {}) as Record<string, { hash: string; box?: true }>;
   let production = false;
   return {
     name: 'three-items',

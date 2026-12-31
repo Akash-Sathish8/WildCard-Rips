@@ -2,7 +2,7 @@
  * OWNER: art. An item, as its own 3D model shows it (art/items3d.ts): the model's still, fitted and
  * standing on the foot of its box, and with `live` the model itself in the same place, to turn and
  * open by hand (LiveItem.tsx, three.js, loaded only then). An item with no model is a gift
- * box, in 3D too. One whose still can't be fetched is that box as well, already here (keepGift).
+ * box, in 3D too. One whose still can't be fetched is that box as well, from the app itself.
  * The still arrives with a short fade from its foot. Bottom-aligned in its box.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
@@ -11,12 +11,10 @@ import type { ItemCard } from '../api/types';
 import { alpha, WHITE } from './color';
 import { cx, drawPhoto, useImage, useReducedMotion, useSize } from './images';
 import { fitPhoto } from './fit';
-import { giftHere, keepGift, modelOf, shownModel, stillOf } from './items3d';
+import { giftHere, modelOf, shownModel, stillOf } from './items3d';
 import { liveModule, loadLive, prepareLive } from './live';
 import { linear, prepare } from './paths';
 import './art.css';
-
-if (typeof window !== 'undefined') keepGift();
 
 /** Room the live item has round the box, as shares of the box's width and height: a cap comes off, a wallet opens. */
 export interface LiveRoom {

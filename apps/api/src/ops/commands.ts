@@ -52,7 +52,8 @@
  *                                             (the API does this itself, and its jobs tick retries; this is by hand).
  *                                             With PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
  *   wd:pay <id> <reference>                   paid some other way: record the bank transfer's reference. Refused when
- *                                             Whop already has a payout for it (that would be paying twice)
+ *                                             Whop already has a payout for it (that would be paying twice). A payout made
+ *                                             in Whop's dashboard (wdrl_…) is read first: it must be for the same amount
  *   wd:reject <id> <reason...>                refuse: money returns to the balance. Refused when Whop already has a
  *                                             payout for it (it was sent: the tick records it; rejecting would pay twice)
  *   wd:reclaim <id> <reason...>               a requested Plaid withdrawal whose money sits   in the player's Whop
@@ -183,7 +184,7 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, assertCameBack, fakePayouts, manualPayouts, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, recordReturnedByHand, resolveNotMade, ruleOutPayout, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
+import { accountOf, assertCameBack, fakePayouts, manualPayouts, mismatchByHand, moneyInSubAccount, BANK_NAME_CHECK_FLAG, bankNameCheckOn, PAYOUT_FLAGS, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, recordReturnedByHand, resolveNotMade, ruleOutPayout, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
@@ -341,6 +342,22 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     await settleStartedTransfer(ctx, payouts, w);
     assertMoneyNotInSubAccount(w, why);
     return ruleOutPayout(payouts, w, (sent) => `${payouts.name} already has payout ${sent.reference} for this withdrawal (${sent.status}): ${why}. The jobs tick records it as paid; if the account is on hold, release it first (user:release).`);
+  };
+
+  /** A payout of Whop's recorded by hand (wd:pay): throws unless it can be this withdrawal's. True when it names none. */
+  const assertPayoutFits = async (id: string, ref: string): Promise<boolean> => {
+    if (!ref.startsWith('wdrl_')) return false;
+    const payouts = payoutsProvider();
+    const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+    if (!w || w.status !== 'requested') return false; // markWithdrawalPaid says so
+    if (!payouts.payoutState) throw new Error(`Payouts are ${payouts.name}, which can't be asked about payout ${ref}: run this with Whop's`);
+    const state = await payouts.payoutState(ref);
+    if (!state || state.reference !== ref) throw new Error(`Not recorded: payout ${ref} can't be read`);
+    const wrong = mismatchByHand(w, state) ?? (state.phase === 'bounced' ? `it is ${state.status}: it paid nobody` : null);
+    if (wrong) throw new Error(`Not recorded: payout ${ref} can't be taken for this withdrawal's: ${wrong}`);
+    const [other] = await db.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(and(eq(schema.withdrawals.reference, ref), ne(schema.withdrawals.id, id))).limit(1);
+    if (other) throw new Error(`Not recorded: payout ${ref} is already withdrawal ${other.id}'s`);
+    return !state.withdrawalId;
   };
 
   /** The amount a person confirms, as the alerts write it or as people do. */
@@ -1005,7 +1022,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'wd:pay'(args) {
       need(args, 2, 'wd:pay <id> <reference>');
       const bounced = await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
+      const unnamed = await assertPayoutFits(args[0]!, args[1]!);
       const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!, { bounced });
+      if (unnamed) io.out(`Payout ${args[1]} names no withdrawal: recorded by hand as this one's. If it comes back, an alert says so and wd:return refunds it.`);
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
     },
 
@@ -1250,7 +1269,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         if (flagged) assertAmount(row, args[3]!);
         await settleStartedTransfer(ctx, payoutsProvider(), row);
         assertMoneyNotInSubAccount(row, 'returning the money to the balance would pay the player twice');
-        if (row.status === 'paid') said = await assertCameBack(payoutsProvider(), row, flagged, (now) => io.out(`Withdrawal ${row.id} for ${usd(row.amountCents)}: ${now}.`));
+        if (row.status === 'paid') said = await assertCameBack(ctx, payoutsProvider(), row, flagged, (now) => io.out(`Withdrawal ${row.id} for ${usd(row.amountCents)}: ${now}.`));
       }
       const w = await reversePaidWithdrawal(ctx, actor, args[0]!, reason.join(' '), {
         check: (now) => {

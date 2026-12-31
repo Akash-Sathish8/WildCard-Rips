@@ -44,7 +44,7 @@ const ctx: CoreContext = {
 // The fake Whop
 // ---------------------------------------------------------------------------
 
-type Payout = { id: string; account: string; status: string; amount: string; metadata: Record<string, unknown>; notes: string | null; source: string; created_at: string; failure: null };
+type Payout = { id: string; account: string; status: string; amount: string; metadata: Record<string, unknown>; notes: string | null; source: string; created_at: string; failure: null; currency?: string };
 type Transfer = { id: string; status: string; amount: { amount: string; currency: string } | null; origin: { id: string }; destination: { id: string }; metadata: Record<string, unknown>; created_at: string; idem: string; cents: number };
 const whop = {
   balances: new Map<string, number>(),
@@ -108,7 +108,7 @@ const contract = withWhopContract(
       const c = toCents(body.amount);
       if ((whop.balances.get(body.account_id) ?? 0) < c) return refusal('Insufficient balance', 'withdrawal_amount_over_available');
       add(body.account_id, -c);
-      const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', amount: (c / 100).toFixed(1), metadata: body.metadata ?? {}, notes: body.notes ?? null, source: 'api', created_at: new Date().toISOString(), failure: null };
+      const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', amount: (c / 100).toFixed(1), metadata: body.metadata ?? {}, notes: body.notes ?? null, source: 'api', created_at: new Date().toISOString(), failure: null, currency: 'usd' };
       whop.payouts.push(po);
       await whop.onPayout?.();
       const over = whop.answerWith;
@@ -202,6 +202,12 @@ function movedBack(w: Wd): Transfer {
   add(OURS, t.cents);
   whop.transfers.push(t);
   return t;
+}
+/** A person pays someone in Whop's dashboard: nothing on it says for which withdrawal. */
+function inDashboard(over: Partial<Payout> = {}): Payout {
+  const p: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: OURS, status: 'requested', amount: '20.0', metadata: {}, notes: null, source: 'dashboard', created_at: new Date().toISOString(), failure: null, currency: 'usd', ...over };
+  whop.payouts.push(p);
+  return p;
 }
 /** A provider that writes down each POST that asks Whop for money, or for a quote. */
 function listening(then: (path: string, res: Response) => Response | Promise<Response> = (_, res) => res) {
@@ -409,6 +415,10 @@ for (const kind of KINDS) {
       expect(told[0]).toMatchObject({ severity: 'critical' });
       expect(told[0]!.message).toContain(`one of $20.00 to Bank with the note "Wildcard withdrawal ${w.id}"`);
       expect(told[0]!.message).toContain(kind === 'linked bank' ? w.account : 'our account');
+      // While it may still be repeated: the latest it can be. After that: when it will be.
+      const at = (from: string, hours: number) => new Date(Date.parse(from) + hours * HOUR).toISOString();
+      expect(told[0]!.message).toContain(`by ${at(firstSentAt!, 47)} at the latest`);
+      expect(told.at(-1)!.message).toContain(`from ${at((await rowOf(w)).payoutSend!.sentAt!, 24)}:`);
       // As it can be pasted into a shell.
       expect(told[0]!.message).toMatch(new RegExp(`ops wd:unresolved ${w.id} --not-made --confirm 20\\.00$`));
 
@@ -526,6 +536,82 @@ for (const kind of KINDS) {
         await sound(w);
       });
     }
+
+    for (const before of [false, true]) {
+      it(`a payout made in Whop's dashboard, recorded with wd:pay${before ? ' before Whop was asked about it' : ''}: no warning while it is fine; sent back, ops are told the command and only that refunds it`, async () => {
+        const w = await requested(kind);
+        const p = inDashboard();
+        const said: string[] = [];
+        if (before) await markWithdrawalPaid(ctx, { type: 'admin', userId: (await handle.db.select().from(schema.users).where(eq(schema.users.email, ADMIN)))[0]!.id }, w.id, p.id);
+        else await ops('wd:pay', [w.id, p.id], 'whop', (...x) => void said.push(x.join(' ')));
+        expect(await rowOf(w)).toMatchObject({ status: 'paid', reference: p.id });
+        if (!before) expect(said.join(' ')).toMatch(/names no withdrawal/);
+        const back = (...args: string[]) => ops('wd:return', [w.id, ...args, 'came back']);
+        const sentBack = ['--bank-sent-back', '--confirm', '20.00'];
+        const watch = () => watchSentPayouts(ctx, payouts, quiet, { all: true });
+        alerts.length = 0;
+        await watch();
+        await expect(back(...sentBack)).rejects.toThrow(/may still arrive/);
+        p.status = 'completed';
+        await watch();
+        expect(codes()).toEqual(['info WITHDRAWAL_ARRIVED']);
+        await expect(back()).rejects.toThrow(/--bank-sent-back/);
+
+        p.status = 'reversed';
+        alerts.length = 0;
+        for (const h of [1, 1, 23]) {
+          pass(h * HOUR);
+          await watch();
+        }
+        expect(codes()).toEqual(['critical WITHDRAWAL_PAID_BY_HAND_CAME_BACK', 'critical WITHDRAWAL_PAID_BY_HAND_CAME_BACK']); // daily
+        expect(alerts[0]!.message).toContain(`ops wd:return ${w.id} --bank-sent-back --confirm 20.00`);
+        expect((await rowOf(w)).status).toBe('paid');
+        await expect(back()).rejects.toThrow(/--bank-sent-back/);
+        for (const wrong of [{ amount: '19.99' }, { currency: 'eur' }, { notes: `Wildcard withdrawal ${randomUUID()}` }]) {
+          const as = { ...p };
+          Object.assign(p, wrong);
+          await expect(back(...sentBack)).rejects.toThrow(/can't be taken for this withdrawal's/);
+          Object.assign(p, as);
+        }
+        await back(...sentBack);
+        expect((await rowOf(w)).status).toBe('returned');
+        alerts.length = 0;
+        await watch();
+        expect(alerts).toEqual([]);
+        await sound(w);
+      });
+    }
+
+    it("wd:pay with a payout of Whop's: refused when it names another withdrawal, is for something else, came back, is recorded already or can't be read", async () => {
+      const w = await requested(kind);
+      const pay = (ref: string, provider = 'whop') => ops('wd:pay', [w.id, ref], provider);
+      const other = await requested(kind);
+      const taken = inDashboard();
+      await ops('wd:pay', [other.id, taken.id]);
+      for (const [ref, why] of [
+        [inDashboard({ notes: `Wildcard withdrawal ${other.id}` }).id, /names/],
+        [inDashboard({ amount: '19.99' }).id, /\$19\.99/],
+        [inDashboard({ currency: 'eur' }).id, /eur/],
+        [inDashboard({ status: 'failed' }).id, /failed/],
+        [taken.id, new RegExp(`withdrawal ${other.id}'s`)],
+        ['wdrl_none', /404/],
+        ['wdrl_not-one', /can't be read/],
+      ] as [string, RegExp][]) await expect(pay(ref), ref).rejects.toThrow(why);
+      await expect(pay(inDashboard().id, 'manual')).rejects.toThrow(/can't be asked/);
+      expect((await rowOf(w)).status).toBe('requested');
+      await sound(w);
+    });
+
+    it('a payout we sent ourselves that lost its note is not one recorded by hand: warned about, and never refunded', async () => {
+      const w = await requested(kind);
+      await payWithdrawal(ctx, payouts, w.id, quiet);
+      Object.assign(payoutsOf(w)[0]!, { notes: null, metadata: {}, status: 'reversed' });
+      alerts.length = 0;
+      await watchSentPayouts(ctx, payouts, quiet, { all: true });
+      expect(codes()).toEqual(['warning WITHDRAWAL_PAYOUT_MISMATCH']);
+      await expect(ops('wd:return', [w.id, '--bank-sent-back', '--confirm', '20.00', 'x'])).rejects.toThrow();
+      expect((await rowOf(w)).status).toBe('paid');
+    });
 
     it('wd:return: refunds only what Whop says came back; one it finished, only with a person who says so', async () => {
       const own = kind === 'linked bank';
@@ -1051,6 +1137,7 @@ describe('The transfer to a linked bank\'s account', () => {
       }
       expect(posts).toEqual([]);
       expect(payoutsOf(w)).toEqual([]);
+      expect(alerts.filter((a) => a.code === 'WITHDRAWAL_PAYOUT_ERROR').map((a) => a.message).join()).not.toMatch(/keeps retrying|is retried/);
       const lost = call === 'POST /payouts';
       expect(alerts.filter((a) => a.code === (lost ? 'WITHDRAWAL_UNRESOLVED' : 'WITHDRAWAL_PAYOUT_ERROR') && a.severity === 'critical' && a.message.includes(`wd:reject ${w.id}`)).length).toBeGreaterThan(1);
       if (lost) {
@@ -1061,6 +1148,28 @@ describe('The transfer to a linked bank\'s account', () => {
       }
       await ops('wd:reject', [w.id, 'by hand']);
       expect((await rowOf(w)).status).toBe('rejected');
+      expect(whop.balances.get(w.account)).toBe(3 * Number(AMOUNT));
+      await sound(w);
+    });
+  }
+
+  for (const [code, sent] of [['payout_method_invalid', 'the bank refused'], ['withdrawal_amount_over_available', 'short of it']] as const) {
+    it(`refused (${sent}) while the money was being moved back by hand: the refusal is kept, no payout or second transfer, and it is refunded`, async () => {
+      const w = await requested('linked bank');
+      add(w.account, 3 * Number(AMOUNT));
+      const { posts, provider } = listening(async (path, res) => {
+        if (path !== '/payouts') return res;
+        await ops('wd:returned', [w.id, movedBack(w).id]);
+        return refusal('Refused by the fake', code);
+      });
+      whop.refusals = 1; // the fake makes nothing
+      expect(await payWithdrawal(ctx, provider, w.id, quiet)).toBe('retry');
+      expect((await rowOf(w)).payoutSend).toMatchObject({ body: null, resolvedAt: expect.any(String) });
+      expect(await nextTry(w)).toBe(code === 'payout_method_invalid' ? 'rejected' : 'retry');
+      if (code !== 'payout_method_invalid') await ops('wd:reject', [w.id, 'by hand']);
+      expect((await rowOf(w)).status).toBe('rejected');
+      expect(posts.filter((p) => p.startsWith('/payouts '))).toHaveLength(1);
+      expect(transfersOf(w, 'back')).toEqual([]);
       expect(whop.balances.get(w.account)).toBe(3 * Number(AMOUNT));
       await sound(w);
     });

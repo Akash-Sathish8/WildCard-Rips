@@ -26,7 +26,7 @@ import { and, asc, eq, gt, inArray, isNull, isNotNull, like, lt, lte, ne, notExi
 import { schema } from '@rip/db';
 import { closedAccountForfeitKey, formatUsd, inTransaction, openSend, rejectWithdrawal, reversePaidWithdrawal, triedUnsaved, type Actor, type CoreContext, type ReturnedTo, type Tx, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
-import { endsSend, isUnresolved, mismatch, moneyInSubAccount, PayoutWaiting, recordReturned, Superseded, transferHooks, WHOP_PAYOUT_METHODS, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
+import { bankSentBackCommand, endsSend, isUnresolved, mismatch, mismatchByHand, paidByHand, moneyInSubAccount, PayoutWaiting, recordReturned, Superseded, transferHooks, WHOP_PAYOUT_METHODS, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, SENDING_MS, sendAlertSafely, sendReminderAlert } from './reminders';
 import { recordedStatus } from './provider-said';
 
@@ -90,6 +90,7 @@ const RETURNED_RETRY_PREFIX = 'withdrawal_returned_retry:';
 const returnedRetryKey = (withdrawalId: string, to: ReturnedTo) => `${RETURNED_RETRY_PREFIX}${withdrawalId}:${to}`;
 /** A bounced payout whose money isn't back from the sub-account yet tells ops again this often. */
 const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
+const paidByHandBackKey = (withdrawalId: string) => `withdrawal_paid_by_hand_back:${withdrawalId}`;
 const returnStuckKey = (withdrawalId: string) => `withdrawal_return_stuck:${withdrawalId}`;
 /** When a bounced payout's money was first seen still on its way back (a transfer back processing): quiet this long. */
 const RETURN_WAIT_QUIET_MS = 2 * 60 * 60_000;
@@ -182,7 +183,8 @@ export async function applyPayoutState(
     from?: string | null;
   } = {},
 ): Promise<PayoutOutcome> {
-  const wrong = mismatch(w, state, opts.from);
+  const byHand = await paidByHand(ctx, w, state);
+  const wrong = byHand ? mismatchByHand(w, state) : mismatch(w, state, opts.from);
   if (!wrong) w = await claimNamedPayout(ctx, w, state);
   // Refunded, and now a payout for it that isn't the one that came back: paid and refunded both.
   const refundedToo = !wrong && (w.status === 'rejected' || w.status === 'returned') && w.reference !== state.reference && state.phase !== 'bounced';
@@ -229,6 +231,27 @@ export async function applyPayoutState(
 
   if (state.phase === 'bounced') {
     const reason = `${provider} payout ${state.reference} ${state.status}${state.failure ? `: ${state.failure}` : ''}`.slice(0, 500);
+    // Only a person says what it was for: only a person refunds it. Told daily until then.
+    if (byHand && w.status === 'paid') {
+      await record();
+      const key = paidByHandBackKey(w.id);
+      if (await reminderDue(ctx.db, key, now, LATE_REMIND_EVERY_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway'))) {
+        await sendReminderAlert(
+          ctx.db,
+          ctx.alerts,
+          [key],
+          now,
+          {
+            severity: 'critical',
+            code: 'WITHDRAWAL_PAID_BY_HAND_CAME_BACK',
+            message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} was paid by hand, and ${reason}. The player has NOT been refunded. Once you have seen the money back at ${provider}: ${bankSentBackCommand(w)}`,
+            data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status },
+          },
+          (err) => log.error({ err, withdrawalId: w.id }, 'could not send paid-by-hand-came-back alert'),
+        );
+      }
+      return 'ignored';
+    }
     // From the player's own sub-account: the money went back there, not to us. Bring it back before
     // any refund, or the player has it twice (in their Whop sub-account and in their balance).
     if ((w.status === 'paid' || w.status === 'requested') && moneyInSubAccount(w)) {

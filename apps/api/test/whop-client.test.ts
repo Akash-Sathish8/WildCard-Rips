@@ -456,6 +456,7 @@ describe("Whop payouts to a player's bank", () => {
       failure: null,
       withdrawalId: '00000000-0000-4000-8000-000000000001',
       amountCents: 2000n,
+      currency: null,
       createdAt: null,
     });
     // A reference that isn't a Whop payout (recorded by hand) is never asked about.

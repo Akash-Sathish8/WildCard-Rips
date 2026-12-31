@@ -19,7 +19,7 @@ import { eq } from 'drizzle-orm';
 import { inTransaction, schema, type PayoutRefusal, type PayoutSend } from '@rip/db';
 import type { Env } from './env';
 import { inWords, reasonSaid, statusSaid, whatWasSaid, whyNoAnswer, type Said } from './provider-said';
-import { endsSend, mismatch, PayoutRefused, PayoutUnresolved, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount, type TransferLegParams } from './payouts';
+import { endsSend, mismatch, PayoutRefused, PayoutUnresolved, PayoutWaiting, REPEAT_FOR_MS, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount, type TransferLegParams } from './payouts';
 import type { DeliverableAlertSink } from './providers';
 import { sendAlertSafely } from './reminders';
 
@@ -1012,6 +1012,7 @@ export interface WhopPayout {
   /** What was asked for, the fee included. */
   amount?: string | number | null;
   net_amount?: string | number | null;
+  currency?: string | null;
   failure?: { code?: string | null; message?: string | null } | null;
   created_at?: string | null;
   metadata?: Record<string, unknown> | null;
@@ -1081,6 +1082,7 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
     failure: reasonSaid(p.failure?.code, p.failure?.message),
     withdrawalId,
     amountCents: centsFromDecimal(p.amount),
+    currency: typeof p.currency === 'string' ? p.currency.toLowerCase() : null,
     createdAt: dateOrNull(p.created_at),
   };
 }
@@ -1100,9 +1102,6 @@ const PAYOUT_LOOKUP_PAGES = 30;
 
 /** Whop's word that this payout failed, was refused or came back. */
 const cameBack = (p: WhopPayout): boolean => WHOP_PAYOUT_PHASE[p.status ?? ''] === 'bounced';
-
-/** Long enough for a slow request to arrive while Whop still remembers its key (24 hours): after this, only look. */
-const REPEAT_FOR_MS = 23 * 60 * 60_000;
 
 /** A send repeated as it was, or a throw: Whop may have forgotten its key, and would take it for a new one. */
 function repeated(what: string, send: PayoutSend): PayoutSend & { body: Row } {

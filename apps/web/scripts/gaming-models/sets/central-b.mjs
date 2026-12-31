@@ -108,4 +108,4 @@ export default {
   [id('988-000549')]: orb(), [id('magger68-perf-white')]: magger(), [id('kj1-h4')]: j1(), [id('943-000797')]: cloth(4.6, 4, 0.03), [id('943-000783')]: cloth(3.4, 2.8, 0.012),
 };
 
-export { orb };
+export { orb, pebbles };

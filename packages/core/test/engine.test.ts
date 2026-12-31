@@ -716,6 +716,9 @@ describe('compliance', () => {
       const err = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }).catch((e: unknown) => e);
       expect(err).toMatchObject({ code: 'PACK_UNAVAILABLE', message: 'Not available yet' });
       expect(categoryManifest(widgetsPlugin).rippable).toBe(false);
+      // The same answer where the category is switched off too.
+      await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: 'US-NC', enabled: false });
+      await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
     } finally {
       delete widgetsPlugin.rippable;
     }

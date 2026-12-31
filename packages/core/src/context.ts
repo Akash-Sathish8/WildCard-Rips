@@ -1,4 +1,4 @@
-import { inTransaction as dbInTransaction, type Db, type DbOrTx, type Tx } from '@rip/db';
+import { inTransaction as dbInTransaction, runtimeOf, type Db, type DbOrTx, type Tx } from '@rip/db';
 import type { CategoryRegistry } from './categories/registry';
 import { maskAlert } from './private-text';
 
@@ -107,6 +107,11 @@ export function isUniqueViolation(err: unknown, constraint?: string): boolean {
  */
 export function inTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return dbInTransaction(db, fn);
+}
+
+/** `inTransaction`, or part of the caller's when it is already in one: then all of it is saved, or none. */
+export function joinTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return runtimeOf(db).inTransaction() ? fn(db) : inTransaction(db, fn);
 }
 
 /**

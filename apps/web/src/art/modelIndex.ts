@@ -2,12 +2,11 @@
  * The list of every item's 3D model as it travels in the first download (vite.config.ts writes it,
  * items3d.ts reads it). Names were most of it: 1,470 of them were 69 KB, ahead of everything on
  * screen. An item already says its model's name (its picture's address), so the list only has to
- * answer "is there one, and which still": a short key made from the name, and the start of the still's hash
- * (it doesn't compress, and is most of each row; three characters tell a redrawn still from the last). The keys
+ * answer "is there one, and which still": a short key made from the name, and the still's hash. The keys
  * are in order, so each is written as how far it is from the one before.
  */
 const STEP = 3;
-export const HASH = 3;
+const HASH = 6;
 const STRIDE = STEP + HASH;
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** The longest step three characters hold; a wider gap is crossed on rows without a hash. */
@@ -23,7 +22,7 @@ export function modelKey(id: string, seed: number): number {
 
 export interface ModelEntry {
   id: string;
-  /** The still's hash (letters and digits, at most three: HASH). */
+  /** The still's hash (letters and digits, at most six). */
   hash: string;
   /** Comes in a box of its own (LEGO). */
   box?: boolean;
@@ -31,8 +30,8 @@ export interface ModelEntry {
 
 /** `seed.models.boxedModels`: each model the step to its key and its hash, no two with the same key. */
 export function packModels(entries: readonly ModelEntry[]): string {
-  const bad = entries.find((e) => !/^[A-Za-z0-9]{1,3}$/.test(e.hash));
-  if (bad) throw new Error(`${bad.id}: a still's hash is one to three letters and digits, not "${bad.hash}"`);
+  const bad = entries.find((e) => !/^[A-Za-z0-9]{1,6}$/.test(e.hash));
+  if (bad) throw new Error(`${bad.id}: a still's hash is one to six letters and digits, not "${bad.hash}"`);
   let seed = 0;
   while (new Set(entries.map((e) => modelKey(e.id, seed))).size !== entries.length) if (++seed > 1000) throw new Error('No seed gives every model a key of its own: is one listed twice?');
   const step = (n: number) => DIGITS[n >>> 12]! + DIGITS[(n >>> 6) & 63]! + DIGITS[n & 63]!;

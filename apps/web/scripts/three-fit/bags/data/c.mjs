@@ -13,6 +13,52 @@ const around = (m, pts, w, d = 9, ends = 0.7) => {
 const woven = (m, cord, link, p) => [{ k: 'chain', m, link, p }, { k: 'strap', m: cord, photo: 0, round: 1, w: link[1] * 0.5, d: link[1] * 0.5, p }];
 /** An oval, for medals and buttons. */
 const oval = (x, y, a, b = a, n = 28) => Array.from({ length: n }, (_, i) => [x + a * Math.cos((i / n) * 2 * Math.PI), y + b * Math.sin((i / n) * 2 * Math.PI)].map((v) => Math.round(v * 10) / 10));
+/** A wire wound round a line. */
+const wound = (m, p, turns, r, w) => {
+  const at = (t) => {
+    const u = t * (p.length - 1), i = Math.min(p.length - 2, Math.floor(u)), [a, b] = [p[i], p[i + 1]];
+    return [a[0] + (b[0] - a[0]) * (u - i), a[1] + (b[1] - a[1]) * (u - i)];
+  };
+  const n = turns * 7;
+  return {
+    k: 'strap', m, photo: 0, round: 1, w, d: w,
+    p: Array.from({ length: n + 1 }, (_, i) => {
+      const [a, b, c] = [at(Math.max(0, i / n - 0.02)), at(i / n), at(Math.min(1, i / n + 0.02))], l = Math.hypot(c[0] - a[0], c[1] - a[1]), q = (i / n) * turns * 2 * Math.PI;
+      return [b[0] - ((c[1] - a[1]) / l) * r * Math.cos(q), b[1] + ((c[0] - a[0]) / l) * r * Math.cos(q), r * Math.sin(q)].map(Math.round);
+    }),
+  };
+};
+/** Mulberry's oval lock. */
+const postman = (x, y, a, b) => [
+  { k: 'plate', m: 'gold', photo: 1, t: 15, e: 5, line: oval(x, y, a, b, 40) },
+  { k: 'plate', m: 'gold', photo: 1, t: 34, e: 5, line: oval(x, y, a * 0.3, b * 0.2, 16) },
+];
+/** A handle's leather end: x, top, point, width. */
+const leaf = (m, x, y0, y1, w) => {
+  const h = y1 - y0;
+  return { k: 'over', m, back: 1, t: 5, line: [[-0.1, 0], [0.1, 0], [0.38, 0.26], [0.5, 0.55], [0.38, 0.8], [0, 1], [-0.38, 0.8], [-0.5, 0.55], [-0.38, 0.26]].map(([a, b]) => [x + a * w, y0 + b * h].map((v) => Math.round(v * 10) / 10)) };
+};
+/** Longchamp's Le Pliage. */
+const pliage = ({ title, mats, body, leaves, handle, w, flap, button, ears, tag, clean }) => {
+  const xs = flap.map((p) => p[0]), top = Math.min(...flap.map((p) => p[1])), mid = (Math.min(...xs) + Math.max(...xs)) / 2, wide = flap[1][0] - flap[0][0];
+  return {
+    title,
+    passed: 1,
+    mats,
+    body: { soft: 40, rim: [0.96, 0.5, 0.9], tuck: 26, ...body },
+    parts: [
+      ...ears.map((p) => ({ k: 'strap', m: 'ear', p: p.map((q) => [...q, 0]), w: [6, 14, 20, 16], d: 9 })),
+      ...(leaves ?? []).map((l) => leaf('tan', ...l)),
+      { k: 'strap', m: 'tan', back: 1, round: 1, ...(typeof w !== 'number' && { snap: 'middle' }), p: handle, w, d: 15 },
+      { k: 'over', m: 'tan', t: 6, line: flap },
+      { k: 'over', m: 'tan', photo: 0, back: 2, t: 6, line: [flap[0], flap[1], [flap[1][0], top + 52], [flap[0][0], top + 52]] },
+      { k: 'strap', m: 'tan', photo: 0, p: [[mid, top + 6, 13], [mid, top + 1, 0], [mid, top + 6, -13]], w: wide, d: 6 },
+      { k: 'plate', m: 'gold', photo: 1, t: 12, e: 5, line: oval(...button) },
+      { k: 'ring', m: 'gold', at: [tag[0], tag[1], 16], p: [tag[2], tag[3]], wire: tag[2] * 0.2, r: [0, 0, tag[4] ?? 0] },
+    ],
+    ...(clean ? { clean } : { rear: 0 }),
+  };
+};
 /** Beads on a string between two places. */
 const beads = (m, a, b, n, r) => ({ k: 'ball', m, r, at: Array.from({ length: n }, (_, i) => a.map((v, k) => Math.round((v + ((b[k] - v) * i) / (n - 1)) * 10) / 10)) });
 /** Coach's C, in a box. */
@@ -22,6 +68,7 @@ const bigC = (x0, y0, x1, y1) =>
 export default {
   'bags-coach-tabby-20-quilted-shoulder-bag-black': {
     title: 'Coach Tabby 20 Quilted Shoulder Bag (Black)',
+    passed: 1,
     mats: { main: { c: '191818', f: 'smooth' }, gold: GOLD },
     body: {
       in: [[125, 14], [865, 14], [885, 200], [900, 330], [885, 440], [90, 440], [85, 300], [100, 180], [112, 60]], open: 10, foot: 432, d: [[18, 72], [80, 98], [300, 122], [430, 116]], soft: 34, rim: [0.85, 0.7, 0.6],
@@ -42,6 +89,7 @@ export default {
 
   'bags-coach-tabby-20-shoulder-bag-black': {
     title: 'Coach Tabby 20 Shoulder Bag (Black)',
+    passed: 1,
     mats: { main: { c: '191818', f: 'pebble' }, dark: DARK },
     body: { in: [[98, 646], [718, 646], [714, 700], [710, 760], [722, 1000], [86, 1000], [96, 760], [98, 700]], open: 10, foot: 996, d: [[650, 60], [700, 86], [900, 98], [990, 92]], soft: 20, rim: [0.94, 0.85, 0.8] },
     parts: [
@@ -67,6 +115,7 @@ export default {
 
   'bags-coach-tabby-26-leather-shoulder-bag-brown': {
     title: 'Coach Tabby 26 Leather Shoulder Bag (Brown)',
+    passed: 1,
     mats: { main: { c: '7b4021', f: 'leather' }, edge: { c: '2a1d18', f: 'leather' }, gold: GOLD },
     body: { in: [[98, 625], [768, 625], [772, 700], [778, 1000], [92, 1000], [100, 760], [102, 700]], open: 10, foot: 993, d: [[632, 60], [700, 86], [900, 98], [990, 92]], soft: 22, rim: [0.94, 0.85, 0.8], piping: ['edge', 5] },
     parts: [
@@ -91,6 +140,7 @@ export default {
 
   'bags-coach-tabby-26-leather-shoulder-bag-maple': {
     title: 'Coach Tabby 26 Leather Shoulder Bag (Maple)',
+    passed: 1,
     mats: { main: { c: '4a2222', f: 'leather' }, edge: { c: '2e2829', f: 'leather' }, gold: GOLD },
     body: { in: [[98, 634], [742, 634], [756, 700], [750, 780], [762, 1000], [82, 1000], [100, 760], [102, 700]], open: 10, foot: 994, d: [[640, 60], [700, 86], [900, 98], [990, 92]], soft: 22, rim: [0.94, 0.85, 0.8] },
     parts: [
@@ -114,6 +164,7 @@ export default {
 
   'bags-coach-tabby-26-quilted-leather-convertible-crossbody-bag-black': {
     title: 'Coach Tabby 26 Quilted Leather Convertible Crossbody Bag (Black)',
+    passed: 1,
     mats: { main: { c: '191818', f: 'smooth' }, silver: SILVER },
     body: {
       in: [[112, 18], [892, 18], [906, 90], [932, 310], [918, 420], [890, 462], [96, 462], [80, 330], [92, 180], [106, 60]], open: 10, foot: 456, d: [[22, 72], [80, 98], [320, 124], [455, 118]], soft: 34, rim: [0.85, 0.7, 0.6],
@@ -134,6 +185,7 @@ export default {
 
   'bags-coach-tabby-26-soft-quilted-shoulder-bag-black': {
     title: 'Coach Tabby 26 Soft Quilted Shoulder Bag (Black)',
+    passed: 1,
     mats: { main: { c: '1a1919', f: 'leather' }, gold: GOLD },
     body: {
       in: [[136, 14], [900, 14], [906, 100], [938, 290], [930, 390], [905, 450], [104, 450], [98, 400], [97, 300], [112, 180], [124, 80]], open: 10, foot: 446, d: [[20, 66], [80, 100], [320, 128], [445, 116]], soft: 46, rim: [0.8, 0.55, 0.55],
@@ -154,6 +206,7 @@ export default {
 
   'bags-demellier-new-york-leather-east-west-tote-black': {
     title: 'DeMellier New York Leather East/West Tote (Black)',
+    passed: 1,
     mats: { main: { c: '262525', f: 'pebble' }, gold: GOLD },
     body: { in: [[0, 405], [270, 362], [325, 366], [672, 371], [790, 374], [1000, 405], [1000, 1000], [0, 1000]], foot: 876, d: [[368, 14], [440, 34], [600, 86], [760, 124], [874, 138]], soft: 90, rim: [0.96, 0.2, 0.8], seams: [[[322, 372], [322, 520], [304, 770]], [[684, 374], [686, 520], [694, 690]]].map((p) => ({ p, deep: 12, w: 16 })) },
     parts: [
@@ -167,6 +220,7 @@ export default {
 
   'bags-dolce-gabbana-devotion-logo-heart-lambskin-crossbody-bag-black': {
     title: 'Dolce&Gabbana Devotion Logo Heart Lambskin Crossbody Bag (Black)',
+    passed: 1,
     mats: { main: { c: '1b1a1a', f: 'smooth' }, gold: { c: 'c98f3c', f: 'metal' } },
     body: {
       in: [[134, 70], [960, 66], [1000, 100], [1000, 500], [985, 650], [130, 650], [132, 600]], open: 10, foot: 644, d: [[72, 84], [120, 112], [640, 118]], soft: 18, rim: [0.96, 0.95, 0.8],
@@ -184,6 +238,7 @@ export default {
       { k: 'chain', m: 'gold', link: [34, 24, 8.5], p: [[884, 36, 0], [930, 46, -20], [954, 62, -70], [940, 100, -130], [860, 300, -138], [700, 480, -140], [440, 560, -140]] },
       { k: 'strap', m: 'main', photo: 2, p: [[440, 560, -140], [200, 550, -138], [90, 540, -70], [28, 548, 0], [30, 600, 70], [120, 640, 138], [300, 660, 150], [486, 662, 150]], w: [40, 40, 40, 44, 50, 56, 58, 58], d: 11 },
       { k: 'ball', m: 'gold', at: [[476, 634, 158], [476, 684, 158]], r: 7 },
+      { k: 'strap', m: 'gold', photo: 0, p: [[462, 554, -143], [418, 561, -143]], w: 48, d: 18 },
     ],
     clean: [{ draped: 1, at: [[128, 588], [300, 612], [500, 622], [500, 648], [128, 648]], from: [0, -70] }],
     rear: 0,
@@ -191,6 +246,7 @@ export default {
 
   'bags-dolce-gabbana-marlene-day-mini-bag-mosto': {
     title: 'Dolce&Gabbana Marlene Day Mini Bag (Mosto)',
+    passed: 1,
     mats: { main: { c: '3f2a30', f: 'smooth' }, gold: GOLD },
     body: { line: [[246, 284], [900, 284], [906, 330], [918, 350], [960, 470], [1000, 592], [998, 610], [930, 746], [570, 742], [215, 748], [208, 730], [146, 605], [146, 588], [190, 460], [232, 345], [242, 330]], d: [[284, 20], [400, 72], [600, 138], [745, 150]], soft: 34, rim: [0.97, 0.5, 0.9] },
     parts: [
@@ -211,7 +267,7 @@ export default {
       { k: 'ring', m: 'gold', at: [275, 292, 46], p: [17, 17], wire: 7 },
       { k: 'ring', m: 'gold', at: [800, 212, 0], p: [22, 14], wire: 8 },
       { k: 'chain', m: 'gold', on: 1, link: [44, 27, 8.5], p: [[272, 308], [267, 450], [252, 640], [244, 728]] },
-      { k: 'chain', m: 'gold', link: [44, 27, 8.5], p: [[242, 738, 164], [208, 776, 168], [120, 790, 150], [34, 768, 100], [8, 736, 40], [50, 698, -50], [130, 670, -150], [220, 630, -170], [330, 560, -168], [560, 420, -130], [780, 290, -70], [810, 222, -20]] },
+      { k: 'chain', m: 'gold', link: [44, 27, 8.5], p: [[242, 738, 164], [208, 776, 168], [120, 790, 150], [34, 768, 100], [8, 736, 40], [40, 704, -60], [110, 684, -160], [215, 640, -192], [330, 560, -184], [560, 420, -130], [780, 290, -70], [810, 222, -20]] },
     ],
     clean: [
       { draped: 1, at: [[248, 318], [296, 318], [284, 560], [264, 748], [222, 748], [236, 600]], from: [230, 0] },
@@ -222,6 +278,7 @@ export default {
 
   'bags-dolce-gabbana-medium-my-sicily-split-calfskin-handbag-cammello': {
     title: 'Dolce&Gabbana Medium My Sicily Split Calfskin Handbag (Cammello)',
+    passed: 1,
     mats: { main: { tile: 1, f: 'suede', from: [470, 370, 700, 540] }, tan: { c: '7d5233', f: 'leather' }, gold: GOLD },
     tile: [470, 370, 700, 540],
     body: { line: [[56, 55], [380, 55], [900, 54], [926, 90], [938, 250], [962, 320], [992, 430], [999, 500], [985, 552], [935, 580], [60, 580], [20, 552], [1, 490], [12, 390], [42, 300], [48, 150]], d: [[55, 40], [150, 94], [340, 132], [578, 150]], soft: 26, rim: [0.96, 0.85, 0.7] },
@@ -265,6 +322,7 @@ export default {
 
   'bags-dolce-gabbana-medium-sicily-leather-top-handle-bag-caramel': {
     title: 'Dolce&Gabbana Medium Sicily Leather Top Handle Bag (Caramel)',
+    passed: 1,
     mats: { main: { tile: 1, f: 'pebble', from: [260, 420, 740, 550] }, gold: GOLD },
     tile: [260, 420, 740, 560],
     body: { line: [[174, 312], [812, 308], [815, 350], [824, 430], [870, 600], [904, 740], [890, 785], [850, 868], [835, 886], [500, 886], [160, 880], [136, 868], [96, 785], [86, 745], [105, 650], [155, 480], [172, 360]], d: [[310, 20], [352, 30], [500, 100], [680, 138], [884, 152]], soft: 20, rim: [0.97, 0.6, 0.9], tuck: 16 },
@@ -294,6 +352,7 @@ export default {
 
   'bags-dolce-gabbana-my-sicily-east-west-plonge-leather-top-handle-bag-moro': {
     title: 'Dolce&Gabbana My Sicily East/West Plongé Leather Top Handle Bag (Moro)',
+    passed: 1,
     mats: { main: { c: '33201a', f: 'smooth' }, gold: GOLD },
     body: { line: [[46, 290], [655, 283], [940, 279], [950, 330], [962, 400], [972, 520], [990, 640], [999, 740], [985, 810], [960, 834], [45, 837], [15, 805], [1, 730], [12, 620], [28, 520], [26, 450], [38, 330]], d: [[284, 40], [400, 98], [540, 130], [836, 150]], soft: 26, rim: [0.96, 0.85, 0.7] },
     parts: [
@@ -328,6 +387,7 @@ export default {
 
   'bags-dolce-gabbana-sicily-leather-top-handle-bag-nero': {
     title: 'Dolce&Gabbana Sicily Leather Top Handle Bag (Nero)',
+    passed: 1,
     mats: { main: { c: '1f1e1e', f: 'pebble' }, gold: GOLD },
     body: { line: [[256, 206], [737, 206], [738, 235], [746, 290], [800, 490], [807, 535], [770, 628], [750, 646], [230, 639], [217, 625], [182, 550], [178, 525], [200, 430], [245, 300], [256, 238]], d: [[206, 16], [238, 26], [320, 66], [490, 108], [642, 122]], soft: 18, rim: [0.97, 0.6, 0.9], tuck: 14 },
     parts: [
@@ -358,6 +418,7 @@ export default {
 
   'bags-ferragamo-extra-small-cara-shoulder-bag-nero': {
     title: 'Ferragamo Extra Small Cara Shoulder Bag (Nero)',
+    passed: 1,
     mats: { main: { c: '1f1f1f', f: 'smooth' }, gold: { c: 'e9cd94', f: 'metal' } },
     body: { line: [[224, 458], [400, 459], [960, 455], [978, 480], [997, 536], [986, 556], [991, 700], [992, 830], [975, 885], [930, 918], [880, 925], [310, 925], [255, 905], [222, 860], [214, 800], [215, 700], [216, 560], [203, 540], [212, 490]], d: [[456, 40], [520, 76], [750, 94], [926, 82]], soft: 18, rim: [0.9, 0.8, 0.6] },
     parts: [
@@ -375,6 +436,7 @@ export default {
 
   'bags-ferragamo-gancini-soft-wallet-on-chain-nero': {
     title: 'Ferragamo Gancini Soft Wallet on Chain (Nero)',
+    passed: 1,
     mats: { main: { c: '232221', f: 'pebble' }, gold: { c: 'dfb26e', f: 'metal' } },
     body: { line: [[112, 8], [500, 6], [985, 13], [996, 40], [996, 355], [986, 362], [980, 440], [970, 446], [500, 444], [130, 444], [108, 425], [106, 340], [107, 30]], d: [[8, 30], [60, 46], [440, 44]], soft: 14, rim: [0.85, 0.95, 0.75] },
     parts: [
@@ -387,6 +449,7 @@ export default {
 
   'bags-ferragamo-hug-soft-leather-convertible-bag-nero': {
     title: 'Ferragamo Hug Soft Leather Convertible Bag (Nero)',
+    passed: 1,
     mats: { main: { c: '232323', f: 'leather' }, gold: { c: 'e9cf98', f: 'metal' } },
     body: { line: [[138, 52], [215, 28], [340, 23], [540, 22], [840, 38], [915, 52], [955, 68], [972, 140], [994, 240], [996, 290], [984, 345], [992, 535], [984, 546], [540, 548], [90, 550], [76, 535], [76, 480], [86, 340], [77, 250], [100, 140]], d: [[24, 50], [100, 86], [300, 116], [548, 124]], soft: 40, rim: [0.95, 0.75, 0.55] },
     parts: [
@@ -411,6 +474,7 @@ export default {
 
   'bags-givenchy-medium-pinch-leather-top-handle-bag-black': {
     title: 'Givenchy Medium Pinch Leather Top Handle Bag (Black)',
+    passed: 1,
     mats: { main: { c: '202226', f: 'smooth' }, gold: { c: 'e6c07a', f: 'metal' } },
     body: { line: [[102, 384], [200, 378], [500, 374], [780, 378], [902, 390], [906, 450], [915, 520], [950, 650], [990, 790], [996, 835], [975, 880], [920, 906], [90, 907], [40, 890], [10, 840], [10, 790], [50, 640], [80, 520], [92, 450], [91, 400]], d: [[376, 20], [450, 48], [600, 88], [800, 112], [905, 100]], soft: 26, rim: [0.9, 0.8, 0.9] },
     parts: [
@@ -425,6 +489,7 @@ export default {
 
   'bags-givenchy-mini-antigona-leather-satchel-black': {
     title: 'Givenchy Mini Antigona Leather Satchel (Black)',
+    passed: 1,
     mats: { main: { c: '141313', f: 'smooth' }, silver: SILVER },
     body: { line: [[302, 250], [430, 246], [690, 245], [810, 256], [880, 310], [956, 376], [964, 420], [958, 500], [942, 620], [935, 780], [934, 850], [920, 862], [192, 862], [190, 790], [188, 690], [176, 560], [156, 470], [146, 400], [152, 376], [212, 322]], d: [[248, 28], [330, 78], [600, 134], [860, 150]], soft: 26, rim: [0.97, 0.75, 0.85] },
     parts: [
@@ -451,6 +516,7 @@ export default {
   // The photo is mostly chain: the chain is made shorter, so that the bag can be seen.
   'bags-givenchy-mini-antigona-vanity-leather-handbag-black': {
     title: 'Givenchy Mini Antigona Vanity Leather Handbag (Black)',
+    passed: 1,
     crop: [0, 600, 330, 1000],
     mats: { main: { c: '27272b', f: 'smooth' }, gold: { c: 'e3bd7e', f: 'metal' } },
     body: { line: [[80, 487], [120, 477], [660, 477], [704, 487], [709, 550], [728, 578], [728, 612], [744, 640], [776, 850], [790, 950], [778, 984], [740, 988], [40, 988], [16, 974], [12, 940], [30, 800], [48, 632], [58, 604], [58, 577], [74, 550], [73, 497]], d: [[478, 90], [500, 112], [560, 118], [600, 128], [700, 146], [988, 172]], soft: 22, rim: [0.96, 0.9, 0.9], zones: [[576, 612, 'b58f4e', 3]] },
@@ -467,6 +533,7 @@ export default {
 
   'bags-jacquemus-le-bambino-grand-crossbody-satchel-black': {
     title: 'Jacquemus Le Bambino Grand Crossbody Satchel (Black)',
+    passed: 1,
     mats: { main: { c: '282627', f: 'smooth' }, gold: GOLD },
     body: { line: [[213, 136], [310, 135], [452, 135], [600, 135], [780, 136], [840, 142], [848, 180], [859, 320], [867, 503], [860, 511], [500, 511], [184, 508], [182, 490], [191, 340], [206, 180]], d: [[134, 48], [200, 80], [510, 110]], soft: 16, rim: [0.96, 0.9, 0.7] },
     parts: [
@@ -487,6 +554,7 @@ export default {
 
   'bags-jacquemus-le-petite-turismo-leather-crossbody-bowling-bag-black': {
     title: 'Jacquemus Le Petite Turismo Leather Crossbody Bowling Bag (Black)',
+    passed: 1,
     mats: { main: { c: '212020', f: 'pebble' }, silver: SILVER },
     body: { line: [[320, 235], [420, 226], [540, 224], [700, 225], [800, 231], [842, 252], [878, 310], [898, 380], [910, 480], [922, 590], [920, 636], [905, 645], [500, 643], [202, 644], [188, 625], [190, 580], [207, 450], [227, 360], [257, 290], [287, 253]], d: [[226, 46], [300, 88], [640, 128]], soft: 24, rim: [0.92, 0.88, 0.6], piping: ['main', 9] },
     parts: [
@@ -512,6 +580,7 @@ export default {
 
   'bags-jimmy-choo-ana-suede-hobo-bag-tan': {
     title: 'Jimmy Choo Ana Suede Hobo Bag (Tan)',
+    passed: 1,
     mats: { main: { tile: 1, f: 'suede', from: [250, 780, 650, 940] }, tan: { c: '8a4a2a', f: 'leather' }, edge: { c: '2f2220', f: 'leather' }, gold: GOLD },
     tile: [250, 770, 650, 960],
     body: { in: [[0, 1000], [0, 700], [130, 460], [182, 405], [288, 288], [314, 312], [338, 390], [345, 520], [430, 640], [500, 632], [552, 500], [560, 400], [588, 310], [618, 288], [712, 396], [870, 900], [870, 1000]], open: 12, d: [[285, 16], [400, 60], [600, 96], [800, 118], [995, 90]], soft: 90, rim: [0.6, 0.3, 0.4] },
@@ -533,6 +602,7 @@ export default {
 
   'bags-jimmy-choo-bar-medium-leather-hobo-shoulder-bag-chocolate': {
     title: 'Jimmy Choo Bar Medium Leather Hobo Shoulder Bag (Chocolate)',
+    passed: 1,
     mats: { main: { c: '4a3630', f: 'leather' }, gold: { c: 'd9b98a', f: 'metal' } },
     body: { in: [[0, 1000], [0, 700], [84, 370], [132, 280], [150, 300], [165, 370], [190, 430], [275, 520], [405, 525], [450, 490], [530, 350], [540, 285], [560, 300], [598, 420], [642, 640], [690, 780], [690, 1000]], open: 10, d: [[280, 14], [450, 56], [700, 98], [850, 108], [992, 84]], soft: 110, rim: [0.35, 0.2, 0.3] },
     parts: [
@@ -553,6 +623,7 @@ export default {
 
   'bags-jimmy-choo-bon-bon-mirror-fabric-top-handle-bag-gold': {
     title: 'Jimmy Choo Bon Bon Mirror Fabric Top Handle Bag (Gold)',
+    passed: 1,
     mats: { main: { c: 'cfae74', f: 'metal' }, gold: { c: 'dcbb8a', f: 'metal' }, ring: { c: 'f0d3a0', f: 'metal' } },
     body: { line: [[350, 320], [400, 334], [455, 357], [500, 363], [560, 363], [610, 347], [660, 322], [688, 316], [698, 350], [712, 420], [750, 520], [788, 620], [806, 700], [799, 790], [795, 876], [780, 883], [280, 885], [270, 850], [252, 780], [248, 700], [264, 610], [291, 510], [326, 420], [342, 360]], d: [[320, 86], [420, 118], [600, 186], [880, 202]], soft: 130, rim: [0.8, 0.1, 0.85], mouth: '8d6b33', folds: { n: 6, deep: 11, y: [400, 600] } },
     parts: [
@@ -573,6 +644,7 @@ export default {
 
   'bags-jimmy-choo-bon-bon-woven-metallic-top-handle-bag-champagne': {
     title: 'Jimmy Choo Bon Bon Woven Metallic Top Handle Bag (Champagne)',
+    passed: 1,
     mats: { main: { tile: 1, f: 'cloth', grain: 0.4, from: [560, 560, 740, 800] }, gold: { c: 'd8b98c', f: 'metal' }, ring: { c: 'ecd2a4', f: 'metal' }, silver: SILVER, dark: { c: '6a5238', f: 'metal' } },
     tile: [230, 600, 420, 800],
     body: { line: [[306, 302], [345, 302], [385, 312], [401, 294], [440, 326], [500, 336], [560, 320], [600, 302], [658, 304], [670, 350], [698, 410], [743, 520], [773, 640], [778, 720], [766, 800], [744, 866], [500, 869], [206, 864], [192, 820], [186, 720], [194, 620], [222, 500], [272, 400], [296, 350]], d: [[302, 88], [400, 118], [600, 188], [868, 205]], soft: 140, rim: [0.8, 0.1, 0.85], mouth: '9a8560', folds: { n: 5, deep: 10, y: [380, 600] } },
@@ -595,26 +667,27 @@ export default {
 
   'bags-jimmy-choo-emmie-dusty-glitter-clutch-platinum-ice': {
     title: 'Jimmy Choo Emmie Dusty Glitter Clutch (Platinum Ice)',
+    passed: 1,
     mats: { main: { tile: 1, f: 'suede', from: [250, 60, 800, 200] }, gold: { c: 'c9a272', f: 'metal' } },
     tile: [250, 50, 800, 210],
     body: { line: [[108, 16], [500, 8], [905, 4], [912, 30], [920, 200], [926, 420], [918, 444], [500, 452], [115, 457], [108, 440], [106, 200]], d: [[6, 24], [60, 40], [450, 38]], soft: 12, rim: [0.85, 0.95, 0.8] },
     parts: [
       { k: 'over', m: 'main', t: 7, lift: [0, 3], line: [[110, 18], [904, 6], [919, 220], [921, 250], [345, 394], [108, 238]] },
       { k: 'plate', m: 'gold', photo: 1, t: 15, e: 3, line: [[107, 203], [345, 364], [921, 221], [923, 256], [345, 401], [107, 244]] },
-      { k: 'chain', m: 'gold', link: [16, 13, 4.5], p: [[100, 108, 0], [98, 300, 0], [94, 420, 0], [60, 446, 30], [10, 438, 34], [40, 430, 0], [96, 426, -50], [300, 380, -54], [700, 200, -54], [900, 100, -46], [924, 66, 0]] },
-      { k: 'chain', m: 'gold', link: [16, 13, 4.5], p: [[924, 66, 0], [928, 300, 0], [936, 416, 0], [965, 430, 20], [996, 424, 10], [940, 416, -36], [880, 400, -54], [500, 330, -54]] },
+      { k: 'chain', m: 'gold', link: [16, 13, 4.5], p: [[100, 108, 0], [98, 300, 0], [94, 420, 0], [60, 446, 30], [10, 438, 34], [40, 430, 0], [96, 426, -50], [300, 404, -54], [700, 400, -54], [900, 408, -52], [950, 414, -30], [996, 422, 8], [966, 430, 20], [936, 414, 0], [928, 300, 0], [924, 66, 0]] },
     ],
     rear: 0,
   },
 
   'bags-jimmy-choo-emmie-leather-clutch-black-light-gold': {
     title: 'Jimmy Choo Emmie Leather Clutch (Black/ Light Gold)',
+    passed: 1,
     mats: { main: { c: '111011', f: 'smooth' }, gold: { c: 'c9a272', f: 'metal' } },
     body: { line: [[44, 14], [300, 12], [600, 12], [888, 18], [894, 34], [896, 250], [891, 463], [880, 468], [500, 466], [46, 463], [40, 452], [40, 200]], d: [[14, 26], [60, 42], [468, 40]], soft: 12, rim: [0.85, 0.95, 0.8] },
     parts: [
       { k: 'over', m: 'main', t: 7, lift: [0, 3], line: [[46, 16], [886, 20], [895, 250], [895, 285], [280, 424], [40, 256]] },
       { k: 'plate', m: 'gold', photo: 1, t: 15, e: 3, line: [[37, 214], [288, 390], [896, 254], [896, 291], [280, 431], [37, 261]] },
-      { k: 'chain', m: 'gold', link: [21, 15, 5.5], p: [[34, 330, 0], [30, 420, 20], [34, 456, 54], [100, 478, 66], [200, 490, 74], [320, 492, 78], [450, 494, 78], [492, 502, 82], [440, 514, 88], [300, 522, 92], [180, 514, 90], [60, 480, 74], [2, 432, 20], [10, 418, -20], [60, 408, -54], [300, 380, -58], [700, 400, -58], [880, 436, -50], [906, 458, 0], [950, 470, 10], [994, 466, 0], [940, 456, -36], [860, 400, -58], [600, 260, -58]] },
+      { k: 'chain', m: 'gold', link: [21, 15, 5.5], p: [[34, 330, 0], [30, 420, 20], [34, 456, 54], [100, 478, 66], [200, 490, 74], [320, 492, 78], [450, 494, 78], [492, 502, 82], [440, 514, 88], [300, 522, 92], [180, 514, 90], [60, 480, 74], [2, 432, 20], [10, 418, -20], [60, 408, -54], [300, 380, -58], [700, 400, -58], [880, 436, -50], [906, 458, 0], [950, 470, 10], [994, 466, 0], [950, 458, -14], [908, 440, -6], [900, 330, 0]] },
     ],
     clean: [{ draped: 1, at: [44, 400, 262, 444], from: [420, 0] }, { draped: 1, at: [300, 412, 500, 442], from: [230, 0] }],
     rear: 0,
@@ -622,6 +695,7 @@ export default {
 
   'bags-kurt-geiger-kensington-leather-mini-crossbody-bag-black': {
     title: 'Kurt Geiger Kensington Leather Mini Crossbody Bag (Black)',
+    passed: 1,
     mats: { main: { c: '252526', f: 'leather' }, dark: { c: '4c4a4b', f: 'metal' } },
     body: { line: [[137, 4], [500, 14], [968, 4], [984, 50], [996, 200], [994, 280], [976, 300], [970, 420], [969, 580], [955, 594], [500, 596], [158, 590], [143, 570], [148, 420], [148, 305], [128, 270], [123, 150], [131, 40]], d: [[4, 64], [90, 98], [300, 122], [597, 116]], soft: 34, rim: [0.85, 0.7, 0.6], quilt: { at: [385, 275], a: [102, -103], b: [-102, -103], deep: 9 } },
     parts: [
@@ -630,7 +704,7 @@ export default {
       { k: 'plate', m: 'dark', photo: 1, t: 46, e: 14, line: [[512, 165], [530, 141], [566, 133], [604, 142], [618, 165], [623, 200], [612, 240], [590, 285], [566, 305], [545, 290], [520, 245], [509, 200]] },
       ...[222, 890].map((x) => ({ k: 'ring', m: 'dark', on: 1, at: [x, 52], p: [30, 28], wire: 8 })),
       { k: 'chain', m: 'dark', link: [54, 37, 11.5], p: [[212, 50, 92], [300, 60, 112], [420, 98, 128], [560, 112, 134], [720, 108, 130], [830, 72, 116], [905, 50, 92]] },
-      { k: 'chain', m: 'dark', link: [54, 37, 11.5], p: [[640, 420, -140], [300, 480, -140], [150, 498, -100], [60, 512, -20], [12, 564, 20], [50, 624, 90], [180, 648, 146], [330, 654, 158], [470, 642, 158], [514, 622, 150], [470, 606, 142], [330, 612, 138], [190, 610, 130], [100, 586, 60], [74, 548, 0], [110, 506, -60], [180, 470, -124], [400, 380, -140], [700, 220, -140]] },
+      { k: 'chain', m: 'dark', link: [54, 37, 11.5], p: [[222, 44, 74], [222, 6, 0], [226, 30, -100], [240, 160, -136], [250, 400, -142], [220, 480, -140], [140, 500, -110], [60, 512, -20], [12, 564, 20], [50, 624, 90], [180, 648, 146], [330, 654, 158], [470, 642, 158], [514, 622, 150], [470, 606, 142], [330, 612, 138], [190, 610, 130], [100, 586, 60], [74, 548, 0], [110, 506, -60], [180, 474, -134], [300, 440, -142], [560, 300, -142], [860, 130, -136], [890, 30, -100], [890, 6, 0], [890, 44, 74]] },
     ],
     clean: [{ draped: 1, at: [[190, 26], [320, 40], [420, 74], [560, 88], [700, 88], [800, 66], [830, 36], [920, 26], [920, 84], [850, 90], [760, 120], [560, 132], [400, 122], [300, 86], [200, 84]], from: [0, 102] }],
     rear: 0,
@@ -638,11 +712,12 @@ export default {
 
   'bags-kurt-geiger-micro-kensington-camera-bag-gold': {
     title: 'Kurt Geiger Micro Kensington Camera Bag (Gold)',
+    passed: 1,
     mats: { main: { c: 'd8bb74', f: 'leather' }, tan: { c: '9a6c33', f: 'leather' }, rose: { c: 'd89c68', f: 'metal' } },
     body: { line: [[205, 54], [260, 46], [840, 44], [885, 62], [910, 110], [914, 200], [911, 400], [908, 540], [878, 588], [820, 601], [220, 603], [168, 588], [134, 540], [128, 480], [132, 200], [140, 130], [164, 82]], d: [[44, 88], [100, 108], [600, 112]], soft: 20, rim: [0.94, 0.94, 0.9], piping: ['tan', 9] },
     parts: [
       { k: 'plate', m: 'rose', photo: 1, t: 26, e: 10, line: [[530, 354], [562, 368], [588, 410], [588, 450], [572, 492], [545, 516], [530, 528], [515, 516], [488, 492], [475, 450], [475, 410], [498, 368]] },
-      { k: 'chain', m: 'rose', link: [58, 42, 13.5], p: [[70, 296, 0], [118, 244, -50], [200, 180, -130], [330, 90, -130], [410, 30, -60], [450, 16, 0], [500, 18, 70], [532, 66, 118], [562, 146, 132], [610, 232, 136], [670, 340, 136], [740, 440, 136], [820, 535, 136], [890, 578, 130], [938, 574, 90], [944, 540, 40], [940, 470, 0], [948, 390, 0], [972, 310, 0], [944, 240, 0]] },
+      { k: 'chain', m: 'rose', link: [58, 42, 13.5], p: [[70, 296, 0], [92, 262, -70], [130, 226, -132], [210, 170, -134], [330, 90, -132], [410, 30, -60], [450, 16, 0], [500, 18, 70], [532, 66, 118], [562, 146, 132], [610, 232, 136], [670, 340, 136], [740, 440, 136], [820, 535, 136], [890, 578, 130], [938, 574, 90], [944, 540, 40], [940, 470, 0], [948, 390, 0], [972, 310, 0], [944, 240, 0]] },
       { k: 'ring', m: 'rose', at: [92, 262, 0], p: [18, 36], wire: 11, r: [0, 30, 40] },
       { k: 'ring', m: 'rose', at: [944, 246, 0], p: [18, 34], wire: 11, r: [0, 30, -40] },
       { k: 'ring', m: 'rose', at: [104, 160, 0], p: [15, 22], wire: 7 },
@@ -660,6 +735,7 @@ export default {
   // The photo is mostly strap: it is made shorter, so that the bag can be seen.
   'bags-kurt-geiger-micro-square-crossbody-tote-bag-black': {
     title: 'Kurt Geiger Micro Square Crossbody Tote Bag (Black)',
+    passed: 1,
     crop: [0, 620, 335, 1000],
     mats: { main: { c: '2a2928', f: 'cloth' }, trim: { c: '262524', f: 'leather' }, silver: SILVER },
     body: { line: [[64, 366], [200, 365], [828, 365], [840, 402], [860, 407], [861, 700], [863, 980], [857, 988], [14, 988], [12, 870], [20, 407], [62, 402]], d: [[365, 70], [420, 108], [990, 150]], soft: 12, rim: [0.97, 0.9, 0.92], tuck: 26 },
@@ -677,6 +753,7 @@ export default {
 
   'bags-kurt-geiger-mini-kensington-embellished-convertible-crossbody-bag-black': {
     title: 'Kurt Geiger Mini Kensington Embellished Convertible Crossbody Bag (Black)',
+    passed: 1,
     mats: { main: { tile: 1, f: 'cloth', grain: 0.3, from: [240, 400, 760, 640] }, trim: { c: '222026', f: 'cloth' }, dark: { c: '4a4658', f: 'metal' } },
     tile: [180, 385, 820, 655],
     body: { line: [[34, 16], [200, 13], [500, 21], [860, 13], [956, 18], [970, 70], [982, 180], [987, 250], [981, 290], [986, 400], [990, 560], [992, 650], [982, 675], [960, 682], [500, 685], [40, 679], [21, 662], [19, 550], [18, 310], [10, 260], [14, 180], [26, 80]], d: [[14, 64], [90, 100], [300, 126], [685, 118]], soft: 30, rim: [0.85, 0.75, 0.6] },
@@ -693,6 +770,7 @@ export default {
 
   'bags-longchamp-epure-leather-crossbody-bag-brown': {
     title: 'Longchamp Épure Leather Crossbody Bag (Brown)',
+    passed: 1,
     mats: { main: { tile: 1, f: 'leather', from: [250, 250, 700, 450] }, strap: { c: '6e2f20', f: 'leather' }, edge: { c: '2a1d1a', f: 'leather' }, gold: GOLD },
     tile: [140, 240, 760, 440],
     body: { line: [[66, 103], [300, 93], [600, 93], [845, 99], [860, 142], [886, 148], [884, 300], [874, 420], [858, 508], [820, 568], [740, 618], [620, 648], [470, 660], [330, 650], [200, 623], [122, 574], [82, 510], [58, 400], [46, 290], [46, 142], [62, 138]], d: [[94, 48], [160, 82], [400, 98], [660, 84]], soft: 16, rim: [0.9, 0.9, 0.75] },
@@ -716,6 +794,7 @@ export default {
 
   'bags-longchamp-extra-small-le-pliage-xtra-leather-clutch-mocha': {
     title: 'Longchamp Extra Small Le Pliage Xtra Leather Clutch (Mocha)',
+    passed: 1,
     mats: { main: { c: '574743', f: 'leather' }, silver: { c: 'c9c5c3', f: 'metal' }, dark: { c: '5a5554', f: 'metal' } },
     body: { line: [[196, 276], [212, 264], [280, 263], [400, 248], [735, 242], [830, 248], [918, 264], [938, 281], [932, 350], [917, 450], [905, 560], [899, 602], [884, 624], [600, 629], [262, 620], [249, 600], [239, 530], [218, 430], [203, 340]], d: [[242, 16], [300, 58], [450, 98], [630, 122]], soft: 34, rim: [0.96, 0.6, 0.9], tuck: 22 },
     parts: [
@@ -737,5 +816,470 @@ export default {
     ],
     clean: [{ draped: 1, at: [234, 596, 566, 632], from: [0, -42] }],
     rear: 0,
+  },
+
+  'bags-longchamp-large-le-pliage-one-nylon-shoulder-tote-black': pliage({
+    title: 'Longchamp Large Le Pliage One Nylon Shoulder Tote (Black)',
+    passed: 1,
+    mats: { main: { c: '212021', f: 'cloth', grain: 0.3 }, tan: { c: '2a2829', f: 'pebble', grain: 0.5 }, ear: { c: '2a2829', f: 'leather' }, gold: { c: '8b8888', f: 'metal' } },
+    body: { in: [[40, 470], [100, 472], [330, 476], [600, 476], [905, 466], [905, 1000], [0, 1000]], open: 8, foot: 996, d: [[470, 9], [540, 40], [700, 96], [990, 150]] },
+    leaves: [[294, 413, 531, 66], [638, 408, 528, 66]],
+    handle: [[298, 425, 14], [302, 320, 17], [315, 200, 21], [350, 95, 25], [400, 32, 27], [465, 7, 27], [530, 32, 27], [580, 110, 25], [610, 220, 21], [625, 320, 17], [630, 418, 14]], w: 15,
+    flap: [[341, 459], [592, 459], [594, 500], [585, 530], [550, 548], [465, 557], [385, 548], [350, 530], [340, 500]],
+    button: [465, 529, 14], ears: [[[3, 443], [25, 458], [52, 476]], [[948, 455], [920, 465], [893, 478]]], tag: [90, 481, 18, 8, 12],
+  }),
+  'bags-longchamp-medium-le-pliage-one-nylon-shoulder-tote-black': pliage({
+    title: 'Longchamp Medium Le Pliage One Nylon Shoulder Tote (Black)',
+    passed: 1,
+    mats: { main: { c: '232223', f: 'cloth', grain: 0.3 }, tan: { c: '2a2829', f: 'pebble', grain: 0.5 }, ear: { c: '2a2829', f: 'leather' }, gold: { c: '8b8888', f: 'metal' } },
+    body: { in: [[45, 466], [270, 473], [620, 474], [912, 460], [912, 1000], [0, 1000]], open: 8, foot: 997, d: [[468, 9], [540, 40], [700, 96], [990, 150]] },
+    leaves: [[299, 422, 539, 72], [660, 414, 533, 72]],
+    handle: [[300, 430, 14], [300, 320, 17], [314, 210, 21], [352, 95, 25], [410, 26, 27], [475, 9, 27], [540, 30, 27], [596, 105, 25], [630, 210, 21], [646, 320, 17], [649, 420, 14]], w: 18,
+    flap: [[354, 459], [608, 459], [613, 500], [600, 540], [560, 562], [485, 571], [405, 563], [362, 540], [355, 500]],
+    button: [483, 537, 14], ears: [[[2, 436], [30, 455], [60, 476]], [[952, 432], [925, 450], [900, 470]]], tag: [92, 476, 22, 10, 8],
+  }),
+  'bags-longchamp-medium-le-pliage-nylon-shoulder-tote-mocha': pliage({
+    title: 'Longchamp Medium Le Pliage Nylon Shoulder Tote (Mocha)',
+    passed: 1,
+    mats: { main: { f: 'cloth', grain: 0.3, from: [250, 720, 650, 860] }, tan: { f: 'pebble', grain: 0.5, from: [370, 470, 440, 540] }, ear: { c: '4e3a35', f: 'leather' }, gold: GOLD },
+    body: { in: [[45, 450], [130, 470], [230, 452], [350, 455], [610, 455], [720, 455], [840, 478], [920, 450], [920, 1000], [0, 1000]], open: 9, foot: 992, d: [[458, 9], [540, 40], [700, 96], [990, 150]] },
+    leaves: [[293, 403, 545, 74], [660, 403, 549, 72]],
+    handle: [[298, 420, 14], [298, 340, 17], [320, 220, 21], [362, 105, 25], [420, 31, 27], [485, 7, 27], [550, 30, 27], [606, 105, 25], [638, 220, 21], [653, 330, 17], [657, 415, 14]], w: 15,
+    flap: [[346, 446], [607, 446], [608, 500], [600, 540], [565, 563], [475, 577], [390, 565], [352, 535], [345, 500]],
+    button: [474, 542, 16], ears: [[[2, 428], [25, 440], [57, 460]], [[960, 437], [930, 455], [898, 474]]], tag: [102, 467, 22, 9, 10],
+  }),
+  'bags-longchamp-small-le-pliage-original-top-handle-bag-mocha': pliage({
+    title: 'Longchamp Small Le Pliage Original Top Handle Bag (Mocha)',
+    passed: 1,
+    mats: { main: { f: 'cloth', grain: 0.3, from: [250, 600, 650, 760] }, tan: { f: 'pebble', grain: 0.5, from: [370, 280, 470, 350] }, ear: { c: '4e3a35', f: 'leather' }, gold: GOLD },
+    body: { in: [[65, 280], [350, 288], [660, 292], [938, 286], [938, 830], [0, 830]], open: 9, foot: 818, d: [[288, 9], [360, 40], [520, 92], [815, 140]] },
+    leaves: [[295, 243, 373, 72], [715, 243, 384, 74]],
+    handle: [[300, 262, 14], [302, 190, 18], [332, 110, 22], [395, 45, 26], [500, 10, 28], [608, 45, 26], [670, 110, 22], [704, 190, 18], [711, 262, 14]], w: 19,
+    flap: [[344, 265], [658, 265], [661, 330], [645, 370], [590, 393], [500, 403], [415, 393], [355, 370], [342, 330]],
+    button: [502, 357, 18], ears: [[[2, 248], [30, 265], [74, 287]], [[997, 257], [960, 278], [926, 296]]], tag: [108, 289, 26, 9, 8],
+  }),
+  'bags-longchamp-le-pliage-cosmetics-case-mocha': (() => {
+    const e = pliage({
+      title: 'Longchamp Le Pliage Cosmetics Case (Mocha)',
+      mats: { main: { f: 'cloth', grain: 0.3, from: [250, 450, 650, 600] }, tan: { f: 'pebble', grain: 0.5, from: [380, 280, 460, 350] }, ear: { c: '2f2623', f: 'leather' }, gold: GOLD },
+      body: { in: [[75, 232], [320, 238], [680, 230], [918, 228], [918, 670], [70, 670]], open: 9, foot: 654, d: [[234, 10], [320, 50], [450, 86], [650, 106]], tuck: 20 },
+      handle: [[256, 246, 13], [262, 196, 15], [295, 115, 20], [370, 46, 24], [500, 11, 26], [630, 46, 24], [700, 112, 20], [736, 186, 15], [738, 240, 13]], w: [76, 44, 22, 22, 22, 22, 22, 22, 22, 22, 22, 44, 76],
+      flap: [[317, 211], [685, 211], [688, 270], [680, 320], [640, 360], [580, 380], [500, 390], [420, 380], [360, 358], [325, 318], [316, 270]],
+      button: [503, 320, 29], ears: [[[4, 165], [35, 203], [84, 242]], [[996, 160], [960, 196], [910, 236]]], tag: [146, 253, 42, 17, 8],
+    });
+    return e;
+  })(),
+
+  'bags-longchamp-le-pliage-extra-small-crossbody-bag-black': {
+    title: 'Longchamp Le Pliage Extra Small Crossbody Bag (Black)',
+    passed: 1,
+    mats: { main: { c: '1c2322', f: 'cloth', grain: 0.4 }, trim: { c: '1d2221', f: 'pebble' }, web: { c: '191b1b', f: 'cloth' }, rope: { c: '454947', f: 'thread' }, silver: SILVER },
+    body: { line: [[208, 264], [330, 252], [420, 243], [690, 241], [780, 246], [882, 260], [876, 310], [849, 450], [826, 560], [795, 639], [600, 641], [345, 646], [302, 636], [282, 580], [242, 470], [222, 360], [210, 290]], d: [[241, 16], [300, 50], [450, 95], [645, 118]], soft: 36, rim: [0.96, 0.5, 0.9], tuck: 22 },
+    parts: [
+      { k: 'strap', m: 'trim', p: [[106, 242, 0], [145, 247, 0], [216, 260, 0]], w: [30, 40, 40, 36], d: 11 },
+      { k: 'strap', m: 'trim', p: [[952, 184, 0], [925, 210, 0], [874, 252, 0]], w: [24, 36, 38, 26], d: 11 },
+      { k: 'over', m: 'trim', back: 1, t: 7, line: [[330, 240], [350, 175], [388, 170], [408, 220], [410, 300], [400, 350], [370, 381], [340, 350], [325, 300]] },
+      { k: 'over', m: 'trim', back: 1, t: 7, line: [[680, 240], [690, 170], [720, 170], [760, 220], [770, 290], [760, 340], [735, 376], [700, 345], [686, 290]] },
+      { k: 'strap', m: 'trim', back: 1, round: 1, p: [[368, 250, 24], [366, 170, 26], [400, 92, 32], [460, 40, 34], [540, 20, 35], [620, 40, 34], [682, 92, 32], [716, 170, 26], [726, 250, 24]], w: [56, 38, 31, 31, 31, 31, 31, 38, 56], d: 28 },
+      { k: 'over', m: 'trim', t: 7, line: [[418, 226], [675, 226], [680, 300], [672, 350], [640, 380], [560, 392], [470, 384], [430, 355], [418, 310]] },
+      { k: 'over', m: 'trim', photo: 0, back: 2, t: 7, line: [[418, 232], [676, 232], [676, 290], [418, 290]] },
+      { k: 'strap', m: 'trim', photo: 0, p: [[547, 236, 20], [547, 229, 0], [547, 236, -20]], w: 256, d: 7 },
+      { k: 'plate', m: 'silver', photo: 1, t: 15, e: 5, line: oval(547, 343, 19) },
+      { k: 'ring', m: 'silver', at: [138, 243, 7], p: [15, 11], wire: 6 },
+      { k: 'ring', m: 'silver', at: [935, 190, 7], p: [11, 12], wire: 6 },
+      ...clip(150, 334, 140, 246, 8, 2.1, 'silver'),
+      ...clip(966, 268, 936, 196, 8, 2, 'silver'),
+      { k: 'ring', m: 'silver', at: [153, 352, 8], p: [27, 18], wire: 7, sq: 0.6 },
+      { k: 'ring', m: 'silver', at: [968, 284, 6], p: [18, 26], wire: 7, sq: 0.6, r: [0, 0, 8] },
+      { k: 'strap', m: 'trim', p: [[161, 368, 8], [162, 470, 8]], w: 72, d: 14 },
+      { k: 'strap', m: 'trim', p: [[976, 296, 4], [971, 388, 4]], w: 44, d: 14 },
+      { k: 'strap', m: 'web', p: [[164, 460, 8], [180, 540, 30], [226, 608, 100], [290, 628, 142]], w: [66, 66, 56, 40], d: 8 },
+      { k: 'strap', m: 'web', p: [[240, 628, 128], [330, 638, 146], [358, 662, 150], [310, 686, 156], [220, 688, 152], [130, 660, 116], [70, 612, 60], [22, 597, 26], [6, 590, 4], [18, 582, -22], [80, 562, -62], [130, 540, -90]], w: [30, 40, 70, 76, 76, 76, 72, 76, 74, 62, 56], d: 8 },
+      { k: 'strap', m: 'web', photo: 0, p: [[120, 545, -85], [200, 520, -126], [300, 516, -134], [600, 530, -134], [780, 536, -118], [850, 532, -50], [900, 505, -14]], w: 44, d: 8 },
+      { k: 'strap', m: 'web', p: [[840, 535, -58], [900, 505, -14], [945, 445, 0], [972, 384, 4]], w: [34, 30, 34, 42], d: 8 },
+      { k: 'strap', m: 'silver', photo: 1, p: [[28, 556, 40], [28, 636, 40]], w: 9, d: 12 },
+      { k: 'ring', m: 'silver', at: [241, 268, 52], p: [37, 19], wire: 7, r: [0, 0, 6] },
+      ...[[232, 246, 236], [260, 272, 270]].flatMap(([a, b, c]) => [
+        { k: 'strap', m: 'rope', photo: 1, round: 1, p: [[a, 268, 56], [b, 400, 84], [c, 530, 100]], w: 17, d: 17 },
+        { k: 'strap', m: 'web', photo: 1, round: 1, p: [[c, 524, 100], [c - 5, 568, 104]], w: 19, d: 19 },
+      ]),
+      { k: 'plate', m: 'web', photo: 1, z: 0, t: 5, line: [[846, 384], [891, 394], [878, 463], [836, 455]] },
+    ],
+    clean: [{ draped: 1, at: [[226, 385], [290, 385], [290, 580], [262, 580]], from: [90, 0] }, { draped: 1, at: [270, 596, 372, 650], from: [120, 0] }],
+    rear: 0,
+  },
+
+  'bags-mansur-gavriel-candy-suede-shoulder-bag-ebony': {
+    title: 'Mansur Gavriel Candy Suede Shoulder Bag (Ebony)',
+    passed: 1,
+    mats: { main: { tile: 1, f: 'suede', from: [200, 680, 500, 880] }, gold: GOLD },
+    tile: [180, 660, 520, 900],
+    body: { in: [[0, 1000], [0, 420], [120, 386], [160, 392], [200, 480], [240, 560], [300, 598], [360, 610], [430, 595], [480, 540], [557, 385], [586, 378], [730, 900], [730, 1000]], open: 10, foot: 996, d: [[380, 22], [600, 86], [850, 106], [990, 92]], soft: 80, rim: [0.7, 0.3, 0.35] },
+    parts: [
+      { k: 'strap', m: 'main', snap: 'middle', p: [[143, 396, 0], [152, 300, 0], [195, 175, 0], [262, 68, 0], [345, 10, 0], [430, 50, 0], [500, 165, 0], [552, 290, 0], [574, 388, 0]], w: [42, 24, 26, 26, 22, 22, 22, 26, 28, 26, 34], d: 46 },
+      { k: 'ball', m: 'gold', at: [[168, 402, 16]], r: 8 },
+      { k: 'strap', m: 'gold', p: [[170, 408, 16], [186, 436, 20], [203, 470, 22]], w: [5, 7, 7], d: 5 },
+    ],
+    clean: [{ at: [310, 940, 404, 972], from: [0, -45] }],
+  },
+
+  'bags-mansur-gavriel-everyday-cabas-leather-hobo-bag-black': {
+    title: 'Mansur Gavriel Everyday Cabas Leather Hobo Bag (Black)',
+    passed: 1,
+    mats: { main: { c: '272723', f: 'pebble' } },
+    body: { in: [[0, 1000], [0, 540], [44, 446], [130, 470], [180, 585], [280, 585], [330, 470], [412, 440], [440, 540], [470, 1000]], open: 10, foot: 995, d: [[442, 34], [600, 84], [760, 112], [990, 112]], soft: 50, rim: [0.95, 0.6, 0.6], mouth: '1c1b19' },
+    parts: [{ k: 'strap', m: 'main', snap: 1, p: [[10, 552, 0], [45, 440, 0], [82, 310, 0], [130, 158, 0], [175, 40, 0], [228, 6, 0], [285, 45, 0], [335, 190, 0], [384, 340, 0], [412, 450, 0], [437, 552, 0]], w: 11, d: 54 }],
+    clean: [{ at: [190, 946, 272, 974], from: [0, -45] }],
+  },
+
+  'bags-mansur-gavriel-everyday-soft-leather-tote-black-flamma': {
+    title: 'Mansur Gavriel Everyday Soft Leather Tote (Black/Flamma)',
+    passed: 1,
+    mats: { main: { c: '26221f', f: 'leather' }, red: { c: 'a0121c', f: 'leather' } },
+    body: { in: [[0, 438], [200, 434], [300, 440], [395, 452], [480, 442], [560, 433], [785, 436], [785, 1000], [0, 1000]], open: 9, foot: 996, d: [[432, 62], [600, 112], [990, 128]], soft: 90, rim: [0.9, 0.25, 0.6], mouth: '9c121b' },
+    parts: [
+      { k: 'plate', m: 'red', z: -44, t: 3, e: 1, line: [[40, 434], [130, 421], [240, 411], [300, 424], [395, 451], [470, 432], [550, 411], [620, 426], [740, 434], [600, 480], [200, 480]] },
+      { k: 'plate', m: 'main', z: -49, t: 5, e: 1, line: [[38, 434], [130, 420], [240, 410], [300, 423], [395, 450], [470, 431], [550, 410], [620, 425], [742, 434], [600, 480], [200, 480]] },
+      { k: 'strap', m: 'main', back: 1, on: 1, p: [[168, 552, 70], [184, 480, 66], [192, 390, 62], [228, 260, 54], [290, 105, 46], [340, 30, 42], [385, 8, 40], [435, 35, 42], [495, 150, 46], [545, 280, 54], [575, 390, 62], [588, 480, 66], [606, 548, 70]], w: [18, 15, 15, 16, 14, 13, 13, 13, 14, 16, 18, 18, 20], d: 24 },
+    ],
+    clean: [{ at: [355, 936, 428, 958], from: [0, -45] }],
+  },
+
+  'bags-mansur-gavriel-mini-cloud-metallic-leather-clutch-gold': {
+    title: 'Mansur Gavriel Mini Cloud Metallic Leather Clutch (Gold)',
+    passed: 1,
+    mats: { main: { c: 'dcb873', f: 'satin' }, cord: { c: 'd8b572', f: 'satin' } },
+    body: { in: [[242, 258], [258, 190], [300, 130], [330, 60], [400, 5], [850, 10], [930, 130], [943, 240], [983, 370], [972, 436], [830, 446], [300, 442], [232, 412], [226, 340]], open: 14, d: [[10, 40], [80, 72], [250, 118], [445, 108]], soft: 110, rim: [0.5, 0.3, 0.5] },
+    parts: [
+      { k: 'strap', m: 'cord', p: [[322, 90, 0], [316, 50, 0], [288, 34, 0], [245, 70, 0], [190, 180, 0], [130, 300, 0], [88, 390, 10], [90, 438, 50], [180, 460, 112], [300, 456, 128], [374, 464, 132], [368, 482, 138], [280, 487, 138], [140, 477, 124], [40, 455, 60], [12, 420, 10], [40, 394, -40]], w: 19, d: 12 },
+      { k: 'strap', m: 'cord', photo: 0, p: [[40, 394, -40], [120, 378, -100], [240, 366, -134], [500, 330, -136], [780, 320, -132], [940, 300, -70], [984, 270, -10]], w: 19, d: 12 },
+      { k: 'strap', m: 'cord', p: [[978, 280, -16], [988, 230, 0], [970, 130, 0], [925, 45, 0], [880, 20, 0], [848, 48, 0]], w: 17, d: 12 },
+      { k: 'strap', m: 'cord', p: [[292, 160, 34], [262, 128, 24], [222, 130, 12], [165, 180, 10], [116, 240, 10]], w: 18, d: 10 },
+      { k: 'strap', m: 'cord', round: 1, p: [[272, 106, 16], [262, 136, 34], [286, 162, 36]], w: 20, d: 18 },
+    ],
+  },
+
+  'bags-mansur-gavriel-soft-m-tote-black': {
+    title: 'Mansur Gavriel Soft M Tote (Black)',
+    passed: 1,
+    mats: { main: { c: '2a2b2c', f: 'pebble' } },
+    body: { in: [[0, 1000], [0, 900], [320, 70], [480, 70], [820, 900], [820, 1000]], foot: 994, d: [[60, 14], [150, 18], [300, 36], [600, 90], [990, 112]], soft: 80, rim: [0.8, 0.35, 0.5], seams: [{ p: [[406, 684], [406, 992]], deep: 5, w: 9 }] },
+    parts: [{ k: 'strap', m: 'main', snap: 1, p: [[318, 104, 0], [345, 54, 0], [400, 15, 0], [452, 52, 0], [480, 104, 0]], w: 34, d: 27 }],
+    clean: [{ at: [354, 684, 402, 716], from: [-60, 0] }],
+  },
+
+  'bags-marc-jacobs-the-colorblocked-snapshot-bag-new-cloud-multi': {
+    title: 'Marc Jacobs The Colorblocked Snapshot Bag (New Cloud Multi)',
+    passed: 1,
+    mats: { main: { c: '232124', f: 'pebble', grain: 0.5 }, web: { c: '1b1a1c', f: 'cloth' }, gold: GOLD },
+    body: { line: [[173, 180], [177, 150], [195, 118], [230, 94], [300, 84], [400, 79], [500, 80], [560, 86], [660, 90], [700, 105], [716, 140], [719, 250], [718, 340], [711, 378], [690, 402], [660, 412], [240, 414], [202, 406], [181, 378], [174, 330]], d: [[78, 82], [110, 98], [416, 102]], soft: 13, rim: [0.95, 0.95, 0.9] },
+    parts: [
+      { k: 'strap', m: 'gold', photo: 1, on: 1, round: 1, p: [[407, 290], [407, 178], [420, 160], [450, 155], [480, 160], [494, 178], [494, 214]], w: 15, d: 20 },
+      { k: 'strap', m: 'gold', photo: 1, on: 1, round: 1, p: [[494, 232], [494, 334], [480, 351], [450, 356], [420, 351], [407, 334], [407, 306]], w: 15, d: 20 },
+      { k: 'plate', m: 'web', photo: 1, z: -4, t: 8, line: [[650, 12], [681, 3], [735, 96], [790, 192], [835, 258], [884, 272], [890, 340], [922, 400], [810, 370], [730, 300], [660, 150]] },
+      { k: 'strap', m: 'web', p: [[634, 60, 2], [627, 34, 6], [624, 22, 34], [628, 36, 74], [644, 96, 112], [682, 206, 118], [724, 306, 114], [764, 378, 98], [774, 396, 76], [774, 397, 44], [762, 376, 16]], w: 130, d: 8 },
+      { k: 'plate', m: 'web', photo: 1, z: 6, t: 14, line: [[893, 266], [945, 237], [972, 242], [997, 300], [975, 350], [925, 386], [894, 340]] },
+      { k: 'ring', m: 'gold', at: [766, 130, 12], p: [26, 34], wire: 10, r: [0, 0, 15] },
+      { k: 'strap', m: 'gold', photo: 1, round: 1, p: [[772, 152, 14], [846, 214, 14]], w: 17, d: 16 },
+      { k: 'ring', m: 'gold', at: [872, 232, 14], p: [38, 43], wire: 10 },
+      { k: 'plate', m: 'web', photo: 1, z: -6, t: 8, line: [[6, 242], [108, 234], [172, 264], [172, 330], [92, 336], [80, 366], [24, 392], [6, 362]] },
+      { k: 'ring', m: 'gold', at: [48, 325, 8], p: [37, 44], wire: 10 },
+      { k: 'strap', m: 'gold', photo: 1, round: 1, p: [[66, 300, 12], [138, 212, 12]], w: 17, d: 16 },
+      { k: 'ring', m: 'gold', at: [130, 222, 12], p: [22, 30], wire: 8, r: [0, 0, 10] },
+      { k: 'ring', m: 'gold', at: [160, 184, 8], p: [11, 17], wire: 6 },
+      { k: 'plate', m: 'gold', photo: 1, z: 104, t: 9, line: [[142, 196], [156, 198], [222, 282], [196, 290], [178, 262]] },
+      { k: 'strap', m: 'web', photo: 0, p: [[40, 290, -10], [110, 288, -50], [172, 286, -108], [300, 285, -114], [600, 288, -114], [724, 292, -108], [800, 315, -50], [850, 335, -10]], w: 80, d: 8 },
+    ],
+    rear: 0,
+  },
+
+  'bags-marc-jacobs-the-dtm-snapshot-bag-black': {
+    title: 'Marc Jacobs The DTM Snapshot Bag (Black)',
+    passed: 1,
+    mats: { main: { c: '252428', f: 'pebble', grain: 0.5 }, web: { c: '2c2b2e', f: 'cloth' }, dark: { c: '4a464a', f: 'metal' } },
+    body: { line: [[110, 90], [127, 50], [160, 24], [200, 14], [420, 6], [600, 7], [800, 12], [845, 32], [871, 70], [880, 120], [879, 380], [866, 430], [838, 460], [800, 475], [600, 478], [390, 482], [160, 482], [122, 463], [109, 420]], d: [[6, 90], [50, 108], [484, 112]], soft: 14, rim: [0.95, 0.95, 0.9] },
+    parts: [
+      { k: 'strap', m: 'dark', photo: 1, on: 1, p: [[420, 292], [420, 152], [434, 124], [470, 110], [515, 110], [546, 124], [560, 152], [560, 184]], w: 32, d: 26 },
+      { k: 'strap', m: 'dark', photo: 1, on: 1, p: [[560, 206], [560, 346], [545, 374], [515, 387], [470, 387], [436, 374], [420, 346], [420, 318]], w: 32, d: 26 },
+      { k: 'strap', m: 'web', p: [[48, 408, 30], [70, 412, 110], [140, 418, 168], [220, 421, 184], [310, 417, 178], [375, 409, 150], [392, 403, 132], [360, 398, 122], [260, 394, 120], [170, 392, 120]], w: [214, 220, 226, 228, 226, 222, 214, 208, 204, 200], d: 8 },
+      { k: 'ring', m: 'dark', at: [42, 215, 0], p: [33, 33], wire: 10 },
+      { k: 'strap', m: 'dark', photo: 1, round: 1, p: [[16, 236, 6], [82, 306, 40]], w: 18, d: 16 },
+      { k: 'ring', m: 'dark', at: [94, 110, 0], p: [16, 21], wire: 7 },
+      { k: 'plate', m: 'dark', photo: 1, z: 112, t: 10, line: [[60, 154], [80, 150], [140, 240], [112, 262], [84, 228]] },
+      { k: 'strap', m: 'dark', photo: 1, round: 1, p: [[878, 126, 0], [946, 188, 0]], w: 12, d: 12 },
+      { k: 'ring', m: 'dark', at: [952, 196, 0], p: [36, 38], wire: 13 },
+      { k: 'strap', m: 'dark', photo: 1, round: 1, p: [[944, 232, 0], [900, 304, 0]], w: 22, d: 18 },
+      { k: 'strap', m: 'web', photo: 0, p: [[898, 392, 0], [890, 394, -60], [850, 397, -116], [760, 400, -124], [440, 400, -124], [160, 400, -122], [60, 402, -60], [46, 408, 24]], w: 124, d: 8 },
+      { k: 'strap', m: 'web', photo: 0, p: [[902, 302, 0], [898, 350, 0], [897, 450, 0]], w: [30, 40, 40], d: 9 },
+    ],
+    clean: [{ draped: 1, at: [[109, 280], [394, 280], [394, 482], [109, 482]], from: [480, 0] }],
+    rear: 0,
+  },
+
+  'bags-marc-jacobs-the-leather-medium-tote-bag-black': {
+    title: 'Marc Jacobs The Leather Medium Tote Bag (Black)',
+    passed: 1,
+    mats: { main: { c: '242223', f: 'pebble' }, gold: GOLD },
+    body: { line: [[17, 318], [200, 320], [500, 322], [868, 324], [866, 360], [871, 500], [877, 760], [880, 983], [22, 986], [9, 968], [9, 900], [14, 600]], d: [[318, 58], [400, 104], [988, 150]], soft: 12, rim: [0.97, 0.92, 0.93], tuck: 32 },
+    parts: [
+      { k: 'over', m: 'main', back: 1, t: 5, line: [[200, 323], [289, 323], [288, 983], [196, 983]] },
+      { k: 'over', m: 'main', back: 1, t: 5, line: [[603, 323], [688, 324], [692, 983], [605, 983]] },
+      { k: 'strap', m: 'main', back: 1, p: [[245, 350, 100], [245, 270, 82], [246, 180, 76], [276, 90, 72], [345, 32, 70], [430, 13, 69], [512, 32, 70], [588, 90, 72], [625, 180, 76], [636, 270, 82], [646, 350, 100]], w: [92, 88, 62, 26, 24, 23, 23, 23, 24, 26, 62, 88, 92], d: 22 },
+      { k: 'strap', m: 'main', on: 1, p: [[704, 316, 20], [726, 296, 56], [752, 306, 84], [776, 380, 110], [806, 530, 128], [840, 720, 146], [874, 880, 156]], w: [36, 56, 62, 62, 62, 60, 56], d: 10 },
+      { k: 'strap', m: 'main', p: [[868, 850, 164], [892, 930, 160], [918, 964, 120], [942, 930, 50], [962, 800, 8], [964, 600, 0], [946, 430, 0], [908, 336, 0]], w: [56, 54, 40, 40, 46, 44, 44, 40, 36, 28], d: 10 },
+      { k: 'ring', m: 'gold', at: [896, 329, 0], p: [20, 8], wire: 7 },
+      keeper(958, 795, 60, 28, 24, 92, 'main', 8),
+      { k: 'strap', m: 'main', p: [[862, 577, 0], [926, 577, 0]], w: 92, d: 20 },
+    ],
+    clean: [
+      { draped: 1, at: [[696, 326], [772, 326], [838, 540], [856, 640], [790, 640], [744, 400]], from: [-100, 0] },
+      { draped: 1, at: [[798, 630], [860, 630], [876, 745], [808, 745]], from: [0, 150] },
+      { draped: 1, at: [[806, 735], [880, 735], [880, 984], [850, 984]], from: [-105, 0] },
+    ],
+    rear: 0,
+  },
+
+  'bags-mulberry-alexa-leather-satchel-oxblood': {
+    title: 'Mulberry Alexa Leather Satchel (Oxblood)',
+    passed: 1,
+    mats: { main: { c: '4f282d', f: 'pebble' }, strap: { c: '542a30', f: 'leather' }, gold: { c: 'e2bd4e', f: 'metal' } },
+    body: { line: [[164, 100], [180, 99], [280, 113], [350, 102], [550, 94], [740, 94], [812, 99], [914, 76], [928, 92], [938, 180], [936, 245], [957, 350], [982, 500], [987, 570], [972, 609], [930, 626], [600, 629], [350, 632], [150, 633], [127, 618], [121, 560], [130, 450], [152, 330], [167, 290], [158, 220], [159, 140]], d: [[78, 54], [140, 90], [330, 118], [632, 128]], soft: 28, rim: [0.96, 0.8, 0.7] },
+    parts: [
+      { k: 'over', m: 'main', t: 8, lift: [0, 5], line: [[165, 102], [280, 115], [550, 97], [812, 102], [913, 79], [930, 110], [940, 220], [920, 257], [750, 284], [640, 309], [560, 322], [480, 309], [330, 291], [190, 291], [165, 270], [160, 180]] },
+      { k: 'strap', m: 'strap', round: 1, twist: 62, p: [[350, 98, 0], [400, 55, 0], [465, 19, 0], [530, 9, 0], [600, 22, 0], [670, 58, 0], [745, 88, 0]], w: 30, d: 30 },
+      { k: 'strap', m: 'strap', on: 1, p: [[311, 108, 70], [310, 240, 90], [309, 400, 122], [312, 560, 138], [313, 640, 142], [315, 700, 140]], w: 64, d: 20 },
+      { k: 'strap', m: 'strap', on: 1, p: [[780, 90, 70], [790, 240, 90], [800, 400, 122], [807, 560, 138], [817, 630, 142], [828, 690, 140]], w: 64, d: 20 },
+      { k: 'strap', m: 'gold', photo: 1, p: [[315, 692, 140], [315, 708, 140]], w: 70, d: 26 },
+      { k: 'strap', m: 'gold', photo: 1, p: [[828, 682, 140], [829, 699, 140]], w: 70, d: 26 },
+      { k: 'ring', m: 'gold', on: 1, at: [311, 243], p: [41, 27], wire: 10, sq: 0.6 },
+      { k: 'ring', m: 'gold', on: 1, at: [789, 232], p: [41, 28], wire: 10, sq: 0.6 },
+      { k: 'ring', m: 'gold', on: 1, at: [307, 338], p: [42, 32], wire: 9, sq: 0.95 },
+      { k: 'ring', m: 'gold', on: 1, at: [799, 326], p: [42, 32], wire: 9, sq: 0.95 },
+      { k: 'plate', m: 'gold', photo: 1, t: 36, e: 4, line: oval(311, 187, 11) },
+      { k: 'plate', m: 'gold', photo: 1, t: 36, e: 4, line: oval(785, 168, 12) },
+      { k: 'over', m: 'strap', t: 26, line: [[271, 403], [347, 402], [347, 432], [272, 434]] },
+      { k: 'over', m: 'strap', t: 26, line: [[762, 398], [838, 396], [838, 427], [763, 429]] },
+      ...postman(550, 239, 81, 40),
+      { k: 'strap', m: 'strap', p: [[148, 158, 0], [172, 160, 0]], w: 16, d: 30 },
+      ...clip(123, 244, 154, 128, 0, 2.4),
+      { k: 'ring', m: 'gold', at: [122, 252, 0], p: [18, 25], wire: 7 },
+      { k: 'strap', m: 'strap', p: [[118, 262, 0], [60, 330, 0], [18, 430, 0], [20, 495, 0], [56, 524, -20], [120, 528, -90]], w: [32, 38, 34, 26, 30, 32], d: 9 },
+      { k: 'strap', m: 'strap', photo: 0, p: [[118, 528, -88], [180, 524, -138], [400, 510, -146], [800, 460, -146], [940, 390, -110], [970, 335, -20], [984, 260, 0], [988, 218, 0]], w: 30, d: 9 },
+      ...clip(988, 222, 944, 152, 0, 1.9),
+    ],
+    clean: [{ draped: 1, at: [268, 632, 360, 634] }],
+    rear: 0,
+  },
+
+  'bags-mulberry-bayswater-leather-satchel-cashmere-taupe': {
+    title: 'Mulberry Bayswater Leather Satchel (Cashmere Taupe)',
+    passed: 1,
+    mats: { main: { tile: 1, f: 'pebble', from: [340, 680, 630, 960] }, plain: { c: '9c8c80', f: 'leather' }, gold: { c: 'd9bb80', f: 'metal' } },
+    tile: [345, 660, 630, 960],
+    body: { line: [[62, 375], [300, 375], [600, 375], [910, 375], [923, 450], [928, 600], [947, 750], [968, 880], [969, 940], [948, 983], [920, 991], [50, 991], [22, 973], [7, 910], [11, 830], [33, 700], [54, 590], [56, 480]], d: [[375, 60], [450, 98], [620, 128], [992, 148]], soft: 24, rim: [0.96, 0.85, 0.75] },
+    parts: [
+      { k: 'over', m: 'main', t: 9, lift: [0, 4], line: [[64, 377], [258, 377], [258, 590], [248, 613], [66, 612], [56, 595], [57, 480]] },
+      { k: 'over', m: 'main', t: 9, lift: [0, 4], line: [[342, 377], [630, 377], [632, 480], [632, 598], [620, 615], [352, 615], [342, 598]] },
+      { k: 'over', m: 'main', t: 9, lift: [0, 4], line: [[714, 377], [909, 377], [921, 480], [927, 595], [917, 612], [730, 612], [716, 598]] },
+      { k: 'over', m: 'main', back: 1, t: 12, line: [[265, 482], [335, 482], [335, 616], [264, 616]] },
+      { k: 'over', m: 'main', back: 1, t: 12, line: [[641, 486], [712, 486], [713, 616], [641, 616]] },
+      { k: 'strap', m: 'plain', back: 1, round: 1, p: [[300, 500, 126], [296, 420, 112], [293, 320, 98], [311, 200, 90], [366, 85, 86], [430, 28, 84], [490, 12, 84], [560, 30, 84], [622, 95, 86], [664, 200, 90], [682, 320, 98], [680, 420, 112], [677, 500, 126]], w: [70, 46, 24, 24, 23, 23, 23, 23, 23, 23, 24, 24, 46, 70], d: 23 },
+      ...postman(487, 519, 90, 44),
+      { k: 'strap', m: 'plain', round: 1, p: [[646, 430, 116], [664, 440, 138], [700, 452, 142], [726, 462, 122]], w: 24, d: 14 },
+      { k: 'strap', m: 'plain', p: [[708, 446, 140], [709, 520, 150]], w: 22, d: 12 },
+      { k: 'plate', m: 'plain', photo: 1, t: 34, e: 6, line: [[676, 513], [738, 513], [771, 645], [766, 651], [656, 653], [652, 648]] },
+    ],
+    clean: [{ draped: 1, at: [[640, 420], [735, 440], [745, 510], [780, 655], [645, 658], [670, 510]] }],
+    rear: 0,
+  },
+
+  'bags-mulberry-mini-zipped-bayswater-leather-tote-black': {
+    title: 'Mulberry Mini Zipped Bayswater Leather Tote (Black)',
+    passed: 1,
+    mats: { main: { c: '1b1a1a', f: 'pebble' }, gold: { c: 'd2a45c', f: 'metal' } },
+    body: { line: [[302, 249], [390, 245], [520, 241], [760, 241], [910, 244], [996, 248], [991, 360], [975, 460], [948, 560], [921, 630], [919, 703], [903, 710], [600, 714], [390, 713], [382, 700], [382, 620], [353, 560], [328, 450], [315, 360], [305, 310]], d: [[240, 28], [350, 68], [500, 98], [716, 116]], soft: 34, rim: [0.96, 0.45, 0.9], tuck: 12 },
+    parts: [
+      { k: 'over', m: 'main', t: 8, line: [[412, 308], [885, 306], [886, 350], [412, 349]] },
+      ...postman(650, 325, 32, 17),
+      { k: 'strap', m: 'main', back: 1, round: 1, p: [[527, 310, 74], [527, 240, 58], [533, 150, 52], [570, 52, 47], [648, 14, 45], [718, 48, 47], [764, 150, 52], [774, 240, 58], [776, 310, 74]], w: [42, 32, 27, 26, 26, 26, 26, 26, 27, 32, 42], d: 26 },
+      { k: 'ring', m: 'gold', at: [478, 218, 12], p: [22, 14], wire: 6, r: [0, 0, 25] },
+      ...around('main', [[482, 206, 24], [456, 262, 66], [402, 380, 98], [335, 510, 104], [240, 625, 92], [150, 688, 80], [60, 703, 50], [10, 690, 14], [8, 672, -20], [80, 656, -70], [200, 654, -104], [380, 655, -134], [600, 600, -136], [780, 400, -112], [838, 270, -44], [840, 226, 0]], 34, 10, 1),
+      { k: 'ring', m: 'gold', at: [842, 230, -10], p: [18, 12], wire: 6 },
+    ],
+    clean: [{ draped: 1, at: [[408, 356], [448, 356], [392, 500], [355, 540], [336, 490]], from: [70, 0] }],
+    rear: 0,
+  },
+
+  'bags-mulberry-small-darley-leather-crossbody-bag-oxblood': {
+    title: 'Mulberry Small Darley Leather Crossbody Bag (Oxblood)',
+    passed: 1,
+    mats: { main: { tile: 1, f: 'pebble', from: [200, 150, 800, 400] }, plain: { c: '442b2f', f: 'leather' }, gold: { c: 'c9a848', f: 'metal' } },
+    tile: [190, 110, 830, 400],
+    body: { line: [[147, 8], [300, 5], [700, 6], [873, 10], [882, 62], [912, 68], [915, 160], [909, 300], [892, 460], [857, 538], [798, 597], [708, 633], [500, 638], [302, 633], [207, 597], [148, 533], [118, 430], [111, 250], [111, 72], [132, 62], [138, 30]], d: [[5, 66], [70, 108], [300, 124], [640, 110]], soft: 18, rim: [0.9, 0.92, 0.8] },
+    parts: [
+      { k: 'over', m: 'main', t: 10, lift: [0, 4], line: [[149, 10], [872, 12], [882, 80], [884, 300], [878, 450], [843, 534], [788, 588], [704, 620], [500, 630], [300, 624], [212, 590], [152, 528], [128, 440], [127, 250], [135, 60]] },
+      ...postman(497, 491, 105, 56),
+      { k: 'strap', m: 'plain', p: [[100, 54, 0], [104, 158, 0]], w: 14, d: 46 },
+      { k: 'strap', m: 'plain', p: [[930, 62, 0], [924, 164, 0]], w: 14, d: 46 },
+      { k: 'ring', m: 'gold', at: [86, 82, 0], p: [11, 27], wire: 7, r: [0, 40, 28] },
+      { k: 'ring', m: 'gold', at: [943, 92, 0], p: [11, 27], wire: 7, r: [0, 40, -24] },
+      ...clip(70, 224, 78, 100, 0, 2.7),
+      ...clip(968, 234, 954, 108, 0, 2.7),
+      { k: 'ring', m: 'gold', at: [73, 236, 0], p: [31, 24], wire: 7 },
+      { k: 'ring', m: 'gold', at: [965, 244, 0], p: [31, 24], wire: 7 },
+      { k: 'strap', m: 'plain', p: [[75, 242, 0], [76, 340, 0], [68, 450, 0], [46, 548, 0], [24, 606, -14]], w: [48, 50, 50, 46, 44], d: 11 },
+      { k: 'strap', m: 'plain', photo: 0, p: [[26, 602, -10], [28, 612, -40], [70, 578, -90], [130, 550, -126], [300, 530, -138], [700, 510, -138], [860, 480, -128], [920, 420, -60], [945, 345, -14]], w: 44, d: 11 },
+      { k: 'strap', m: 'plain', p: [[910, 450, -40], [942, 350, -12], [966, 250, 0]], w: [36, 44, 50], d: 11 },
+    ],
+    rear: 0,
+  },
+
+  'bags-mulberry-small-darley-oak': {
+    title: 'Mulberry Small Darley (Oak)',
+    passed: 1,
+    mats: { main: { tile: 1, f: 'pebble', from: [270, 180, 950, 320] }, gold: { c: 'dcae5e', f: 'metal' } },
+    tile: [265, 170, 965, 320],
+    body: { line: [[171, 29], [400, 28], [700, 28], [989, 28], [995, 60], [995, 350], [987, 386], [985, 480], [972, 538], [945, 553], [500, 555], [190, 551], [173, 535], [168, 480], [166, 390], [160, 350], [160, 60]], d: [[27, 56], [90, 90], [558, 94]], soft: 16, rim: [0.92, 0.95, 0.75] },
+    parts: [
+      { k: 'over', m: 'main', t: 10, lift: [0, 4], line: [[172, 31], [987, 30], [994, 60], [994, 350], [984, 384], [900, 409], [760, 444], [640, 469], [580, 473], [500, 464], [360, 429], [240, 399], [167, 378], [161, 350], [162, 60]] },
+      ...postman(579, 384, 103, 53),
+      { k: 'chain', m: 'gold', link: [46, 30, 8], p: [[232, 6, 10], [232, 30, 84], [231, 80, 114], [230, 250, 120], [229, 420, 120], [226, 520, 116], [200, 566, 110], [130, 560, 86], [40, 520, 40], [8, 478, 0], [30, 430, -30], [96, 398, -80], [170, 382, -114], [400, 320, -112], [780, 160, -112], [900, 50, -84], [912, 10, 0]] },
+      { k: 'ring', m: 'gold', at: [232, 14, 0], p: [16, 12], wire: 7 },
+      { k: 'ring', m: 'gold', at: [914, 14, 0], p: [15, 12], wire: 7 },
+    ],
+    clean: [{ draped: 1, at: [[208, 26], [256, 26], [256, 556], [196, 556], [208, 500]], from: [72, 0] }],
+    rear: 0,
+  },
+
+  'bags-polo-ralph-lauren-mini-polo-id-suede-shoulder-bag-clay': {
+    title: 'Polo Ralph Lauren Mini Polo ID Suede Shoulder Bag (Clay)',
+    passed: 1,
+    mats: { main: { f: 'suede', from: [120, 760, 300, 900] }, edge: { c: '3a2f2b', f: 'leather' }, gold: { c: 'dcc096', f: 'metal' } },
+    body: { in: [[0, 1000], [0, 500], [20, 490], [40, 505], [110, 552], [200, 618], [340, 668], [395, 668], [500, 640], [560, 605], [640, 560], [714, 508], [724, 500], [740, 700], [740, 1000]], open: 14, d: [[495, 16], [660, 52], [800, 84], [992, 52]], soft: 90, rim: [0.45, 0.3, 0.4] },
+    parts: [
+      { k: 'over', m: 'main', back: 1, t: 5, line: [[20, 502], [60, 530], [112, 566], [12, 680], [5, 640], [5, 560]] },
+      { k: 'over', m: 'main', back: 1, t: 5, line: [[710, 522], [726, 560], [719, 692], [634, 586], [680, 552]] },
+      { k: 'over', m: 'main', t: 14, line: [[343, 646], [390, 646], [393, 725], [386, 735], [386, 760], [357, 760], [356, 735], [345, 725]] },
+      { k: 'strap', m: 'main', photo: 0, p: [[367, 668, 30], [367, 652, 14], [367, 652, -14], [367, 690, -32]], w: 46, d: 7 },
+      { k: 'plate', m: 'gold', photo: 1, t: 18, e: 2, line: [[346, 738], [393, 738], [393, 921], [346, 921]] },
+      { k: 'strap', m: 'main', snap: 1, p: [[70, 398, 0], [90, 335, 0], [140, 235, 0], [220, 118, 0], [290, 38, 0], [360, 6, 0], [430, 45, 0], [510, 130, 0], [560, 225, 0], [606, 312, 0]], w: 10, d: 36 },
+      { k: 'strap', m: 'edge', p: [[88, 340, 0], [68, 406, 0]], w: [12, 20], d: 40 },
+      { k: 'strap', m: 'edge', p: [[592, 258, 0], [606, 300, 0], [630, 324, 0]], w: [12, 26, 24], d: 40 },
+      { k: 'ring', m: 'gold', at: [56, 422, 0], p: [8, 24], wire: 7, r: [0, 40, 26] },
+      { k: 'strap', m: 'edge', round: 1, p: [[46, 436, 0], [30, 474, 0], [22, 506, 0]], w: 17, d: 20 },
+      { k: 'ring', m: 'gold', at: [630, 336, 0], p: [16, 22], wire: 8, r: [0, 0, -35] },
+      { k: 'strap', m: 'gold', round: 1, closed: 1, p: [[642, 362, 0], [668, 374, 0], [692, 402, 0], [688, 424, 0], [670, 428, 0], [652, 412, 0]], w: 10, d: 10 },
+      { k: 'ring', m: 'gold', at: [690, 436, 0], p: [8, 22], wire: 7, r: [0, 40, -32] },
+      { k: 'strap', m: 'edge', round: 1, p: [[702, 452, 0], [715, 484, 0], [712, 518, 0]], w: 17, d: 20 },
+      { k: 'ball', m: 'gold', at: [[78, 520, 16]], r: 11, flat: 0.8 },
+      { k: 'strap', m: 'edge', p: [[92, 524, 20], [140, 568, 26], [192, 612, 26]], w: [10, 14, 14], d: 7 },
+    ],
+    clean: [{ at: [328, 634, 406, 930], from: [-90, 0] }],
+  },
+
+  'bags-proenza-schouler-large-ruched-suede-tote-olive': {
+    title: 'Proenza Schouler Large Ruched Suede Tote (Olive)',
+    passed: 1,
+    mats: { main: { f: 'suede', from: [190, 700, 310, 880] }, green: { c: '474c3a', f: 'smooth' } },
+    body: { in: [[0, 484], [120, 468], [222, 470], [260, 492], [300, 510], [350, 512], [430, 508], [470, 480], [500, 462], [712, 478], [712, 1000], [0, 1000]], open: 12, d: [[464, 46], [600, 110], [800, 140], [985, 122]], soft: 90, rim: [0.75, 0.2, 0.6], mouth: '2b2015', folds: { n: 7, deep: 10, y: [520, 800], at: 372 } },
+    parts: [
+      { k: 'strap', m: 'green', back: 1, round: 1, on: 1, closed: 1, p: [[214, 490, 90], [230, 390, 76], [240, 260, 62], [262, 130, 52], [310, 45, 46], [375, 8, 44], [440, 45, 46], [478, 120, 52], [488, 220, 62], [480, 340, 72], [474, 440, 84], [490, 510, 96], [530, 620, 100], [578, 740, 80], [594, 830, 60], [588, 905, 60], [550, 955, 90], [480, 972, 110], [370, 978, 116], [240, 976, 110], [180, 950, 90], [150, 885, 60], [152, 780, 60], [174, 660, 80]], w: 16, d: 16 },
+      { k: 'over', m: 'green', t: 14, line: [[350, 562], [392, 562], [392, 600], [350, 600]] },
+      { k: 'strap', m: 'green', on: 1, p: [[358, 598, 60], [366, 750, 100], [381, 900, 120], [408, 990, 124]], w: 13, d: 12 },
+      { k: 'strap', m: 'green', on: 1, p: [[384, 598, 60], [392, 760, 100], [418, 890, 120], [456, 958, 124], [500, 986, 124]], w: [13, 13, 12, 7], d: 12 },
+    ],
+    clean: [{ at: [[342, 552], [402, 552], [402, 780], [440, 900], [512, 992], [390, 1000], [364, 850], [346, 650]], from: [-74, 0] }],
+  },
+
+  'bags-proenza-schouler-small-ruched-suede-tote-chocolate': {
+    title: 'Proenza Schouler Small Ruched Suede Tote (Chocolate)',
+    passed: 1,
+    mats: { main: { f: 'suede', from: [220, 700, 360, 900] }, choc: { c: '4f3a34', f: 'smooth' }, silver: { c: 'a39b97', f: 'metal' } },
+    body: { line: [[6, 374], [60, 354], [190, 340], [280, 336], [330, 362], [390, 384], [402, 366], [436, 364], [446, 386], [480, 390], [490, 364], [525, 364], [535, 386], [590, 360], [640, 340], [700, 328], [780, 336], [903, 360], [897, 440], [877, 560], [847, 660], [797, 780], [742, 888], [690, 943], [620, 983], [460, 992], [300, 980], [230, 938], [192, 888], [153, 820], [103, 700], [63, 590], [33, 480]], d: [[328, 60], [500, 132], [800, 165], [992, 142]], soft: 110, rim: [0.75, 0.2, 0.6], mouth: '2a1a15', folds: { n: 7, deep: 11, y: [390, 720], at: 462 } },
+    parts: [
+      { k: 'strap', m: 'choc', back: 1, round: 1, on: 1, closed: 1, p: [[256, 370, 110], [268, 240, 86], [292, 130, 72], [355, 48, 64], [450, 17, 62], [548, 46, 64], [612, 130, 72], [646, 240, 86], [666, 370, 110], [698, 510, 120], [740, 650, 100], [754, 780, 80], [734, 885, 80], [680, 948, 110], [600, 978, 130], [460, 984, 138], [320, 976, 130], [240, 932, 110], [195, 850, 80], [186, 750, 80], [204, 620, 100], [234, 480, 120]], w: 24, d: 24 },
+      { k: 'over', m: 'choc', t: 16, line: [[432, 456], [466, 446], [500, 460], [500, 500], [430, 500]] },
+      { k: 'strap', m: 'choc', on: 1, p: [[443, 498, 80], [430, 650, 120], [413, 820, 150], [404, 978, 146]], w: 22, d: 14 },
+      { k: 'strap', m: 'choc', on: 1, p: [[484, 498, 80], [478, 700, 120], [464, 982, 146]], w: 22, d: 14 },
+      { k: 'ring', m: 'silver', at: [712, 340, 30], p: [24, 9], wire: 7, r: [0, 0, 18] },
+      { k: 'ring', m: 'silver', at: [214, 326, -10], p: [18, 10], wire: 7 },
+      { k: 'strap', m: 'choc', p: [[724, 332, 40], [770, 356, 70], [812, 388, 88]], w: [22, 32, 30], d: 18 },
+      ...around('choc', [[738, 336, 44], [790, 374, 80], [850, 450, 84], [905, 570, 50], [950, 690, 20], [970, 770, 4], [956, 830, -6], [910, 860, -40], [780, 862, -130], [600, 858, -184], [300, 858, -184], [160, 856, -130], [80, 838, -40], [36, 770, -30], [32, 700, -30], [60, 600, -70], [130, 480, -150], [200, 370, -110], [214, 330, -24]], 32, 10, 0.8),
+      { k: 'strap', m: 'choc', p: [[870, 858, -70], [930, 856, -30]], w: 40, d: 22 },
+    ],
+    clean: [
+      { draped: 1, at: [[690, 322], [760, 322], [870, 440], [910, 500], [900, 570], [860, 520], [790, 410]] },
+      { at: [[380, 440], [505, 440], [502, 990], [390, 990], [420, 600]], from: [-110, 0] },
+    ],
+  },
+
+  'bags-saint-laurent-amalia-suede-shoulder-bag-orange-caramel': {
+    title: 'Saint Laurent Amalia Suede Shoulder Bag (Orange Caramel)',
+    passed: 1,
+    mats: { main: { f: 'suede', from: [330, 600, 430, 860] }, gold: { c: 'dfa94e', f: 'metal' } },
+    body: { in: [[0, 1000], [0, 900], [142, 426], [184, 426], [205, 510], [206, 600], [232, 625], [268, 600], [275, 520], [330, 424], [374, 424], [500, 900], [500, 1000]], open: 10, d: [[425, 26], [620, 66], [850, 92], [992, 70]], soft: 90, rim: [0.5, 0.3, 0.4] },
+    parts: [
+      { k: 'strap', m: 'main', round: 1, p: [[154, 370, 0], [168, 398, 0], [164, 422, 0], [160, 446, 0]], w: [24, 44, 50, 38], d: 44 },
+      { k: 'strap', m: 'main', round: 1, p: [[362, 366, 0], [350, 396, 0], [351, 420, 0], [354, 446, 0]], w: [24, 44, 50, 40], d: 44 },
+      ...[[154, 352], [361, 338]].flatMap(([x, y]) => [0, 7, 14, 21].map((k) => ({ k: 'ring', m: 'gold', at: [x, y + k, 0], p: [13, 14], wire: 7, r: [90, 0, 0] }))),
+      { k: 'strap', m: 'main', round: 1, twist: 60, snap: 'middle', p: [[156, 356, 0], [168, 295, 0], [168, 220, 0], [180, 130, 0], [198, 58, 0], [262, 13, 0], [318, 38, 0], [345, 100, 0], [351, 200, 0], [355, 290, 0], [361, 345, 0]], w: 25, d: 25 },
+      wound('gold', [[158, 345], [168, 295], [168, 250], [169, 200], [176, 150], [184, 105], [198, 60], [228, 26], [262, 13], [296, 22], [324, 46], [342, 90], [350, 140], [351, 190], [353, 240], [355, 290], [360, 336]], 17, 14, 5),
+    ],
+  },
+
+  'bags-saint-laurent-cassandra-leather-wallet-on-a-chain-nero': {
+    title: 'Saint Laurent Cassandra Leather Wallet on a Chain (Nero)',
+    passed: 1,
+    mats: { main: { c: '242324', f: 'pebble' }, gold: { c: 'd3a45a', f: 'metal' } },
+    body: { line: [[14, 10], [500, 8], [938, 14], [944, 40], [947, 180], [948, 698], [942, 711], [500, 712], [25, 718], [18, 706], [15, 190], [10, 160], [12, 60]], d: [[8, 30], [60, 46], [715, 42]], soft: 12, rim: [0.88, 0.95, 0.75] },
+    parts: [
+      { k: 'over', m: 'main', t: 8, lift: [0, 4], line: [[15, 12], [937, 16], [945, 60], [946, 194], [510, 312], [480, 319], [440, 312], [14, 180], [11, 150], [13, 60]] },
+      { k: 'plate', m: 'gold', photo: 1, trace: 'gold', in: [380, 278, 562, 665], t: 20, e: 4 },
+      { k: 'chain', m: 'gold', link: [24, 17, 5.5], p: [[950, 676, 0], [972, 690, 20], [994, 698, 16], [980, 712, -10], [940, 706, -52], [800, 690, -62], [480, 670, -62], [120, 690, -60], [14, 704, -20], [6, 690, 0], [10, 660, 0]] },
+    ],
+    rear: 0,
+  },
+
+  // The photo is mostly strap: it is made shorter, so that the bag can be seen.
+  'bags-saint-laurent-large-gaby-quilted-leather-vanity-case-blanc-vintage': {
+    title: 'Saint Laurent Large Gaby Quilted Leather Vanity Case (Blanc Vintage)',
+    passed: 1,
+    crop: [0, 655, 350, 1000],
+    mats: { main: { c: 'e6dfd6', f: 'leather' }, gold: { c: 'cfa056', f: 'metal' } },
+    body: { line: [[24, 332], [54, 294], [130, 271], [300, 267], [700, 267], [850, 271], [936, 292], [974, 338], [979, 450], [977, 520], [980, 600], [978, 878], [950, 940], [878, 963], [500, 969], [112, 963], [50, 940], [20, 878], [18, 600], [20, 520], [18, 440]], d: [[267, 150], [310, 182], [974, 190]], soft: 22, rim: [0.96, 0.95, 0.92], zones: [[508, 552, 'c39a58', 2]], quilt: { at: [490, 680], a: [86, -62], b: [-86, -62], deep: 5, y: [330, 940] } },
+    parts: [
+      { k: 'plate', m: 'gold', photo: 1, t: 18, e: 4, line: [[322, 537], [655, 537], [655, 585], [322, 585]] },
+      { k: 'plate', m: 'gold', photo: 1, trace: 'gold', in: [426, 676, 547, 897], t: 16, e: 4 },
+      { k: 'strap', m: 'main', p: [[172, 278, 0], [215, 172, 0], [320, 82, 0], [470, 50, 0], [630, 76, 0], [750, 166, 0], [818, 278, 0]], w: 32, d: 44 },
+      ...[130, 860].flatMap((x) => [...clip(x, 70, x < 500 ? 132 : 850, 262, 0, 3.4), { k: 'ring', m: 'gold', at: [x < 500 ? 142 : 842, 262, 0], p: [30, 14], wire: 10 }, keeper(x, 20, 24, 60, 40)]),
+      { k: 'strap', m: 'main', photo: 0, p: [[130, 50, 0], [138, -150, 0], [190, -330, 0], [320, -440, 0], [485, -475, 0], [655, -440, 0], [792, -330, 0], [848, -150, 0], [860, 50, 0]], w: 15, d: 34 },
+      { k: 'ring', m: 'gold', at: [139, -140, 0], p: [15, 28], wire: 8, sq: 0.85, r: [0, 90, 0] },
+      keeper(134, -70, 26, 26, 44),
+    ],
+    rear: 0,
+  },
+
+  'bags-saint-laurent-le-37-long-leather-bucket-bag-noir': {
+    title: 'Saint Laurent Le 37 Long Leather Bucket Bag (Noir)',
+    passed: 1,
+    mats: { main: { c: '2c2a2c', f: 'smooth' }, gold: GOLD },
+    body: { in: [[13, 436], [60, 438], [195, 462], [225, 462], [270, 448], [378, 436], [390, 560], [400, 640], [400, 1000], [0, 1000], [0, 540], [12, 500]], open: 12, foot: 994, d: [[434, 72], [560, 110], [760, 130], [990, 124]], soft: 60, rim: [0.95, 0.6, 0.6], mouth: '221f1e' },
+    parts: [
+      { k: 'over', m: 'main', t: 10, line: [[200, 452], [221, 452], [222, 482], [199, 482]] },
+      { k: 'strap', m: 'main', photo: 0, p: [[210, 470, 84], [210, 450, 60], [210, 450, -60], [210, 480, -84]], w: 22, d: 7 },
+      { k: 'over', m: 'main', t: 10, line: [[198, 552], [220, 552], [218, 600], [204, 602]] },
+      { k: 'plate', m: 'gold', photo: 1, trace: 'gold', in: [180, 468, 232, 560], t: 16, e: 3 },
+      { k: 'strap', m: 'main', snap: 1, p: [[27, 385, 0], [56, 250, 0], [80, 120, 0], [98, 72, 0], [140, 22, 0], [196, 6, 0], [245, 38, 0], [285, 130, 0], [325, 265, 0], [363, 384, 0]], w: 14, d: 36 },
+      { k: 'strap', m: 'gold', photo: 1, p: [[98, 62, 0], [92, 102, 0]], w: 7, d: 48 },
+      keeper(82, 118, 20, 18, 44, 100),
+      keeper(71, 208, 20, 16, 44, 104),
+      ...clip(24, 382, 16, 438, 0, 1.4),
+      ...clip(366, 382, 378, 438, 0, 1.4),
+      { k: 'ring', m: 'gold', at: [14, 440, 0], p: [9, 12], wire: 5 },
+      { k: 'ring', m: 'gold', at: [380, 440, 0], p: [9, 12], wire: 5 },
+      { k: 'ring', m: 'gold', at: [8, 479, 0], p: [8, 15], wire: 5, r: [0, 40, 0] },
+      { k: 'ring', m: 'gold', at: [388, 478, 0], p: [8, 15], wire: 5, r: [0, 40, 0] },
+    ],
+    clean: [{ at: [178, 446, 236, 610], from: [64, 0] }],
   },
 };

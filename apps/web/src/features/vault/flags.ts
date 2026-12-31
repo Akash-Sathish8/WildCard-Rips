@@ -6,8 +6,8 @@
  *   VITE_VAULT_TELL=1     turn on the tell (off by default)
  *
  * First Light is OFF (Akash, 2026-12-31): the opening is the one of 2026-12-23, and changes start from
- * there. Everything First Light added to the moment (Skip on screen, the shelf and the box, the balance
- * running up, a quicker third pack, a vibration per rarity) is off with it.
+ * there. Everything First Light added to the moment (Skip on screen, the shelf and the box, a quicker
+ * third pack, a vibration per rarity) is off with it, except the balance running up after a sale, which stays.
  *
  * The second vault plays only after the tier light has already climbed to legendary, so it
  * celebrates an outcome the user can already see. It is on by default, but listed here so it

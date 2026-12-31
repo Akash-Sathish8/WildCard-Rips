@@ -567,12 +567,12 @@ function StagePill({ balance, hold, catchAt, reduced, ref }: { balance: Cents; h
   // While a sold bottle is in flight, the old balance stays.
   const [shown, setShown] = useState(balance);
   const shownRef = useRef(balance);
-  // First Light: more money runs up to its new figure, as the value did; less (a purchase) is simply said.
+  // More money runs up to its new figure, as the value did; less (a purchase) is simply said.
   useEffect(() => {
     if (hold) return;
     const from = shownRef.current;
     shownRef.current = balance;
-    if (!VaultFlags.firstLight || reduced || balance <= from || catchAt === null) {
+    if (reduced || balance <= from || catchAt === null) {
       setShown(balance);
       return;
     }

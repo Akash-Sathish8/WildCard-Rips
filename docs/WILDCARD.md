@@ -218,7 +218,7 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 | `apps/ios` | SwiftUI, iOS 18+, Swift 6, XcodeGen; Metal shaders for the vault opening |
 | `packages/core` | Ledger, packs and odds, fairness, sell-back, compliance, payments, shipping. No category code |
 | `packages/fairness` | Draw steps and the WebCrypto verifier |
-| `packages/db` | Drizzle schema, SQL migrations `0000`-`0021`, ledger guards in SQL, the runtime |
+| `packages/db` | Drizzle schema, SQL migrations `0000`-`0023`, ledger guards in SQL, the runtime |
 | `packages/categories/*` | `fragrances`, `makeup`, `bags` (Bags and Wallets), `retail` (Tech, Golf, LEGO), `gold`, `_template` |
 | `tools/` | `deploy/`, `stock-check/`, `catalog/`, `images/`, `new-category.mjs` |
 

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Runtime, pgCode, type Db, type RuntimeOptions } from './runtime';
 
 export * as schema from './schema';
+export type { PayoutRefusal, PayoutSend } from './schema';
 export type Schema = typeof import('./schema');
 export type { Db };
 /** A transaction handle: the same object as the database (statements are routed by context). */

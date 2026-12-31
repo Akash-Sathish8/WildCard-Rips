@@ -2,9 +2,9 @@ import { createHash, createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Payer } from '@rip/core';
 import { AlertHistory, trackAlerts } from '../src/metrics';
-import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
+import { PayoutRefused, PayoutUnresolved, PayoutWaiting, type PayoutAccount } from '../src/payouts';
 import { emailAlerts } from '../src/providers';
-import { bankFields, centsFromDecimal, idempotencyHeader, readRefusal, verifyWhopWebhook, whopClient, WHOP_ALERT_KINDS_AT_MOST, WHOP_ALERTS_AT_MOST, WHOP_ALERTS_LIMIT, WHOP_CRITICAL_LIMIT, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WhopError, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
+import { bankFields, centsFromDecimal, idempotencyHeader, readRefusal, verifyWhopWebhook, whopClient, WHOP_ALERT_KINDS_AT_MOST, WHOP_ALERTS_AT_MOST, WHOP_ALERTS_LIMIT, WHOP_CRITICAL_LIMIT, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -30,6 +30,8 @@ const cfg = (doFetch: typeof fetch, over: Partial<WhopConfig> = {}): WhopConfig 
   ...over,
 });
 
+/** The last page of one of Whop's lists. */
+const lastPage = (data: unknown[] = []) => ({ data, page_info: { has_next_page: false, has_previous_page: false, start_cursor: null, end_cursor: null } });
 const payer: Payer = { email: 'a@b.co', firstName: 'Ann', lastName: 'Bee', address: null, ip: '203.0.113.5' };
 const path = (r: Req) => r.url.replace(/^https:\/\/(sandbox-)?api\.whop\.com\/api\/v1/, '');
 
@@ -244,8 +246,8 @@ describe("Whop payouts to a player's bank", () => {
     const { requests, doFetch } = fakeFetch((r) => {
       const p = path(r);
       if (p.startsWith('/payouts/quotes')) return { quote_token: quoteToken, fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '22.50', currency: 'usd' } };
-      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: earlier };
-      return { id: 'wdrl_1', status: 'requested' };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage(earlier);
+      return { id: 'wdrl_1', status: 'requested', amount: '25.0', metadata: { withdrawal_id: 'wd-1' } };
     });
     const payouts = whopPayouts(cfg(doFetch), memoryStore());
     const account = { token: 'potk_abc', label: 'Chase ••6789' };
@@ -275,7 +277,7 @@ describe("Whop payouts to a player's bank", () => {
     expect(Buffer.byteLength(requests[3]!.headers['idempotency-key']!)).toBeLessThanOrEqual(255);
 
     // Retried after an unclear answer: the payout Whop already has is used, not a second one.
-    earlier = [{ id: 'wdrl_1', status: 'processing', metadata: { withdrawal_id: 'wd-1' } }];
+    earlier = [{ id: 'wdrl_1', status: 'processing', amount: '25.0', metadata: { withdrawal_id: 'wd-1' } }];
     requests.length = 0;
     expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toMatchObject({ reference: 'wdrl_1', state: { phase: 'on_its_way', status: 'processing' } });
     expect(requests.map((r) => r.method)).toEqual(['GET']);
@@ -284,7 +286,7 @@ describe("Whop payouts to a player's bank", () => {
   it('says whether a failure is for good (refused) or worth retrying', async () => {
     const account = { token: 'potk_abc', label: 'Bank' };
     const failing = (status: number) =>
-      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? { data: [] } : new Response(JSON.stringify({ error: { type: 'bad_request', message: 'no' } }), { status }))).doFetch), memoryStore());
+      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? lastPage() : new Response(JSON.stringify({ error: { type: 'bad_request', message: 'no' } }), { status }))).doFetch), memoryStore());
     await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
     await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
     await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
@@ -297,7 +299,7 @@ describe("Whop payouts to a player's bank", () => {
     const account = { token: 'potk_abc', label: 'Bank' };
     const mismatch = fakeFetch((r) => {
       const p = path(r);
-      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [] };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage();
       if (r.method === 'GET') return { balances: [{ symbol: 'USD', breakdown: { available: '100.00' } }] };
       if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_2' };
       return new Response(JSON.stringify({ error: { code: 'idempotency_key_mismatch', message: 'Keys for idempotent requests can only be used with the same parameters' } }), { status: 400 });
@@ -323,10 +325,10 @@ describe("Whop payouts to a player's bank", () => {
       let reads = 0;
       const f = fakeFetch((r) => {
         const p = path(r);
-        if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [] };
+        if (r.method === 'GET' && p.startsWith('/payouts?')) return lastPage();
         if (r.method === 'GET' && p.startsWith('/accounts/')) return { balances: [{ symbol: 'USD', breakdown: { available: balances[Math.min(reads++, balances.length - 1)] } }] };
         if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1' };
-        return payoutAnswer ?? { id: 'po_1', status: 'requested' };
+        return payoutAnswer ?? { id: 'wdrl_1', status: 'requested', amount: '10.0', metadata: { withdrawal_id: 'w' } };
       });
       return { payouts: whopPayouts(cfg(f.doFetch), memoryStore()), requests: f.requests };
     };
@@ -345,8 +347,10 @@ describe("Whop payouts to a player's bank", () => {
     // Whop's code for it, exactly, decides on its own: here the balance read again still covers it. Near misses, and a limit, don't.
     const over = (code: string, message = 'x') => new Response(JSON.stringify({ error: { type: 'bad_request', code, message } }), { status: 400 });
     forFunds(await send(whopWith(['50.00'], over('withdrawal_amount_over_available'))));
-    for (const code of ['withdrawal_amount_over_available_limit', 'WITHDRAWAL_AMOUNT_OVER_AVAILABLE', 'payout_amount_above_method_maximum']) {
-      expect(await send(whopWith(['50.00'], over(code, 'withdrawal_amount_over_available'))), code).toBeInstanceOf(PayoutRefused);
+    expect(await send(whopWith(['50.00'], over('payout_amount_above_method_maximum', 'withdrawal_amount_over_available')))).toBeInstanceOf(PayoutRefused);
+    // Not a code Whop documents: it isn't known what was made.
+    for (const code of ['withdrawal_amount_over_available_limit', 'WITHDRAWAL_AMOUNT_OVER_AVAILABLE', 'upstream_timeout']) {
+      expect(await send(whopWith(['50.00'], over(code))), code).toBeInstanceOf(PayoutUnresolved);
     }
     const coded = new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'insufficient_balance', message: 'x' } }), { status: 400 });
     forFunds(await send(whopWith(['50.00'], coded)));
@@ -356,41 +360,41 @@ describe("Whop payouts to a player's bank", () => {
     const unclear = await send(whopWith(['50.00'], answer('idempotency_key_mismatch:potk_abc')));
     expect(unclear).not.toBeInstanceOf(PayoutRefused);
     expect(unclear).not.toBeInstanceOf(PayoutWaiting);
-    expect((unclear as Error).message).toMatch(/^Whop idempotency answer, retrying later: Whop error 400 \(a code we don't list, invalid_request, \d+ characters not shown\)$/);
-    // Shaped as Whop never documents: a list of codes is read as before, and nothing odd is a refusal.
+    expect((unclear as Error).message).toMatch(/^Whop hasn't said whether the payout was made: Whop error 400 \(a code we don't list, invalid_request, \d+ characters not shown\)$/);
+    // Shaped as Whop never documents: nothing odd is a refusal, or a no that lets a new send be made.
     const tried = (body: unknown) => send(whopWith(['50.00'], new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 400 })));
-    forFunds(await tried({ error: { code: ['insufficient_balance'] } }));
-    expect(((await tried({ error: { code: ['idempotency_key_mismatch'] } })) as Error).message).toMatch(/^Whop idempotency answer, retrying later/);
+    expect(((await tried({ error: { code: ['idempotency_key_mismatch'] } })) as Error).message).toMatch(/^Whop hasn't said whether the payout was made/);
     const deep = `{"error":{"code":${'['.repeat(7_000)}${']'.repeat(7_000)}}}`;
-    for (const odd of [{ error: { code: ['payout_method_invalid'] } }, { error: { code: { insufficient_balance: true } } }, { error: { code: 7 } }, { error: { code: false } }, { error: [{ code: 'x' }] }, { error: 'x' }, { error: null }, [], 'null', '<html>', '', deep]) {
+    for (const odd of [{ error: { code: ['insufficient_balance'] } }, { error: { code: ['payout_method_invalid'] } }, { error: { code: { insufficient_balance: true } } }, { error: { code: 7 } }, { error: { code: false } }, { error: [{ code: 'x' }] }, { error: 'x' }, { error: null }, [], 'null', '<html>', '', deep]) {
       const e = await tried(odd);
       expect(e, JSON.stringify(odd).slice(0, 60)).toBeInstanceOf(Error);
       expect(e).not.toBeInstanceOf(PayoutRefused);
       expect(e).not.toBeInstanceOf(PayoutWaiting);
-      expect((e as Error).message).toMatch(/^Whop's answer isn't one we can read as a refusal, retrying later: Whop error 400/);
+      expect((e as Error).message).toMatch(/^Whop hasn't said whether the payout was made: Whop error 400/);
     }
     // An error that names no code in text and no type we know as a no: open, not refunded.
     for (const vague of [{}, { message: 'x' }, { type: 42 }, { type: '' }, { type: 'api_error' }, { type: 'something_new' }, { type: ['bad_request'] }, { code: null }, { code: '' }, { code: ' ' }, { code: '', type: 'conflict' }]) {
       const e = await tried({ error: vague });
       expect(e, JSON.stringify(vague)).not.toBeInstanceOf(PayoutRefused);
-      expect((e as Error).message, JSON.stringify(vague)).toMatch(/^Whop's answer isn't one we can read as a refusal, retrying later: Whop error 400/);
+      expect((e as Error).message, JSON.stringify(vague)).toMatch(/^Whop hasn't said whether the payout was made: Whop error 400/);
     }
     for (const type of ['bad_request', 'invalid_request', 'not_found', 'unprocessable_entity']) for (const code of [undefined, null, '']) {
       expect(await tried({ error: { type, code, message: 'x' } }), type).toBeInstanceOf(PayoutRefused);
     }
-    expect(await tried({ error: { code: 'a_code_whop_adds_later' } })).toBeInstanceOf(PayoutRefused);
-    // A type alone counts only with the statuses it comes with; a code says no with any.
+    // A code we don't list may mean anything, whatever type is beside it.
+    for (const more of [{}, { type: 'bad_request' }]) expect(await tried({ error: { code: 'a_code_whop_adds_later', ...more } })).toBeInstanceOf(PayoutUnresolved);
+    // A type alone counts only with the statuses it comes with.
     const as = (status: number, error: object) => send(whopWith(['50.00'], Response.json({ error }, { status })));
     for (const status of [400, 404, 422]) expect(await as(status, { type: 'not_found' }), String(status)).toBeInstanceOf(PayoutRefused);
     for (const status of [408, 409, 425, 429, 500, 503]) for (const error of [{ type: 'not_found' }, { type: 'bad_request', code: 'payout_method_invalid' }]) {
       const e = await as(status, error);
-      expect(e, `${status} ${JSON.stringify(error)}`).toBeInstanceOf(WhopError);
+      expect(e, `${status} ${JSON.stringify(error)}`).toBeInstanceOf(PayoutUnresolved);
       expect(readRefusal(status, { error }).clear).toBe(false);
     }
     for (const status of [402, 405, 410, 418, 451]) {
       const e = await as(status, { type: 'not_found' });
       expect(e, String(status)).not.toBeInstanceOf(PayoutRefused);
-      expect((e as Error).message).toMatch(/^Whop's answer isn't one we can read as a refusal/);
+      expect((e as Error).message).toMatch(/^Whop hasn't said whether the payout was made/);
       expect(await as(status, { code: 'payout_method_invalid' }), String(status)).toBeInstanceOf(PayoutRefused);
     }
     // As documented, with a code or with only a type: a refusal, as before.
@@ -400,7 +404,7 @@ describe("Whop payouts to a player's bank", () => {
     forFunds(await named.catch((e: unknown) => e));
     // The same words with our balance still covering it are a refusal like any other 400: never read as a wait.
     expect(await send(whopWith(['50.00'], noCode()))).toBeInstanceOf(PayoutRefused);
-    expect(await whopWith(['10.00'], null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'po_1' });
+    expect(await whopWith(['10.00'], null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'wdrl_1' });
   });
 
   it('looks through every page of payouts for an earlier one, and refuses to send when it cannot see them all', async () => {
@@ -409,17 +413,17 @@ describe("Whop payouts to a player's bank", () => {
     const paged = fakeFetch((r) => {
       const p = path(r);
       if (r.method === 'GET' && p.startsWith('/payouts?') && !p.includes('after=cur_1')) return { data: [{ id: 'wdrl_other', status: 'completed', metadata: { withdrawal_id: 'someone-else' } }], page_info: { has_next_page: true, end_cursor: 'cur_1' } };
-      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [{ id: 'wdrl_mine', status: 'processing', metadata: { withdrawal_id: 'w' } }], page_info: { has_next_page: false } };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [{ id: 'wdrl_mine', status: 'processing', amount: '10.0', metadata: { withdrawal_id: 'w' } }], page_info: { has_next_page: false } };
       return new Response('{}', { status: 500 });
     });
     expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'wdrl_mine' });
     expect(paged.requests.some((r) => r.method === 'POST')).toBe(false);
-    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w' })).toMatchObject({ reference: 'wdrl_mine', phase: 'on_its_way' });
-    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'nobody' })).toBeNull();
+    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w', amount: 1000n })).toMatchObject({ reference: 'wdrl_mine', phase: 'on_its_way' });
+    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'nobody', amount: 1000n })).toBeNull();
 
     // "More" with no cursor: can't rule it out, so nothing is sent and the lookup throws.
     const noCursor = fakeFetch((r) => (r.method === 'GET' ? { data: [], page_info: { has_next_page: true } } : { id: 'wdrl_x', status: 'requested' }));
-    await expect(whopPayouts(cfg(noCursor.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w' })).rejects.toThrow(/cannot rule out/);
+    await expect(whopPayouts(cfg(noCursor.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w', amount: 1000n })).rejects.toThrow(/cannot rule out/);
   });
 
   it("reads a payout as Whop reports it: where it is, when it lands, and what came back", async () => {
@@ -451,6 +455,9 @@ describe("Whop payouts to a player's bank", () => {
       receiveCents: 1730n,
       failure: null,
       withdrawalId: '00000000-0000-4000-8000-000000000001',
+      amountCents: 2000n,
+      currency: null,
+      createdAt: null,
     });
     // A reference that isn't a Whop payout (recorded by hand) is never asked about.
     f.requests.length = 0;

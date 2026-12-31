@@ -618,6 +618,39 @@ describe('payments holds and blocks (#22)', () => {
   });
 });
 
+describe('a withdrawal whose payout may be out', () => {
+  it('is neither refunded nor marked paid by hand while a send is unclear, a payout is on record, or its money is in a sub-account', async () => {
+    const user = await verifiedUser(5_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    const { withdrawal } = await requestWithdrawal(env.ctx, { userId: user, amountCents: 3_000n, idempotencyKey: idem(), geo: GEO_NC });
+    const set = (v: Partial<typeof schema.withdrawals.$inferInsert>) => env.ctx.db.update(schema.withdrawals).set(v).where(eq(schema.withdrawals.id, withdrawal.id));
+    const refused = async () => {
+      await expectCode(rejectWithdrawal(env.ctx, env.admin, withdrawal.id, 'x'), 'INVALID_STATE');
+      await expectCode(markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ACH-1'), 'INVALID_STATE');
+      expect(await getUserCashBalance(env.ctx.db, user)).toBe(2_000n);
+    };
+
+    const at = new Date().toISOString();
+    const open = { key: 'k', body: {}, first: true, quotedAt: null, firstSentAt: at, sentAt: at, resolvedAt: null };
+    await set({ payoutSend: open });
+    await refused();
+    // Tried by a version that saved nothing: not known either.
+    await set({ payoutSend: null, payoutClaimedUntil: new Date(0) });
+    await refused();
+    await set({ payoutSend: { ...open, body: null, resolvedAt: at }, payoutTransferSend: open });
+    await refused();
+    await set({ payoutTransferSend: null, payoutMethod: 'whop_own', payoutTransferId: 'ctt_out' });
+    await refused();
+    await set({ payoutReturnTransferId: 'ctt_back', reference: 'wdrl_1' });
+    await refused();
+    // Another payout having come back says nothing about this one.
+    await expectCode(rejectWithdrawal(env.ctx, env.admin, withdrawal.id, 'x', { bounced: 'wdrl_2' }), 'INVALID_STATE');
+    expect(await rejectWithdrawal(env.ctx, env.admin, withdrawal.id, 'x', { bounced: 'wdrl_1' })).toMatchObject({ status: 'rejected', reference: 'wdrl_1' });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);
+    await expectInvariants();
+  });
+});
+
 describe('returned withdrawals (#39) and deleted owners (#42)', () => {
   it('a paid withdrawal that bounced goes back to the balance once', async () => {
     const user = await verifiedUser(5_000n);

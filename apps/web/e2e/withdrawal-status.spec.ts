@@ -46,6 +46,12 @@ async function otherDevice(browser: Browser, user: TestUser) {
 const sent = (from: string, to: string) => `status = 'paid', payout_method = 'whop_bank', reference = 'wdrl_e2e' || left(id::text, 8), decided_at = now(), payout_checked_at = now(), payout_receive_cents = 1730, payout_expected_at = now() + interval '${from}', payout_expected_by = now() + interval '${to}'`;
 const SENT = sent('2 days', '6 days');
 
+/** Paid by hand, as there's no Whop to ask here: a person says the bank sent it back, and how much. */
+function cameBack(id: string, ...reason: string[]) {
+  sql(`update withdrawals set reference = 'private transfer' where id = '${id}'`);
+  ops('wd:return', id, '--bank-sent-back', '--confirm', '20.00', ...reason);
+}
+
 const STATES: { state: string; set?: string; hold?: boolean; ops?: 'wd:reject' | 'wd:return'; label: string; next: RegExp; facts: string[]; support: boolean }[] = [
   { state: 'processing', label: 'Processing', next: /getting it ready/, facts: ['Set when it’s sent', '1–5 business days after sending'], support: false },
   { state: 'waiting', set: `payout_method = 'whop_bank', payout_waiting_for = 'funds'`, label: 'Waiting to send', next: /sends by itself/, facts: ['Set when it’s sent'], support: false },
@@ -64,7 +70,8 @@ for (const s of STATES) {
     const id = await ask(user);
     if (s.set) sql(`update withdrawals set payout_label = 'Chase ••6789', payout_address = 'potk_secret', ${s.set} where id = '${id}'`);
     if (s.hold) sql(`update users set payments_hold_at = now(), hold_reason = 'private reason' where id = '${user.id}'`);
-    if (s.ops) ops(s.ops, id, 'private', 'reason');
+    if (s.ops === 'wd:return') cameBack(id, 'private', 'reason');
+    else if (s.ops) ops(s.ops, id, 'private', 'reason');
     await signIn(context, user);
 
     const sheet = await openRow(page);
@@ -154,7 +161,7 @@ test('an arrived withdrawal that comes back later says so', async ({ page, conte
   await signIn(context, user);
   const sheet = await openRow(page);
   await expect(sheet.getByText('−$2.70')).toBeVisible();
-  ops('wd:return', id, 'test');
+  cameBack(id, 'test');
   await back(page);
   await expect(sheet.getByText('Returned', { exact: true })).toBeVisible();
   await expect(sheet.getByText('−$2.70')).toHaveCount(0);

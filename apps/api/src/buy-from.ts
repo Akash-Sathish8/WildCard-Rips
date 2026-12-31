@@ -8,6 +8,12 @@ import type { BuyFrom, ShippableItem } from '@rip/core';
 import { fragranceNetLink } from './catalog';
 
 const q = encodeURIComponent;
+// A product page path, with any query that picks a colour or size kept as it is ("qck?color=black&mousepadSize=small").
+const pathOf = (path: string) => {
+  const [page = '', query] = path.replace(/^\/+/, '').split(/\?(.*)/s);
+  const parts = page.split('/').map(q).join('/');
+  return query === undefined ? parts : `${parts}?${new URLSearchParams(query).toString()}`;
+};
 
 /** Apple's "item number" is its product page; these moved. */
 const APPLE_PAGES: Record<string, string> = { 'vision-pro': 'apple-vision-pro', 'watch-ultra': 'watch' };
@@ -33,6 +39,33 @@ export const STORES: Record<string, { name: string; url: (sku: string) => string
   },
   nordstrom: { name: 'Nordstrom', url: (sku) => `https://www.nordstrom.com/s/${q(sku)}` },
   jmbullion: { name: 'JM Bullion', url: (sku) => `https://www.jmbullion.com/${q(sku)}/` },
+  // Gaming: the store's own search for the item number, or, where that doesn't find one item, the product page's path.
+  nintendo: { name: 'Nintendo Store', url: (sku) => `https://www.nintendo.com/us/search/#q=${q(sku)}` },
+  gamestop: { name: 'GameStop', url: (sku) => `https://www.gamestop.com/search/?q=${q(sku)}` },
+  playstation: { name: 'PlayStation Direct', url: (sku) => `https://direct.playstation.com/en-us/search?q=${q(sku)}` },
+  xbox: { name: 'Xbox', url: (sku) => `https://www.xbox.com/en-US/search/results?q=${q(sku)}` },
+  logitech: { name: 'Logitech G', url: (sku) => `https://www.logitechg.com/en-us/search.html?q=${q(sku)}` },
+  funko: { name: 'Funko', url: (sku) => `https://funko.com/search?q=${q(sku)}` },
+  razer: { name: 'Razer', url: (sku) => `https://www.razer.com/search/${q(sku)}` },
+  stoneagegamer: { name: 'Stone Age Gamer', url: (sku) => `https://stoneagegamer.com/search.php?search_query=${q(sku)}` },
+  '8bitdo': { name: '8BitDo', url: (sku) => `https://shop.8bitdo.com/search?q=${q(sku)}` },
+  powera: { name: 'PowerA', url: (path) => `https://www.powera.com/${pathOf(path)}` },
+  glorious: { name: 'Glorious', url: (path) => `https://www.gloriousgaming.com/${pathOf(path)}` },
+  keychron: { name: 'Keychron', url: (path) => `https://www.keychron.com/${pathOf(path)}` },
+  estarland: { name: 'eStarland', url: (path) => `https://www.estarland.com/${pathOf(path)}` },
+  colamco: { name: 'Colamco', url: (path) => `https://www.colamco.com/${pathOf(path)}` },
+  videogamesnewyork: { name: 'Videogames New York', url: (path) => `https://videogamesnewyork.com/${pathOf(path)}` },
+  hori: { name: 'HORI', url: (path) => `https://stores.horiusa.com/${pathOf(path)}` },
+  steelseries: { name: 'SteelSeries', url: (path) => `https://steelseries.com/${pathOf(path)}` },
+  // Retro Fighters: the path keeps the colour (?attribute_pa_color=...).
+  retrofighters: { name: 'Retro Fighters', url: (path) => `https://retrofighters.com/${pathOf(path)}` },
+  centralcomputer: { name: 'Central Computers', url: (path) => `https://www.centralcomputer.com/${pathOf(path)}` },
+  ultrapro: { name: 'Ultra PRO', url: (sku) => `https://ultrapro.com/search?q=${q(sku)}` },
+  miniaturemarket: { name: 'Miniature Market', url: (sku) => `https://www.miniaturemarket.com/search?search=${q(sku)}` },
+  microcenter: { name: 'Micro Center', url: (sku) => `https://www.microcenter.com/search/search_results.aspx?Ntt=${q(sku)}` },
+  // Antonline: a product path ("Sony/Accessories/.../1534258") opens the item; anything else goes to its search page.
+  antonline: { name: 'Antonline', url: (sku) => `https://www.antonline.com/${sku.includes('/') ? sku.split('/').map(q).join('/') : q(sku.replace(/\s+/g, '_'))}` },
+  asmodee: { name: 'Asmodee', url: (sku) => `https://store.asmodee.com/search?q=${q(sku)}` },
 };
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);

@@ -23,6 +23,8 @@ final class AppModel {
     var noun: Noun { Noun.app(categories) }
     /// What one item of `categoryId` is called ("bag", "product"), for screens about that item.
     func noun(for categoryId: String?) -> Noun { categories.first { $0.id == categoryId }?.noun ?? noun }
+    /// What `categoryId`'s fixed-odds chase items are called ("console"), next to their odds.
+    func chaseNoun(for categoryId: String?) -> Noun { categories.first { $0.id == categoryId }?.chaseNoun ?? Noun(one: "chase item", many: "chase items") }
     /// Whether packs of this category can be opened: only fragrances so far (the API refuses the rest).
     func rippable(_ categoryId: String?) -> Bool { categories.first { $0.id == categoryId }?.rippable != false }
 

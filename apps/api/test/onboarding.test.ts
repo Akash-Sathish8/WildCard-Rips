@@ -892,7 +892,8 @@ describe('Production wiring', () => {
       const email = `crowd-refused-${randomUUID()}@b.co`;
       const res = await crowd.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
       expect(res.statusCode).toBe(200);
-      await settled();
+      // The refusal is handled after the answer: wait for its last step (ops hear), however slow the machine.
+      await vi.waitFor(async () => expect([told.length, await codesOut(email)]).toEqual([1, []]), { timeout: 5000 });
       // Tried, and once more: then the code is gone (it reached nobody, so it is not one of the five).
       expect(calls).toBe(2);
       expect(await codesOut(email)).toEqual([]);

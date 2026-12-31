@@ -33,6 +33,11 @@ extension PackDetail {
         return spans.map { TierRange(rarity: $0.key, low: $0.value.0, high: $0.value.1) }.sorted { $0.rarity > $1.rarity }
     }
 
+    /// Each chase group's fixed published odds at a level, and how many share it equally. Empty: none.
+    func chaseOdds(at level: Volatility) -> [ChaseGroupOdds] {
+        (volatilityOptions.first(where: { $0.id == level })?.chaseGroups ?? []).filter { $0.oneIn > 0 && $0.items > 0 }
+    }
+
     /// A tier's chance at a level, in ppm.
     func chance(_ rarity: Rarity, at level: Volatility) -> Int {
         rarityOdds(at: level).first { $0.rarity == rarity }?.probabilityPpm ?? 0
@@ -55,6 +60,16 @@ extension Volatility {
         case .classic: 2
         case .wild: 3
         }
+    }
+}
+
+/// One line per group, never one combined number: "Any new console: 1 in 500 · each of 3: 1 in 1,500".
+/// A pack with one group leaves the group's name out (web: chaseOddsLines).
+func chaseOddsLines(_ groups: [ChaseGroupOdds], noun: Noun) -> [String] {
+    let n = { (x: Int) in x.formatted(.number.locale(Locale(identifier: "en_US"))) }
+    return groups.map { g in
+        let any = "Any \(groups.count > 1 ? "\(g.group) " : "")\(noun.one): 1 in \(n(g.oneIn))"
+        return g.items > 1 ? "\(any) · each of \(g.items): 1 in \(n(g.oneIn * g.items))" : any
     }
 }
 
@@ -104,6 +119,7 @@ struct TierStamp: View {
 struct VolatilityBoard: View {
     let detail: PackDetail
     let level: Volatility
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         let ranges = detail.tierRanges
@@ -112,6 +128,15 @@ struct VolatilityBoard: View {
             ForEach(Array(ranges.enumerated()), id: \.element.rarity) { i, range in
                 TierRow(range: range, ppm: detail.chance(range.rarity, at: level), scalePpm: scale, isTop: i == 0)
                 if i < ranges.count - 1 { Hairline() }
+            }
+            ForEach(chaseOddsLines(detail.chaseOdds(at: level), noun: app.chaseNoun(for: detail.categoryId)), id: \.self) { line in
+                Hairline()
+                Text(line)
+                    .font(.ripFootnote.monospacedDigit())
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 12)
+                    .contentTransition(.numericText())
             }
         }
         .padding(.horizontal, 16)

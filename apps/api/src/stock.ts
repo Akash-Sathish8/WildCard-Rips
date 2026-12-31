@@ -110,6 +110,18 @@ export function loadPhotos(base: string | undefined, hidePlaceholderCredit: bool
   return photos;
 }
 
+type Photo = { url: string; credit: string | null };
+
+/**
+ * An item's picture. A gaming product has no shop photo: its address is that of our own render, named
+ * by the product's key, which is how the apps find its 3D model (apps/web/src/art/items3d.ts).
+ */
+export function pictureOf(photos: Map<string, Photo>, categoryId: string, key: string, base: string | undefined): Photo | null {
+  const photo = photos.get(key);
+  if (photo) return photo;
+  return categoryId === 'gaming' && base ? { url: `${base.replace(/\/+$/, '')}/gaming/${key}.webp`, credit: null } : null;
+}
+
 const offByDefault = (ctx: CoreContext, categoryId: string) => ctx.registry.get(categoryId).defaultEnabled === false;
 
 const bandOf = (spec: CatalogPackSpec) => {
@@ -134,17 +146,18 @@ function solvePack(spec: CatalogPackSpec, values: readonly bigint[], chase: read
 }
 
 /** Every unit of these products checked and priced as intake does, before anything is saved. `slot` numbers its place in the vault. */
-async function prepareUnits(ctx: CoreContext, categoryId: string, products: readonly CatalogProduct[], costs: Map<string, bigint>, photos: ReturnType<typeof loadPhotos>, slot: (n: number) => string) {
+async function prepareUnits(ctx: CoreContext, categoryId: string, products: readonly CatalogProduct[], costs: Map<string, bigint>, photo: (key: string) => Photo | null, slot: (n: number) => string) {
   const units: Array<{ product: CatalogProduct; intake: PreparedIntake }> = [];
   for (const c of products) {
+    const picture = photo(c.key);
     for (let u = 0; u < c.units; u++) {
       const intake = await prepareIntake(ctx, {
         categoryId,
         title: c.title,
         attributes: c.unitAttributes(u),
         costBasisCents: costs.get(c.key) ?? c.costCents ?? (c.valueCents * 85n) / 100n,
-        photos: photos.has(c.key) ? [photos.get(c.key)!.url] : [],
-        photoCredit: photos.get(c.key)?.credit ?? null,
+        photos: picture ? [picture.url] : [],
+        photoCredit: picture?.credit ?? null,
         productKey: c.key,
         storageLocation: slot(units.length + 1),
       });
@@ -247,7 +260,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       }
       const pool = catalog.pools[spec.pool]!;
       const prepare = async () => {
-        const units = await prepareUnits(ctx, catalog.categoryId, pool, costs, photos, (n) => `VAULT-A/${spec.slug.toUpperCase()}/${String(n).padStart(3, '0')}`);
+        const units = await prepareUnits(ctx, catalog.categoryId, pool, costs, (key) => pictureOf(photos, catalog.categoryId, key, opts.imageBaseUrl), (n) => `VAULT-A/${spec.slug.toUpperCase()}/${String(n).padStart(3, '0')}`);
         // The normal feed rounds prices up to dollars and omits standalone vials: Joker units are pinned to the exact values its odds use.
         const values = units.map((u) => (spec.tier === 'joker' ? u.product.valueCents : u.intake.quote!.cents));
         const chase = units.map((u) => u.product.chase ?? null);
@@ -262,7 +275,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
   for (const { catalog, spec, pool, prepare, first } of plans) {
     if (opts.dryRun) {
       const { units } = first;
-      const missingPhotos = pool.filter((c) => !photos.has(c.key)).length;
+      const missingPhotos = pool.filter((c) => !pictureOf(photos, catalog.categoryId, c.key, opts.imageBaseUrl)).length;
       report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: units.length, evBps: null });
       opts.log(`${catalog.categoryId.padEnd(12)} ${spec.slug.padEnd(24)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  ${missingPhotos ? `${missingPhotos} without a photo` : 'all photos'}  (dry run)`);
       continue;
@@ -383,7 +396,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       }
       if (missing.length) opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (!missing.length && !newText) continue;
-      const prepare = async () => ({ units: await prepareUnits(ctx, catalog.categoryId, missing, costs, photos, (n) => `VAULT-A/${spec.slug.toUpperCase()}/R${String(n).padStart(3, '0')}`) });
+      const prepare = async () => ({ units: await prepareUnits(ctx, catalog.categoryId, missing, costs, (key) => pictureOf(photos, catalog.categoryId, key, opts.imageBaseUrl), (n) => `VAULT-A/${spec.slug.toUpperCase()}/R${String(n).padStart(3, '0')}`) });
       const first = await prepare();
       if (opts.dryRun) {
         if (missing.length) report.packs.push({ slug: spec.slug, added: first.units.length, products: missing.map((c) => c.key) });

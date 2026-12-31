@@ -65,6 +65,9 @@ importers:
       '@rip/category-fragrances':
         specifier: workspace:*
         version: link:../../packages/categories/fragrances
+      '@rip/category-gaming':
+        specifier: workspace:*
+        version: link:../../packages/categories/gaming
       '@rip/category-gold':
         specifier: workspace:*
         version: link:../../packages/categories/gold
@@ -182,6 +185,19 @@ importers:
         version: 5.1.0(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/categories/fragrances:
+    dependencies:
+      '@rip/core':
+        specifier: workspace:*
+        version: link:../../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/categories/gaming:
     dependencies:
       '@rip/core':
         specifier: workspace:*

@@ -27,6 +27,7 @@ import { STORES, buyFrom } from '../src/buy-from';
 import { loadCatalogs, lookupCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
+import { OFF_BY_DEFAULT } from '../../web/scripts/three-items.mjs';
 import { testIdentity } from './identity-keys';
 
 const watchSchema = z.object({ brand: z.string(), model: z.string(), caseMm: z.number().int(), serial: z.string(), valueCents: z.string() });
@@ -193,8 +194,8 @@ describe('plug-and-play categories', () => {
     const res = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
     expect(res.statusCode).toBe(200);
     const all = res.json().categories as Array<{ id: string; rippable: boolean }>;
-    // Every installed category is live; all but designer bags and gold can be opened.
-    expect(all.map((c) => c.id)).toEqual(INSTALLED.map((c) => c.id));
+    // Every installed category is live except gaming, which is off by default; all but designer bags and gold can be opened.
+    expect(all.map((c) => c.id)).toEqual(INSTALLED.filter((c) => c.id !== 'gaming').map((c) => c.id));
     expect(all.filter((c) => c.rippable).map((c) => c.id)).toEqual(['fragrances', 'makeup', 'wallets', 'tech', 'golf', 'lego', 'watches']);
     expect(all.filter((c) => ['fragrances', 'watches'].includes(c.id))).toEqual([
       {
@@ -216,7 +217,7 @@ describe('plug-and-play categories', () => {
   it('lists the new category’s packs with its manifest, a shelf and display fields', async () => {
     const res = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
     const body = res.json();
-    expect(body.categories.map((c: { id: string }) => c.id)).toEqual(INSTALLED.map((c) => c.id));
+    expect(body.categories.map((c: { id: string }) => c.id)).toEqual(INSTALLED.filter((c) => c.id !== 'gaming').map((c) => c.id));
     const pack = body.packs.find((p: { slug: string }) => p.slug === 'watch-starter');
     expect(pack).toMatchObject({ categoryId: 'watches', shelf: '', audience: 'him' });
     expect(pack).toMatchObject({ shelfLabel: 'Watches', palette: 'standard' });
@@ -251,7 +252,7 @@ describe('plug-and-play categories', () => {
 
   it('loads and checks every installed catalog', async () => {
     const catalogs = await loadCatalogs(registry, INSTALLED);
-    expect(catalogs.map((c) => c.categoryId)).toEqual(['fragrances', 'makeup', 'bags', 'wallets', 'tech', 'golf', 'lego', 'gold', 'watches']);
+    expect(catalogs.map((c) => c.categoryId)).toEqual(['fragrances', 'makeup', 'bags', 'wallets', 'tech', 'golf', 'lego', 'gold', 'gaming', 'watches']);
     const byTitle = productKeysByTitle(catalogs);
     expect(byTitle.get('Test Watch 2 40 mm')).toBe('watch-2');
 
@@ -263,6 +264,10 @@ describe('plug-and-play categories', () => {
     const bad = { ...watches, manifest: { shelves: [{ id: 'Bad Id', label: '' }] } } as CategoryPlugin;
     expect(() => buildRegistry({}, [{ id: 'watches', plugin: () => bad }])).toThrow(/bad id "Bad Id"/);
   });
+});
+
+it('the web build leaves out exactly the categories that are off by default', () => {
+  expect(OFF_BY_DEFAULT).toEqual(buildRegistry({}).list().filter((c) => c.defaultEnabled === false).map((c) => c.id));
 });
 
 describe('where ops buy a won item', () => {
@@ -286,7 +291,7 @@ describe('where ops buy a won item', () => {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
         expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
-        expect(from!.url, p.key).toMatch(/^https:\/\/www\.(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion)\.com\//);
+        expect(from!.url, p.key).toMatch(/^https:\/\/(www\.|direct\.|store\.|shop\.|stores\.)?(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion|nintendo|gamestop|playstation|xbox|logitechg|funko|razer|powera|stoneagegamer|gloriousgaming|8bitdo|keychron|steelseries|retrofighters|centralcomputer|colamco|videogamesnewyork|horiusa|estarland|ultrapro|miniaturemarket|microcenter|antonline|asmodee)\.com\//);
         seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
       }
     }
@@ -297,6 +302,17 @@ describe('where ops buy a won item', () => {
     expect(STORES.apple!.url('MFHP4LL/A')).toBe('https://www.apple.com/shop/product/mfhp4ll/a');
     expect(STORES.apple!.url('vision-pro')).toBe('https://www.apple.com/apple-vision-pro/');
     expect(STORES.ekster!.url('ekster-wallet:41568912441407')).toBe('https://www.ekster.com/products/ekster-wallet?variant=41568912441407');
+    expect(STORES.antonline!.url('Sony/Accessories/Gaming_Accessories/Gaming_Controllers/1534258')).toBe('https://www.antonline.com/Sony/Accessories/Gaming_Accessories/Gaming_Controllers/1534258');
+    expect(STORES.antonline!.url('PlayStation 5')).toBe('https://www.antonline.com/PlayStation_5');
+    expect(STORES.razer!.url('RZ01-04000100-R3U1')).toBe('https://www.razer.com/search/RZ01-04000100-R3U1');
+    expect(STORES.stoneagegamer!.url('SAG00GBA4STAND[3D-C4]')).toBe('https://stoneagegamer.com/search.php?search_query=SAG00GBA4STAND%5B3D-C4%5D');
+    expect(STORES['8bitdo']!.url('80GL02')).toBe('https://shop.8bitdo.com/search?q=80GL02');
+    expect(STORES.powera!.url('p/nintendo/nintendo-accessories/nintendo-switch-joy-con-comfort-grip-red-1501856-01/')).toBe('https://www.powera.com/p/nintendo/nintendo-accessories/nintendo-switch-joy-con-comfort-grip-red-1501856-01/');
+    expect(STORES.glorious!.url('/products/model-o-eternal')).toBe('https://www.gloriousgaming.com/products/model-o-eternal');
+    expect(STORES.estarland!.url('made-up-product-name-123456')).toBe('https://www.estarland.com/made-up-product-name-123456');
+    expect(STORES.retrofighters!.url('our-collection/made-up-pad/?attribute_pa_color=orange')).toBe('https://retrofighters.com/our-collection/made-up-pad/?attribute_pa_color=orange');
+    expect(STORES.hori!.url('split-pad-compact-light-gray-yellow-for-nintendo-switch/')).toBe('https://stores.horiusa.com/split-pad-compact-light-gray-yellow-for-nintendo-switch/');
+    expect(STORES.steelseries!.url('gaming-mice/rival-3')).toBe('https://steelseries.com/gaming-mice/rival-3');
   });
 
   it('links clubs and LEGO sets and keeps the number for unknown stores', () => {

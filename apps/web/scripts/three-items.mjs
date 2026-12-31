@@ -26,4 +26,13 @@ export const OWN_FILE = /^[\w-]+(\.\w+)?\.(?:skin\.webp|rear\.webp|mesh\.bin)$/;
 export const comesBoxed = (id) => JSON.parse(readFileSync(itemFile(`${id}.json`), 'utf8')).category === 'lego';
 
 /** @returns {{ id: string, title: string }[]} Every item that passed as a real render. */
-export const passedItems = () => ITEM_DIRS.flatMap((d) => JSON.parse(readFileSync(`${d}_passes.json`, 'utf8')));
+export const passedItems = () => listed(ITEM_DIRS);
+const listed = (dirs) => dirs.flatMap((d) => JSON.parse(readFileSync(`${d}_passes.json`, 'utf8')));
+
+/**
+ * Categories off by default in code (`defaultEnabled: false`; apps/api/test/categories.test.ts keeps the two
+ * the same), each with its items in three-items-<category>. The live site carries nothing of them.
+ */
+export const OFF_BY_DEFAULT = ['gaming'];
+/** The items a build carries: all that passed, less those categories' in production. */
+export const shippedItems = (production) => listed(ITEM_DIRS.filter((d) => !production || !OFF_BY_DEFAULT.some((c) => d.endsWith(`/three-items-${c}/`))));

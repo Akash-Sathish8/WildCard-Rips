@@ -25,6 +25,11 @@ export function useCategoryNoun(categoryId: string | null | undefined): Noun {
   return categories?.find((c) => c.id === categoryId)?.noun ?? nounFor(categories);
 }
 
+/** What `categoryId`'s fixed-odds chase items are called ("console"), next to their odds. */
+export function useChaseNoun(categoryId: string | null | undefined): Noun {
+  return useCategories().data?.find((c) => c.id === categoryId)?.chaseNoun ?? { one: 'chase item', many: 'chase items' };
+}
+
 /** Whether packs of `categoryId` can be opened. True until the categories are in (the API refuses anyway). */
 export function useRippable(categoryId: string | null | undefined): boolean {
   return useCategories().data?.find((c) => c.id === categoryId)?.rippable !== false;

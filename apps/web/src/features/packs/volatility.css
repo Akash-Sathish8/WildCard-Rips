@@ -149,6 +149,13 @@
   cursor: pointer;
 }
 
+.vb-chase {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
 .vb-caption {
   display: flex;
   align-items: center;

@@ -31,3 +31,29 @@ export function offerOf(pack: Pick<PackSummary, 'priceCents' | 'volatilities'>, 
 export function rarityOddsAt(detail: PackDetail, level: Volatility): PackDetail['rarityOdds'] {
   return detail.rarityOddsBy?.[level] ?? detail.rarityOdds;
 }
+
+export interface ChaseOdds {
+  group: 'new' | 'retro';
+  /** "1 in N" for any chase item of the group at this level. */
+  oneIn: number;
+  /** Items sharing it, equally. */
+  count: number;
+}
+
+/** The pack's fixed published chase odds at a level, one per group; empty when it has none. */
+export function chaseOddsAt(detail: Pick<PackDetail, 'volatilities'>, level: Volatility): ChaseOdds[] {
+  const groups = detail.volatilities?.find((o) => o.id === level)?.chaseGroups ?? [];
+  return groups.filter((g) => g.oneIn > 0 && g.items > 0).map((g) => ({ group: g.group, oneIn: g.oneIn, count: g.items }));
+}
+
+/**
+ * One line per group, never one combined number: "Any new console: 1 in 500 · each of 3: 1 in 1,500".
+ * A pack with one group leaves the group's name out ("Any console: 1 in 500").
+ */
+export function chaseOddsLines(groups: readonly ChaseOdds[], noun: { one: string; many: string }): string[] {
+  const n = (x: number) => x.toLocaleString('en-US');
+  return groups.map((g) => {
+    const any = `Any ${groups.length > 1 ? `${g.group} ` : ''}${noun.one}: 1 in ${n(g.oneIn)}`;
+    return g.count > 1 ? `${any} · each of ${g.count}: 1 in ${n(g.oneIn * g.count)}` : any;
+  });
+}

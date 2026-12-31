@@ -15,6 +15,7 @@ COPY packages/fairness/package.json packages/fairness/
 COPY packages/categories/_template/package.json packages/categories/_template/
 COPY packages/categories/bags/package.json packages/categories/bags/
 COPY packages/categories/fragrances/package.json packages/categories/fragrances/
+COPY packages/categories/gaming/package.json packages/categories/gaming/
 COPY packages/categories/gold/package.json packages/categories/gold/
 COPY packages/categories/makeup/package.json packages/categories/makeup/
 COPY packages/categories/retail/package.json packages/categories/retail/

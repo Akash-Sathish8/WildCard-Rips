@@ -40,3 +40,13 @@ apps/web/early-boxes.json
 apps/web/three-items*/*.skin.webp
 apps/web/three-items*/*.mesh.bin
 apps/web/three-items*/*.rear.webp
+
+# Gaming's working files: kept outside the repo, laid over a checkout to run them. Never committed.
+docs/designs/gaming-*
+tools/catalog/gaming-*
+tools/catalog/build_gaming.py
+tools/catalog/mix15.ts
+packages/categories/gaming/test/import.test.ts
+packages/categories/gaming/test/packs.test.ts
+packages/categories/gaming/test/reader.test.ts
+apps/api/test/gaming-links.test.ts

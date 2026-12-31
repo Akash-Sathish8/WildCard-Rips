@@ -1,6 +1,7 @@
 # Support cases
 
-How a message to support@ripwildcard.com is answered. It lands in the alert inbox (runbook, section 2).
+How a message to support@ripwildcard.com is answered. It goes to Akash's and Robby's
+ripwildcard.com inboxes, through the Google Group "Wildcard Support" (runbook, section 2).
 Commands are explained in the runbook; its section 1 has the setup. When this disagrees with the code,
 the code wins: fix this file in the same change.
 
@@ -10,7 +11,7 @@ below are proposed targets for us, not promises. Don't quote them to players.
 ## Every case
 
 1. **Label it.** In the inbox: `Support/Us` (we owe the next step) or `Support/Player` (they do). Move it each
-   time that changes; take the label off when it's closed. Alerts (`[Wildcard`) never get these labels.
+   time that changes; take the label off when it's closed. Labels are per inbox: the other person doesn't see yours.
 2. **Find the record** and put its ID in the first reply. That is the case's reference: the Whop payment
    (`pay_…`), the withdrawal, shipment or deposit ID. No record (sign-in, accessibility, privacy): the email thread is the reference.
 3. **Say who has it and when they'll hear next**, with a day. Write again by that day, even with no news.

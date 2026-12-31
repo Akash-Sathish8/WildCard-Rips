@@ -212,3 +212,40 @@ import Testing
         #expect(CollectionSort.filter(all, category: first).allSatisfy { $0.item.categoryId == first })
     }
 }
+
+/// The Packs screen's tabs (apps/web/test/shelves.test.ts).
+@Suite struct ShelfTests {
+    private let him = Category.Shelf(id: "him", label: "For Him")
+    private let her = Category.Shelf(id: "her", label: "For Her")
+    private let vault = Category.Shelf(id: "vault", label: "Vault")
+
+    private func pack(_ category: String, _ shelf: String) -> PackSummary {
+        PackSummary(id: "\(category)-\(shelf)", slug: "\(category)-\(shelf)", name: "Deuce", description: nil, categoryId: category, tier: "deuce",
+                    shelf: shelf, priceCents: Cents(500), imageUrl: nil, status: .active, evCents: Cents(400), evRatioBps: 8000, poolSize: 1,
+                    chanceAtLeastPricePpm: 100_000, topItems: [])
+    }
+
+    private func groups(golfOpen: Bool) -> [String: [String]] {
+        let categories = [
+            Category(id: "fragrances", displayName: "Fragrances", shelves: [him, her]),
+            Category(id: "tech", displayName: "Tech", shelves: [vault]),
+            Category(id: "golf", displayName: "Golf", shelves: [vault], rippable: golfOpen),
+        ]
+        let packs = [pack("fragrances", "him"), pack("fragrances", "her"), pack("tech", "vault"), pack("golf", "vault")]
+        let tabs = ShelfTab.tabs(categories: categories, packs: packs)
+        #expect(tabs.filter { $0.category == "Tech" }.allSatisfy { $0.packsKey == "tech:vault" })
+        return Dictionary(uniqueKeysWithValues: ShelfGroup.groups(tabs).map { ($0.label, $0.tabs.map(\.key)) })
+    }
+
+    @Test func whatIsForEveryoneIsOnBothShelvesAndTheVault() {
+        #expect(groups(golfOpen: true) == [
+            "For Him": ["fragrances:him", "tech:him", "golf:him"],
+            "For Her": ["fragrances:her", "tech:her", "golf:her"],
+            "Vault": ["tech:vault", "golf:vault"],
+        ])
+    }
+
+    @Test func oneNotOpenYetStaysInTheVault() {
+        #expect(groups(golfOpen: false)["For Her"] == ["fragrances:her", "tech:her"])
+    }
+}

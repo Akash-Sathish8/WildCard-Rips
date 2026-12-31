@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 
-export { shelfGroups, shelfKey, shelvesFor, type Shelf, type ShelfGroup } from './shelves';
+export { EVERYONE, packsOn, shelfGroups, shelfKey, shelvesFor, type Shelf, type ShelfGroup } from './shelves';
 export { aNoun, capitalized, countOf, ITEM_NOUN, nounFor, type Noun } from './noun';
 import { nounFor, type Noun } from './noun';
 

@@ -716,7 +716,7 @@ M['g-nintendo-00045496541194'] = (() => {
   };
 })();
 
-/** Sculpts of a character: modelled, but not built or shown until the owner has settled the rights. */
+/** Sculpts of a character: modelled, not built. */
 const HELD = ['g-nintendo-00045496541194'];
 export const held = Object.fromEntries(HELD.map((id) => [id, M[id]]));
 export default Object.fromEntries(Object.entries(M).filter(([id]) => !HELD.includes(id)));

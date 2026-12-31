@@ -27,6 +27,7 @@ import { STORES, buyFrom } from '../src/buy-from';
 import { loadCatalogs, lookupCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
+import { OFF_BY_DEFAULT } from '../../web/scripts/three-items.mjs';
 import { testIdentity } from './identity-keys';
 
 const watchSchema = z.object({ brand: z.string(), model: z.string(), caseMm: z.number().int(), serial: z.string(), valueCents: z.string() });
@@ -263,6 +264,10 @@ describe('plug-and-play categories', () => {
     const bad = { ...watches, manifest: { shelves: [{ id: 'Bad Id', label: '' }] } } as CategoryPlugin;
     expect(() => buildRegistry({}, [{ id: 'watches', plugin: () => bad }])).toThrow(/bad id "Bad Id"/);
   });
+});
+
+it('the web build leaves out exactly the categories that are off by default', () => {
+  expect(OFF_BY_DEFAULT).toEqual(buildRegistry({}).list().filter((c) => c.defaultEnabled === false).map((c) => c.id));
 });
 
 describe('where ops buy a won item', () => {

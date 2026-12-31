@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const OUT = at('../../three-items-gaming/');
 const { products } = JSON.parse(readFileSync(at('../../../../packages/categories/gaming/data/catalog.json'), 'utf8'));
-/** Held until the owner has settled the rights to show them: figures and prints of game characters. */
+/** Not built yet (waiting.json). */
 const waiting = new Set(JSON.parse(readFileSync(at('waiting.json'), 'utf8')));
 const only = process.argv.slice(2);
 /** Products found but not in the catalog yet: a set can be built and looked at, a full build leaves them out. */

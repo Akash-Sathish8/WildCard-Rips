@@ -943,7 +943,7 @@ export default {
   'g-nintendo-00810044403640': tray(),
 };
 
-/** Sculpts of characters: not built until the owner has settled the rights. */
+/** Sculpts of characters: modelled, not built. */
 export const held = {
   'g-nintendo-00045496542276': luigiBadge(),
   'g-nintendo-00045496542269': marioBadge(),

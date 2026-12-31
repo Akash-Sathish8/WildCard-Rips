@@ -11,8 +11,7 @@ const files = readdirSync(new URL(DIR, import.meta.url)).filter((f) => f.endsWit
 const items = files.map((f) => ({ file: f, text: read(DIR + f), item: JSON.parse(read(DIR + f)) as { id: string; title: string; gaming: { parts: { s: string; c: string; j?: number }[]; joints?: unknown[] } } }));
 
 /**
- * Products still without a model: figures of game characters, waiting for the owner's decision on the
- * rights to show them. Only ever make this list shorter. The category can't be opened while it isn't empty.
+ * Products still without a model. Only ever make this list shorter. The category can't be opened while it isn't empty.
  */
 const WAITING = JSON.parse(read('../scripts/gaming-models/waiting.json')) as string[];
 

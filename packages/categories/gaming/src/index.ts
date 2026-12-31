@@ -4,8 +4,7 @@
  * retailer, and shipped to the winner. Consoles are the chase in every pack, in two groups ("new"
  * and "retro") with their own fixed published odds per level (CatalogPackSpec.chaseOneIn). Off by default and not rippable: hidden from
  * players until the category:gaming flag is turned on for them, and unopenable until `rippable`
- * changes in code. Research, prices and the weekly add/check/remove routine:
- * docs/designs/gaming-research.md. See packages/categories/README.md.
+ * changes in code. See packages/categories/README.md.
  */
 import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, nameSays, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
@@ -144,7 +143,7 @@ const productSchema = z.object({
 const oneIn = z.number().int().min(2).max(1_000_000);
 const levelOdds = z.object({ steady: oneIn, classic: oneIn, wild: oneIn });
 
-/** data/catalog.json, built by tools/catalog/gaming-catalog.ts from docs/designs/gaming-prices.csv. */
+/** data/catalog.json. */
 const catalogFileSchema = z.object({
   version: z.literal(1),
   packs: z.array(
@@ -165,7 +164,7 @@ const catalogFileSchema = z.object({
   ),
   products: z.record(z.string(), productSchema),
   pools: z.record(z.string(), z.array(z.string())),
-  /** The chase consoles as named inputs (docs/designs/gaming-consoles.json); each unconfirmed until hand-checked before launch. */
+  /** The chase consoles as named inputs ; each unconfirmed until hand-checked before launch. */
   consoles: z.array(z.object({ key: z.string(), name: z.string(), store: z.string(), sku: z.string().nullable(), platform: z.string(), priceCents: z.number().int().positive(), group: z.enum(['new', 'retro']), confirmed: z.boolean() })).optional(),
   stockModel: z.enum(['buy_on_win', 'owned']).optional(),
 });

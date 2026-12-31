@@ -155,6 +155,9 @@ describe('ops catalog:stock', () => {
     await handle.db.delete(schema.poolEntries).where(inArray(schema.poolEntries.id, entries.filter((e) => e.key === a).map((e) => e.id)));
 
     out.length = 0;
+    await ops['catalog:restock']!(['--packs', pack!.slug, '--dry-run']);
+    expect(out.at(-1)).toMatch(/^Dry run: 1 pack\(s\) would get \d+ units\. Nothing was saved, and whether their odds can be solved with them was not checked\.$/);
+    out.length = 0;
     await ops['catalog:restock']!(['--packs', pack!.slug, '--images', 'https://img.example.com/bottles']);
     expect(out.at(-1)).toMatch(/^1 pack\(s\) restocked with \d+ units\.$/);
     const active = async (key: string) =>

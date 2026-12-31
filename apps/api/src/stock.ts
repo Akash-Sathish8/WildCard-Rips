@@ -13,6 +13,7 @@ import {
   addToPool,
   bookIntake,
   createPack,
+  feedPricesMoved,
   formatUsd,
   getItem,
   inTransaction,
@@ -154,6 +155,42 @@ async function prepareUnits(ctx: CoreContext, categoryId: string, products: read
   return units;
 }
 
+type Units = Awaited<ReturnType<typeof prepareUnits>>;
+
+/** How often a pack is prepared before we give up because the price feed keeps changing its prices. */
+const PREPARE_TRIES = 3;
+
+/** The price feed changed these products after they were priced. */
+class PricesMoved extends Error {
+  constructor(slug: string, keys: readonly string[]) {
+    super(`${slug}: the price feed changed ${keys.length} of its prices while it was being prepared, ${PREPARE_TRIES} times in a row (${keys.slice(0, 5).join(', ')}${keys.length > 5 ? ', …' : ''}). Nothing was saved for this pack: run it again.`);
+  }
+}
+
+/** `wholePack`, prepared again (outside the transaction) when the price feed changed a price it was prepared with. */
+async function wholePackOnFeedPrices<P extends { units: Units }, T>(
+  ctx: CoreContext, slug: string, first: P, prepareAgain: () => Promise<P>, log: (line: string) => void,
+  work: (prepared: P, within: CoreContext, tx: Tx, alerts: Alert[]) => Promise<T>,
+): Promise<{ prepared: P; done: T }> {
+  let prepared = first;
+  for (let attempt = 1; ; attempt++) {
+    const p = prepared;
+    try {
+      const done = await wholePack(ctx, slug, async (within, tx, alerts) => {
+        const out = await work(p, within, tx, alerts);
+        const moved = await feedPricesMoved(tx, p.units.map((u) => ({ productKey: u.product.key, fedCents: u.intake.quote!.fedCents })));
+        if (moved.length) throw new PricesMoved(slug, moved);
+        return out;
+      });
+      return { prepared, done };
+    } catch (err) {
+      if (!(err instanceof PricesMoved) || attempt >= PREPARE_TRIES) throw err;
+      log(`${slug.padEnd(24)} the price feed changed its prices meanwhile: preparing it again`);
+      prepared = await prepareAgain();
+    }
+  }
+}
+
 /**
  * One pack's stocking or restocking: all of it is saved, or none of it, and only one run at a time works
  * on a pack. Alerts wait until it is saved.
@@ -209,24 +246,28 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         continue;
       }
       const pool = catalog.pools[spec.pool]!;
-      const units = await prepareUnits(ctx, catalog.categoryId, pool, costs, photos, (n) => `VAULT-A/${spec.slug.toUpperCase()}/${String(n).padStart(3, '0')}`);
-      // The normal feed rounds prices up to dollars and omits standalone vials: Joker units are pinned to the exact values its odds use.
-      const values = units.map((u) => (spec.tier === 'joker' ? u.product.valueCents : u.intake.quote!.cents));
-      const chase = units.map((u) => u.product.chase ?? null);
-      const solved = solvePack(spec, values, chase);
-      if (spec.tier === 'joker' && (!solved.steady.ok || !solved.wild?.ok)) throw Error('Missing Joker odds for ' + spec.slug);
-      plans.push({ catalog, spec, pool, units, values, chase, solved });
+      const prepare = async () => {
+        const units = await prepareUnits(ctx, catalog.categoryId, pool, costs, photos, (n) => `VAULT-A/${spec.slug.toUpperCase()}/${String(n).padStart(3, '0')}`);
+        // The normal feed rounds prices up to dollars and omits standalone vials: Joker units are pinned to the exact values its odds use.
+        const values = units.map((u) => (spec.tier === 'joker' ? u.product.valueCents : u.intake.quote!.cents));
+        const chase = units.map((u) => u.product.chase ?? null);
+        const solved = solvePack(spec, values, chase);
+        if (spec.tier === 'joker' && (!solved.steady.ok || !solved.wild?.ok)) throw Error('Missing Joker odds for ' + spec.slug);
+        return { units, values, chase, solved };
+      };
+      plans.push({ catalog, spec, pool, prepare, first: await prepare() });
     }
   }
 
-  for (const { catalog, spec, pool, units, values, chase, solved } of plans) {
+  for (const { catalog, spec, pool, prepare, first } of plans) {
     if (opts.dryRun) {
+      const { units } = first;
       const missingPhotos = pool.filter((c) => !photos.has(c.key)).length;
       report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: units.length, evBps: null });
       opts.log(`${catalog.categoryId.padEnd(12)} ${spec.slug.padEnd(24)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  ${missingPhotos ? `${missingPhotos} without a photo` : 'all photos'}  (dry run)`);
       continue;
     }
-    const check = await wholePack(ctx, spec.slug, async (within, tx) => {
+    const { prepared, done: check } = await wholePackOnFeedPrices(ctx, spec.slug, first, prepare, opts.log, async ({ units, values, chase, solved }, within, tx) => {
       const [taken] = await tx.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, spec.slug));
       if (taken) return null; // another run stocked it meanwhile
       const itemIds: string[] = [];
@@ -277,6 +318,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       report.skipped += 1;
       continue;
     }
+    const { units } = prepared;
     const evBps = check.ok ? check.ratioBps : null;
     report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: units.length, evBps });
     opts.log(`${catalog.categoryId.padEnd(12)} ${spec.name.padEnd(15)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  EV ${evBps !== null ? (evBps / 100).toFixed(2) : '?'}%`);
@@ -341,12 +383,13 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       }
       if (missing.length) opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (!missing.length && !newText) continue;
-      const units = await prepareUnits(ctx, catalog.categoryId, missing, costs, photos, (n) => `VAULT-A/${spec.slug.toUpperCase()}/R${String(n).padStart(3, '0')}`);
+      const prepare = async () => ({ units: await prepareUnits(ctx, catalog.categoryId, missing, costs, photos, (n) => `VAULT-A/${spec.slug.toUpperCase()}/R${String(n).padStart(3, '0')}`) });
+      const first = await prepare();
       if (opts.dryRun) {
-        if (missing.length) report.packs.push({ slug: spec.slug, added: units.length, products: missing.map((c) => c.key) });
+        if (missing.length) report.packs.push({ slug: spec.slug, added: first.units.length, products: missing.map((c) => c.key) });
         continue;
       }
-      const done = await wholePack(ctx, spec.slug, async (within, tx, alerts) => {
+      const { done } = await wholePackOnFeedPrices(ctx, spec.slug, first, prepare, opts.log, async ({ units }, within, tx, alerts) => {
         // The pack first: purchases take it before the ledger too.
         const now = await lockPack(tx, pack.id);
         if (now.status === 'archived') return null;

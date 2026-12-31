@@ -143,6 +143,8 @@ export class ApiContainer extends DurableObject<Env> {
   }
 
   private async ensureRunning(): Promise<void> {
+    // Allow three minutes for the swap and startup, including time spent inside each probe.
+    const deadline = Date.now() + 180_000;
     const container = this.ctx.container!;
     await this.replaceIfStale(container);
     if (!container.running) {
@@ -168,16 +170,19 @@ export class ApiContainer extends DurableObject<Env> {
     // The API migrates Postgres before it listens (seconds; a slow first connection is allowed for).
     const port = container.getTcpPort(PORT);
     let lastError: unknown;
-    for (let attempt = 0; attempt < 900; attempt++) {
+    while (container.running) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
       try {
-        const res = await port.fetch('http://container/health', { signal: AbortSignal.timeout(1000) });
+        const res = await port.fetch('http://container/health', { signal: AbortSignal.timeout(Math.min(1000, remaining)) });
         await res.body?.cancel();
         if (res.ok) return;
         lastError = new Error(`health ${res.status}`);
       } catch (err) {
         lastError = err;
       }
-      await scheduler.wait(200);
+      const pause = Math.min(200, deadline - Date.now());
+      if (pause > 0 && container.running) await scheduler.wait(pause);
     }
     throw new Error('API container did not become ready', { cause: lastError });
   }

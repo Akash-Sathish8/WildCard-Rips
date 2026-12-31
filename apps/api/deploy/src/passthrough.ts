@@ -15,6 +15,7 @@ export const PASSTHROUGH = [
   'INVITE_ONLY',
   'EMAIL_PROVIDER',
   'RESEND_API_KEY',
+  'RESEND_PER_SECOND',
   'EMAIL_FROM',
   'ALERT_EMAIL',
   // A phone's email-to-text address (a wrangler secret, never in git): critical alerts as texts.

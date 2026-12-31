@@ -559,7 +559,7 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
     ctx.shadowOffsetY = nameSize * 0.035;
     ctx.shadowBlur = nameSize * 0.05;
   }
-  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (plate ? 0.716 : 0.8), DISPLAY, nameSize, nameSize * 0.01, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : t.vanity ? (a, b) => stamped(ctx, t, a, b) : undefined);
+  centredText(ctx, name, midX, f.y + f.h * (plate ? 0.716 : 0.8), DISPLAY, nameSize, nameSize * 0.01, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : t.vanity ? (a, b) => stamped(ctx, t, a, b) : undefined);
   ctx.restore();
 
   const d = f.w * (plate ? 0.22 : 0.46);

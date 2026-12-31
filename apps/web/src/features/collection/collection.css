@@ -453,7 +453,7 @@
   }
 }
 
-/* The Sell button: the price in the button's caps, the rate it's paying under it in plain type. */
+/* The Sell button: the price, the rate it's paying under it in plain type. */
 .item-sheet-sell {
   display: flex;
   flex-direction: column;
@@ -465,7 +465,6 @@
   font-size: var(--text-caption);
   line-height: normal;
   font-weight: 500;
-  text-transform: none;
   letter-spacing: normal;
   font-variant-numeric: tabular-nums;
   opacity: 0.7;

@@ -246,10 +246,16 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
     if (dep.status === 'pending') {
       let credited = false;
       let threw = false;
-      const wrongAmount = p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents;
-      let why = wrongAmount ? "the amount or currency isn't the deposit's, so it never will be" : 'it could not be credited (see the alert before this one, if any)';
+      const wrongAmount = (p.currency !== '' && p.currency.toUpperCase() !== 'USD') || (p.amountCents !== null && p.amountCents !== dep.amountCents);
+      // Not on the list yet is not a different one: nothing is decided until it is there.
+      const noAmount = !wrongAmount && (p.amountCents === null || p.currency === '');
+      let why = wrongAmount
+        ? "the amount or currency isn't the deposit's, so it never will be"
+        : noAmount
+          ? `${payments.name} gave no ${p.amountCents === null ? 'amount' : 'currency'} for it yet`
+          : 'it could not be credited (see the alert before this one, if any)';
       try {
-        credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
+        if (!noAmount) credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, chargeId: p.chargeId, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
       } catch (err) {
         threw = true;
         why = `crediting it failed (${err instanceof Error ? err.message : String(err)})`;
@@ -266,8 +272,8 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       result.unresolved++;
       let alertReminderKey = missedKey(p.paymentId);
       let alertReminderAt = askedAt;
-      if (threw) {
-        // Whop didn't answer, or its refunds don't add up yet: the next tick tries again (as the
+      if (threw || noAmount) {
+        // Whop didn't answer, gave no amount, or its refunds don't add up yet: the next tick tries again (as the
         // reversal watch does), and ops hear now and every six hours while it keeps failing.
         await forgetReminders(ctx.db, [missedKey(p.paymentId)], askedAt).catch(() => undefined);
         alertReminderKey = failedKey(p.paymentId);
@@ -285,7 +291,7 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
           message: `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a ${formatUsd(dep.amountCents)} deposit that is still not credited: ${why}. ${
             wrongAmount
               ? `Refund it in the ${payments.name} dashboard (payment ${p.paymentId}) and tell the player`
-              : `${threw ? 'It is tried again every 5 minutes. ' : ''}\`ops deposit:credit ${p.paymentId}\` credits it now or says why not; if it can't, refund it in the ${payments.name} dashboard`
+              : `${noAmount ? 'It is checked again every 5 minutes. ' : threw ? 'It is tried again every 5 minutes. ' : ''}\`ops deposit:credit ${p.paymentId}\` credits it now or says why not; if it can't, refund it in the ${payments.name} dashboard`
           }.`,
           data,
         },
@@ -377,9 +383,10 @@ export async function creditPaymentByHand(
     if (dep.providerRef === paymentId) return { outcome: 'already', ...done };
     throw new Error(`Deposit ${dep.id} was credited with another payment (${dep.providerRef}): ${paymentId} is a second payment for it. Refund it in ${payments.name}.`);
   }
+  if (p.amountCents === null) throw new Error(`${payments.name} gives no amount for ${paymentId} yet: not credited. Run this again in a few minutes, and look at the payment in ${payments.name} if it stays that way.`);
   // Checked before a closed deposit is opened again: a wrong amount is never credited, and opening it would be for nothing.
   if (p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents) {
-    throw new Error(`${paymentId} paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${p.currency} for a ${formatUsd(dep.amountCents)} deposit: not credited. Refund it in ${payments.name}.`);
+    throw new Error(`${paymentId} paid ${formatUsd(p.amountCents)} ${p.currency} for a ${formatUsd(dep.amountCents)} deposit: not credited. Refund it in ${payments.name}.`);
   }
   // Refunded in full: nothing to credit. In part: what is left is credited (creditDepositPayment
   // takes each refund back off the deposit). Unclear: throws, before a closed deposit is opened.

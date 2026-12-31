@@ -8,7 +8,7 @@ import { eq, like } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, getUserCashBalance, requestWithdrawal, setKycStatus, settleDeposit, type CoreContext } from '@rip/core';
-import { creditMissedDeposits } from '../src/deposit-watch';
+import { creditMissedDeposits, creditPaymentByHand } from '../src/deposit-watch';
 import { retryWithdrawalPayouts } from '../src/payouts';
 import { emailAlerts } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -163,6 +163,24 @@ describe('a payment Whop took and we have not credited', () => {
     pass(6 * 60);
     await depositTick();
     expect(told('DEPOSIT_PAID_NOT_CREDITED')).toHaveLength(2);
+  });
+
+  it('with no amount from Whop yet: ops are told it is checked again, not to refund it, and it is credited once the amount is there', async () => {
+    const user = await player();
+    const id = whopPaid(await deposit(user), '20.00');
+    const { subtotal } = paid[0]!;
+    paid[0]!.subtotal = null;
+    pass(11);
+    for (let tick = 0; tick < 3; tick++, pass(5)) await depositTick();
+    expect(email('DEPOSIT_PAID_NOT_CREDITED', id)).toContain(`whop gave no amount for it yet. It is checked again every 5 minutes. \`ops deposit:credit ${id}\` credits it now or says why not; if it can't, refund it`);
+    await expect(creditPaymentByHand(ctx, whopPayments(cfg), quiet, { type: 'system', name: 'test' }, id)).rejects.toThrow(/gives no amount for .* yet: not credited\. Run this again/);
+    expect(await getUserCashBalance(handle.db, user)).toBe(0n);
+    paid[0]!.subtotal = subtotal;
+    for (let tick = 0; tick < 3; tick++, pass(5)) await depositTick();
+    expect(await getUserCashBalance(handle.db, user)).toBe(2_000n);
+    email('DEPOSIT_CREDITED_WITHOUT_WEBHOOK', id);
+    expect(told('DEPOSIT_AMOUNT_MISMATCH')).toEqual([]);
+    for (const m of inbox) expect(m.text).not.toMatch(/never will be|Refund it/);
   });
 
   it('when Whop fails as it is credited: ops get the payment and the command, and it is credited once Whop answers', async () => {

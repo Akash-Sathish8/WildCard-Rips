@@ -10,7 +10,7 @@ import { eq, sql } from 'drizzle-orm';
 import * as dbModule from '@rip/db';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { checkLedgerInvariants, ensureSystemAccounts, getUserCashBalance, holdUser, markWithdrawalPaid, rejectWithdrawal, requestWithdrawal, setKycStatus, settleDeposit, type CoreContext } from '@rip/core';
+import { checkLedgerInvariants, ensureSystemAccounts, getUserCashBalance, holdUser, markWithdrawalPaid, openSend, rejectWithdrawal, requestWithdrawal, setKycStatus, settleDeposit, type CoreContext } from '@rip/core';
 import * as coreModule from '@rip/core';
 import * as payoutsModule from '../src/payouts';
 import type { Env } from '../src/env';
@@ -193,8 +193,27 @@ const comeBack = (p: Payout, status = 'failed') => {
 
 /** The ops commands as ops run them, against the fake Whop (or with another provider set). */
 const ADMIN = 'payout-once-admin@example.com';
-const ops = (command: string, args: string[], provider = 'whop') =>
-  makeOps({ NODE_ENV: 'test', PAYOUTS_PROVIDER: provider, WHOP_API_KEY: 'k', WHOP_ACCOUNT_ID: OURS, WHOP_ENV: 'sandbox', WHOP_RETURN_URL: 'x' } as unknown as Env, ctx, { out: () => {}, err: () => {} }, ADMIN)[command]!(args);
+const ops = (command: string, args: string[], provider = 'whop', out: (...said: unknown[]) => void = () => {}) =>
+  makeOps({ NODE_ENV: 'test', PAYOUTS_PROVIDER: provider, WHOP_API_KEY: 'k', WHOP_ACCOUNT_ID: OURS, WHOP_ENV: 'sandbox', WHOP_RETURN_URL: 'x' } as unknown as Env, ctx, { out, err: () => {} }, ADMIN)[command]!(args);
+/** A person moves the withdrawal's money from the player's account to ours in Whop's dashboard. */
+function movedBack(w: Wd): Transfer {
+  const t: Transfer = { id: `ctt_${randomBytes(7).toString('hex')}`, status: 'succeeded', amount: { amount: '20.00', currency: 'usd' }, origin: { id: w.account }, destination: { id: OURS }, metadata: {}, created_at: new Date().toISOString(), idem: randomUUID(), cents: Number(AMOUNT) };
+  add(w.account, -t.cents);
+  add(OURS, t.cents);
+  whop.transfers.push(t);
+  return t;
+}
+/** A provider that writes down each POST that asks Whop for money, or for a quote. */
+function listening(then: (path: string, res: Response) => Response | Promise<Response> = (_, res) => res) {
+  const posts: string[] = [];
+  const provider = whopPayouts({ ...cfg, onError: whopErrorAlerts(ctx.alerts), fetch: (async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname.replace('/api/v1', '');
+    if (init.method !== 'POST') return contract.fetch(url, init);
+    posts.push(`${path} ${(init.headers as Record<string, string>)['idempotency-key']}`);
+    return then(path, await contract.fetch(url, init));
+  }) as typeof fetch }, store);
+  return { posts, provider };
+}
 const notMade = (w: Wd, amount = '20.00') => ops('wd:unresolved', [w.id, '--not-made', '--confirm', amount]);
 /** Whatever a person might try while it isn't known: each refuses, and nothing changes. */
 async function peopleRefused(w: Wd): Promise<void> {
@@ -227,8 +246,11 @@ async function elsewhere() {
 }
 let other: Awaited<ReturnType<typeof elsewhere>>;
 
+/** Sees each request before it goes (throws when it must not), and its answer as the sender got it. */
+type Watch = (url: string, init: RequestInit, late: boolean) => Promise<((res: Response | Error) => Promise<void>) | undefined>;
+
 /** A try in another process that stops at one of its calls to Whop (before it goes, or with its answer in hand) until `go`. */
-async function pausedAt(w: Wd, at: (call: string, n: number) => boolean, when: 'before' | 'after') {
+async function pausedAt(w: Wd, at: (call: string, n: number) => boolean, when: 'before' | 'after', watch?: Watch) {
   let go!: () => void;
   const held = new Promise<void>((r) => (go = r));
   let reached!: () => void;
@@ -240,9 +262,12 @@ async function pausedAt(w: Wd, at: (call: string, n: number) => boolean, when: '
   };
   const provider = other.whopPayouts({ ...cfg, fetch: (async (url: string, init: RequestInit) => {
     const here = at(`${init.method} ${new URL(url).pathname.replace('/api/v1', '')}`, ++n);
+    // Held before a call it had already saved: that one still goes. So does a quote, which moves nothing.
+    const done = await watch?.(url, init, (here && when === 'before') || url.endsWith('/quotes'));
     if (here && when === 'before') await stop();
     const res = await contract.fetch(url, init).catch((err: unknown) => err as Error);
     if (here && when === 'after') await stop();
+    await done?.(res);
     if (res instanceof Error) throw res;
     return res;
   }) as typeof fetch }, store);
@@ -299,7 +324,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const SEND_FAULTS: WhopFault[] = ['odd_code', 'swapped', 'lost_before', 'lost_after', 'late', 'down', 'crash_after', 'page', 'no_id', 'page_4xx', 'empty_error'];
+const SEND_FAULTS: WhopFault[] = ['odd_code', 'swapped', 'lost_before', 'lost_after', 'late', 'down', 'crash_after', 'page', 'no_id', 'page_4xx', 'empty_error', 'forbidden_after'];
 const LIST_FAULTS: WhopFault[] = ['lost_before', 'down', 'page', 'no_data', 'no_page_info', 'no_fields', 'page_4xx', 'empty_error'];
 
 for (const kind of KINDS) {
@@ -451,15 +476,121 @@ for (const kind of KINDS) {
       }
     }
 
-    it('refused for its quote or its name the first time it is sent: that is the answer, and a new quote or a refund follows', async () => {
+    for (const fault of ['forbidden_after', 'forbidden', 'unauthorized'] as WhopFault[]) {
+      it(`the first answer to a payout is ${fault}: only the same request, with the same key, is sent again, and ops hear it looks like our key`, async () => {
+        const w = await requested(kind);
+        if (kind === 'linked bank') add(w.account, 3 * Number(AMOUNT)); // so a second one could go out
+        whop.listLagMs = HOUR;
+        whop.quoteLifeMs = 24 * HOUR;
+        const { posts, provider } = listening();
+        contract.fail('POST /payouts', fault, 'forbidden', 'forbidden', 'forbidden');
+        for (const m of [0, 11, 11, 11]) {
+          pass(m * MIN);
+          await retryWithdrawalPayouts(ctx, provider, quiet);
+          if (!m) await payWithdrawal(ctx, provider, w.id, quiet);
+          expect(await rowOf(w)).toMatchObject({ status: 'requested', payoutSend: { resolvedAt: null } });
+          expect((await rowOf(w)).payoutSend!.refused ?? null).toBeNull();
+          await peopleRefused(w);
+        }
+        for (const code of ['WITHDRAWAL_PAYOUT_ERROR', 'WITHDRAWAL_UNRESOLVED']) expect(alerts.find((a) => a.code === code)!.message).toMatch(/looks like our Whop API key's access/);
+        pass(11 * MIN);
+        expect(await payWithdrawal(ctx, provider, w.id, quiet)).toBe('paid');
+        expect(payoutsOf(w)).toHaveLength(1);
+        expect(new Set(posts.filter((p) => p.startsWith('/payouts ')))).toHaveLength(1);
+        expect(posts.filter((p) => p.startsWith('/payouts/quotes'))).toHaveLength(1);
+        await sound(w);
+      });
+    }
+
+    for (const [what, answer] of [['the bank refused', 'payout_method_invalid'], ['the name not confirmed', 'bank_warning_not_acknowledged'], ['no code', undefined]] as const) {
+      it(`refused, ${what}, and the answer comes after the quote ran out: it is saved first and stands, and nothing is sent again`, async () => {
+        const w = await requested(kind);
+        if (kind === 'linked bank') add(w.account, 3 * Number(AMOUNT));
+        whop.quoteLifeMs = MIN;
+        if (answer === 'bank_warning_not_acknowledged') contract.fail('POST /payouts', 'bank_warning');
+        const { posts, provider } = listening(async (path, res) => {
+          if (path !== '/payouts') return res;
+          pass(2 * MIN);
+          contract.fail('GET /payouts', 'down'); // the look that follows fails: the refusal is on record by then
+          return answer === 'bank_warning_not_acknowledged' ? res : refusal('Refused by the fake', answer);
+        });
+        // Whop refuses it: the fake makes nothing.
+        if (answer !== 'bank_warning_not_acknowledged') whop.refusals = 1;
+        expect(await payWithdrawal(ctx, provider, w.id, quiet)).toBe('retry');
+        expect((await rowOf(w)).payoutSend!.refused).toMatchObject({ why: expect.any(String), nameUnconfirmed: answer === 'bank_warning_not_acknowledged' });
+        pass(11 * MIN);
+        expect(await payWithdrawal(ctx, provider, w.id, quiet)).toBe('rejected');
+        expect(posts.filter((p) => p.startsWith('/payouts '))).toHaveLength(1);
+        expect(payoutsOf(w)).toEqual([]);
+        if (answer === 'bank_warning_not_acknowledged' && kind === 'typed-in bank') expect((await rowOf(w)).payoutNameCheck).toBe('unconfirmed');
+        await sound(w);
+      });
+    }
+
+    it('wd:return: refunds only what Whop says came back; one it finished, only with a person who says so', async () => {
+      const own = kind === 'linked bank';
+      const said: string[] = [];
+      const back = (w: Wd, args: string[] = [], provider = 'whop') => ops('wd:return', [w.id, ...args, 'came back'], provider, (line) => void said.push(String(line)));
+      const sentBack = ['--bank-sent-back', '--confirm', '20.00'];
       const w = await requested(kind);
-      contract.fail('POST /payouts', 'forbidden');
-      expect(await payWithdrawal(ctx, payouts, w.id, quiet)).toBe('retry');
-      expect((await rowOf(w)).payoutSend).toMatchObject({ body: null, resolvedAt: expect.any(String) });
-      whop.refusals = 1;
-      expect(await nextTry(w)).toBe('rejected');
-      expect(whop.payouts).toEqual([]);
-      await sound(w);
+      expect(await payWithdrawal(ctx, payouts, w.id, quiet)).toBe('paid');
+      const [p] = payoutsOf(w) as [Payout];
+      // As if its money were already back: only Whop's word on the payout is in the way.
+      const alreadyBack = async (x: Wd) => {
+        if (own) await handle.db.update(schema.withdrawals).set({ payoutReturnTransferId: `ctt_${randomBytes(7).toString('hex')}` }).where(eq(schema.withdrawals.id, x.id));
+      };
+      await alreadyBack(w);
+      const refused = async (why: RegExp, args: string[] = [], provider = 'whop') => {
+        await expect(back(w, args, provider)).rejects.toThrow(why);
+        expect((await rowOf(w)).status).toBe('paid');
+        await sound(w);
+      };
+      for (const args of [[], sentBack]) {
+        for (const status of ['requested', 'processing', 'in_review_somewhere']) {
+          p.status = status;
+          await refused(/may still arrive/, args);
+        }
+        p.status = 'completed';
+        contract.fail('GET /payouts/:id', 'down');
+        await refused(/500/, args);
+        contract.fail('GET /payouts/:id', 'page');
+        await refused(/./, args);
+        contract.fail('GET /payouts/:id', 'swapped');
+        await refused(/can't be taken for this withdrawal's/, args);
+        await refused(/can't be asked/, args, 'manual');
+      }
+      await refused(new RegExp(`payout ${p.id} is completed.*--bank-sent-back --confirm 20\\.00`));
+      await refused(/is it the right one/, ['--bank-sent-back', '--confirm', '2.00']);
+      await refused(/Usage/, ['--bank-sent-back', '20.00', 'x']);
+      await refused(/Usage/, ['--confirm', '20.00']);
+
+      comeBack(p, 'completed'); // the bank sent it back, and Whop's status doesn't say so
+      said.length = 0;
+      await back(w, sentBack);
+      expect((await rowOf(w)).status).toBe('returned');
+      expect(said[0]).toContain(`payout ${p.id} is completed`);
+      expect(said).toHaveLength(2);
+      expect(await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, w.id))).toContainEqual(expect.objectContaining({ action: 'withdrawal.bank_sent_back', actorType: 'admin', after: expect.objectContaining({ reference: p.id }) }));
+      await back(w); // again changes nothing
+      expect(await getUserCashBalance(handle.db, w.userId)).toBe(5_000n);
+      await setAside();
+
+      const failed = await requested(kind);
+      await payWithdrawal(ctx, payouts, failed.id, quiet);
+      comeBack(payoutsOf(failed)[0]!, 'reversed');
+      await alreadyBack(failed);
+      await back(failed);
+      expect((await rowOf(failed)).status).toBe('returned');
+      await sound(failed);
+
+      // Paid by hand: nobody to ask.
+      const byHand = await requested(kind);
+      await ops('wd:pay', [byHand.id, 'ACH-1']);
+      await expect(back(byHand)).rejects.toThrow(/paid by hand \(ACH-1\).*--bank-sent-back/);
+      expect((await rowOf(byHand)).status).toBe('paid');
+      await back(byHand, sentBack, 'manual');
+      expect((await rowOf(byHand)).status).toBe('returned');
+      await sound(byHand);
     });
 
     it('pages that do not move on (the same rows again) are not the end of the list: nothing sent, and people refused', async () => {
@@ -688,11 +819,11 @@ for (const kind of KINDS) {
 
     it('the first answer to a send: only a listed code, or a bad request with none, says nothing was made', async () => {
       const e = (error: Record<string, unknown>) => ({ error: { message: 'x', ...error } });
-      const cases: [number, unknown, 'refused' | 'later' | 'unknown'][] = [
+      const cases: [number, unknown, 'refused' | 'unknown'][] = [
         [400, e({ type: 'bad_request', code: 'payout_method_speed_unsupported' }), 'refused'],
         [404, e({ type: 'not_found' }), 'refused'],
-        [401, e({ type: 'unauthorized', code: 'invalid_api_key' }), 'later'],
-        [403, e({ type: 'forbidden' }), 'later'],
+        [401, e({ type: 'unauthorized', code: 'invalid_api_key' }), 'unknown'],
+        [403, e({ type: 'forbidden' }), 'unknown'],
         [400, e({ type: 'bad_request', code: 'upstream_timeout' }), 'unknown'],
         [400, e({ type: 'bad_request', code: 'service_unavailable' }), 'unknown'],
         [400, e({ type: 'bad_request', code: 'transfer_balance_unverified' }), 'unknown'],
@@ -902,12 +1033,77 @@ describe('The transfer to a linked bank\'s account', () => {
     });
   }
 
+  for (const [what, call, fault] of [['the quote never answered', 'POST /payouts/quotes', 'lost_before'], ['the payout never answered', 'POST /payouts', 'lost_before']] as [string, string, WhopFault][]) {
+    it(`${what}, then the money moved back by hand: nothing is quoted, sent or repeated from then on, ops are told until it is refunded`, async () => {
+      const w = await requested('linked bank');
+      add(w.account, 3 * Number(AMOUNT));
+      const { posts, provider } = listening();
+      contract.fail(call, fault);
+      expect(await payWithdrawal(ctx, provider, w.id, quiet)).toBe('retry');
+      await ops('wd:returned', [w.id, movedBack(w).id]);
+      posts.length = 0;
+      alerts.length = 0;
+      for (const m of [11, 11, 11, 300, 24 * 60]) {
+        pass(m * MIN);
+        await retryWithdrawalPayouts(ctx, provider, quiet);
+        await expect(ops('wd:pay', [w.id, 'ACH-1'])).rejects.toThrow();
+        expect(await rowOf(w)).toMatchObject({ status: 'requested', payoutClaimedUntil: null });
+      }
+      expect(posts).toEqual([]);
+      expect(payoutsOf(w)).toEqual([]);
+      const lost = call === 'POST /payouts';
+      expect(alerts.filter((a) => a.code === (lost ? 'WITHDRAWAL_UNRESOLVED' : 'WITHDRAWAL_PAYOUT_ERROR') && a.severity === 'critical' && a.message.includes(`wd:reject ${w.id}`)).length).toBeGreaterThan(1);
+      if (lost) {
+        await expect(ops('wd:reject', [w.id, 'by hand'])).rejects.toThrow();
+        await notMade(w);
+        await retryWithdrawalPayouts(ctx, provider, quiet);
+        expect(posts).toEqual([]);
+      }
+      await ops('wd:reject', [w.id, 'by hand']);
+      expect((await rowOf(w)).status).toBe('rejected');
+      expect(whop.balances.get(w.account)).toBe(3 * Number(AMOUNT));
+      await sound(w);
+    });
+  }
+
+  it('moved back by hand while a payout of it was out all along: recorded as paid, never refunded, and ops hear at once', async () => {
+    const w = await requested('linked bank');
+    add(w.account, 3 * Number(AMOUNT));
+    contract.fail('POST /payouts', 'lost_after');
+    await payWithdrawal(ctx, payouts, w.id, quiet);
+    const t = movedBack(w);
+    await ops('wd:returned', [w.id, t.id]);
+    alerts.length = 0;
+    expect(await nextTry(w)).toBe('paid');
+    expect(alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_MISMATCH')).toMatchObject({ severity: 'critical', message: expect.stringContaining(t.id) });
+    expect(payoutsOf(w)).toHaveLength(1);
+    await sound(w);
+  });
+
+  it('a transfer made and answered with a 403, not listed for an hour: never a second one, in or back', async () => {
+    const w = await requested('linked bank');
+    add(w.account, 3 * Number(AMOUNT));
+    whop.listLagMs = HOUR;
+    contract.fail('POST /transfers', 'forbidden_after');
+    expect(await payWithdrawal(ctx, payouts, w.id, quiet)).toBe('retry');
+    whop.refusals = 1;
+    const { provider } = listening((path, res) => {
+      if (path === '/payouts') contract.fail('POST /transfers', 'forbidden_after');
+      return res;
+    });
+    pass(11 * MIN);
+    expect(await payWithdrawal(ctx, provider, w.id, quiet)).toBe('retry');
+    expect(await nextTry(w)).toBe('rejected');
+    expect([transfersOf(w, 'out').length, transfersOf(w, 'back').length]).toEqual([1, 1]);
+    await sound(w);
+  });
+
   it("wd:returned: only a transfer that can be this withdrawal's and no other's", async () => {
     const w = await requested('linked bank');
     whop.refusals = 1;
     contract.fail('none');
     const stuck = whopPayouts({ ...cfg, fetch: (async (url: string, init: RequestInit) => {
-      if (init.method === 'POST' && url.endsWith('/transfers') && String(init.body).includes('"leg":"back"')) return json({ error: { type: 'forbidden', message: 'x' } }, 403);
+      if (init.method === 'POST' && url.endsWith('/transfers') && String(init.body).includes('"leg":"back"')) return refusal('Refused by the fake', 'invalid_request');
       return contract.fetch(url, init);
     }) as typeof fetch }, store);
     await payWithdrawal(ctx, stuck, w.id, quiet);
@@ -1039,6 +1235,20 @@ describe('The transfer to a linked bank\'s account', () => {
   }
 });
 
+it('refused with a code that is not about funds, our balance spent meanwhile: the refusal stands, not sent again once there is money', async () => {
+  const w = await requested('typed-in bank');
+  whop.refusals = 1;
+  const { posts, provider } = listening((path, res) => {
+    if (path === '/payouts') whop.balances.set(OURS, 0);
+    return res;
+  });
+  expect(await payWithdrawal(ctx, provider, w.id, quiet)).toBe('rejected');
+  whop.balances.set(OURS, 1_000_000);
+  expect(await nextTry(w)).toBe('skipped');
+  expect(posts.filter((p) => p.startsWith('/payouts '))).toHaveLength(1);
+  await sound(w);
+});
+
 it('the amount confirmed for wd:unresolved: as the alert writes it, or as people do', async () => {
   const w = await requested('typed-in bank');
   await handle.db.update(schema.withdrawals).set({ amountCents: 102_000n }).where(eq(schema.withdrawals.id, w.id));
@@ -1116,6 +1326,14 @@ const random = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+/** Whop's own no, as its docs have it: a bad request with a code of theirs, or none. */
+const NO_CODES = [undefined, 'payout_method_invalid', 'withdrawal_amount_over_available', 'bank_warning_not_acknowledged', 'transfer_unavailable'];
+async function saidNo(res: Response | Error): Promise<boolean> {
+  if (res instanceof Error || res.status !== 400) return false;
+  const { error } = (await res.clone().json().catch(() => ({}))) as { error?: { type?: string; code?: string } };
+  return error?.type === 'bad_request' && NO_CODES.includes(error.code);
+}
+
 /** What our key, or the bank's name check, can answer to a send and to its repeats. */
 const REFUSED_AGAIN: WhopFault[] = ['unauthorized', 'forbidden', 'bank_warning'];
 const FAULTS: [string, WhopFault[]][] = [
@@ -1150,11 +1368,32 @@ describe('Any run of faults', () => {
         const noteEvents = () => {
           for (const p of payoutsOf(w)) if (!events.some((e) => e.id === p.id && e.status === p.status)) events.push({ ...p });
         };
+        const at = () => `seed ${seed} [${log.join(', ')}]`;
+        const broken: string[] = [];
+        // A request with another key goes only once every earlier one was refused outright the first time it
+        // was sent, or a person closed it. And none goes once the money is recorded as back with us.
+        const asked = new Map<string, { key: string; closed: boolean }[]>();
+        const watch: Watch = async (url, init, late) => {
+          const path = new URL(url).pathname.replace('/api/v1', '');
+          if (init.method !== 'POST' || !/^\/(payouts|payouts\/quotes|transfers)$/.test(path)) return undefined;
+          const leg = path === '/transfers' ? (JSON.parse(String(init.body)) as Body).metadata!.leg : path;
+          if (!late && (await rowOf(w)).payoutReturnTransferId) broken.push(`${path} after the money was back`);
+          if (path === '/payouts/quotes') return undefined;
+          const key = (init.headers as Record<string, string>)['idempotency-key']!;
+          const sent = asked.get(String(leg)) ?? asked.set(String(leg), []).get(String(leg))!;
+          if (sent.some((s) => s.key !== key && !s.closed)) broken.push(`${path} (${String(leg)}) with a new key while an earlier one is open`);
+          if (sent.some((s) => s.key === key)) return undefined;
+          const send = { key, closed: false };
+          sent.push(send);
+          return async (res) => void (send.closed ||= await saidNo(res));
+        };
         // At any point: also between two of a try's own calls to Whop.
         let busy = false;
         const provider = whopPayouts({ ...cfg, onError: whopErrorAlerts(ctx.alerts), fetch: (async (url: string, init: RequestInit) => {
+          const answered = await watch(url, init, false);
           const send = async () => contract.fetch(url, init);
           const res = await send().catch((err: unknown) => err as Error);
+          await answered?.(res);
           noteEvents();
           // Refused, and the very next call goes wrong.
           if (init.method === 'POST' && url.includes('/payouts') && res instanceof Response && res.status === 400 && rnd() < 0.5) {
@@ -1172,7 +1411,6 @@ describe('Any run of faults', () => {
           if (res instanceof Error) throw res;
           return res;
         }) as typeof fetch }, store);
-        const at = () => `seed ${seed} [${log.join(', ')}]`;
         let held = false;
         // One sender at a time stops mid-call, and wakes at any later moment: its claim long over, or not.
         let wake: null | (() => Promise<unknown>) = null;
@@ -1184,7 +1422,22 @@ describe('Any run of faults', () => {
         };
         // Once a refusal is decided, with no sender in the middle of it, no payout is ever made again.
         let decided: number | null = null;
+        const closes = async () => {
+          if (!(await noneMade(w))) return;
+          const transfer = openSend((await rowOf(w)).payoutTransferSend);
+          const leg = !transfer ? '/payouts' : transfer.key.includes(':back') ? 'back' : 'out';
+          await notMade(w).then(() => asked.get(leg)?.forEach((s) => (s.closed = true)), () => undefined);
+        };
+        // A person moves the money back in the dashboard, and records it (then, or on a later try).
+        let moved: Transfer | null = null;
+        const byHand = async () => {
+          if (!payoutsModule.moneyInSubAccount(await rowOf(w)) || (!moved && ((whop.balances.get(w.account) ?? 0) < Number(AMOUNT) || transfersOf(w, 'back').length))) return;
+          moved ??= movedBack(w);
+          log.push('back by hand');
+          await ops('wd:returned', [w.id, moved.id]).then(() => log.push('recorded'), () => undefined);
+        };
         const stands = async () => {
+          expect(broken, at()).toEqual([]);
           if (decided !== null) expect(payoutsOf(w).length, `${at()}: paid after a refusal was decided`).toBe(decided);
           else if (!wake && (await rowOf(w)).payoutSend?.refused) decided = payoutsOf(w).length;
         };
@@ -1212,7 +1465,7 @@ describe('Any run of faults', () => {
           else if (!wake && rnd() < 0.2) {
             const [n, when] = [1 + Math.floor(rnd() * 10), pick(['before', 'after'] as const)];
             log.push(`pauses ${when} call ${n}`);
-            wake = await pausedAt(w, (_, i) => i === n, when);
+            wake = await pausedAt(w, (_, i) => i === n, when, watch);
           }
           if (act < 0.55) {
             log.push('tick');
@@ -1232,12 +1485,13 @@ describe('Any run of faults', () => {
               log.push(`payout ${p.status}`);
             }
           } else if (act < 0.92) {
-            const command = pick(['wd:reject', 'wd:pay', 'wd:reclaim', 'wd:unresolved'] as const);
+            const command = pick(['wd:reject', 'wd:pay', 'wd:reclaim', 'wd:unresolved', 'wd:return', 'wd:returned'] as const);
             const provider = rnd() < 0.2 ? 'manual' : 'whop';
             log.push(`${command} ${provider}`);
             // Of the person, only this is asked: that they looked, and there is none.
-            if (command !== 'wd:unresolved') await ops(command, [w.id, command === 'wd:pay' ? 'ACH-1' : 'by hand'], provider).catch(() => undefined);
-            else if (await noneMade(w)) await notMade(w).catch(() => undefined);
+            if (command === 'wd:returned') await byHand();
+            else if (command !== 'wd:unresolved') await ops(command, [w.id, command === 'wd:pay' ? 'ACH-1' : 'by hand'], provider).catch(() => undefined);
+            else await closes();
           } else if (!held && rnd() < 0.5) {
             held = true;
             log.push('hold');
@@ -1268,15 +1522,23 @@ describe('Any run of faults', () => {
         if (held) await handle.db.update(schema.users).set({ paymentsHoldAt: null, holdReason: null }).where(eq(schema.users.id, w.userId));
         for (let i = 0; i < 10; i++) {
           pass(25 * HOUR);
+          if (moved) await byHand(); // moved, and not recorded yet: the person tries again
           await tick();
           await sound(w, at());
           await stands();
           const row = await rowOf(w);
-          if (!payoutsModule.isUnresolved(row)) continue; // a paid one too: its transfer back
+          if (!payoutsModule.isUnresolved(row)) {
+            // Its money is back: a person was told, and only the refund is left.
+            if (row.status === 'requested' && row.payoutReturnTransferId) {
+              expect(alerts.map((a) => a.code), at()).toEqual(expect.arrayContaining(['WITHDRAWALS_NOT_PAID']));
+              await ops('wd:reject', [w.id, 'by hand']).catch(() => undefined);
+            }
+            continue; // a paid one too: its transfer back
+          }
           // Told what to look for; and a person who looks and finds none is the only way on.
           expect(alerts.map((a) => a.code), at()).toContain('WITHDRAWAL_UNRESOLVED');
           pass(11 * MIN);
-          if (await noneMade(w)) await notMade(w).catch(() => undefined);
+          await closes();
         }
         for (const e of events) await webhook(w, e).catch(() => undefined);
         await sound(w, at());

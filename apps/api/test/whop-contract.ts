@@ -35,11 +35,12 @@ export interface WhopContractOptions {
  *  - no_data, no_page_info, no_fields: a list without its rows, its paging, or what its rows are known by.
  *  - page_4xx, empty_error: nothing done; a 4xx that isn't one of Whop's refusals.
  *  - unauthorized, forbidden: our key refused before anything else is looked at, a remembered key included.
+ *  - forbidden_after: done, and the answer is a 403 as for a key without the permission.
  *  - odd_code: done, and the answer is a 400 with a code Whop doesn't document.
  *  - swapped: done, and the answer is another withdrawal's record, failed.
  *  - bank_warning: the bank can't confirm the name, said before a remembered key is looked at.
  */
-export type WhopFault = 'lost_before' | 'lost_after' | 'late' | 'down' | 'crash_after' | 'page' | 'no_id' | 'no_data' | 'no_page_info' | 'no_fields' | 'page_4xx' | 'empty_error' | 'unauthorized' | 'forbidden' | 'bank_warning' | 'odd_code' | 'swapped';
+export type WhopFault = 'lost_before' | 'lost_after' | 'late' | 'down' | 'crash_after' | 'page' | 'no_id' | 'no_data' | 'no_page_info' | 'no_fields' | 'page_4xx' | 'empty_error' | 'unauthorized' | 'forbidden' | 'forbidden_after' | 'bank_warning' | 'odd_code' | 'swapped';
 const HTML = '<!doctype html><html><body>Just a moment...</body></html>';
 const KEY_REMEMBERED_MS = 24 * 60 * 60_000;
 
@@ -354,6 +355,7 @@ export function withWhopContract(
       return whopErrorResponse(500, 'api_error', 'Something went wrong');
     }
     if (fault === 'page') return new Response(HTML, { status: 200 });
+    if (fault === 'forbidden_after') return whopErrorResponse(403, 'forbidden', 'Missing permission');
     if (fault === 'odd_code') return whopErrorResponse(400, 'bad_request', 'x', 'upstream_timeout');
     const body = (await res.json()) as Record<string, unknown>;
     if (fault === 'swapped' && res.ok) Object.assign(body, { status: 'failed', notes: null, metadata: { withdrawal_id: '00000000-0000-4000-8000-000000000000', leg: 'out' } });

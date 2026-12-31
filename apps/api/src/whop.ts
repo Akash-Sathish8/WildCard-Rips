@@ -803,30 +803,27 @@ const REFUSAL_CODES = new Set([
   'withdrawal_amount_over_available', 'insufficient_balance', 'insufficient_funds',
   'amount_below_minimum', 'payout_amount_below_method_minimum', 'payout_amount_above_method_maximum',
   'invalid_payout_quote', 'payout_quote_amount_conflict', 'payout_quote_recipient_amount_invalid',
-  'bank_warning_not_acknowledged', 'business_two_factor_required', 'new_payout_method_hold', 'payout_method_invalid', 'payout_method_speed_unsupported', 'recipient_payout_requires_platform',
+  'bank_warning_not_acknowledged', 'business_two_factor_required', 'new_payout_method_hold', 'payout_method_invalid', 'payout_method_speed_unsupported',
   'transfer_destination_bank_deposit_only', 'transfer_unavailable',
 ]);
-/** With a 401 or 403: our key, or what it may do. */
-const KEY_CODES = new Set(['forbidden', 'insufficient_scope', 'invalid_api_key', 'unauthorized']);
-/** Our key refused, or missing a permission: no reason to refund anyone. */
+/** Our key refused, or missing a permission. It says nothing about a payout or transfer that was asked for. */
 const keyStatus = (err: WhopError): boolean => err.status === 401 || err.status === 403;
 
 /**
  * Whop said no to this payout or transfer, and it made nothing: a listed code, or none and one of its
- * types for a bad request; for a 401 or 403, its own type for that. Anything else (a proxy's page, an
- * empty error, an unlisted code) says nothing about what was made. Only the answer to a request's
- * first send counts: refused when it is repeated (its quote used or over, our key since revoked), the
- * first one may still have gone through.
+ * types for a bad request. Anything else (a 401 or 403, a proxy's page, an empty error, an unlisted
+ * code) says nothing about what was made. Only the answer to a request's first send counts: refused
+ * when it is repeated (its quote used or over), the first one may still have gone through.
  */
 const refusedOutright = (err: unknown): err is WhopError => {
-  if (!(err instanceof WhopError) || !err.permanent) return false;
-  const { type, code } = (err.body as { error?: { type?: unknown; code?: unknown } | null } | null)?.error ?? {};
+  if (!(err instanceof WhopError) || !err.permanent || keyStatus(err)) return false;
+  const { code } = (err.body as { error?: { code?: unknown } | null } | null)?.error ?? {};
   const none = code === undefined || code === null || (typeof code === 'string' && !code.trim());
-  if (keyStatus(err)) return type === (err.status === 401 ? 'unauthorized' : 'forbidden') && (none || (typeof code === 'string' && (KEY_CODES.has(code) || REFUSAL_CODES.has(code))));
   return none ? err.decision.clear : typeof code === 'string' && REFUSAL_CODES.has(code);
 };
 
-const unclearAnswer = (what: string, err: unknown) => new PayoutUnresolved(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+const unclearAnswer = (what: string, err: unknown) =>
+  new PayoutUnresolved(`${err instanceof WhopError && keyStatus(err) ? `This looks like our Whop API key's access (${err.status}: revoked, or missing a permission): check it. ` : ''}${what}: ${err instanceof Error ? err.message : String(err)}`);
 
 // ---------------------------------------------------------------------------
 // Withdrawals: the player's bank as a recipient payout method, then a payout to it
@@ -1344,7 +1341,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         throw (await settling()) ?? new Error(`the money is not back in the player's Whop sub-account ${source} yet (available ${available ?? 'unknown'}c, needs ${amount}c): not transferred back`);
       }
       back = await move('back', p, source, cfg.accountId).catch(async (err: unknown) => {
-        if (!(err instanceof WhopError) || keyStatus(err)) throw err;
+        if (!(err instanceof WhopError)) throw err;
         // Refused for now: asked again next tick, with a new key.
         const forNow = err.decision.codes.some((c) => c === 'transfer_unavailable' || INSUFFICIENT_CODES.has(c));
         throw (await settling()) ?? (forNow ? new PayoutWaiting(`Whop doesn't take the transfer back from the player's Whop sub-account ${source} yet (${err.message})`) : err);
@@ -1462,7 +1459,6 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     if (!found || !cameBack(found)) return found;
     const open = openSend(p.send);
     if (open && !endsSend(open, dateOrNull((named ?? found).created_at))) return null;
-    if (open) await p.onSendOver?.(open.key);
     return named ?? found;
   };
 
@@ -1474,7 +1470,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
    * after Whop refused the last one's first send outright.
    *
    * A refusal for good is saved (onRefused) before anything else is asked of Whop, then thrown as
-   * PayoutRefused. Not for good: our key, or a balance short of it (`funds`), which wait.
+   * PayoutRefused, however late it came: a quote that has run out since changes nothing. Not for good:
+   * a balance short of it (`funds`), which waits.
    */
   const payOnce = async (p: SendParams, accountId: string, payout: Row, extra: Row, funds: { waits: (why: string) => PayoutWaiting; short: () => Promise<PayoutWaiting | null> }): Promise<WhopPayout> => {
     const w = { id: p.withdrawalId, amountCents: p.amount };
@@ -1493,64 +1490,50 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     /** What to throw for an outright refusal. `key`: the send it answered. */
     const refused = async (err: WhopError, key?: string): Promise<Error> => {
       const { codes } = err.decision;
-      const waits = keyStatus(err)
-        ? // Revoked, or a permission taken away: our problem, never the player's (whopErrorAlerts has told ops).
-          new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`)
-        : codes.some((c) => INSUFFICIENT_CODES.has(c)) ? funds.waits(err.message) : null;
-      if (waits) {
+      if (codes.some((c) => INSUFFICIENT_CODES.has(c))) {
         if (key) await p.onSendOver?.(key);
-        return waits;
+        return funds.waits(err.message);
       }
       const nameUnconfirmed = codes.includes(NAME_UNCONFIRMED_CODE);
       await p.onRefused?.({ why: err.message, nameUnconfirmed });
       // Money ran short in between (another payout spent it): told by Whop's code, else by the balance, never by its words.
-      const short = nameUnconfirmed ? null : await funds.short();
+      const short = codes.length ? null : await funds.short();
       if (short) {
         await p.onRefusalDropped?.();
         return short;
       }
       return new PayoutRefused(err.message, false, nameUnconfirmed);
     };
-    let first = !p.send || (p.send.first && !p.send.key);
-    for (let again = false; ; again = true, first = false) {
-      const q = await call<{ quote_token?: string; expires_at?: string; server_time?: string } | null>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${p.withdrawalId}:quote:${Date.now()}`, body: payout }).catch(async (err: unknown) => {
-        // Nothing was sent; but an answer that isn't Whop's own no is no reason to refund.
-        if (refusedOutright(err)) throw await refused(err);
-        throw new Error(`Whop gave no payout quote, asked again later: ${err instanceof Error ? err.message : String(err)}`);
-      });
-      if (!isText(q?.quote_token)) throw new Error('Whop returned no payout quote');
-      const now = Date.now();
-      const ends = dateOrNull(q.expires_at);
-      const over = ends ? now + ends.getTime() - (dateOrNull(q.server_time)?.getTime() ?? now) : Infinity;
-      const send = {
-        // The token's hash, not the token: it is ~630 characters and Whop refuses a key over 255
-        // bytes (which left every withdrawal unpaid and retrying until 2026-12-11).
-        key: `withdrawal:${p.withdrawalId}:${sha256(q.quote_token)}`,
-        body: { ...payout, quote_token: q.quote_token, ...extra },
-        first,
-        quotedAt: dateOrNull(q.server_time)?.toISOString() ?? null,
-        firstSentAt: new Date(now).toISOString(),
-        sentAt: new Date(now).toISOString(),
-        resolvedAt: null,
-      };
-      await p.onSending?.(send);
-      let made: WhopPayout;
-      try {
-        made = await post(send);
-      } catch (err) {
-        if (!refusedOutright(err)) throw unclearAnswer("Whop hasn't said whether the payout was made", err);
-        // Whop gives a quote that ran out no code of its own: past its end, a new one asks the bank.
-        const ranOut = Date.now() >= over;
-        const why = ranOut ? null : await refused(err, send.key);
-        if (ranOut) await p.onSendOver?.(send.key);
-        const found = await earlierPayout(p.withdrawalId, p.amount, p.createdAt, accountId);
-        if (found && !cameBack(found)) return found;
-        if (why) throw why;
-        if (again) throw new Error(`the payout's quote ran out before it was sent, twice: a new one next try (${err.message})`);
-        continue;
-      }
-      return checked(w, made);
+    const q = await call<{ quote_token?: string; server_time?: string } | null>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${p.withdrawalId}:quote:${Date.now()}`, body: payout }).catch(async (err: unknown) => {
+      // Nothing was sent; but an answer that isn't Whop's own no is no reason to refund.
+      if (refusedOutright(err)) throw await refused(err);
+      throw new Error(`Whop gave no payout quote, asked again later: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    if (!isText(q?.quote_token)) throw new Error('Whop returned no payout quote');
+    const now = new Date().toISOString();
+    const send = {
+      // The token's hash, not the token: it is ~630 characters and Whop refuses a key over 255
+      // bytes (which left every withdrawal unpaid and retrying until 2026-12-11).
+      key: `withdrawal:${p.withdrawalId}:${sha256(q.quote_token)}`,
+      body: { ...payout, quote_token: q.quote_token, ...extra },
+      first: !p.send || (p.send.first && !p.send.key),
+      quotedAt: dateOrNull(q.server_time)?.toISOString() ?? null,
+      firstSentAt: now,
+      sentAt: now,
+      resolvedAt: null,
+    };
+    await p.onSending?.(send);
+    let made: WhopPayout;
+    try {
+      made = await post(send);
+    } catch (err) {
+      if (!refusedOutright(err)) throw unclearAnswer("Whop hasn't said whether the payout was made", err);
+      const why = await refused(err, send.key);
+      const found = await earlierPayout(p.withdrawalId, p.amount, p.createdAt, accountId);
+      if (found && !cameBack(found)) return found;
+      throw why;
     }
+    return checked(w, made);
   };
 
   /**
@@ -1592,6 +1575,12 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     if (p.transferId && (returning || (await earlierTransfer('back', withdrawalId, amount, source, cfg.accountId, createdAt)))) {
       if (openSend(p.send)) throw new PayoutUnresolved("the money came back from the player's Whop sub-account while a payout from it is unanswered");
       return refuse({ why: 'an earlier try was refused' }, true, true);
+    }
+    // A person moved it back (wd:returned): nothing is quoted or sent again, whatever else the sub-account holds.
+    if (p.returnedId) {
+      throw new PayoutUnresolved(
+        `the money is back with us, nothing more is sent: ops wd:reject ${withdrawalId} <reason> refunds it${openSend(p.send) ? " once it's known the unanswered payout wasn't made (wd:unresolved)" : ''} (${p.returnedId})`,
+      );
     }
 
     // 2. The money into the sub-account, once.

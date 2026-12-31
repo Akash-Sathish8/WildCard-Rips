@@ -394,6 +394,7 @@ export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: str
       if (row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
         throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
       }
+      if (row.payoutReturnTransferId) throw new DomainError('INVALID_STATE', `The money (transfer ${row.payoutReturnTransferId}) is back from the player's own account at the provider: reject the withdrawal, which returns it to them`);
       assertNoPayoutOpen(row, opts.bounced);
     } else if (row.reference && row.reference !== reference) {
       throw new DomainError('INVALID_STATE', `Payout ${row.reference} is on record for this withdrawal, not ${reference}`);

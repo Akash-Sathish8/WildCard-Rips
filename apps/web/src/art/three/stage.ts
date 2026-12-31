@@ -273,9 +273,7 @@ export class Stage implements StageHost {
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (!document.hidden || !this.shown?.spraying) return;
-        this.shown.spraying = false;
-        this.item?.act('spray', false);
+        if (document.hidden) this.letNozzle();
       },
       { signal: this.off.signal },
     );
@@ -699,8 +697,16 @@ export class Stage implements StageHost {
   /** Stops where it is, mid-turn too, and draws nothing more: it is about to go. */
   rest(): void {
     this.endShow();
+    this.drag?.grab?.end?.(false);
+    this.drag = null;
+    this.letNozzle();
     cancelAnimationFrame(this.raf);
     this.raf = -1;
+  }
+
+  /** Whoever holds it, the show or a finger. */
+  private letNozzle(): void {
+    if (this.can('spray')) this.item?.act('spray', false);
   }
 
   // What the player does ---------------------------------------------------------------------------
@@ -726,6 +732,7 @@ export class Stage implements StageHost {
   }
 
   act(id: string, down = true): void {
+    if (down && this.raf < 0) return;
     if (down) this.take();
     this.item?.act(id, down);
     this.onChange();
@@ -813,7 +820,7 @@ export class Stage implements StageHost {
 
   private down(e: PointerEvent): void {
     const { item } = this;
-    if (!item || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!item || this.raf < 0 || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (this.alone && Math.abs(this.canvas.getBoundingClientRect().width - this.width) > 1) this.resize();
     this.canvas.setPointerCapture(e.pointerId);
     this.take();

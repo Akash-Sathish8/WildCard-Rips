@@ -216,6 +216,60 @@ test('sold in the middle of it: the bottle neither turns nor sprays on its way',
   expect(end).toBe(false);
 });
 
+test('sold before the bottle is there: it never comes', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-early' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  // The 3D code arrives only once it is sold.
+  let give = () => {};
+  const sold = new Promise<void>((r) => (give = r));
+  await page.route(/\/LiveItem[^/]*$/, async (route) => {
+    await sold;
+    await route.continue();
+  });
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await skipOpening(stage);
+  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
+  await expect(stage.getByRole('button', { name: /^Rip another ·/ })).toBeVisible();
+  give();
+  await page.waitForTimeout(3_000);
+  await expect(page.locator('.live-item')).toHaveCount(0);
+});
+
+test('out of sight in the middle of a spray: still two sprays', async ({ page, context }) => {
+  const user = createUser({ tag: 'live-away' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await giveModels(page, only(aModel('bottle')));
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  await skipOpening(page.getByRole('dialog', { name: `Opening ${PACK.name}` }));
+  await expect(live(page)).toBeVisible({ timeout: 30_000 });
+  const presses = await page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        const s = (window as unknown as { __three: Hook & { item: { act(id: string, down: boolean): void } } }).__three;
+        let presses = 0;
+        const act = s.item.act.bind(s.item);
+        s.item.act = (id, down) => {
+          act(id, down);
+          if (id !== 'spray' || !down || ++presses > 1) return;
+          setTimeout(() => {
+            Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+            Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+          });
+        };
+        const look = () => (presses > 0 && !s.state().showing ? done(presses) : requestAnimationFrame(look));
+        look();
+      }),
+  );
+  expect(presses).toBe(2);
+});
+
 test('the pull turns under a finger; the vault behind it does not take the drag', async ({ page, context }) => {
   const user = createUser({ tag: 'live-turn' });
   await deposit(user, 1_000);

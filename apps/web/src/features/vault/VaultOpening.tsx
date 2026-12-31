@@ -336,6 +336,11 @@ export function VaultOpening(props: VaultOpeningProps) {
   const onArriveRef = useRef(onArrive);
   onArriveRef.current = onArrive;
   const arrived = useRef(false);
+  /** The bottle on the stage is the live one. Sold before it was, it stays the still. */
+  const liveUp = useRef(false);
+  const onLive = useCallback((on: boolean) => {
+    liveUp.current = on;
+  }, []);
   const probeRef = useRef<HTMLDivElement>(null);
   const bgGlowRef = useRef<HTMLDivElement>(null);
   const bgDimRef = useRef<HTMLDivElement>(null);
@@ -1733,7 +1738,7 @@ export function VaultOpening(props: VaultOpeningProps) {
       {byHand && <canvas ref={boltsRef} className="vault-local" aria-hidden="true" />}
       <div ref={haloRef} className="vault-halo" aria-hidden="true" />
       <div ref={bottleRef} className="vault-bottle">
-        {item && <ItemVisual item={item} boxed onUnboxed={onUnboxed} glintRef={glintRef} live={atRest && !loops && !frozen ? LIVE_ROOM : null} style={{ width: '100%', height: '100%' }} />}
+        {item && <ItemVisual item={item} boxed onUnboxed={onUnboxed} glintRef={glintRef} live={atRest && !loops && !frozen && (!exit || liveUp.current) ? LIVE_ROOM : null} onLive={onLive} style={{ width: '100%', height: '100%' }} />}
       </div>
       {settled && (
         <div ref={settledRef} className={`vault-settled ${settled}`} aria-hidden="true">

@@ -3,7 +3,9 @@
 // The 56 cutouts in this batch, in filename order. Measurements are in their original pixels.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import { decode, encodePng, warp } from '../lib/image.mjs';
+import { contours } from '../lib/trace.mjs';
+import { simplify } from '../../../src/art/ar/contour.ts';
+import { alphaMask, decode, encodePng, warp } from '../lib/image.mjs';
 
 process.env.PATH += ':' + new URL('.', import.meta.url).pathname;
 const [folder, catalog, ...only] = process.argv.slice(2);
@@ -123,7 +125,67 @@ function balls(i,img) {
     photo:{rect:[0,0,295,295],crop:[j*.92*295,0,(1+j*.92)*295,295]}})));
 }
 
+const turn = a => [0,0,Math.sin(a/2),Math.cos(a/2)];
+const tilt = a => [Math.sin(a/2),0,0,Math.cos(a/2)];
+function outline(mask,w,h,tolerance=2) {
+  return simplify(contours(mask,w,h).sort((a,b)=>b.length-a.length)[0],tolerance);
+}
+
+// Heel centre, shoulder, hosel radius and shaft lean.
+const necks={
+  11:[347,276,34,0],20:[472,225,36,.04],21:[463,224,35,.04],22:[489,226,39,.048],
+  24:[485,145,36,.30],25:[485,145,36,.30],26:[435,166,34,.30],27:[473,172,36,.30],
+  34:[479,272,36,0],35:[470,259,34,0],36:[464,266,35,0],
+  51:[327,253,30,0],52:[348,277,32,.02],53:[315,248,29,.02],54:[339,267,31,.02],55:[337,248,30,.02]
+};
+
+function irons(i,img) {
+  const [x,y,r,slope]=necks[i];
+  const {w,h}=img, mask=alphaMask(img), scale=.9/(x+r);
+  const black=[21,52,54].includes(i), graphite=[24,55].includes(i);
+  if(i===21) {
+    // The cutout loses the dark toe. Continue the rolled edge up to the sole.
+    for(let j=40;j<=165;j++) for(let k=Math.round(.0028*(j-165)**2);k<118;k++){
+      const p=j*w+k;
+      if(!mask[p]) img.d.set([43,43,46,255],p*4);
+      mask[p]=1;
+    }
+  }
+  for(let j=y;j<h;j++)for(let k=Math.floor(x-r*1.25);k<w;k++)mask[j*w+k]=0;
+  const points=outline(mask,w,h,3.4);
+  const last=Math.max(...points.map(p=>p[1]));
+  const right=Math.max(...points.map(p=>p[0]));
+  const path=points.flatMap(([u,v])=>[(u-x)*scale,(y-v)*scale]).map(n=>+n.toFixed(4));
+  const steel=black?'#363639':'#babcc1', rubber='#19191c';
+  const pieces=[];
+  for(let n=0;n<6;n++){
+    const at=[(n-2.5)*.72,n*.158,-n*.245], q=turn(Math.atan(slope));
+    const along=d=>[at[0]+d*Math.sin(Math.atan(slope)),at[1]-d*Math.cos(Math.atan(slope)),at[2]];
+    const radius=r*scale;
+    pieces.push({t:'plate',path:[path],at,color:steel,deep:.116,r:.022,
+      bend:[[-.25,-.027,.015],[.12,-.021,.01],[.34,.057,0],[.65,.082,-.025]],
+      faces:{pz:[0,0,right,last],nz:[0,650,w,650+last]},rough:.36});
+    const make=(a,pts,color,metal=0)=>pieces.push({t:'lathe',at:along(a),q,pts,color,metal,rough:metal?.27:.64,seg:24});
+    const l=5.45+n*.158;
+    make(0,[[0,-.35],[radius,-.35],[radius,.03],[radius*.84,.087],[0,.1]],steel,.72);
+    make(.35,[[0,-.157],[.045,-.157],[radius*.94,-.025],[radius,0],[0,0]],rubber);
+    make(.5,[[0,-l],[.057,-l],[.048,-1.35],[.046,-1.35],[.044,-.45],[.042,-.45],[.046,.01],[0,.01]],graphite||i===52||i===54?'#37373d':'#979ca5',graphite?.22:.82);
+    make(.49+l,[[0,-2.37],[.116,-2.37],[.126,-2.34],[.121,-2.29],[.073,-.025],[.075,0],[0,0]],rubber);
+    make(2.77+l,[[.12,-.024],[.124,-.024],[.124,0],[.12,0]],"#92969d",.26);
+  }
+  const skin=warp(bleed(img),w,Math.ceil(last+654),(a,b)=>[a,Math.min(b,639)]);
+  // Horizontal score lines and a satin finish on the striking face.
+  for(let v=650;v<skin.h;v++)for(let u=0;u<w;u++) {
+    const k=(v*w+u)*4;
+    const groove=u>w*.23&&u<w*.91&&(v-650)%Math.round(last/15)<3;
+    const light=Math.round((black?55:181)+27*Math.sin(u/w*5+v/130)-(groove?83:0));
+    skin.d.set([light,light+1,light+3,255],k);
+  }
+  return kit(skin,pieces,[.055,.06]);
+}
+
 function fit(i,img) {
+  if(necks[i]) return irons(i,img);
   if((i>=2&&i<=10)||i===41) return display(i,img);
   if([31,32,33,40,46,48,49].includes(i)) return dozen(i,img);
   if(i===43||i===47) return balls(i,img);

@@ -6,11 +6,11 @@ import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreCont
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { DomainError } from '../errors';
-import { activateLocked, activatePack, loadActivePool, lockPack, recordOddsRevision, type PackRow } from '../packs/pool';
+import { activateLocked, activatePack, loadActivePool, lockPack, packChaseGroups, recordOddsRevision, type PackRow } from '../packs/pool';
 import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
-import { solveWeights } from '../packs/solve';
-import { solveVolatility, type Volatility } from '../packs/volatility';
+import { levelChaseOdds, solveLevel } from '../packs/chase';
+import type { Volatility } from '../packs/volatility';
 import type { FeedRow } from './feed';
 
 /** A price may move at most this much (in bps of the current value) in one run without review. */
@@ -259,6 +259,11 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
   return finish();
 }
 
+/** One pack re-solved on its current prices, as part of the caller's transaction: what it throws undoes the caller's work too. */
+export function rebalanceWithin(tx: Tx, ctx: CoreContext, actor: Actor, packId: string): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
+  return rebalancePack(tx, ctx.now(), actor, packId, null, { feed: null }, new Map());
+}
+
 /**
  * Put a paused pack back on sale with its odds re-solved on today's prices, in one step: the pause is
  * handed to the rebalance, which re-solves and reactivates under the pack lock, so nobody rips the odds
@@ -484,23 +489,27 @@ async function rebalancePack(
   // Re-solve the odds on what's in the pack now.
   const pool = await loadActivePool(tx, packId);
   const priced = pool.every((p) => p.fmvCents !== null && p.fmvCents > 0n);
-  const solved = priced ? solveWeights(pool.map((p) => p.fmvCents!), pack, pack.classicShape) : null;
+  const chaseOdds = packChaseGroups(pack);
+  const chaseFlags = pool.map((p) => p.chaseGroup);
+  const solved = priced ? solveLevel(pool.map((p) => p.fmvCents!), chaseFlags, pack, 'classic', pack.classicShape, levelChaseOdds(chaseOdds, 'classic')) : null;
   let weightsChanged = 0;
   let statusAfter = pack.status;
   let afterRatio: number | null = beforeCheck.ratioBps;
   let finalPool = pool;
   const levelsBps: Record<Volatility, number | null> = { steady: null, classic: null, wild: null };
-  if (solved?.ok) {
-    // Steady and Wild ride along with Classic. A level that can't reach its own target is
-    // withdrawn (null weights: not offered) rather than pausing the whole pack.
-    const values = pool.map((p) => p.fmvCents!);
-    const steady = solveVolatility(values, pack, 'steady', pack.classicShape);
-    const wild = solveVolatility(values, pack, 'wild');
+  // Steady and Wild ride along with Classic. A level that can't reach its own target is
+  // withdrawn (null weights: not offered) rather than pausing the whole pack; one whose published
+  // chase group has nothing left to win pauses it, as on Classic.
+  const values = solved?.ok ? pool.map((p) => p.fmvCents!) : [];
+  const steady = solved?.ok ? solveLevel(values, chaseFlags, pack, 'steady', pack.classicShape, levelChaseOdds(chaseOdds, 'steady')) : null;
+  const wild = solved?.ok && pack.wildOffered ? solveLevel(values, chaseFlags, pack, 'wild', 'standard', levelChaseOdds(chaseOdds, 'wild')) : null;
+  const chaseGone = [solved, steady, wild].some((l) => l && !l.ok && l.reason === 'chase_unavailable');
+  if (solved?.ok && steady && !chaseGone) {
     const next = pool.map((p, i) => ({
       entryId: p.entryId,
       weight: solved.weights[i]!,
       weightSteady: steady.ok ? steady.weights[i]! : null,
-      weightWild: wild.ok ? wild.weights[i]! : null,
+      weightWild: wild?.ok ? wild.weights[i]! : null,
     }));
     const changed = next.filter((w, i) => w.weight !== pool[i]!.weight || w.weightSteady !== pool[i]!.weightSteady || w.weightWild !== pool[i]!.weightWild);
     weightsChanged = changed.length;
@@ -514,13 +523,13 @@ async function rebalancePack(
     afterRatio = solved.check.ratioBps;
     levelsBps.classic = solved.check.ratioBps;
     levelsBps.steady = steady.ok ? steady.check.ratioBps : null;
-    levelsBps.wild = wild.ok ? wild.check.ratioBps : null;
+    levelsBps.wild = wild?.ok ? wild.check.ratioBps : null;
     if (autoPaused) {
       await activateLocked(tx, { type: 'system', name: 'rebalance' }, pack, finalPool, now);
       statusAfter = 'active';
     }
   } else {
-    const reason = `rebalance:${!priced ? 'unpriced_item' : solved?.reason ?? 'empty_pool'}`;
+    const reason = `rebalance:${!priced ? 'unpriced_item' : chaseGone ? 'chase_unavailable' : solved && !solved.ok ? solved.reason : 'empty_pool'}`;
     afterRatio = solved?.check?.ratioBps ?? null;
     if (pack.status === 'active') {
       await tx.update(schema.packs).set({ status: 'paused', pausedReason: reason, pausedBy: 'rebalance', pausedAt: now, updatedAt: now }).where(eq(schema.packs.id, packId));
@@ -536,7 +545,7 @@ async function rebalancePack(
       packAlerts.push({
         severity: 'critical',
         code: 'pack_auto_paused',
-        message: `Pack "${pack.name}" (${pack.slug}) paused: its odds can't reach the ${pack.evBandLowBps / 100}–${pack.evBandHighBps / 100}% band (${reason}, ${pool.length} bottles left).`,
+        message: `Pack "${pack.name}" (${pack.slug}) paused: ${chaseGone ? 'a chase group it publishes odds for has nothing left to win' : `its odds can't reach the ${pack.evBandLowBps / 100}–${pack.evBandHighBps / 100}% band`} (${reason}, ${pool.length} bottles left).`,
         data: { packId, reason },
       });
     }

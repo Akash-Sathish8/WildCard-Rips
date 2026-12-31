@@ -795,11 +795,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   // The want list: products to find again, kept with the account. Only the player sees it, and no
   // odds read it. Its own route: the catalog is one shared, edge-cached copy for everyone.
-  app.get('/me/wants', async (req) => getWants(ctx, requireUser(req).id));
+  app.get('/me/wants', async (req) => getWants(ctx, { userId: requireUser(req).id, region: deps.geo.regionFor(req) }));
 
   const WantKeys = z.array(z.string().min(1).max(WANT_KEY_MAX)).max(WANT_CHANGE_MAX).default([]);
   app.put('/me/wants', { bodyLimit: 256 * 1024, schema: { body: z.object({ add: WantKeys, remove: WantKeys }) } }, async (req) =>
-    changeWants(ctx, requireUser(req).id, req.body),
+    changeWants(ctx, { userId: requireUser(req).id, region: deps.geo.regionFor(req) }, req.body),
   );
 
   // -------------------------------------------------------------------------
@@ -820,7 +820,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   // Open to signed-out visitors, so a shared link works for anyone: only collections their owner
   // made public are served (others look like an unknown name).
-  app.get('/users/:username/collection', { schema: { params: UsernameParams } }, async (req) => publicCollection(ctx, req.params.username));
+  app.get('/users/:username/collection', { schema: { params: UsernameParams } }, async (req) =>
+    publicCollection(ctx, req.params.username, { userId: req.user?.id ?? null, region: deps.geo.regionFor(req) }),
+  );
 
   app.post(
     '/users/:username/report',

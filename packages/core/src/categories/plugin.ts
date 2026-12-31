@@ -40,6 +40,13 @@ export interface CategoryPlugin<TAttrs = unknown> {
   rippable?: boolean;
 
   /**
+   * Whether the category is on when no `category:<id>` flag row says otherwise. Default true.
+   * False: hidden from players (no shelves, packs or purchases) until a flag row turns it on;
+   * admins and per-user flag rows still see it (a demo account only by such a row).
+   */
+  defaultEnabled?: boolean;
+
+  /**
    * Prices that move every day on their own (bullion follows spot). The daily reprice asks
    * `priceOracle` again for every unit in stock or in someone's collection before it re-solves the
    * odds, instead of waiting for a price feed.
@@ -81,6 +88,11 @@ export interface CategoryManifest {
    * Apps that don't know a kind fall back to 'object'.
    */
   art: ItemArtKind;
+  /**
+   * What the pack's fixed-odds chase items are called next to their published odds:
+   * { one: 'console', many: 'consoles' } reads "Any console: 1 in 500". Lower case.
+   */
+  chaseNoun: { one: string; many: string };
   /**
    * From `CategoryPlugin.rippable`: false shows "Not available yet" in place of the rip button.
    * Older apps don't read it; the server refuses the purchase with the same message.

@@ -133,15 +133,15 @@ export function catalogSharedFor(viewer: ViewerFlags): boolean {
  * and the default apply). Restricted regions always win.
  */
 export function categoryEnabled(
-  plugin: Pick<CategoryPlugin, 'id' | 'restrictedRegions'>,
+  plugin: Pick<CategoryPlugin, 'id' | 'restrictedRegions' | 'defaultEnabled'>,
   flags: readonly FlagRow[],
   region: string | null,
   viewer: ViewerFlags = NO_VIEWER,
 ): boolean {
   if (region && isRegionListed(plugin.restrictedRegions ?? [], region)) return false;
-  // A demo account (play money) sees every category, hidden ones included.
-  if (viewer.overrides.get(DEMO_ACCOUNT_FLAG) === true) return true;
-  return featureEnabled(categoryFlag(plugin.id), flags, region, viewer, true);
+  // A demo account (play money) sees every category, flag-hidden ones included, but one off by default only by its own flag.
+  if (plugin.defaultEnabled !== false && viewer.overrides.get(DEMO_ACCOUNT_FLAG) === true) return true;
+  return featureEnabled(categoryFlag(plugin.id), flags, region, viewer, plugin.defaultEnabled !== false);
 }
 
 /**

@@ -17,6 +17,7 @@ export function categoryManifest(plugin: Pick<CategoryPlugin, 'id' | 'displayNam
     noun: m.noun ?? { one: 'item', many: 'items' },
     shelves: m.shelves ?? [],
     art: m.art ?? 'object',
+    chaseNoun: m.chaseNoun ?? { one: 'chase item', many: 'chase items' },
     rippable: plugin.rippable !== false,
   };
 }
@@ -26,6 +27,7 @@ export function manifestProblems(plugin: Pick<CategoryPlugin, 'id' | 'displayNam
   const problems: string[] = [];
   const m = categoryManifest(plugin);
   if (!m.noun.one.trim() || !m.noun.many.trim()) problems.push('manifest.noun needs both one and many');
+  if (!m.chaseNoun.one.trim() || !m.chaseNoun.many.trim()) problems.push('manifest.chaseNoun needs both one and many');
   if (!ITEM_ART_KINDS.includes(m.art)) problems.push(`manifest.art must be one of ${ITEM_ART_KINDS.join(', ')}`);
   const seen = new Set<string>();
   for (const s of m.shelves) {

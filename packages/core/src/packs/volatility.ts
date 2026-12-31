@@ -52,7 +52,7 @@ export function bandFor(band: EvBand, level: Volatility): EvBand {
 
 export type SolveResult =
   | { ok: true; weights: number[]; alpha: number; kappa: number; check: EvCheck & { ok: true } }
-  | { ok: false; reason: 'empty_pool' | 'invalid_value' | 'infeasible'; weights: null; alpha: null; kappa: null; check: EvCheck | null };
+  | { ok: false; reason: 'empty_pool' | 'invalid_value' | 'infeasible' | 'chase_unavailable'; weights: null; alpha: null; kappa: null; check: EvCheck | null };
 
 /**
  * Weights for one level, so its expected value lands on the level's target (bandFor(band, level)).

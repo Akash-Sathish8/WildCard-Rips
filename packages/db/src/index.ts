@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Runtime, type Db, type RuntimeOptions } from './runtime';
+import { Runtime, pgCode, type Db, type RuntimeOptions } from './runtime';
 
 export * as schema from './schema';
 export type { PayoutRefusal, PayoutSend } from './schema';
@@ -43,13 +43,30 @@ export function openDb(opts: RuntimeOptions): DbHandle {
 
 /**
  * Apply pending migrations in one transaction (all of them or none), holding an advisory lock so two processes
- * starting at once (a rolling deploy) can't both run them. Returns the names applied.
+ * starting at once (a rolling deploy) can't both run them. Returns the names applied. The old
+ * release is still selling meanwhile, and an ALTER waiting for its table holds up everyone behind
+ * it: each lock is waited for MIGRATE_LOCK_MS at most, then the whole run steps back and retries.
  */
 export async function migrate(rt: Runtime, list = migrations()): Promise<string[]> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await migrateOnce(rt, list);
+    } catch (err) {
+      // Given up on a lock (nothing was applied): let the queue behind it through, then try again.
+      if (!GAVE_WAY.has(pgCode(err) ?? '') || attempt >= MIGRATE_ATTEMPTS) throw err;
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+}
+
+async function migrateOnce(rt: Runtime, list: ReturnType<typeof migrations>): Promise<string[]> {
   const ran: string[] = [];
   const run = (text: string, params: unknown[] = []) => rt.route(text, params, 'object');
   await rt.begin('', async () => {
+    // Another process migrating is waited for longer than a table: nobody queues behind this one.
+    await run(`SELECT set_config('lock_timeout', $1, true)`, [`${MIGRATE_TURN_MS}ms`]);
     await run('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
+    await run(`SELECT set_config('lock_timeout', $1, true)`, [`${MIGRATE_LOCK_MS}ms`]);
     await run(`CREATE TABLE IF NOT EXISTS _migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
     const done = new Set(((await run('SELECT name FROM _migrations')) as Array<{ name: string }>).map((r) => r.name));
     for (const m of list) {
@@ -70,6 +87,11 @@ export async function migrate(rt: Runtime, list = migrations()): Promise<string[
 }
 
 const MIGRATION_LOCK = 72_011_955;
+const MIGRATE_TURN_MS = 10_000;
+const MIGRATE_LOCK_MS = 2_000;
+const MIGRATE_ATTEMPTS = 6;
+/** Postgres lock_not_available (lock_timeout ran out) and deadlock_detected. */
+const GAVE_WAY = new Set(['55P03', '40P01']);
 
 /** Open and bring up to date. */
 export async function openMigrated(opts: RuntimeOptions): Promise<DbHandle & { migrated: string[] }> {

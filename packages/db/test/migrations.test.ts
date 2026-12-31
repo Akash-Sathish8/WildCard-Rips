@@ -173,6 +173,32 @@ describe('Migrations', () => {
     expect((await history(h)).map((r) => r.name)).toContain('next');
   });
 
+  it('step back from a table in use so its queue moves, then apply', async () => {
+    const h = connect();
+    await migrate(h.runtime);
+    const busy = connect().runtime.sql;
+    let done = () => {};
+    const until = new Promise<void>((r) => (done = r));
+    let reading = () => {};
+    const started = new Promise<void>((r) => (reading = r));
+    // A long read holds the table; the ALTER queues behind it, and a buyer behind the ALTER.
+    const long = busy.begin(async (tx) => {
+      await tx`SELECT count(*) FROM packs`;
+      reading();
+      await until;
+    });
+    await started;
+    const next = migrate(h.runtime, [...all, { name: 'next', statements: ['ALTER TABLE packs ADD COLUMN later int'] }]);
+    await new Promise((r) => setTimeout(r, 300));
+    const from = Date.now();
+    await busy`SELECT count(*) FROM packs`;
+    const waited = Date.now() - from;
+    done();
+    await long;
+    expect(waited).toBeLessThan(3_000);
+    expect(await next).toEqual(['next']);
+  }, 20_000);
+
   it('still take the inserts of the releases before them', async () => {
     const h = connect();
     const older: Statement[][] = [];
@@ -190,4 +216,25 @@ describe('Migrations', () => {
 it('test databases are only ever the one named in the path', async () => {
   const long = `rip_test_${'x'.repeat(55)}`;
   for (const bad of ['rip_dev', 'rip_test_x?database=rip_dev', long].map((d) => `postgres://localhost:5432/${d}`)) await expect(resetTestDatabase(bad)).rejects.toThrow('refusing');
+});
+
+describe('two processes starting at once', () => {
+  const add = [{ name: '9999_add', statements: ['ALTER TABLE busy ADD COLUMN more int'] }];
+  const hold = (h: DbHandle, statement: string, ms: number) => h.runtime.sql.begin(async (tx) => {
+    await tx.unsafe(statement);
+    await new Promise((r) => setTimeout(r, ms));
+  });
+
+  it('waits its turn behind another process migrating, longer than for a table', async () => {
+    const h = connect();
+    await h.runtime.sql.unsafe('CREATE TABLE busy (id int)');
+    const held = hold(connect(), 'SELECT pg_advisory_xact_lock(72011955)', 2_600);
+    await new Promise((r) => setTimeout(r, 100));
+    const waits = h.runtime.sql<Array<{ n: string }>>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
+    const done = migrate(connect().runtime, add);
+    await new Promise((r) => setTimeout(r, 2_200));
+    expect(Number((await waits)[0]!.n)).toBeGreaterThan(0); // still in line, not started over
+    expect(await done).toEqual(['9999_add']);
+    await held;
+  });
 });

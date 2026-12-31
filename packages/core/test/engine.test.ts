@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { rawAll, schema } from '@rip/db';
@@ -715,10 +716,56 @@ describe('compliance', () => {
       const err = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }).catch((e: unknown) => e);
       expect(err).toMatchObject({ code: 'PACK_UNAVAILABLE', message: 'Not available yet' });
       expect(categoryManifest(widgetsPlugin).rippable).toBe(false);
+      // The same answer where the category is switched off too.
+      await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: 'US-NC', enabled: false });
+      await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
     } finally {
       delete widgetsPlugin.rippable;
     }
     expect(categoryManifest(widgetsPlugin).rippable).toBe(true);
+  });
+
+  it('a category off by default is hidden and cannot be opened until a flag row turns it on', async () => {
+    const { user, packId } = await setup();
+    const other = await createUser(env, 5000n);
+    widgetsPlugin.defaultEnabled = false;
+    widgetsPlugin.rippable = false;
+    try {
+      expect(await enabledCategoriesFor(env.ctx, 'US-NC', other)).toEqual([]);
+      expect(await enabledCategoriesFor(env.ctx, null)).toEqual([]);
+      expect(await listPacks(env.ctx, { region: 'US-NC', userId: other })).toEqual([]);
+      expect(await listPacks(env.ctx, { region: 'US-NC' })).toEqual([]);
+      await expectCode(getPackDetail(env.ctx, packId, other, { region: 'US-NC' }), 'NOT_FOUND');
+      // Refused word for word like a pack that isn't there: nothing says it exists, or what it is.
+      const rip = (userId: string, id: string) => purchasePack(env.ctx, { userId, packId: id, idempotencyKey: idem(), geo: GEO_NC }).then(() => null, (e: DomainError) => ({ code: e.code, message: e.message, details: e.details }));
+      const missing = await rip(other, randomUUID());
+      expect(missing).toMatchObject({ code: 'NOT_FOUND' });
+      expect(await rip(other, packId)).toEqual(missing);
+      // A demo account gets no exception: it needs the category's own flag, like any tester.
+      const demo = await createUser(env, 5000n);
+      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: DEMO_ACCOUNT_FLAG, userId: demo, enabled: true });
+      expect(await enabledCategoriesFor(env.ctx, 'US-NC', demo)).toEqual([]);
+      expect(await listPacks(env.ctx, { region: 'US-NC', userId: demo })).toEqual([]);
+      await expectCode(getPackDetail(env.ctx, packId, demo, { region: 'US-NC' }), 'NOT_FOUND');
+      expect(await rip(demo, packId)).toEqual(missing);
+      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: demo, enabled: true });
+      expect((await listPacks(env.ctx, { region: 'US-NC', userId: demo })).map((p) => p.id)).toEqual([packId]);
+      expect(await rip(demo, packId)).toBeNull();
+      // Turned on for one tester it shows, but still can't be opened while not rippable.
+      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: user, enabled: true });
+      expect((await listPacks(env.ctx, { region: 'US-NC', userId: user })).map((p) => p.id)).toEqual([packId]);
+      expect(await listPacks(env.ctx, { region: 'US-NC', userId: other })).toEqual([]);
+      await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
+      expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
+      expect(await getUserCashBalance(env.ctx.db, other)).toBe(5000n);
+      // Rippable but still off by default: hidden players are refused by the category flag.
+      delete widgetsPlugin.rippable;
+      await expectCode(purchasePack(env.ctx, { userId: other, packId, idempotencyKey: idem(), geo: GEO_NC }), 'NOT_FOUND');
+    } finally {
+      delete widgetsPlugin.defaultEnabled;
+      delete widgetsPlugin.rippable;
+    }
+    expect((await enabledCategoriesFor(env.ctx, 'US-NC', other)).map((c) => c.id)).toEqual(['widgets']);
   });
 
   it('the Vault tab is on by default and can be switched off by region or person', async () => {

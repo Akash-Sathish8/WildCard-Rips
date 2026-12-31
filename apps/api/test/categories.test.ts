@@ -206,9 +206,10 @@ describe('plug-and-play categories', () => {
           { id: 'her', label: 'For Her', palette: 'rose' },
         ],
         art: 'bottle',
+        chaseNoun: { one: 'chase item', many: 'chase items' },
         rippable: true,
       },
-      { id: 'watches', displayName: 'Watches', noun: { one: 'watch', many: 'watches' }, shelves: [], art: 'object', rippable: true },
+      { id: 'watches', displayName: 'Watches', noun: { one: 'watch', many: 'watches' }, shelves: [], art: 'object', chaseNoun: { one: 'chase item', many: 'chase items' }, rippable: true },
     ]);
   });
 

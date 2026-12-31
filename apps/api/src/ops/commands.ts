@@ -103,10 +103,11 @@
  *                                             point every catalog item at its current photo in docs/bottle-images.json
  *                                             (a re-cut photo gets a new URL); items whose product has no photo keep theirs
  *   joker:draft [--dry-run]                  prepare only the three $5 packs, leaving them off sale
- *   catalog:stock [--images <https base>] [--dry-run]
+ *   catalog:stock [--category <id>[,<id>]] [--images <https base>] [--dry-run]
  *                                             stock every catalog pack the database doesn't have yet (new category or
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
- *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles
+ *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles.
+ *                                             A category that is off by default is stocked only when named
  *   reprice (--feed <csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves] [--only-listed]
  *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
@@ -1178,9 +1179,13 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'catalog:stock'(args) {
       const at = args.indexOf('--images');
       const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
-      if (at >= 0 && !imageBaseUrl?.startsWith('https://')) throw new Error('Usage: catalog:stock [--images https://...] [--dry-run]');
+      if (at >= 0 && !imageBaseUrl?.startsWith('https://')) throw new Error('Usage: catalog:stock [--category <id>[,<id>]] [--images https://...] [--dry-run]');
+      const ci = args.indexOf('--category');
+      const categories = ci >= 0 ? (args[ci + 1] ?? '').split(',').filter(Boolean) : undefined;
+      if (categories && (!categories.length || categories[0]!.startsWith('--'))) throw new Error('Usage: catalog:stock --category <id>[,<id>]');
       const dryRun = args.includes('--dry-run');
       const report = await stockCatalogPacks(ctx, await adminActor(), {
+        categories,
         imageBaseUrl,
         hidePlaceholderCredit: env.NODE_ENV === 'production',
         dryRun,
@@ -1201,15 +1206,19 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!imageBaseUrl && env.NODE_ENV === 'production' && !args.includes('--dry-run')) {
         throw new Error('Pass --images <base URL> (e.g. https://img.ripwildcard.com/bottles): new stock would have no photos');
       }
+      const dryRun = args.includes('--dry-run');
       const report = await restockCatalogPacks(ctx, await adminActor(), {
         imageBaseUrl,
         hidePlaceholderCredit: env.NODE_ENV === 'production',
-        dryRun: args.includes('--dry-run'),
+        dryRun,
         slugs,
         keys,
         log: (line) => io.out(line),
       });
-      io.out(`${report.packs.length} pack(s) restocked with ${report.packs.reduce((n, p) => n + p.added, 0)} units.`);
+      const units = report.packs.reduce((n, p) => n + p.added, 0);
+      io.out(dryRun
+        ? `Dry run: ${report.packs.length} pack(s) would get ${units} units. Nothing was saved, and whether their odds can be solved with them was not checked.`
+        : `${report.packs.length} pack(s) restocked with ${units} units.`);
     },
 
     async rebalance(args) {
@@ -1390,7 +1399,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       ]);
       io.out(`Vault tab (code default): ${FEATURE_DEFAULTS.vault ? 'on' : 'off'}`);
       io.out('Categories (code default):');
-      for (const p of ctx.registry.list()) io.out(`  ${categoryFlag(p.id).padEnd(24)} on${p.rippable === false ? ' (not rippable yet)' : ''}`);
+      for (const p of ctx.registry.list()) io.out(`  ${categoryFlag(p.id).padEnd(24)} ${p.defaultEnabled === false ? 'off' : 'on'}${p.rippable === false ? ' (not rippable yet)' : ''}`);
       io.out(rows.length ? 'Region rows:' : 'No region rows.');
       for (const r of rows) io.out(`  ${r.flag.padEnd(24)} ${r.region.padEnd(8)} ${r.enabled ? 'on' : 'off'}  ${day(r.updatedAt)}`);
       io.out(perUser.length ? 'Per-user rows:' : 'No per-user rows.');

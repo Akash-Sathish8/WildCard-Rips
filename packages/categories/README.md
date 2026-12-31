@@ -50,6 +50,23 @@ Photos: add entries keyed by product key to `docs/bottle-images.json`. Until a p
 apps draw it by its art kind. The apps need no release: they read the new category, its shelves,
 noun and art from `GET /packs`. A new category is live as soon as it's installed; set
 `rippable: false` on the plug-in to show its packs without selling them yet ("Not available yet").
+
+`defaultEnabled: false` on the plug-in keeps the whole category hidden (no shelves, packs or
+purchases, not even by a direct link) until a `category:<id>` flag row turns it on; admins and
+per-user flag rows still see it, a demo account only by such a row. `ops catalog:stock` leaves it
+out unless named (`--category <id>`), and `catalog:restock` unless its pack is (`--packs <slug>`). Without it a new category is on as soon as it is deployed. A category
+that must not open yet sets both.
+
+Fixed chase odds: a catalog pack may set `chaseOneIn: { new: { steady, classic, wild }, retro: { … } }`
+(a published "1 in N" for any product of each group, one group or both) and mark products
+`chase: 'new'` or `chase: 'retro'`. Each group's products share its chance equally; the rest of the
+pool is solved to the pack's payout target as usual (`packages/core/src/packs/chase.ts`). If a chase
+product is repriced or removed its group's chance stays the same; with a published group empty the
+price job pauses the pack (`rebalance:chase_unavailable`), whichever level publishes it. Bad odds or
+an empty group stop the catalog tools before anything is booked, in a dry run too. A pack whose
+stored weights don't give exactly its published chances can't be bought or activated: the change that
+did it pauses the pack (`ev_guard:chase_odds`) until the odds are re-solved. `offerWild: false` leaves a pack without
+Wild (its Wild weights stay null).
 Switch it off per region without a deploy with the `category:<id>` feature flag. In production,
 stock its packs with `ops catalog:stock --images https://img.ripwildcard.com/bottles` (it runs in
 the API, through OPS_URL).

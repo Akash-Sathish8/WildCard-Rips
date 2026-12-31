@@ -189,7 +189,14 @@ export interface RarityOddsDto {
 export interface PackDetailDto extends PackSummaryDto {
   totalWeight: string;
   evBand: { targetBps: number; lowBps: number; highBps: number };
+  /** Every unit, dearest first; with `oddsPartial`, only the ones a page opens on. */
   odds: OddsRowDto[];
+  /** `odds` is cut short (GET /packs/:id?odds=first): the rest come without the parameter. */
+  oddsPartial?: true;
+  /** Products in the whole pool: units of one product at one value count once. */
+  products: number;
+  /** The cheapest and dearest item of each tier in the whole pool, for the tiers it holds. */
+  tierValues: Array<{ rarity: Rarity; lowCents: string; highCents: string }>;
   rarityOdds: RarityOddsDto[];
   /** Tier odds at each level (null where the level isn't offered). `rarityOdds` is Classic. */
   rarityOddsBy: Record<Volatility, RarityOddsDto[] | null>;
@@ -483,7 +490,7 @@ export function forgetCatalog(ctx: Pick<CoreContext, 'db'>, packId: string): voi
   detailCache.get(ctx.db)?.delete(packId);
 }
 
-type PackDetailBase = { categoryId: string; detail: Omit<PackDetailDto, 'fairness'> } | null;
+type PackDetailBase = { categoryId: string; detail: Omit<PackDetailDto, 'fairness'>; first: Omit<PackDetailDto, 'fairness'> } | null;
 const detailCache = new WeakMap<object, Map<string, { expires: number; value: Promise<PackDetailBase> }>>();
 
 /**
@@ -506,13 +513,13 @@ async function packDetailBase(ctx: CoreContext, packId: string): Promise<PackDet
   return value;
 }
 
-export async function getPackDetail(ctx: CoreContext, packId: string, userId: string | null, opts: { region?: string | null } = {}): Promise<PackDetailDto> {
+export async function getPackDetail(ctx: CoreContext, packId: string, userId: string | null, opts: { region?: string | null; odds?: 'first' } = {}): Promise<PackDetailDto> {
   const base = await packDetailBase(ctx, packId);
   if (!base) throw new DomainError('NOT_FOUND', 'Pack not found');
   // A hidden category's packs don't exist for this viewer, even by a direct link.
   const enabled = await enabledCategoriesFor(ctx, opts.region ?? null, userId);
   if (!enabled.some((c) => c.id === base.categoryId)) throw new DomainError('NOT_FOUND', 'Pack not found');
-  return { ...base.detail, fairness: userId ? fairnessStateDto(await getActiveSeed(ctx, userId)) : null };
+  return { ...(opts.odds === 'first' ? base.first : base.detail), fairness: userId ? fairnessStateDto(await getActiveSeed(ctx, userId)) : null };
 }
 
 async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<PackDetailBase> {
@@ -540,15 +547,52 @@ async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<
     }))
     .sort((a, b) => (b.fmv > a.fmv ? 1 : b.fmv < a.fmv ? -1 : 0))
     .map(({ fmv: _fmv, ...row }) => row);
+  const groups = productGroups(odds);
   const detail: Omit<PackDetailDto, 'fairness'> = {
     ...summary,
     totalWeight: totalWeight.toString(),
     evBand: { targetBps: pack.targetEvBps, lowBps: pack.evBandLowBps, highBps: pack.evBandHighBps },
     odds,
+    products: groups.length,
+    tierValues: tierValuesOf(odds),
     rarityOdds: rarityOddsOf(pack, pool),
     rarityOddsBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? rarityOddsOf(pack, levelPools[level]) : null])) as Record<Volatility, RarityOddsDto[] | null>,
   };
-  return { categoryId: pack.categoryId, detail };
+  const shown = firstRows(groups);
+  return { categoryId: pack.categoryId, detail, first: shown.size < odds.length ? { ...detail, odds: odds.filter((r) => shown.has(r)), oddsPartial: true } : detail };
+}
+
+/** The list's rows a page opens on: the six it shows and the twelve whose pictures it fetches ahead (web PackExplorer.tsx). */
+const FIRST_LISTED = 18;
+/** "What could be inside" shows eight (web pool.ts crossSection); twice that, as one without a 3D model is passed over. */
+const FIRST_LIKELIEST = 16;
+
+/** Units of one product at one value, together, in the list's order. As the web groups them (pool.ts groupOdds): change one, change both. */
+function productGroups(odds: readonly OddsRowDto[]): OddsRowDto[][] {
+  const by = new Map<string, OddsRowDto[]>();
+  for (const row of odds) {
+    const key = `${productKeyOf(row.item)}\0${row.item.fmvCents}`;
+    const group = by.get(key);
+    if (group) group.push(row);
+    else by.set(key, [row]);
+  }
+  return [...by.values()];
+}
+
+/** What a pack's page needs before anyone asks for more: the top of its list, and the likeliest of each tier in turn. */
+function firstRows(groups: readonly OddsRowDto[][]): Set<OddsRowDto> {
+  const weight = (g: OddsRowDto[]) => g.reduce((sum, r) => sum + r.weight, 0);
+  const tiers = [...RARITIES].reverse().map((rarity) => groups.filter((g) => g[0]!.rarity === rarity && weight(g) > 0).sort((a, b) => weight(b) - weight(a)));
+  const likeliest: OddsRowDto[][] = [];
+  for (let i = 0; likeliest.length < FIRST_LIKELIEST && tiers.some((t) => t.length > i); i++) likeliest.push(...tiers.flatMap((t) => t.slice(i, i + 1)));
+  return new Set([...groups.slice(0, FIRST_LISTED), ...likeliest].flat());
+}
+
+function tierValuesOf(odds: readonly OddsRowDto[]): PackDetailDto['tierValues'] {
+  const span = new Map<Rarity, { lowCents: string; highCents: string }>();
+  // Dearest first.
+  for (const { rarity, item } of odds) span.set(rarity, { highCents: span.get(rarity)?.highCents ?? item.fmvCents, lowCents: item.fmvCents });
+  return [...span].map(([rarity, values]) => ({ rarity, ...values }));
 }
 
 // ---------------------------------------------------------------------------

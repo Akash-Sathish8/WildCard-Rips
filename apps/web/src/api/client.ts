@@ -323,7 +323,9 @@ export const api = {
   categories: () => send<{ categories: CategoryManifest[] }>('GET', '/categories', { catalog: true }),
   packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[]; features?: { vault?: boolean } }>('GET', '/packs', { catalog: true }),
   /** Its `fairness` is null when the catalog is shared (asked without the cookie): GET /me has the player's own. */
-  pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`, { catalog: true }),
+  pack: (id: string) => send<PackDetail>('GET', `/packs/${id}?odds=first`, { catalog: true }),
+  /** The same with every item's odds: most of a big pack's download, so its page asks for it second. */
+  packWithAllOdds: (id: string) => send<PackDetail>('GET', `/packs/${id}`, { catalog: true }),
   /** `userId`: whose rip this is. Refused if someone else is signed in by now (another tab). */
   purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null, expectedOfferVersion?: string | null, userId?: string | null) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {

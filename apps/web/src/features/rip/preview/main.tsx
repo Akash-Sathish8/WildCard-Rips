@@ -67,18 +67,18 @@ async function resolve(): Promise<Pick> {
   const { packs } = await api.packs();
   // The named pack when it has the bottle (MockAPIClient draws from DEMO_PACK), else the first that does.
   const named = packs.find((p) => p.slug === slug) ?? packs[0]!;
-  let detail: PackDetail | null = await api.pack(named.id);
+  let detail: PackDetail | null = await api.packWithAllOdds(named.id);
   if (itemKey && !detail.odds.some((o) => keyOf(o.item) === itemKey)) {
     detail = null;
     for (const p of packs) {
-      const d = await api.pack(p.id);
+      const d = await api.packWithAllOdds(p.id);
       if (d.odds.some((o) => keyOf(o.item) === itemKey)) {
         detail = d;
         break;
       }
     }
   }
-  if (!detail) detail = await api.pack((packs.find((p) => p.slug === slug) ?? packs[0]!).id);
+  if (!detail) detail = await api.packWithAllOdds((packs.find((p) => p.slug === slug) ?? packs[0]!).id);
   const pool = [...detail.odds].sort((a, b) => Number(BigInt(b.item.fmvCents) - BigInt(a.item.fmvCents)));
   const row = (itemKey && pool.find((o) => keyOf(o.item) === itemKey)) || pool[0]!;
   const rarity = forcedRarity ?? rarityOf(BigInt(row.item.fmvCents), BigInt(detail.priceCents));

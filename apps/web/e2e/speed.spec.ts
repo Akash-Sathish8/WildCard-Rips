@@ -41,7 +41,7 @@ test("a link straight to a pack asks for its page before the screen's script is 
   const asked: string[] = [];
   page.on('request', (r) => {
     const u = new URL(r.url());
-    if (u.port === String(API_PORT) && /^\/packs\/[^/]+$/.test(u.pathname)) asked.push(u.pathname);
+    if (u.port === String(API_PORT) && /^\/packs\/[^/]+$/.test(u.pathname)) asked.push(u.search);
   });
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
@@ -53,7 +53,9 @@ test("a link straight to a pack asks for its page before the screen's script is 
   await expect.poll(() => asked.length, { timeout: 10_000 }).toBe(1);
   release();
   await expect(page.locator('.pk-pool-list')).toBeVisible();
-  expect(asked).toHaveLength(1);
+  // The items it opens on first, then all of them: each asked for once.
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked).toEqual(['?odds=first', '']);
 });
 
 for (const signedIn of [false, true]) {

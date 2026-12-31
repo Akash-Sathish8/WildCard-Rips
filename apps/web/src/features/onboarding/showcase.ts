@@ -42,7 +42,7 @@ async function loadShowcase(): Promise<Showcase> {
   }
   // The fragrance For Him shelf holds the bottles the onboarding art uses; its pools are read in parallel.
   const shelf = packs.filter((p) => p.categoryId === 'fragrances' && p.shelf === 'him' && p.status === 'active');
-  const details = await Promise.all(shelf.map((p) => api.pack(p.id).catch(() => null)));
+  const details = await Promise.all(shelf.map((p) => api.packWithAllOdds(p.id).catch(() => null)));
   for (const d of details) for (const row of d?.odds ?? []) add(row.item);
   return { byKey, fallback };
 }

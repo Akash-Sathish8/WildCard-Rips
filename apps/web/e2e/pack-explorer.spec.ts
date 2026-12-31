@@ -93,3 +93,29 @@ test('a saved model keeps its original key and an unavailable variant stays out 
   await expect(pool.locator('.pk-row-sub')).toHaveText('On your want list. Headset · M5 · 256 GB');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wildcard.savedProducts.v1')!))).toEqual(saved);
 });
+
+test('the list opens before all of it is in: counted right, never "no match" too early, and asked again when it fails', async ({ page }) => {
+  let refuse = true;
+  let refused = 0;
+  // The pack's page asks for its first items (?odds=first), then for all of them.
+  await page.route(
+    (url) => url.port === String(API_PORT) && /\/packs\/[^/]+$/.test(url.pathname) && !url.search,
+    (route) => (refuse ? (refused++, route.abort()) : route.continue()),
+  );
+  await page.goto('/packs/daily-wear');
+  const pool = page.getByRole('region', { name: 'Every item' });
+  await expect(pool.locator('.pk-row')).toHaveCount(6);
+  await expect(pool.getByRole('status')).toHaveText(/^\d{3} products · 100\.0% of all pulls$/);
+  const products = (await pool.getByRole('status').innerText()).split(' ')[0]!;
+  await pool.getByRole('searchbox').fill('acqua');
+  await expect(pool.getByRole('status')).toHaveText('Couldn’t load every item.', { timeout: 15_000 });
+  expect(refused).toBeGreaterThan(0);
+  await expect(pool.locator('.pk-row')).toHaveCount(0);
+  refuse = false;
+  await pool.getByRole('button', { name: 'Try again' }).click();
+  await expect(pool.getByRole('status')).toContainText(/^\d+ products? · /);
+  await pool.getByRole('searchbox').clear();
+  await expect(pool.getByRole('status')).toHaveText(`${products} products · 100.0% of all pulls`);
+  await pool.getByRole('button', { name: 'Show all' }).click();
+  await expect(pool.locator('.pk-row')).toHaveCount(Number(products));
+});

@@ -16,6 +16,7 @@ import { api } from '../../api/client';
 import type { FairnessState, PackDetail, PackSummary } from '../../api/types';
 import { EarlyPage } from '../../app/EarlyPage';
 import { useApp } from '../../app/model';
+import { linkedSheet } from '../../lib/linkedSheet';
 import { purchaseAttempt, readAttempt, settleAttempt } from '../../lib/attempts';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
@@ -83,8 +84,8 @@ export default function PackDetailView() {
   const error = packs.error ?? detailQuery.error;
 
   const linked = params.get('sheet') as SheetName | null;
-  const [showFairness, setShowFairness] = useState(linked === 'fairness');
-  const [paying, setPaying] = useState(linked === 'pay');
+  const [showFairness, setShowFairness] = useState(() => linkedSheet() === 'fairness');
+  const [paying, setPaying] = useState(() => linkedSheet() === 'pay');
   const [depositing, setDepositing] = useState(false);
   /**
    * The rip on the stage: the pack as it was shown and who tapped, both taken at the tap. The stage's
@@ -109,19 +110,15 @@ export default function PackDetailView() {
   const [resume, setResume] = useState(() => (params.get('resume') === 'open' ? resumeAllowed(`/packs/${slug}`, app.user?.id) : null));
   const [changed, setChanged] = useState<string | null>(null);
 
-  /** Drop a one-shot query parameter once it has done its job. */
+  /** Drop a one-shot query parameter once it has done its job: from the address as it is now (linkedSheet.ts). */
   const clearParam = useCallback(
     (...keys: string[]) => {
-      if (!keys.some((k) => params.has(k))) return;
-      setParams(
-        (p) => {
-          keys.forEach((k) => p.delete(k));
-          return p;
-        },
-        { replace: true },
-      );
+      const now = new URLSearchParams(window.location.search);
+      if (!keys.some((k) => now.has(k))) return;
+      keys.forEach((k) => now.delete(k));
+      setParams(now, { replace: true });
     },
-    [params, setParams],
+    [setParams],
   );
 
   const price = detail ? cents(detail.priceCents) : 0n;

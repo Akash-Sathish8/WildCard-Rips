@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { categoryEnabled, categoryManifest } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
-import { createGamingPlugin, gamingPackSellable, gamingSellable, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
+import { createGamingPlugin, GAMING_SOURCES, gamingPackSellable, gamingSellable, gamingTitle, parseGamingCatalog, withoutBrand } from '../src/index';
 
 const item = { brand: 'Nintendo', product: 'Nintendo Switch 2 System', type: 'Console' as const, platform: 'Nintendo Switch 2', condition: 'new' as const, retailer: 'nintendo' as const, retailerSku: '123669', serial: 'g-1', valueCents: '49999' };
 const catalog = parseGamingCatalog(catalogJson);
@@ -168,6 +168,19 @@ describe('gaming', () => {
     expect(notAPrize('Replacement Stand for Virtual Boy')).toBe(true);
     expect(notAPrize('Replacement Charging Stand')).toBe(true);
     expect(notAPrize('Wall Mount Bracket for PS5')).toBe(true);
+  });
+
+  it('a product key never says which store we buy from (players can see it)', () => {
+    for (const [key, p] of Object.entries(catalogJson.products)) {
+      const own = `${p.brand} ${p.product}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+      expect(key).toMatch(/^g-[a-z0-9]+(-[a-z0-9]+)*$/);
+      for (const store of GAMING_SOURCES) if (!own.includes(store)) expect(key.replace(/-/g, ''), key).not.toContain(store);
+    }
+  });
+
+  it('what players are sent about an item names neither the store nor its key', () => {
+    const shown = JSON.stringify(createGamingPlugin().presentItem!({ ...item, retailer: 'stoneage', retailerSku: 'SAG-KEY-1' } as unknown as typeof item));
+    expect(shown).not.toMatch(/SAG-KEY-1|stoneage/);
   });
 
   it('labels Switch 2 hardware as Switch 2', () => {

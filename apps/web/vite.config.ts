@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants } from 'node:zlib';
 import { defineConfig, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import react from '@vitejs/plugin-react';
-import { forSite, itemFile, OWN_FILE, ownFiles, shippedItems } from './scripts/three-items.mjs';
+import { forSite, itemFile, namedStills, OWN_FILE, ownFiles, shippedItems } from './scripts/three-items.mjs';
 import { INLINED, inlineText, missingHashes } from './scripts/inline.mjs';
 import { packModels } from './src/art/modelIndex.ts';
 
@@ -40,25 +40,29 @@ function devBottlePhotos(): Plugin {
  * (three-stills/, drawn by scripts/three-stills.mjs, not in git), named by their picture so they are
  * cached for good. `virtual:models` tells the app which there are. Development serves every
  * fitted item; the list and a build have only those that passed as real renders (_passes.json), and
- * a production build none of a category that is off by default.
+ * a production build (and the e2e builds that stand in for it) none of a category that is off by default.
  */
 function threeItems(): Plugin {
   const stills = fileURLToPath(new URL('three-stills/', import.meta.url));
-  const index = () => (existsSync(`${stills}_index.json`) ? JSON.parse(readFileSync(`${stills}_index.json`, 'utf8')) : {}) as Record<string, { hash: string; box?: true }>;
   let production = false;
+  /** Carries what the live site does: production, and the e2e builds that measure it (e2e/budget.spec.ts). */
+  let live = false;
+  const drawings = () => namedStills((existsSync(`${stills}_index.json`) ? JSON.parse(readFileSync(`${stills}_index.json`, 'utf8')) : {}) as Record<string, { hash: string; box?: true }>, shippedItems(live));
+  const index = () => drawings().named;
   return {
     name: 'three-items',
     configResolved(config) {
       production = config.command === 'build' && config.mode === 'production';
+      live = production || (config.command === 'build' && config.mode === 'e2e');
     },
     resolveId: (id) => (id === 'virtual:models' ? '\0models' : undefined),
     load(id) {
       if (id !== '\0models') return;
-      const drawn = index();
-      const missing = shippedItems(production).filter((i) => !drawn[i.id]);
+      const { named: drawn, families } = drawings();
+      const missing = shippedItems(live).filter((i) => !drawn[i.id]);
       if (production && missing.length) throw new Error(`${missing.length} 3D items have no still (${missing[0]!.id} …): run pnpm --filter @rip/web three:stills`);
       // As one short string: it is in the first download (art/modelIndex.ts).
-      return `export default ${JSON.stringify(packModels(shippedItems(production).map((i) => ({ id: i.id, hash: String(drawn[i.id]?.hash ?? 0), box: !!drawn[i.id]?.box }))))}`;
+      return `export default ${JSON.stringify(packModels(shippedItems(live).filter((i) => !families.some((f) => i.id.startsWith(f.prefix))).map((i) => ({ id: i.id, hash: String(drawn[i.id]?.hash ?? 0), box: !!drawn[i.id]?.box })), families))}`;
     },
     configureServer(server) {
       server.middlewares.use('/three-items/', (req, res, next) => {
@@ -69,7 +73,7 @@ function threeItems(): Plugin {
         const path = (/^[\w-]+\.json$/.test(file) || OWN_FILE.test(file)) && (file === '_passes.json' || itemFile(file));
         if (!path) return next();
         res.setHeader('content-type', file.endsWith('.webp') ? 'image/webp' : file.endsWith('.bin') ? 'application/octet-stream' : 'application/json');
-        if (file === '_passes.json') res.end(JSON.stringify(shippedItems(production)));
+        if (file === '_passes.json') res.end(JSON.stringify(shippedItems(live)));
         else if (file.endsWith('.json')) res.end(forSite(readFileSync(path as string, 'utf8')));
         else createReadStream(path as string).pipe(res);
       });
@@ -82,11 +86,11 @@ function threeItems(): Plugin {
       });
     },
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'three-items/_passes.json', source: JSON.stringify(shippedItems(production)) });
+      this.emitFile({ type: 'asset', fileName: 'three-items/_passes.json', source: JSON.stringify(shippedItems(live)) });
       const drawn = index();
       // For previews: what each still is called here (scripts/three-borrow.mjs).
-      this.emitFile({ type: 'asset', fileName: 'three-items/_stills.json', source: JSON.stringify(Object.fromEntries(shippedItems(production).flatMap(({ id }) => (drawn[id] ? [[id, { hash: drawn[id].hash, box: drawn[id].box }]] : [])))) });
-      for (const { id } of shippedItems(production)) {
+      this.emitFile({ type: 'asset', fileName: 'three-items/_stills.json', source: JSON.stringify(Object.fromEntries(shippedItems(live).flatMap(({ id }) => (drawn[id] ? [[id, { hash: drawn[id].hash, box: drawn[id].box }]] : [])))) });
+      for (const { id } of shippedItems(live)) {
         this.emitFile({ type: 'asset', fileName: `three-items/${id}.json`, source: forSite(readFileSync(itemFile(`${id}.json`)!, 'utf8')) });
         for (const file of ownFiles(id)) {
           const path = itemFile(file);

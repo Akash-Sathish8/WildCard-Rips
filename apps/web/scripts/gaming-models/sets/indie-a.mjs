@@ -786,4 +786,4 @@ export default {
   'g-estarland-80488': pro2(),
 };
 
-export { lean, stick, xboxPad };
+export { dualSense, lean, pro2, stick, xboxPad };

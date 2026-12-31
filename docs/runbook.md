@@ -509,6 +509,9 @@ isn't checked. Linked banks and the iPhone app never send it.
 - No pack can pay 100% or more: creating one, activating one or ripping one is refused.
 - `reprice_held`, `reprice_aborted`, `daily_reprice_failed`, `rebalance_pack_failed`: prices weren't
   changed. Read the alert. Nothing is unsafe; packs stay on their old prices.
+  If a pack fails in the daily run, all are priced again every 5 minutes, past midnight too until the next day's run,
+  and you hear of it after 30. `reprice_held` comes once per product and price; the daily email lists what is still held.
+  A supplier's price asked for before a person set theirs is listed as `NOT APPLIED`.
 
 #### Add confirmed details to existing prizes
 
@@ -685,6 +688,7 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 - Routine, no action: `WITHDRAWAL_REQUESTED`, `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`, `SHIPMENT_REQUESTED`
   (buy it and `ship:mark`, 5.2), `daily_reprice`.
 - Fulfilment sourcing: `SOLD_OUT_WIN` (5.2 — buy from another site and ship).
+- `prices_busy`: one price command has run for over 30 minutes and holds up all others. If it is stuck, restart the API.
 - Pricing, no rush (packs keep their old prices): `prices_not_refreshed`, `store_check_stale` (5.2),
   `store_check_stale_products` (5.2), `live_price_failed`, `maintenance_failed` (the nightly cleanup; the next tick retries).
 

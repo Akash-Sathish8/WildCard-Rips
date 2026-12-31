@@ -140,4 +140,14 @@ describe.skipIf(!hasZsh)('the evening store check', () => {
     expect(check().code).toBe(0);
     expect(existsSync(uploads)).toBe(true);
   });
+
+  it('install.sh refuses extra or empty arguments before it touches launchd', () => {
+    const home = newHome();
+    writeFileSync(join(home, '.zshenv'), 'launchctl() { echo "$*" >> "$HOME/launchctl" }');
+    const install = (...args: string[]) => run('zsh', [join(root, 'tools/stock-check/install.sh'), ...args], home).code;
+    for (const bad of [['remove', '16:05'], ['16:05', 'remove'], [''], ['', 'remove'], ['24:00'], ['later']]) expect(install(...bad)).toBe(1);
+    expect(existsSync(join(home, 'launchctl'))).toBe(false);
+    expect(install('remove')).toBe(0);
+    expect(readFileSync(join(home, 'launchctl'), 'utf8')).toMatch(/^bootout /);
+  });
 });

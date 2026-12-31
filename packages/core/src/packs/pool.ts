@@ -450,20 +450,33 @@ function assertWeights(e: PoolEntryWeights): void {
   }
 }
 
+/** Items added per statement. */
+const ADD_CHUNK = 1000;
+
 export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entries: PoolEntryWeights[]): Promise<EvCheck> {
   return mutatePool(ctx, actor, packId, 'pool.items_added', async (tx, pack) => {
-    for (const e of entries) {
-      assertWeights(e);
-      const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, e.itemId)).for('update');
-      if (!item) throw new DomainError('NOT_FOUND', 'Item not found', { itemId: e.itemId });
-      if (item.categoryId !== pack.categoryId) throw new DomainError('VALIDATION', 'Item category does not match pack', { itemId: e.itemId });
-      if (item.status !== 'available') throw new DomainError('INVALID_STATE', `Item is ${item.status}, not available`, { itemId: e.itemId });
-      const [inPool] = await tx
-        .select({ packId: schema.poolEntries.packId })
-        .from(schema.poolEntries)
-        .where(and(eq(schema.poolEntries.itemId, e.itemId), eq(schema.poolEntries.status, 'active')));
-      if (inPool) throw new DomainError('INVALID_STATE', 'Item is already in an active pool', { itemId: e.itemId, packId: inPool.packId });
-      await tx.insert(schema.poolEntries).values({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null, chaseGroup: e.chaseGroup ?? null });
+    // A few statements for any number of items: nobody can buy from the pack while they run.
+    for (let at = 0; at < entries.length; at += ADD_CHUNK) {
+      const chunk = entries.slice(at, at + ADD_CHUNK);
+      const ids = [...new Set(chunk.map((e) => e.itemId))];
+      const items = new Map((await tx.select().from(schema.items).where(inArray(schema.items.id, ids)).orderBy(schema.items.id).for('update')).map((i) => [i.id, i]));
+      const inPool = new Map(
+        (await tx
+          .select({ itemId: schema.poolEntries.itemId, packId: schema.poolEntries.packId })
+          .from(schema.poolEntries)
+          .where(and(inArray(schema.poolEntries.itemId, ids), eq(schema.poolEntries.status, 'active')))).map((r) => [r.itemId, r.packId]),
+      );
+      for (const e of chunk) {
+        assertWeights(e);
+        const item = items.get(e.itemId);
+        if (!item) throw new DomainError('NOT_FOUND', 'Item not found', { itemId: e.itemId });
+        if (item.categoryId !== pack.categoryId) throw new DomainError('VALIDATION', 'Item category does not match pack', { itemId: e.itemId });
+        if (item.status !== 'available') throw new DomainError('INVALID_STATE', `Item is ${item.status}, not available`, { itemId: e.itemId });
+        const taken = inPool.get(e.itemId);
+        if (taken) throw new DomainError('INVALID_STATE', 'Item is already in an active pool', { itemId: e.itemId, packId: taken });
+        inPool.set(e.itemId, pack.id); // listed twice is refused too
+      }
+      await tx.insert(schema.poolEntries).values(chunk.map((e) => ({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null, chaseGroup: e.chaseGroup ?? null })));
     }
   });
 }

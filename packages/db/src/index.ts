@@ -11,7 +11,7 @@ export type { Db };
 export type Tx = Db;
 /** Anything that can run queries. */
 export type DbOrTx = Db;
-export { DbBusy, DbUnavailable, LedgerUnbalanced, inTransaction, pgCode, rawAll, rawRun, runtimeOf, Runtime, sessionOptions, type RuntimeOptions, type WriterStats } from './runtime';
+export { DbBusy, DbUnavailable, LedgerUnbalanced, LockLost, inTransaction, pgCode, rawAll, rawRun, runtimeOf, Runtime, sessionOptions, type RuntimeOptions, type WriterStats } from './runtime';
 export { DbError } from './db-error';
 export { NOW_MS, UUID_SQL } from './schema';
 

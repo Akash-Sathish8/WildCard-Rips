@@ -336,7 +336,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));
       }
-      if (busy) return reply.status(409).send({ ok: false, output: '', error: 'another ops command is running' });
+      // The kill switches go ahead: both are one short transaction.
+      const waits = !['pack:pause', 'flag:set'].includes(String((req.body as { command?: unknown } | undefined)?.command));
+      if (busy && waits) return reply.status(409).send({ ok: false, output: '', error: 'another ops command is running' });
       const body = req.body as { command?: unknown; args?: unknown; files?: unknown; actor?: unknown };
       if (typeof body?.command !== 'string' || !Array.isArray(body.args) || !body.args.every((a) => typeof a === 'string')) {
         return reply.status(400).send(errorBody('VALIDATION', 'command and args are required'));
@@ -357,13 +359,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         req.log.warn({ command: body.command }, 'ops command refused: named another actor');
         return reply.status(403).send({ ok: false, output: '', error: `this ops secret acts as ${opsActor}: leave "actor" out (OPS_ACTOR_EMAIL is set on the API, not by the caller)` });
       }
-      busy = true;
+      if (waits) busy = true;
       try {
         const r = await ops.run(body.command, body.args as string[], (body.files ?? {}) as Record<string, string>);
         req.log.info({ command: body.command, ok: r.ok, actor: opsActor }, 'ops command');
         return r;
       } finally {
-        busy = false;
+        if (waits) busy = false;
       }
     });
   }

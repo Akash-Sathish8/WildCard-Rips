@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { runtimeOf, schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, feedPricesMoved, inTransaction, loadActivePool, repriceAndRebalance, type Actor, type CoreContext, type FeedRow, type Tx } from '@rip/core';
 import { INSTALLED_CATEGORIES, buildRegistry, type InstalledCategory } from '../src/registry';
 import { makeOps } from '../src/ops/commands';
+import { restockCatalogPacks, stockCatalogPacks } from '../src/stock';
 import type { Env } from '../src/env';
 
 // The price feed saving new prices while a pack is being stocked or restocked.
@@ -149,4 +150,56 @@ it('after the check the feed waits for the stocking to be saved, for a product i
   }
   await Promise.all([saved, feed]);
   expect(await price()).toBe(first!.valueCents);
+});
+
+/** A feed that has listed the packs and saved nothing yet, until `release`. */
+async function listedPacks(moved: readonly string[]) {
+  const runtime = runtimeOf(db);
+  const real = runtime.transaction.bind(runtime);
+  let release!: () => void;
+  const until = new Promise<void>((r) => (release = r));
+  let feed!: Promise<unknown>;
+  await new Promise<void>((listed, failed) => {
+    // Its first transaction saves the prices.
+    vi.spyOn(runtime, 'transaction').mockImplementationOnce(async (fn) => { listed(); await until; return real(fn); });
+    feed = reprice(moved);
+    feed.catch(failed);
+  });
+  return { release, feed };
+}
+const opts = { imageBaseUrl: images[1], hidePlaceholderCredit: false, log: () => {} };
+
+it.each(['stocked', 'restocked'])('a pack %s while the feed is between listing the packs and saving its prices waits, then has them', async (how) => {
+  const [first] = await products();
+  const slug = how === 'restocked' ? (await missingTwo()).pack.slug : null;
+  const before = await booked();
+  const { release, feed } = await listedPacks([first!.key]);
+  const stocking = slug ? restockCatalogPacks(ctx, system, { ...opts, slugs: [slug] }) : stockCatalogPacks(ctx, system, opts);
+  try {
+    await Promise.race([stocking, new Promise((r) => setTimeout(r, 1500))]);
+    expect(await booked()).toEqual(before);
+  } finally {
+    release();
+  }
+  await Promise.all([feed, stocking]);
+  const [pack] = await db.select().from(schema.packs);
+  expect(new Set(await pooled(pack!.id, first!.key))).toEqual(new Set([dearer(first!.valueCents)]));
+  await expectSettled(pack!.id);
+});
+
+it('a pack is stocked without a product whose price is held for review', async () => {
+  const [first] = await products();
+  const now = new Date();
+  await db.insert(schema.productPrices).values({ productKey: first!.key, retailCents: first!.valueCents, inStock: true, source: 'test', asOf: now, priceSource: 'test', priceAsOf: now, heldCents: first!.valueCents * 3n, heldAsOf: now });
+  const lines: string[] = [];
+  const report = await stockCatalogPacks(ctx, system, { ...opts, log: (l) => void lines.push(l) });
+  const [pack] = await db.select().from(schema.packs);
+  // It says how many are on sale, and which are not.
+  const onSale = (await loadActivePool(db, pack!.id)).length;
+  expect(report.created[0]!.units).toBe(onSale);
+  expect(lines.join('\n')).toMatch(new RegExp(`${onSale} items[^]*left out until priced or reviewed: ${first!.key} \\(held\\)`));
+  expect(pack!.status).toBe('active');
+  const entries = await db.select({ key: schema.items.productKey, status: schema.poolEntries.status }).from(schema.poolEntries).innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId));
+  expect(new Set(entries.filter((e) => e.status === 'removed').map((e) => e.key))).toEqual(new Set([first!.key]));
+  await expectSettled(pack!.id);
 });

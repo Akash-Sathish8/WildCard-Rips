@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
@@ -192,7 +192,7 @@ describe('runTick', () => {
     expect((await runTick(ctx, config, null)).daily.ran).toBe(false);
     clock.now = new Date('2026-11-21T13:05:00.000Z');
     expect((await runTick(ctx, config, null)).daily.ran).toBe(true);
-    const runs = await handle.db.select().from(schema.jobRuns);
+    const runs = (await handle.db.select().from(schema.jobRuns)).filter((r) => !r.job.startsWith('lock:'));
     expect(runs.map((r) => [r.runDate, r.status])).toEqual([
       ['2026-11-20', 'succeeded'],
       ['2026-11-21', 'succeeded'],
@@ -312,6 +312,239 @@ describe('runTick', () => {
     expect(alerts.filter((a) => a.code === 'store_check_stale')).toHaveLength(1);
   });
 
+  describe('a run that is not finished', () => {
+    // Packs `busy` and `free`, four products of their own each, and `shared` ($30) in both.
+    const values = [400n, 600n, 900n, 1500n, 3000n];
+    const own = ['busy', 'free'].flatMap((slug) => values.slice(0, 4).map((v, i) => ({ productKey: `${slug}-${i}`, retailCents: v + 100n })));
+    let ids: string[] = [];
+    let shared = 3100n;
+    let load = async () => {};
+    const feed: PriceFeed = {
+      name: 'supplier',
+      load: async () => {
+        const rows = [...own, { productKey: 'shared', retailCents: shared }].map((r) => ({ ...r, costCents: null, inStock: true, source: 'supplier', asOf: clock.now }));
+        await load();
+        return rows;
+      },
+    };
+    const tick = (minutes = 0) => {
+      clock.now = new Date(clock.now.getTime() + minutes * 60_000);
+      return runTick(ctx, config, feed);
+    };
+    const tops = async () => (await handle.db.select({ cents: schema.items.oracleFmvCents }).from(schema.poolEntries).innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId)).innerJoin(schema.packs, eq(schema.packs.id, schema.poolEntries.packId)).where(and(eq(schema.items.productKey, 'shared'), eq(schema.poolEntries.status, 'active'))).orderBy(schema.packs.slug)).map((r) => r.cents);
+    const runs = async () => handle.db.select().from(schema.jobRuns).where(eq(schema.jobRuns.job, 'reprice')).orderBy(schema.jobRuns.runDate);
+    const heldTold = () => alerts.filter((a) => a.code === 'reprice_held').map((a) => a.message);
+    /** Hold this pack, as a purchase would. */
+    const lock = (id: string) => handle.db.execute(`create or replace function busy() returns trigger language plpgsql as $$ begin if new.pack_id = '${id}' then raise exception 'held by a purchase' using errcode = '55P03'; end if; return new; end $$`);
+    const unlock = () => lock(randomUUID());
+    /** Every write to a unit outside the packs fails: the last step of a run. */
+    const jam = () => handle.db.execute(`create trigger jam before update on items for each row when (old.product_key = 'busy-0' and old.storage_location = 'loose') execute function jam()`);
+
+    beforeEach(async () => {
+      const actor = { type: 'system', name: 'test' } as const;
+      const band = { priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 };
+      const solved = solveWeights(values, band);
+      if (!solved.ok) throw new Error('fixture pool not solvable');
+      const unit = async (slug: string, i: number, storageLocation = 'test') => (await intakeItem(ctx, actor, {
+        categoryId: 'fragrances', title: `${slug} ${i}`, productKey: i === 4 ? 'shared' : `${slug}-${i}`, costBasisCents: values[i]! / 2n, storageLocation,
+        attributes: { brand: slug, name: `Scent ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100, family: 'woody', discontinued: false, guideValueCents: String(values[i]) },
+      })).item.id;
+      ids = [];
+      for (const slug of ['busy', 'free']) {
+        const units: string[] = [];
+        for (const i of values.keys()) units.push(await unit(slug, i));
+        const pack = await createPack(ctx, actor, { slug, name: slug, categoryId: 'fragrances', tier: 'starter', ...band });
+        await addToPool(ctx, actor, pack.id, units.map((itemId, i) => ({ itemId, weight: solved.weights[i]! })));
+        await activatePack(ctx, actor, pack.id);
+        ids.push(pack.id);
+      }
+      await unit('busy', 0, 'loose');
+      shared = 3100n;
+      load = async () => {};
+      await unlock();
+      await handle.db.execute('create trigger busy before insert on pack_odds_revisions for each row execute function busy()');
+      await handle.db.execute("create or replace function jam() returns trigger language plpgsql as $$ begin raise exception 'statement timeout' using errcode = '57014'; end $$");
+    });
+    afterEach(async () => {
+      await handle.db.execute('drop trigger if exists busy on pack_odds_revisions; drop function if exists busy(); drop trigger if exists jam on items; drop function if exists jam()');
+    });
+
+    it('is tried again on every tick, with all that share its products; ops hear after 30 minutes', async () => {
+      const told = () => alerts.filter((a) => ['daily_reprice_failed', 'rebalance_pack_failed'].includes(a.code));
+      await lock(ids[0]!);
+      expect((await tick()).daily.error).toContain('busy skipped this run');
+      expect([await tops(), (await runs())[0]!.status]).toEqual([[3000n, 3100n], 'failed']);
+      // The next try prices the first one, at the new price, and fails on the other: that one is owed it now.
+      await lock(ids[1]!);
+      shared = 3200n;
+      for (let minutes = 5; minutes <= 50; minutes += 5) {
+        // The feed itself fails once: the pack is still remembered.
+        load = async () => { if (minutes === 10) throw new Error('feed is down'); };
+        expect((await tick(5)).daily.error).toContain(minutes === 10 ? 'feed is down' : 'free skipped this run');
+        expect(told()).toHaveLength(minutes < 30 ? 0 : 1);
+      }
+      expect(told()[0]!.message).toContain("still hasn't done free after 30 minutes");
+      await unlock();
+      await tick(5);
+      expect([await tops(), (await runs())[0]!.status]).toEqual([[3200n, 3200n], 'succeeded']);
+      expect((await tick(5)).daily.ran).toBe(false);
+    });
+
+    it('sends a summary on a retry only when it says something new', async () => {
+      const sent = () => alerts.filter((a) => a.code === 'daily_reprice').map((a) => a.message);
+      const was = own[0]!.retailCents;
+      await lock(ids[0]!);
+      own[0]!.retailCents = 100n;
+      try {
+        for (let i = 0; i < 13; i++) await tick(i && 5);
+        expect(sent()).toEqual([expect.stringContaining('Held for review')]);
+        expect(alerts.filter((a) => a.code === 'daily_reprice_failed')).toHaveLength(1);
+        // A price that moved in the other pack, then another hold.
+        shared = 3200n;
+        for (let i = 0; i < 3; i++) await tick(5);
+        expect(sent()).toHaveLength(2);
+        own[0]!.retailCents = 1000n;
+        for (let i = 0; i < 3; i++) await tick(5);
+        expect(sent()).toHaveLength(3);
+        // The same pack, failing for another reason.
+        await handle.db.execute(`create or replace function busy() returns trigger language plpgsql as $$ begin if new.pack_id = '${ids[0]!}' then raise exception 'odd' using errcode = '22023'; end if; return new; end $$`);
+        for (let i = 0; i < 3; i++) await tick(5);
+        expect(sent()).toHaveLength(4);
+        // What a run that stopped half way changed is told then, and not again.
+        await unlock();
+        await jam();
+        own[0]!.retailCents = 600n;
+        for (let i = 0; i < 3; i++) expect((await tick(5)).daily.error).toContain('timed out');
+        expect(sent()).toHaveLength(5);
+        await handle.db.execute('drop trigger jam on items');
+        await tick(5);
+        expect((await runs())[0]!.status).toBe('succeeded');
+        expect(sent()).toHaveLength(5);
+      } finally {
+        own[0]!.retailCents = was;
+      }
+    });
+
+    it('a list too short to use, on a retry, does not end it', async () => {
+      await lock(ids[0]!);
+      await tick();
+      await unlock();
+      const gone = own.splice(0, 4);
+      try {
+        expect((await tick(5)).daily.error).toContain('quotes only');
+      } finally {
+        own.unshift(...gone);
+      }
+      expect([await tops(), (await runs())[0]!.status]).toEqual([[3000n, 3100n], 'failed']);
+      await tick(5);
+      expect([await tops(), (await runs())[0]!.status]).toEqual([[3100n, 3100n], 'succeeded']);
+    });
+
+    it('goes on after midnight, before the hour of the next one, which then replaces it', async () => {
+      clock.now = new Date('2026-11-20T23:59:58.000Z');
+      await lock(ids[0]!);
+      await tick();
+      expect((await tick(5)).daily.error).toContain('busy skipped this run');
+      await tick(30);
+      expect(alerts.filter((a) => a.code === 'daily_reprice_failed')).toHaveLength(1);
+      await unlock();
+      await tick(5);
+      expect([await tops(), (await runs()).map((r) => [r.runDate, r.status])]).toEqual([[3100n, 3100n], [['2026-11-20', 'succeeded']]]);
+      expect((await tick(5)).daily.ran).toBe(false);
+      // Left undone again the next day, and not done by the day after: only the newest is tried.
+      clock.now = new Date('2026-11-21T14:00:00.000Z');
+      await lock(ids[0]!);
+      shared = 3200n;
+      await tick();
+      clock.now = new Date('2026-11-22T14:00:00.000Z');
+      await unlock();
+      await tick();
+      expect((await tick(5)).daily.ran).toBe(false);
+      expect((await runs()).map((r) => [r.runDate, r.status])).toEqual([['2026-11-20', 'succeeded'], ['2026-11-21', 'failed'], ['2026-11-22', 'succeeded']]);
+    });
+
+    it("ignores a quote asked for before a person set the product's price, and keeps the product", async () => {
+      await tick();
+      shared = 2000n;
+      clock.now = new Date('2026-11-21T14:00:00.000Z');
+      load = async () => {
+        // While the supplier answers, a person sets $60.
+        clock.now = new Date(clock.now.getTime() + 60_000);
+        await repriceAndRebalance(ctx, { type: 'system', name: 'person' }, { feed: { name: 'by hand', rows: [{ productKey: 'shared', retailCents: 6000n, costCents: null, inStock: null, source: 'manual', asOf: clock.now }] }, onlyListed: true, acceptMoves: true });
+        clock.now = new Date(clock.now.getTime() + 60_000);
+      };
+      const { report } = (await tick()).daily;
+      expect(report).toMatchObject({ coverageBps: 10_000, held: [], older: [{ productKey: 'shared' }] });
+      expect(await tops()).toEqual([6000n, 6000n]);
+      // Asked again later, it counts.
+      load = async () => {};
+      shared = 6100n;
+      await tick(24 * 60);
+      expect(await tops()).toEqual([6100n, 6100n]);
+    });
+
+    it('tells ops of a hold once, though it came up on a retry that then failed; and keeps what that run did', async () => {
+      await lock(ids[0]!);
+      await tick();
+      await unlock();
+      await jam();
+      shared = 100n;
+      own[0]!.retailCents = 600n;
+      try {
+        expect((await tick(5)).daily.error).toContain('timed out');
+        expect(await tops()).toEqual([]);
+        expect(heldTold()).toEqual([expect.stringContaining('shared $31.00 → $1.00')]);
+        expect((await runs())[0]).toMatchObject({ status: 'failed', report: { held: [{ productKey: 'shared' }], packs: [{ slug: 'busy' }, { slug: 'free' }] } });
+        await tick(5);
+        await handle.db.execute('drop trigger jam on items');
+        await tick(5);
+        await tick(24 * 60);
+        expect([heldTold().length, (await runs()).map((r) => r.status)]).toEqual([1, ['succeeded', 'succeeded']]);
+        // Another price is news. So is the same one after a good price.
+        shared = 200n;
+        await tick(24 * 60);
+        shared = 3100n;
+        await tick(24 * 60);
+        expect(await tops()).toEqual([3100n, 3100n]);
+        shared = 200n;
+        await tick(24 * 60);
+        expect(heldTold()).toHaveLength(3);
+      } finally {
+        own[0]!.retailCents = 500n;
+      }
+    });
+
+    it('a hold ops could not be told of is told by the next run', async () => {
+      shared = 100n;
+      const sink = ctx.alerts;
+      ctx.alerts = { send: () => {}, sendDelivered: async (a: Alert) => a.code !== 'reprice_held' } as DeliverableAlertSink;
+      try {
+        await tick();
+      } finally {
+        ctx.alerts = sink;
+      }
+      expect(await tops()).toEqual([]);
+      await tick(5);
+      await tick(5);
+      expect(heldTold()).toHaveLength(1);
+    });
+
+    it('a first try that fails half way is tried until it is done, more than 6 times if need be', async () => {
+      await jam();
+      own[0]!.retailCents = 600n;
+      try {
+        await tick();
+        expect(alerts.map((a) => a.code)).toContain('daily_reprice_failed');
+        for (let i = 0; i < 7; i++) await tick(5);
+        await handle.db.execute('drop trigger jam on items');
+        await tick(5);
+        expect((await runs())[0]).toMatchObject({ status: 'succeeded', attempts: 9 });
+      } finally {
+        own[0]!.retailCents = 500n;
+      }
+    });
+  });
+
   it('reads a csv: feed over HTTPS', async () => {
     const feed = feedFromConfig('csv:https://prices.example.com/feed.csv', (async () =>
       new Response('product_key,retail_cents,cost_cents,in_stock,source,as_of\nk,1999,,,fx,2026-11-20\n')) as unknown as typeof fetch);
@@ -403,6 +636,21 @@ describe('watchSoldOutWins', () => {
     return { userId: user!.id, pullId };
   }
 
+  it('a win of a store-checked product that was never read alerts once, saying so; another category without a price row does not', async () => {
+    await winProduct('prod-never', 'never', {});
+    expect(await watchSoldOutWins(ctx)).toEqual([]);
+    await handle.db.update(schema.items).set({ categoryId: 'lego', attributes: { brand: 'LEGO', product: 'Set', type: 'Icons', spec: null, condition: 'new', retailer: 'lego', retailerSku: '1', serial: 's1', valueCents: '2250', aspectMilli: null, tint: null } }).where(eq(schema.items.productKey, 'prod-never'));
+    expect(await watchSoldOutWins(ctx)).toMatchObject([{ productKey: 'prod-never', reason: 'unverified_stock', source: 'never read at its store', asOf: '' }]);
+    await watchSoldOutWins(ctx);
+    const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.message).toContain('(never read at its store)');
+    expect(sent[0]!.text).toContain('[prod-never] — unverified stock (never read at its store) · won');
+    // A price set by hand says nothing of its stock.
+    await handle.db.insert(schema.productPrices).values({ productKey: 'prod-never', retailCents: 2250n, source: 'manual', asOf: clock.now });
+    expect(await watchSoldOutWins(ctx)).toMatchObject([{ productKey: 'prod-never', reason: 'unverified_stock', source: 'manual' }]);
+  });
+
   it('a product the store check reports sold out stays in its pack, is won, and sends one SOLD_OUT_WIN', async () => {
     const feed = {
       name: 'store-check',
@@ -432,14 +680,14 @@ describe('watchSoldOutWins', () => {
   });
 
   it('a demo account\'s win of a sold-out product sends nothing (a demo prize is never shipped); a real win of the same product still sends one SOLD_OUT_WIN', async () => {
-    const demo = await winProduct('prod-demo', 'demowin');
+    const demo = await winProduct('prod-demo', 'demowin', { valueCents: 2700n, priceCents: 3000n });
     await handle.db.insert(schema.featureFlagUsers).values({ flag: 'demo_account', userId: demo.userId, enabled: true });
-    await handle.db.insert(schema.productPrices).values({ productKey: 'prod-demo', retailCents: 2250n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: clock.now });
+    await handle.db.insert(schema.productPrices).values({ productKey: 'prod-demo', retailCents: 2700n, costCents: 1800n, inStock: false, source: 'store-check:target', asOf: clock.now });
 
     expect(await watchSoldOutWins(ctx)).toEqual([]);
     expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toEqual([]);
 
-    const real = await winProduct('prod-demo', 'realwin');
+    const real = await winProduct('prod-demo', 'realwin', { valueCents: 2700n, priceCents: 3000n });
     const flags = await watchSoldOutWins(ctx);
     expect(flags.map((w) => [w.pullId, w.productKey, w.reason, w.stage])).toEqual([[real.pullId, 'prod-demo', 'sold_out', 'won']]);
     const sent = alerts.filter((a) => a.code === 'SOLD_OUT_WIN');

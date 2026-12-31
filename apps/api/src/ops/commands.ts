@@ -108,12 +108,22 @@
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
  *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles.
  *                                             A category that is off by default is stocked only when named
+ *   stock:claim <store>                       the evening store check asks before it reads a store, and gets the claim's id:
+ *                                             one at a time, once an Eastern day, an hour apart (docs/stock-check.md)
+ *   stock:upload <store> <claim> --feed <csv> [--blocked <why>] [--accept-removals] [--dry-run]
+ *                                             what it read there: prices apply; if enough was read the store is done for
+ *                                             today and its products not read for 3 days leave. More than 10 out at once, or
+ *                                             a pack paused, changes nothing and alerts, unless --accept-removals
+ *   stock:blocked <store> <claim> <why...>    the store asked for a human check, refused us or said to slow down: no Mac
+ *                                             reads it again that Eastern day, nor within the hour
+ *   stock:release <store> <claim>             nothing to upload: it can be read again in an hour
  *   reprice (--feed <csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves] [--only-listed]
  *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
  *                                             unpriced ones, and re-solve every pack's odds to its target. --accept-moves
  *                                             applies price moves over ±50% (otherwise those bottles are held out).
- *                                             --only-listed: a few corrections; products not in the file stay as they are
+ *                                             --only-listed: products not in the file stay as they are, and a row's
+ *                                             price is dated now. With no in_stock, the stock we have stays
  *   rebalance [--dry-run]                      re-solve every pack's odds on current prices (no feed)
  *   price:override <product_key> <usd> <reason...>   price every unit of a product by hand (vintage, testers); then rebalance
  *   pools:restore [--dry-run]                  refill pools emptied by the old depleting draw: reactivate pulled entries
@@ -189,10 +199,11 @@ import { accountOf, assertCameBack, fakePayouts, manualPayouts, mismatchByHand, 
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
-import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, giveBackRounding, restoreDeposit, resumePack, setPriceOverrides } from '@rip/core';
+import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, isStoreReading, repriceAndRebalance, buyOutPull, giveBackRounding, restoreDeposit, resumePack, setPriceOverrides, withPriceLock } from '@rip/core';
 import { loadCatalogs, lookupCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
+import { claimStore, endClaim, uploadStore } from '../stock-check';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { lockUser, setUsername } from '../community';
 import type { Env } from '../env';
@@ -235,10 +246,14 @@ export interface OpsFileArg {
 export const OPS_FILE_SLOTS: Readonly<Record<string, readonly OpsFileSlot[]>> = {
   'invite:import': [{ kind: 'positional', index: 0, label: '<file>' }],
   reprice: [{ kind: 'flag', flags: ['--feed', '--sku-feed'], label: '--feed or --sku-feed' }],
+  'stock:upload': [{ kind: 'flag', flags: ['--feed'], label: '--feed' }],
   'pool:remove': [{ kind: 'flag', flags: ['--keys'], label: '--keys' }],
   'catalog:facts': [{ kind: 'flag', flags: ['--apply', '--undo'], label: '--apply or --undo', optional: true }],
   'catalog:restock': [{ kind: 'flag', flags: ['--keys'], label: '--keys', optional: true }],
 };
+
+/** Commands that change prices, or packs by their prices. */
+const PRICE_COMMANDS = ['reprice', 'rebalance', 'price:override', 'stock:upload', 'stock:blocked', 'stock:release', 'joker:draft', 'catalog:stock', 'catalog:restock', 'catalog:prune', 'catalog:link', 'pools:restore', 'pool:remove', 'pack:price', 'pack:ev', 'pack:activate'];
 
 /** A --keys file: one product_key per line; anything after it, and lines starting with #, are notes. */
 const productKeys = (text: string) => text.split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
@@ -1145,6 +1160,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (args.filter((a) => a === '--feed' || a === '--sku-feed').length > 1) throw new Error('Pass --feed or --sku-feed only once');
       const file = at >= 0 ? args[at + 1] : skuAt >= 0 ? args[skuAt + 1] : undefined;
       if (!file) throw new Error('Usage: reprice (--feed <our csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves] [--only-listed]');
+      const askedAt = ctx.now();
       const text = await readTextFile(file);
       const rows =
         skuAt >= 0
@@ -1153,14 +1169,69 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const ci = args.indexOf('--category');
       const categories = ci >= 0 ? args[ci + 1]?.split(',').filter(Boolean) : undefined;
       for (const c of categories ?? []) if (!ctx.registry.has(c)) throw new Error(`No installed category "${c}"`);
-      const report = await repriceAndRebalance(ctx, await adminActor(), {
-        feed: { name: basename(file).replace(/\.csv$/, ''), rows, categories },
-        dryRun: args.includes('--dry-run'),
+      const actor = await adminActor();
+      const onlyListed = args.includes('--only-listed');
+      const readings = rows.filter((r) => isStoreReading(r.source)).map((r) => r.productKey);
+      if (readings.length) {
+        throw new Error(`Only the store check sends store readings (stock:upload; if this is one, update its checkout to main). To set a price by hand, give its row the source "manual": ${readings.join(', ')}. Nothing was changed.`);
+      }
+      const dryRun = args.includes('--dry-run');
+      const report = await repriceAndRebalance(ctx, actor, {
+        feed: { name: basename(file).replace(/\.csv$/, ''), rows, categories, askedAt },
+        dryRun,
         acceptMoves: args.includes('--accept-moves'),
-        onlyListed: args.includes('--only-listed'),
+        onlyListed,
       });
       io.out(summarize(report).text);
       if (report.aborted) throw new Error(report.aborted);
+    },
+
+    async 'stock:claim'(args) {
+      await adminActor();
+      if (args.length !== 1) throw new Error('Usage: stock:claim <store>');
+      io.out(JSON.stringify(await claimStore(ctx, args[0]!)));
+    },
+
+    async 'stock:blocked'(args) {
+      await adminActor();
+      const [store, claim, ...why] = args;
+      if (!store || !claim || !why.join('').trim()) throw new Error('Usage: stock:blocked <store> <claim> <why...>');
+      await endClaim(ctx, store, claim, 'failed', why.join(' '));
+      io.out(`${store} is left alone for the rest of today, and for an hour at least.`);
+    },
+
+    async 'stock:release'(args) {
+      await adminActor();
+      const [store, claim] = args;
+      if (!store || !claim || args.length !== 2) throw new Error('Usage: stock:release <store> <claim>');
+      await endClaim(ctx, store, claim, 'released', null);
+      io.out(`${store} can be read again in an hour.`);
+    },
+
+    async 'stock:upload'(args) {
+      const actor = await adminActor();
+      const usage = 'Usage: stock:upload <store> <claim> --feed <csv> [--blocked <why>] [--accept-removals] [--dry-run]';
+      const [store, claim, ...flags] = args;
+      const given: Record<string, string> = {};
+      while (flags.length) {
+        const flag = flags.shift()!;
+        if (!['--feed', '--blocked', '--accept-removals', '--dry-run'].includes(flag)) throw new Error(usage);
+        given[flag] = flag === '--feed' || flag === '--blocked' ? (flags.shift() ?? '') : 'yes';
+        if (!given[flag]) throw new Error(usage);
+      }
+      if (!store || !claim || !given['--feed']) throw new Error(usage);
+      const { report, notes, done, why } = await uploadStore(ctx, actor, {
+        store,
+        claim,
+        csv: await readTextFile(given['--feed']),
+        blocked: given['--blocked'],
+        acceptRemovals: !!given['--accept-removals'],
+        dryRun: !!given['--dry-run'],
+      });
+      if (report) io.out(summarize(report).text);
+      for (const n of notes) io.out(n);
+      // Last: the check reads it.
+      io.out(JSON.stringify({ done, why }));
     },
 
     async 'joker:draft'(args) {
@@ -1587,5 +1658,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`${pack.slug} is ${pack.status}.`);
     },
   };
+  // From their first check to their last write, no other price command runs. (Pausing a pack never waits.)
+  for (const name of PRICE_COMMANDS) {
+    const run = commands[name]!;
+    commands[name] = (args) => withPriceLock(ctx, () => run(args));
+  }
   return commands;
 }

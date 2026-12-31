@@ -14,6 +14,8 @@ export interface Alert {
 /** Where operational alerts go (Slack, PagerDuty, email). Never blocks a money path. */
 export interface AlertSink {
   send(alert: Alert): void | Promise<void>;
+  /** Send it, and say whether it was taken for sending. */
+  sendDelivered?(alert: Alert): Promise<boolean>;
 }
 
 /**

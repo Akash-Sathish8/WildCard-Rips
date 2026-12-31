@@ -960,6 +960,7 @@ const heldInSubKey = (id: string) => `withdrawal_held_in_sub:${id}`;
 /** The withdrawal is paid or rejected: what ops were told about it, and its wait, are over. */
 async function payoutOver(ctx: CoreContext, id: string, log: FastifyBaseLogger): Promise<void> {
   lastWhy.delete(id);
+  lastStep.delete(id);
   await forgetReminders(ctx.db, [errorSinceKey(id), errorKey(id), errorCriticalKey(id), unpaidKey(id), heldInSubKey(id)]).catch((err: unknown) => log.error({ err, withdrawalId: id }, 'could not forget the payout reminders'));
   await ctx.db
     .update(schema.withdrawals)
@@ -1016,7 +1017,16 @@ async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: {
     const since = await firstSeenAt(ctx.db, errorSinceKey(w.id), now, onDbError);
     const forMs = now.getTime() - since.getTime();
     const minutes = Math.round(forMs / 60_000);
-    lastWhy.set(w.id, `${payouts.name} is failing (${reason.slice(0, 300)}), ${minutes >= 1 ? `for ${minutes} minutes` : 'since just now'}`);
+    const why = `${payouts.name} is failing (${reason.slice(0, 300)}), ${minutes >= 1 ? `for ${minutes} minutes` : 'since just now'}`;
+    const step = w.payoutReturnTransferId
+      ? `its money is back with us, so \`ops wd:reject ${w.id} <reason>\` refunds it`
+      : openSend(w.payoutSend) || openSend(w.payoutTransferSend)
+        ? `it may have gone out, so don't pay it another way: look for it in ${payouts.name}'s dashboard (runbook 4.5, WITHDRAWAL_UNRESOLVED)`
+        : w.payoutMethod && moneyInSubAccount({ ...w, payoutMethod: w.payoutMethod })
+          ? "its money is in the player's sub-account: runbook 4.6"
+          : `check ${payouts.name}'s status and our key; \`ops wd:send ${w.id}\` tries it again now and can't pay twice (runbook 4.5)`;
+    lastWhy.set(w.id, why);
+    lastStep.set(w.id, { why, step });
     const critical = forMs >= ERROR_CRITICAL_AFTER_MS;
     // Told daily instead, with what to look for (tellOpsUnresolved).
     if (critical && err instanceof PayoutUnresolved && (openSend(w.payoutSend) || openSend(w.payoutTransferSend))) return;
@@ -1031,7 +1041,7 @@ async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: {
         severity: critical ? 'critical' : 'warning',
         code: 'WITHDRAWAL_PAYOUT_ERROR',
         message: critical
-          ? `Withdrawal ${w.id} is not going out: ${payouts.name} has been failing for ${minutes} minutes (${reason}). ${w.payoutReturnTransferId ? 'It waits for you' : 'It keeps retrying, but this needs a look now'}.`
+          ? `Withdrawal ${w.id} is not going out: ${payouts.name} has been failing for ${minutes} minutes (${reason}). ${w.payoutReturnTransferId ? 'It waits for you' : 'It keeps retrying, but this needs a look now'}. Next: ${step}.`
           : `Withdrawal ${w.id}: the payout attempt at ${payouts.name} failed (${reason}).${w.payoutReturnTransferId ? '' : ' It is retried in about ten minutes.'}`,
         data: { withdrawalId: w.id, userId: w.userId, amountCents: w.amountCents.toString(), failingForMinutes: minutes, reason },
       },
@@ -1057,6 +1067,12 @@ const UNPAID_REMIND_EVERY_MS = 6 * 60 * 60_000;
  * Postgres): a restart forgets it, and the next try says again.
  */
 const lastWhy = new Map<string, string>();
+/** What a person can do about a payout that keeps failing, beside its reason in `lastWhy` (the other reasons say it themselves). */
+const lastStep = new Map<string, { why: string; step: string }>();
+const stepFor = (id: string): string => {
+  const s = lastStep.get(id);
+  return s && s.why === lastWhy.get(id) ? `. Next: ${s.step}` : '';
+};
 
 const ago = (ms: number): string => (ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} minutes` : ms < 48 * 60 * 60_000 ? `${Math.round(ms / (60 * 60_000))} hours` : `${Math.round(ms / (24 * 60 * 60_000))} days`);
 
@@ -1260,7 +1276,7 @@ async function tellOpsAboutLate(ctx: CoreContext, unpaid: { id: string; createdA
   if (!due) return;
   // One email for all of them: each counts as told now, so they are repeated together.
   for (const w of late) await reminderDue(ctx.db, unpaidKey(w.id), at, 0, onDbError);
-  const line = (w: (typeof late)[number]) => `${w.id} (${formatUsd(w.amountCents)}), asked for ${ago(now - w.createdAt.getTime())} ago: ${lastWhy.get(w.id) ?? 'no reason on record yet (another sender had it, or the API restarted); the next try says'}`;
+  const line = (w: (typeof late)[number]) => `${w.id} (${formatUsd(w.amountCents)}), asked for ${ago(now - w.createdAt.getTime())} ago: ${lastWhy.get(w.id) ?? 'no reason on record yet (another sender had it, or the API restarted); the next try says'}${stepFor(w.id)}`;
   await sendReminderAlert(
     ctx.db,
     ctx.alerts,

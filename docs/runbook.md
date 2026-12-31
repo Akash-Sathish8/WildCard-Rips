@@ -335,7 +335,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
 
 ### 4.1 A player paid and wasn't credited
 - **See:** a player writes in; `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (the 10-minute watch credited it);
-  `DEPOSIT_PAID_NOT_CREDITED` (it couldn't).
+  `DEPOSIT_PAID_NOT_CREDITED` (it couldn't: the alert gives the payment and says whether to credit or refund it).
 - **Fix:** `ops deposit:check` checks the last 48 hours. It allows 10 minutes for the webhook, then credits eligible
   payments once. Investigate "Need a look" and "not in this database" in Whop. You can also resend the delivery in
   Whop → Developer → Webhooks.
@@ -398,7 +398,8 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   "REFUND FAILED" means refund it in Whop yourself.
 - `DEPOSIT_PAYMENT_UNMATCHED`, `REFUND_UNMATCHED`, `DEPOSIT_AMOUNT_MISMATCH`, `DEPOSIT_PROVIDER_MISMATCH`:
   nothing was credited and nothing refunded. Find the payment in Whop and refund it there
-  (`deposit:credit` refuses these on purpose), and tell the player.
+  (`deposit:credit` refuses these on purpose), and tell the player. An amount Whop hasn't given yet is not one of
+  these: don't refund it, the 10-minute watch credits it or says so (4.1).
 - `DEPOSIT_REFUNDED_BEFORE_CREDIT`: it was refunded before it could be credited. Nothing to do, unless that
   refund was a mistake.
 - `DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT`: part of the payment was refunded before its credit landed. The
@@ -416,7 +417,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   "Waiting to send" meanwhile. Card money takes about 2 days to settle at Whop.
 - **Account on hold:** `ops user:identity <email>` lists why; once each is settled, `ops user:release <email> <code>`, or `ops wd:reject <id> <reason>` (the money goes back to
   their balance; it is refused if Whop already sent it).
-- **By hand, now:** `ops wd:send <id>`. It can't pay twice.
+- **By hand, now:** `ops wd:send <id>`. It can't pay twice. The alert names it while Whop keeps failing.
 - **Whop's answer was unclear** (a timeout, a 5xx, a page that isn't its API's, a list that can't be read): the withdrawal
   waits until it's certain whether the money went out. Each tick repeats the same request, same key and quote, for 23 hours,
   then only looks for it on Whop's list. A refused repeat, an empty list or time passing settles nothing: no new payout, no
@@ -667,7 +668,8 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 ### 5.8 Every other alert
 
 - `WHOP_REFUSED`, `WHOP_ERROR`, `WHOP_NO_ANSWER`: Whop refused a call, failed, or didn't answer. One email
-  per kind every 6 hours, naming the call, the status, Whop's code and type, and the fields or permission it names.
+  per kind every 6 hours, naming the call, the status, Whop's code and type, the fields or permission it names, the first
+  deposit, withdrawal, payment or player it was for (when the call names one), and the next step.
   A code or a message is there only when it is one we list (`apps/api/src/provider-said.ts`), since it can repeat a
   player's details; otherwise the alert says "a code we don't list" and how many characters aren't shown. Two emails that
   read the same are two different answers. To read all of it, find the payment, payout or transfer in Whop's dashboard

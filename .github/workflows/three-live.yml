@@ -23,4 +23,5 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - run: node apps/web/scripts/three-coverage.mjs --live

@@ -28,10 +28,10 @@ export const shownModel = (item: Pictured | null | undefined): string | null => 
 /** The gift box, small: for an item whose still can't be fetched. A file of its own, not in the first download. */
 export const giftHere: string = gift;
 
-/** Fetched while nothing else is, so it is here before a picture fails, even once the line is gone. */
+/** Fetched well after the page is in use, so it is here before a picture fails, even once the line is gone. */
 export function keepGift(): void {
   const get = () => void (new Image().src = gift);
-  const quiet = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(get, { timeout: 5_000 }) : setTimeout(get, 2_000));
+  const quiet = () => void setTimeout(() => (typeof requestIdleCallback === 'function' ? requestIdleCallback(get) : get()), 5_000);
   if (document.readyState === 'complete') quiet();
   else window.addEventListener('load', quiet, { once: true });
 }

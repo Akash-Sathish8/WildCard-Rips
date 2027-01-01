@@ -198,6 +198,13 @@ test('visits show where people come from, and creators whose link nobody has joi
   await expect(page.getByRole('region', { name: 'Creators' }).getByRole('row', { name: /^sample_new/ })).toContainText('–');
 });
 
+test('is white even on a computer set to dark', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await expect(tile(page, 'Pack sales')).toBeVisible();
+  for (const part of ['html', '.tile', 'nav']) await expect(page.locator(part).first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+});
+
 test('before the first refresh it says so', async ({ page }) => {
   await status(page, () => null);
   await page.goto('/');

@@ -17,7 +17,7 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [ ] A wallet charge settled by Whop's `payment.failed` and `payment.succeeded` webhooks (`charge_id`)
 - [ ] A deposit credited by the deposit watch, without its webhook
 - [ ] Clearing dates
-- [ ] The recorded deposit cost is not proven live against Whop's payment record.
+- [x] The recorded deposit cost, against Whop’s payment record (2026-12-31: every credited deposit matched)
 
 ## Refunds and disputes
 

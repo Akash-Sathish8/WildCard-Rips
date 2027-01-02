@@ -9,6 +9,7 @@ import { rawAll, schema } from '@rip/db';
 import {
   activatePack,
   checkLedgerInvariants,
+  forgetCatalog,
   getPackDetail,
   getPullView,
   getUserCashBalance,
@@ -290,5 +291,18 @@ describe('a purchase against terms that moved', () => {
       await expect(buy(u)).rejects.toSatisfy((e: unknown) => MOVED.some((c) => isDomainError(e, c)));
       expect(await getUserCashBalance(env.ctx.db, u)).toBe(3000n);
     }
+  });
+});
+
+describe('pack detail cache', () => {
+  it('is one copy per pack however the id is spelled, and forgetting any spelling drops it', async () => {
+    const { packId } = await pack();
+    const upper = packId.toUpperCase();
+    const ctx = { ...env.ctx, catalogCacheMs: 60_000 };
+    expect((await getPackDetail(ctx, upper, null)).priceCents).toBe('1000');
+    await env.ctx.db.update(schema.packs).set({ priceCents: 1100n }).where(eq(schema.packs.id, packId));
+    expect((await getPackDetail(ctx, packId, null)).priceCents).toBe('1000');
+    forgetCatalog(ctx, upper);
+    expect((await getPackDetail(ctx, packId, null)).priceCents).toBe('1100');
   });
 });

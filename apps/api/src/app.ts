@@ -120,6 +120,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // One line per request is a lot under load; the hook below logs only failures and slow requests.
     logController: new LogController({ disableRequestLogging: true }),
     bodyLimit: 64 * 1024,
+    // No automatic HEAD twin of every GET: a HEAD /packs/:id built and serialized the whole page,
+    // past the edge cache, only to drop the body. Nothing of ours sends HEAD to the API.
+    exposeHeadRoutes: false,
   }).withTypeProvider<ZodTypeProvider>();
 
   app.addHook('onResponse', async (req, reply) => {

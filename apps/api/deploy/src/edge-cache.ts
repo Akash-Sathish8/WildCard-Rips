@@ -1,3 +1,5 @@
+import { catalogRoute, routedPath } from './limits';
+
 /**
  * How long the edge keeps a signed-out catalog answer (GET /packs, /packs/:id, /categories), and
  * what it does with one it has.
@@ -178,15 +180,26 @@ export function edgeCatalogKey(
   geo: { country?: string; regionCode?: string } | undefined,
   devRegion = false,
 ): string | null {
+  // A HEAD has no body to share: it is never keyed (and the API answers it 404).
   if (method !== 'GET') return null;
-  const p = url.pathname;
-  if (!(p === '/packs' || p === '/categories' || /^\/packs\/[0-9a-f-]{36}$/i.test(p))) return null;
+  const p = catalogRoute(method, routedPath(url.pathname));
+  if (!p) return null;
   if (presentsCredentials(headers)) return null;
   const key = new URL(`https://edge-catalog.internal/${EDGE_KEY_VERSION}${p}`);
   key.search = url.search;
   key.searchParams.set('__geo', devRegion ? `dev:${headers.get(DEV_REGION_HEADER) ?? ''}` : `${geo?.country ?? ''}-${geo?.regionCode ?? ''}`);
   key.searchParams.set('__origin', headers.get('origin') ?? '');
   return key.toString();
+}
+
+/**
+ * The URL a shared catalog read asks the API for: the route its key names (catalogRoute), so the
+ * answer stored under a key is always that route's, however the visitor spelled the path.
+ */
+export function sharedAskUrl(url: URL): URL {
+  const out = new URL(url);
+  out.pathname = catalogRoute('GET', routedPath(url.pathname)) ?? url.pathname;
+  return out;
 }
 
 const UNSHARED_DIRECTIVES = new Set(['private', 'no-store', 'no-cache']);

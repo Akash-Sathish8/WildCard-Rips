@@ -156,6 +156,15 @@ describe('API main flow', () => {
     expect(visitor.json().odds).toHaveLength(6);
     expect(visitor.json().volatilities).toHaveLength(3);
     expect(visitor.json().fairness).toBeNull();
+    // The same pack by an upper-case id (the API's copy is keyed by the id as the database has it).
+    const upper = await app.inject({ method: 'GET', url: `/packs/${packId.toUpperCase()}`, headers: REGION });
+    expect(upper.statusCode).toBe(200);
+    expect(upper.json()).toEqual(visitor.json());
+    // No HEAD twin of the catalog: it built and serialized the whole page past the edge cache.
+    for (const url of ['/packs', '/categories', `/packs/${packId}`]) {
+      const head = await app.inject({ method: 'HEAD', url, headers: REGION });
+      expect(head.statusCode, url).toBe(404);
+    }
     // …and ripping it is not.
     const anonBuy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: { ...REGION, 'idempotency-key': 'buy-anon-0001' }, payload: {} });
     expect(anonBuy.statusCode).toBe(401);

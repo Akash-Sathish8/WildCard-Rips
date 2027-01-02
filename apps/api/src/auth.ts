@@ -388,6 +388,24 @@ export async function startEmailLogin(
   return { email, issued: { code, codeId: row.id, outcome }, quiet };
 }
 
+/**
+ * Staging only (env.ts skipsEmailCode): sign an account in by its password alone. Null for an
+ * unknown email, an account without a password or a wrong one: the caller goes on to the emailed
+ * code, which answers the same for all of them.
+ */
+export async function signInWithPassword(ctx: CoreContext, rawEmail: string, password: string, meta: SessionMeta): Promise<{ token: string; user: UserRow } | null> {
+  const email = normalizeEmail(rawEmail);
+  const [found] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, email));
+  const judged = found?.passwordHash;
+  if (!judged || found.deletedAt || !(await verifyPassword(judged, password))) return null;
+  return inTransaction(ctx.db, async (tx) => {
+    // A password reset that landed since the check above makes this the old password.
+    const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, found.id)).for('no key update');
+    if (!user || user.deletedAt || user.passwordHash !== judged) return null;
+    return { token: await openSession(tx, user.id, ctx.now(), meta), user };
+  });
+}
+
 type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
 
 const isWrongPasswordCode = (r: Pick<CodeRow, 'pendingPasswordHash'>) => r.pendingPasswordHash === WRONG_PASSWORD;

@@ -1,8 +1,8 @@
 // The web app on Cloudflare: Workers static assets (what Pages became), serving the Vite build
 // with public/_headers. Every unknown path gets index.html (client-side routes like
 // /wallet/return). Build and deploy with tools/deploy/web.sh (it passes the MapKit token from
-// ~/.config/wildcard/prod.env; the rest is in apps/web/.env.production). ripwildcard.com is the
-// only environment (production Cloudflare account); app. and www. redirect here (deploy/redirect).
+// ~/.config/wildcard/prod.env; the rest is in apps/web/.env.production). ripwildcard.com is
+// production (production Cloudflare account); app. and www. redirect here (deploy/redirect).
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
   "name": "wildcard-app",
@@ -16,5 +16,17 @@
   // Our own count of visits (worker.ts countVisit). wildcard-data has to be deployed, with this
   // entrypoint, before this worker is. Previews don't have it, and count nothing.
   "services": [{ "binding": "VISITS", "service": "wildcard-data", "entrypoint": "Visits" }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "env": {
+    // For security testing (STAGING.md). Deploy with tools/deploy/staging.sh, never by hand. Its own
+    // build (dist-staging), so neither site can ship the other's. No VISITS: nothing is counted.
+    "staging": {
+      "name": "wildcard-app-staging",
+      "routes": [{ "pattern": "staging.ripwildcard.com", "custom_domain": true }],
+      "workers_dev": false,
+      "preview_urls": false,
+      "assets": { "directory": "../dist-staging", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": true },
+      "vars": { "API_ORIGIN": "https://api-staging.ripwildcard.com" }
+    }
+  }
 }

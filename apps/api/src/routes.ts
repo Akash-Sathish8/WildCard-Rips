@@ -74,6 +74,7 @@ import {
   revokeSession,
   saveAppleRefreshToken,
   signInWithIdentity,
+  signInWithPassword,
   startEmailLogin,
   startPasswordReset,
   sendOrWithdrawCode,
@@ -477,6 +478,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       }
       if (!z.string().email().safeParse(req.body.email).success) {
         throw new DomainError('VALIDATION', 'Enter a valid email address.', { field: 'email' });
+      }
+      if (deps.skipEmailCode) {
+        // Staging: anything but an account's right password goes on below, as in production.
+        const known = await signInWithPassword(ctx, req.body.email, req.body.password, sessionMeta(req));
+        if (known) return { ok: true, ...(await issueSession(req, reply, known.token, known.user)) };
       }
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;

@@ -41,6 +41,8 @@ export interface AppDeps {
    * request carrying it as X-Ops-Secret (a deployed test copy, which anyone can reach).
    */
   exposeDevCodes: boolean | { secret: string };
+  /** Staging only (env.ts skipsEmailCode): an account's right password signs in without the emailed code. */
+  skipEmailCode?: boolean;
   /** Whop's webhook signing secrets (`ws_…`). Empty: /webhooks/whop answers 404. */
   whopWebhookSecrets?: string[];
   /** Our Whop business (WHOP_ACCOUNT_ID). A payment, refund or dispute Whop reports on any other account (a player's sub-account) never moves a balance. */

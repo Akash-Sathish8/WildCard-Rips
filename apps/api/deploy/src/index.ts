@@ -296,7 +296,8 @@ export default {
     if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
     try {
       const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf, trustsRegionHeader(env));
-      if (edgeKey && env.WORKER_PREVIEW !== 'true') return await cachedCatalog(request, env, edgeKey, ctx);
+      // Staging is on production's zone, where the cache is shared and the key names no host: it must not use it.
+      if (edgeKey && env.WORKER_PREVIEW !== 'true' && env.ENVIRONMENT !== 'staging') return await cachedCatalog(request, env, edgeKey, ctx);
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);

@@ -7,6 +7,7 @@
     "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
     "start": "tsx --env-file-if-exists=../../.env src/server.ts",
     "seed": "tsx --env-file-if-exists=../../.env src/scripts/seed.ts",
+    "seed:staging": "tsx src/scripts/seed-staging.ts",
     "ops": "tsx --env-file-if-exists=../../.env src/scripts/ops.ts",
     "typecheck": "WRANGLER_LOG=warn pnpm exec wrangler types --cwd deploy .wrangler/worker-configuration.d.ts && tsc -p deploy && tsc -p tsconfig.json",
     "test": "vitest run"

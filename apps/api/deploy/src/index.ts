@@ -18,7 +18,7 @@ import { isSignedOutMe, signedOutMe } from './signed-out';
 import { DurableObject } from 'cloudflare:workers';
 import { EmailMessage } from 'cloudflare:email';
 import { plainMime } from './mail';
-import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders } from './edge-cache';
+import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, sharedAskHeaders, sharedAskUrl } from './edge-cache';
 import { EdgeCounts } from './edge-counts';
 import { tick } from './tick';
 import { type LimitKind, limitKey, limitKindFor, refusal, routedPath } from './limits';
@@ -204,7 +204,8 @@ function forApi(request: IncomingRequest, env: Env, shared = false): Request {
   if (cf?.country) headers.set('cf-ipcountry', cf.country);
   if (cf?.regionCode) headers.set('cf-region-code', cf.regionCode);
   headers.set('x-origin-secret', env.ORIGIN_SECRET);
-  return new Request(request, { headers });
+  // A shared read asks for the route its cache key names (/%70acks is asked, and kept, as /packs).
+  return new Request(shared ? new Request(sharedAskUrl(new URL(request.url)), request) : request, { headers });
 }
 
 // Placed in eastern North America on first use, next to the database (Neon us-east-1).

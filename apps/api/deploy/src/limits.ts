@@ -29,10 +29,27 @@ export function limitKey(headers: Headers): string | null {
   return ip ? rateLimitIp(ip) : null;
 }
 
+/** The methods that read the catalog. HEAD is one: the API answers it 404 (app.ts), but it is counted as a read. */
+const CATALOG_READS = new Set(['GET', 'HEAD']);
+const PACK_PATH = /^\/packs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/**
+ * The catalog route (/packs, /packs/:id, /categories) a request reads, spelled one way: from the
+ * decoded path (`routedPath`), the pack id in lower case. Null for anything else. The per-IP limit
+ * and the edge cache key both decide "catalog" here: apart, /%70acks and HEAD counted as catalog for
+ * one and skipped the other, and every spelling of a pack id was its own copy.
+ */
+export function catalogRoute(method: string, path: string): string | null {
+  if (!CATALOG_READS.has(method)) return null;
+  if (path === '/packs' || path === '/categories') return path;
+  const id = PACK_PATH.exec(path)?.[1];
+  return id ? `/packs/${id.toLowerCase()}` : null;
+}
+
 export function limitKindFor(path: string, method: string): LimitKind | null {
   if (path.startsWith('/webhooks/')) return null;
   if (method === 'POST' && (path === '/auth/email/start' || path === '/auth/password/reset/start')) return 'email';
-  if (method === 'GET' && (path === '/packs' || path.startsWith('/packs/') || path === '/categories')) return 'catalog';
+  if (catalogRoute(method, path) || (CATALOG_READS.has(method) && path.startsWith('/packs/'))) return 'catalog';
   if (method === 'OPTIONS') return null;
   return 'general';
 }

@@ -17,6 +17,7 @@ import {
   publicAnswer,
   serveCatalog,
   sharedAskHeaders,
+  sharedAskUrl,
   type CatalogIo,
   type EdgeAnswer,
 } from '../deploy/src/edge-cache';
@@ -434,5 +435,25 @@ describe('which requests the edge treats as signed out', () => {
     for (const path of ['/me', '/wallet', '/packs/0b9f3c1e-8a55-4c8e-9a51-0d3f6a1c2b7e/purchase', '/packs/x', '/vault']) expect(key({}, path), path).toBeNull();
     expect(key({}, '/packs', GEO, 'POST')).toBeNull();
     expect(key({}, '/packs', GEO, 'HEAD')).toBeNull();
+  });
+
+  it('keys a percent-encoded or upper-case spelling of a catalog route as that route, and asks the API for it', () => {
+    const id = '0fd38515-3111-4784-a2e3-35d8777f8e56';
+    const spellings: Array<[string, string]> = [
+      ['/%70acks', '/packs'],
+      ['/%63ategories', '/categories'],
+      ['/p%61cks?category=bottles', '/packs?category=bottles'],
+      [`/%70acks/${id}?odds=first`, `/packs/${id}?odds=first`],
+      [`/packs%2F${id}`, `/packs/${id}`],
+      [`/packs/${id.toUpperCase()}`, `/packs/${id}`],
+      ['/%70acks/0FD38515-3111-4784-A2E3-35D8777F8E56', `/packs/${id}`],
+    ];
+    for (const [spelled, route] of spellings) {
+      expect(key({}, spelled), spelled).toBe(key({}, route));
+      expect(key({}, spelled), spelled).not.toBeNull();
+      expect(sharedAskUrl(url(spelled)).toString(), spelled).toBe(url(route).toString());
+    }
+    // A HEAD is never keyed, however it is spelled.
+    expect(key({}, '/%70acks', GEO, 'HEAD')).toBeNull();
   });
 });

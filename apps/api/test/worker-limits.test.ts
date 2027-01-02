@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { limitKey, limitKindFor, refusal, routedPath } from '../deploy/src/limits';
+import { catalogRoute, limitKey, limitKindFor, refusal, routedPath } from '../deploy/src/limits';
 
 describe('the Worker\'s per-IP limits', () => {
   it('counts a request against the limit for the route the API will run, escapes decoded', () => {
@@ -11,6 +11,26 @@ describe('the Worker\'s per-IP limits', () => {
     expect(limitKindFor(routedPath('/wallet'), 'GET')).toBe('general');
     expect(limitKindFor(routedPath('/webhooks/whop'), 'POST')).toBeNull();
     expect(limitKindFor(routedPath('/wallet'), 'OPTIONS')).toBeNull();
+  });
+
+  it('counts a HEAD of the catalog against the catalog limit, like a GET', () => {
+    const id = '0fd38515-3111-4784-a2e3-35d8777f8e56';
+    for (const path of ['/packs', '/categories', `/packs/${id}`, `/%70acks/${id.toUpperCase()}`]) {
+      expect(limitKindFor(routedPath(path), 'HEAD'), path).toBe('catalog');
+      expect(limitKindFor(routedPath(path), 'GET'), path).toBe('catalog');
+    }
+    expect(limitKindFor(routedPath(`/packs/${id}/purchase`), 'POST')).toBe('general');
+  });
+
+  it('names each catalog route one way, however the path is spelled', () => {
+    const id = '0fd38515-3111-4784-a2e3-35d8777f8e56';
+    expect(catalogRoute('GET', routedPath('/%70acks'))).toBe('/packs');
+    expect(catalogRoute('HEAD', routedPath('/%63ategories'))).toBe('/categories');
+    for (const path of [`/packs/${id}`, `/%70acks/${id}`, `/packs%2F${id}`, `/packs/${id.toUpperCase()}`, `/%70acks/0FD38515-3111-4784-A2E3-35D8777F8E56`]) {
+      expect(catalogRoute('GET', routedPath(path)), path).toBe(`/packs/${id}`);
+    }
+    for (const path of ['/packs/x', `/packs/${id}/purchase`, '/packs/', '//packs', '/me', `/packs/${'-'.repeat(36)}`]) expect(catalogRoute('GET', routedPath(path)), path).toBeNull();
+    expect(catalogRoute('POST', '/packs')).toBeNull();
   });
 
   it('tells a refused sign-in when to try again and what else works', () => {

@@ -873,7 +873,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
 
   // `odds=first`: only the odds its page opens on (a pool can be 500 rows, most of the page's download).
   app.get('/packs/:id', { schema: { params: IdParams, querystring: z.object({ odds: z.literal('first').optional() }) } }, async (req, reply) =>
-    sharedByEveryone(req, reply, await getPackDetail(ctx, req.params.id, req.user?.id ?? null, { region: deps.geo.regionFor(req), odds: req.query.odds })),
+    sharedByEveryone(req, reply, await getPackDetail(ctx, req.params.id.toLowerCase(), req.user?.id ?? null, { region: deps.geo.regionFor(req), odds: req.query.odds })),
   );
 
   /** Purchase refusals that mean the player's copy of the pack is out of date. */

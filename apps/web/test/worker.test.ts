@@ -46,6 +46,14 @@ describe('app and www aliases', () => {
     });
   }
 
+  for (const path of ['/.well-known/apple-app-site-association', '/.well-known/apple-developer-merchantid-domain-association', '/packs/minis?x=1']) {
+    it.each(['app', 'www'])(`sends plain http ${path} on %s to https on the same host`, async (host) => {
+      const res = await redirect.fetch(new Request(`http://${host}.ripwildcard.com${path}`));
+      expect(res.status).toBe(301);
+      expect(res.headers.get('location')).toBe(`https://${host}.ripwildcard.com${path}`);
+    });
+  }
+
   for (const [path, type] of [
     ['/.well-known/apple-app-site-association', 'application/json'],
     ['/.well-known/apple-developer-merchantid-domain-association', 'application/octet-stream'],

@@ -34,24 +34,28 @@ function ask(mod, options, timeoutMs) {
 }
 
 /** What is wrong with one host, as sentences. Empty when it meets EDGE_HTTPS. */
+// Not just the front page: app. and www. redirect / but serve Apple's files themselves (deploy/redirect/worker.ts).
+export const PATHS = ['/', '/.well-known/apple-app-site-association'];
+
 export async function checkHttps(host, { address = host, httpPort = 80, httpsPort = 443, path = '/', timeoutMs = 8000 } = {}) {
   const problems = [];
+  const where = path === '/' ? host : `${host}${path}`;
   const headers = { host, 'user-agent': 'wildcard-live-https' };
   let plain = await ask(http, { host: address, port: httpPort, path, headers }, timeoutMs);
   if (!plain) plain = await ask(http, { host: address, port: httpPort, path, headers }, timeoutMs);
-  if (!plain) problems.push(`${host} doesn't answer plain http`);
-  else if (![301, 308].includes(plain.status)) problems.push(`${host} answers plain http with ${plain.status} instead of sending it to https`);
-  else if (!String(plain.headers.location ?? '').startsWith('https://')) problems.push(`${host} redirects plain http to ${plain.headers.location ?? 'nowhere'}, not https`);
+  if (!plain) problems.push(`${where} doesn't answer plain http`);
+  else if (![301, 308].includes(plain.status)) problems.push(`${where} answers plain http with ${plain.status} instead of sending it to https`);
+  else if (!String(plain.headers.location ?? '').startsWith('https://')) problems.push(`${where} redirects plain http to ${plain.headers.location ?? 'nowhere'}, not https`);
 
   const opts = { host: address, port: httpsPort, path, headers, servername: host, rejectUnauthorized: address === host };
   let secure = await ask(https, opts, timeoutMs);
   if (!secure) secure = await ask(https, opts, timeoutMs);
-  if (!secure) problems.push(`${host} doesn't answer https`);
+  if (!secure) problems.push(`${where} doesn't answer https`);
   else {
     const hsts = String(secure.headers['strict-transport-security'] ?? '');
     const age = Number(/max-age=(\d+)/i.exec(hsts)?.[1] ?? 0);
-    if (!hsts) problems.push(`${host} sends no Strict-Transport-Security over https`);
-    else if (age < EDGE_HTTPS.hsts.max_age) problems.push(`${host} sends Strict-Transport-Security max-age=${age}, under ${EDGE_HTTPS.hsts.max_age}`);
+    if (!hsts) problems.push(`${where} sends no Strict-Transport-Security over https`);
+    else if (age < EDGE_HTTPS.hsts.max_age) problems.push(`${where} sends Strict-Transport-Security max-age=${age}, under ${EDGE_HTTPS.hsts.max_age}`);
   }
   return problems;
 }
@@ -63,11 +67,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0);
   }
   const hosts = args.length ? args : HOSTS;
-  const problems = (await Promise.all(hosts.map((h) => checkHttps(h)))).flat();
+  const problems = (await Promise.all(hosts.flatMap((h) => PATHS.map((path) => checkHttps(h, { path }))))).flat();
   if (problems.length) {
     for (const p of problems) console.error(p);
     console.error('Set the zone with tools/deploy/edge-tls.sh (docs/runbook.md 3.9).');
     process.exit(1);
   }
-  console.log(`${hosts.length} hosts send plain http to https and answer https with Strict-Transport-Security.`);
+  console.log(`${hosts.length} hosts (${PATHS.join(', ')}) send plain http to https and answer https with Strict-Transport-Security.`);
 }

@@ -291,6 +291,13 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   Edit on ripwildcard.com, Workers R2 Storage Edit). By hand: Minimum TLS Version 1.2, TLS 1.3 on, and the ciphers in `EDGE_TLS`
   (`live-tls.mjs --policy`). Good when the script's own check passes.
 
+### 3.9 Edge HTTPS: a host answers plain http, or sends no HSTS
+- **See:** the Edge TLS live workflow failed at `node apps/web/paycheck/live-https.mjs` (it names the host and what it did).
+- **Why:** Cloudflare zone settings (SSL/TLS → Edge Certificates: Always Use HTTPS, and HTTP Strict Transport
+  Security). payout-lab and img (R2) aren't deployed from here, so only the zone closes their plain http.
+- **Fix:** `tools/deploy/edge-tls.sh` from main (same token as 3.8). By hand: Always Use HTTPS on, and HSTS on
+  with the values in `EDGE_HTTPS` (`live-https.mjs --policy`: a year, no includeSubDomains, no preload).
+
 ---
 
 ## 4. Money

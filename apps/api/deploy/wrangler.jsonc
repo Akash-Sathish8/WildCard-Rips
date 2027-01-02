@@ -137,6 +137,8 @@
       "triggers": { "crons": [] },
       "containers": [
         {
+          // Named: an old container already has the name Wrangler would give it.
+          "name": "wildcard-staging-api",
           "class_name": "ApiContainer",
           "scheduling_policy": "durable_object",
           "images": { "base": { "dockerfile": "../../../Dockerfile" } }

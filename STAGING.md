@@ -137,4 +137,4 @@ pnpm exec neon branches delete staging
 ```
 
 Check that each prompt names a `-staging` Worker. Then delete the sandbox key and `~/.config/wildcard/staging.env`.
-In Cloudflare → Containers, delete `wildcard-api-staging`'s container if it is still listed.
+In Cloudflare → Containers, delete the container `wildcard-staging-api` if it is still listed.

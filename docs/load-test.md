@@ -6,7 +6,7 @@ that is not on this machine and every call out of the API that is not to its own
 What the stand-ins enforce (`apps/api/src/scripts/load-fakes.ts`):
 
 - **Resend**: 10 requests a second for the whole team, 429 with `retry-after` past it, and its
-  256-character Idempotency-Key limit. The API's own pace is 8 a second (`RESEND_PER_SECOND`).
+  256-character Idempotency-Key limit, and 409 for a used key with another body. The API's own pace is 8 a second (`RESEND_PER_SECOND`).
 - **Whop**: 429 past `LOAD_WHOP_PER_SECOND` requests a second (default 20), the Bearer key, the
   pinned `api-version-date`, and an Idempotency-Key of 1 to 255 bytes. **20 a second is our
   guess, not Whop's number**: we have not found a published limit. Set it to the real one when known.

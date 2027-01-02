@@ -7,7 +7,8 @@
  * They hold the API to the providers' real limits (CLAUDE.md rule 3) and fail the call when we
  * break them:
  *  - Resend: 10 requests a second for the whole team, 429 with retry-after past it; an
- *    Idempotency-Key over 256 characters is refused.
+ *    Idempotency-Key over 256 characters is refused, a used key with another body gets a 409, and
+ *    with the same body the first answer again.
  *  - Whop: LOAD_WHOP_PER_SECOND requests a second (default 20), 429 past it; the Bearer key, the
  *    pinned api-version-date and an Idempotency-Key of 1 to 255 bytes are required, and the same
  *    key answers with the same checkout.
@@ -51,18 +52,25 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 const resendLimit = new Limit(RESEND_PER_SECOND);
 const codes = new Map<string, string>();
+const resendByKey = new Map<string, { body: string; id: string }>();
 function resend(init: RequestInit): Response {
   const headers = new Headers(init.headers);
   if (!headers.get('authorization')?.startsWith('Bearer ')) return (stats.resendRefused++, json({ name: 'missing_api_key', message: 'Missing API key' }, 401));
   if ((headers.get('idempotency-key') ?? '').length > 256) return (stats.resendRefused++, json({ name: 'invalid_idempotency_key', message: 'The key must be between 1-256 chars.' }, 400));
   if (!resendLimit.allow()) return (stats.resend429++, json({ name: 'rate_limit_exceeded', message: 'Too many requests. You can only make 10 requests per second.' }, 429, { 'retry-after': '1' }));
+  const key = headers.get('idempotency-key');
+  const before = key ? resendByKey.get(key) : undefined;
+  if (before && before.body !== String(init.body)) return (stats.resendRefused++, json({ name: 'invalid_idempotent_request', message: 'Same idempotency key used with a different request payload.' }, 409));
+  if (before) return json({ id: before.id });
   const mail = JSON.parse(String(init.body)) as { to?: string | string[]; subject?: string; text?: string };
   const to = [mail.to].flat()[0];
   if (!to || !mail.subject) return (stats.resendRefused++, json({ name: 'validation_error', message: 'Missing `to` or `subject`.' }, 422));
   const code = /\b(\d{6})\b/.exec(`${mail.subject} ${mail.text ?? ''}`)?.[1];
   if (code) codes.set(to.toLowerCase(), code);
   stats.resendSent++;
-  return json({ id: randomUUID() });
+  const id = randomUUID();
+  if (key) resendByKey.set(key, { body: String(init.body), id });
+  return json({ id });
 }
 
 const whopLimit = new Limit(WHOP_PER_SECOND);

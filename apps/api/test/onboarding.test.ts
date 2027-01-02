@@ -16,6 +16,7 @@ import { loadEnv } from '../src/env';
 import { buildRegistry } from '../src/registry';
 import { AppleTokenError, appleTokenClient } from '../src/identity';
 import { APPLE_WEB_AUD, fakeAppleTokens, testIdentity } from './identity-keys';
+import { fakeResend } from './resend-fake';
 
 const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
@@ -772,19 +773,15 @@ describe('Production wiring', () => {
   });
 
   it('sends login codes through Resend', async () => {
-    const requests: Array<{ url: string; init: RequestInit }> = [];
-    const fake = (async (url: string | URL | Request, init?: RequestInit) => {
-      requests.push({ url: String(url), init: init! });
-      return new Response('{"id":"1"}', { status: 200 });
-    }) as typeof fetch;
-    await resendEmailSender('re_key', 'WildCard <login@wildcard.test>', fake).sendLoginCode('a@b.co', '123456');
-    expect(requests[0]!.url).toBe('https://api.resend.com/emails');
-    expect((requests[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer re_key');
-    expect(JSON.parse(requests[0]!.init.body as string)).toMatchObject({ from: 'WildCard <login@wildcard.test>', to: ['a@b.co'], subject: '123456 is your Wildcard code' });
+    const resend = fakeResend();
+    await resendEmailSender('re_key', 'WildCard <login@wildcard.test>', resend.fetch).sendLoginCode('a@b.co', '123456');
+    expect(resend.requests[0]!.url).toBe('https://api.resend.com/emails');
+    expect(resend.requests[0]!.headers.get('authorization')).toBe('Bearer re_key');
+    expect(resend.sent[0]).toMatchObject({ from: 'WildCard <login@wildcard.test>', to: ['a@b.co'], subject: '123456 is your Wildcard code' });
     // Resend refuses an Idempotency-Key over 256 characters: even the longest address (254) fits.
     const longest = `${'a'.repeat(64)}@${'b'.repeat(185)}.com`;
-    await resendEmailSender('re_key', 'x@y.z', fake).sendLoginCode(longest, '123456');
-    const key = (requests.at(-1)!.init.headers as Record<string, string>)['idempotency-key']!;
+    await resendEmailSender('re_key', 'x@y.z', resend.fetch).sendLoginCode(longest, '123456');
+    const key = resend.requests.at(-1)!.headers.get('idempotency-key')!;
     expect(longest.length).toBe(254);
     expect(key.length).toBeLessThanOrEqual(256);
     expect(key).not.toContain(longest);

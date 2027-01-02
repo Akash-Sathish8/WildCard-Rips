@@ -43,19 +43,29 @@ test('tall screens keep the centered shelf stationary throughout a Vault switch'
   const start = (await row.boundingBox())!.y;
   await page.getByRole('radio', { name: 'Vault' }).click();
   await expect(row).toHaveCount(0);
-  const positions = await page.getByRole('radio', { name: 'Colognes' }).evaluate(async (button) => {
+  const { during, after } = await page.getByRole('radio', { name: 'Colognes' }).evaluate(async (button) => {
+    const during: number[] = [];
+    const top = () => document.querySelector('.pk-shelf-row')?.getBoundingClientRect().top;
+    const sample = () => {
+      const y = top();
+      if (y !== undefined && document.querySelector('.vv')) during.push(y);
+    };
+    // Read the shelf as soon as it is back, not only on frames: a slow CI machine can take longer
+    // over one frame than the Vault takes to leave, and then no frame has both (CI, 2027-01-02).
+    const observer = new MutationObserver(sample);
+    observer.observe(document.body, { childList: true, subtree: true });
     (button as HTMLElement).click();
-    const ys: number[] = [];
-    for (let i = 0; i < 60; i++) {
+    const giveUp = performance.now() + 10_000;
+    do {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const el = document.querySelector('.pk-shelf-row');
-      if (el) ys.push(el.getBoundingClientRect().top);
-      if (el && !document.querySelector('.vv')) break;
-    }
-    return ys;
+      sample();
+    } while ((top() === undefined || document.querySelector('.vv')) && performance.now() < giveUp);
+    observer.disconnect();
+    return { during, after: document.querySelector('.vv') ? undefined : top() };
   });
-  expect(positions.length).toBeGreaterThan(1);
-  expect(Math.max(...positions.map((y) => Math.abs(y - start)))).toBeLessThan(2);
+  expect(during.length).toBeGreaterThan(0);
+  expect(after).toBeDefined();
+  expect(Math.max(...[...during, after!].map((y) => Math.abs(y - start)))).toBeLessThan(2);
 });
 
 test('each rapid arrow press advances one pack', async ({ page }) => {

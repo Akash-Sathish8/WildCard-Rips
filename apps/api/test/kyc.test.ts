@@ -245,6 +245,82 @@ describe('ID check session per KYC provider', () => {
 
 });
 
+describe('Identity details while an ID check is under way', () => {
+  const MOVED = { line1: '456 SW Other Ave', city: 'Durham', region: 'NC', postalCode: '27701' };
+  const me = async (on: FastifyInstance, headers: Record<string, string>) => (await on.inject({ method: 'GET', url: '/me', headers })).json().user;
+
+  it('refuses a new legal name, birthday or address while the check is pending', async () => {
+    const manualApp = await appWith(manualKyc({ alerts: ctx.alerts }));
+    const { headers, userId } = await signUp(manualApp);
+    await addDetails(manualApp, headers);
+    expect((await manualApp.inject({ method: 'POST', url: '/me/identity/session', headers, payload: {} })).json().status).toBe('pending');
+
+    for (const payload of [{ ...DETAILS, legalFirstName: 'Adda' }, { ...DETAILS, dateOfBirth: '1991-04-12' }]) {
+      const res = await manualApp.inject({ method: 'PUT', url: '/me/profile', headers, payload });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatchObject({ code: 'INVALID_STATE' });
+    }
+    const moved = await manualApp.inject({ method: 'PUT', url: '/me/address', headers, payload: MOVED });
+    expect(moved.statusCode).toBe(409);
+    expect(moved.json().error).toMatchObject({ code: 'INVALID_STATE' });
+    expect(await me(manualApp, headers)).toMatchObject({ legalName: { first: 'Ada', last: 'Lovelace' }, dateOfBirth: '1990-04-12', address: { line1: HOME.line1 } });
+
+    // Re-saving the same place, or naming who parcels go to, doesn't move it.
+    expect((await manualApp.inject({ method: 'PUT', url: '/me/address', headers, payload: { ...HOME, recipientName: 'Ada L' } })).statusCode).toBe(200);
+    expect(await kycOf(userId)).toBe('pending');
+  });
+
+  it('still takes a first address while pending, and any change once nothing is under way', async () => {
+    const { headers, userId } = await signUp();
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers, payload: DETAILS })).statusCode).toBe(200);
+    await handle.db.update(schema.users).set({ kycStatus: 'pending' }).where(eq(schema.users.id, userId));
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers, payload: HOME })).statusCode).toBe(200);
+
+    await handle.db.update(schema.users).set({ kycStatus: 'none' }).where(eq(schema.users.id, userId));
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers, payload: { ...DETAILS, legalFirstName: 'Adda' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers, payload: MOVED })).statusCode).toBe(200);
+  });
+
+  it("drops a Whop check started with details that changed meanwhile, so its result can't verify the account", async () => {
+    let change: (() => Promise<unknown>) | null = null;
+    const sentNames: string[] = [];
+    let n = 0;
+    const doFetch = (async (url: string, init: RequestInit) => {
+      const path = `${init.method ?? 'GET'} ${url.replace(/^https:\/\/sandbox-api\.whop\.com\/api\/v1/, '')}`;
+      const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200 });
+      if (path === 'POST /accounts') return json({ id: `biz_${randomUUID().slice(0, 8)}` });
+      if (path.startsWith('POST /verifications?account_id=')) {
+        sentNames.push(JSON.parse(String(init.body)).first_name);
+        // The player saves a new name while Whop is starting the check.
+        if (change) await change();
+        change = null;
+        return json({ id: `idpf_s${++n}`, status: 'pending', session_url: `https://verify.whop.com/session/idpf_s${n}` });
+      }
+      if (path.startsWith('GET /verifications/')) return json({ id: path.split('/').pop(), status: 'approved' });
+      return new Response(JSON.stringify({ error: { message: `no ${path}` } }), { status: 404 });
+    }) as unknown as typeof fetch;
+    const whop = { env: 'sandbox' as const, apiKey: 'k', accountId: 'biz_ours', returnUrls: { app: 'a://r', web: 'https://w/r' }, fetch: doFetch };
+    const kyc = whopKyc(whop, dbWhopKycStore(ctx), { alerts: ctx.alerts });
+    const whopApp = await appWith(kyc);
+    const { headers, userId } = await signUp(whopApp);
+    await addDetails(whopApp, headers);
+
+    change = () => whopApp.inject({ method: 'PUT', url: '/me/profile', headers, payload: { ...DETAILS, legalFirstName: 'Adda' } });
+    const raced = await whopApp.inject({ method: 'POST', url: '/me/identity/session', headers, payload: {} });
+    expect(raced.statusCode).toBe(409);
+    expect(raced.json().error).toMatchObject({ code: 'INVALID_STATE' });
+    expect(await kycOf(userId)).toBe('none');
+    // The old check is forgotten: Whop approving it (webhook, the player coming back) finds no one.
+    expect(await kyc.userForReference!('idpf_s1')).toBeNull();
+    expect(await kyc.refresh!(userId)).toBeNull();
+
+    // Asked again: a new check, with the details on the account now.
+    expect((await whopApp.inject({ method: 'POST', url: '/me/identity/session', headers, payload: {} })).json()).toMatchObject({ status: 'pending' });
+    expect(sentNames).toEqual(['Ada', 'Adda']);
+    expect(await kyc.userForReference!('idpf_s2')).toBe(userId);
+  });
+});
+
 describe('KYC_PROVIDER setting', () => {
   const base = { DATABASE_URL: 'postgres://u:p@db.example.com/wildcard', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k' };
   const whopKeys = { WHOP_API_KEY: 'whop-api-key', WHOP_ACCOUNT_ID: 'biz_test123', WHOP_WEBHOOK_SECRET: 'ws_secret' };

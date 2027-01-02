@@ -1,7 +1,7 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { schema, type DbOrTx } from '@rip/db';
-import { DomainError, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
+import { DomainError, inTransaction, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
 import { addressFor, type AddressRow, type UserRow } from './auth';
 
 /** Spec §8: users must be 18 or older. KYC confirms it before the first withdrawal or shipment. */
@@ -49,11 +49,22 @@ export interface ProfileInput {
   dateOfBirth: string;
 }
 
+/**
+ * The ID check was started with the legal name, birthday and address (the provider keeps what it
+ * was sent), so they stay put while it runs (`pending`) and once it passed (`verified`): otherwise
+ * the check approves one identity and the account shows another.
+ */
+const DETAILS_LOCKED = ['pending', 'verified'] as const;
+
+function detailsLocked(status: UserRow['kycStatus']): DomainError {
+  return status === 'verified'
+    ? new DomainError('INVALID_STATE', 'Verified details can only be changed by support.')
+    : new DomainError('INVALID_STATE', "Your ID check is under way. You can change these once it's done.");
+}
+
 /** Save the self-reported legal name and birthday. Refuses under-18s. */
 export async function updateProfile(ctx: CoreContext, user: UserRow, input: ProfileInput): Promise<UserRow> {
-  if (user.kycStatus === 'verified') {
-    throw new DomainError('INVALID_STATE', 'Verified details can only be changed by support.');
-  }
+  if ((DETAILS_LOCKED as readonly string[]).includes(user.kycStatus)) throw detailsLocked(user.kycStatus);
   const dob = parseDate(input.dateOfBirth);
   if (!dob) throw new DomainError('VALIDATION', 'Enter a real birthday.', { field: 'dateOfBirth' });
   const age = ageOn(dob, ctx.now());
@@ -64,10 +75,13 @@ export async function updateProfile(ctx: CoreContext, user: UserRow, input: Prof
   const [row] = await ctx.db
     .update(schema.users)
     .set({ legalFirstName: input.legalFirstName.trim(), legalLastName: input.legalLastName.trim(), claimedDateOfBirth: input.dateOfBirth })
-    // Re-checked in the write: an ID check can complete between the read above and here.
-    .where(and(eq(schema.users.id, user.id), ne(schema.users.kycStatus, 'verified')))
+    // Re-checked in the write: an ID check can start or complete between the read above and here.
+    .where(and(eq(schema.users.id, user.id), notInArray(schema.users.kycStatus, [...DETAILS_LOCKED])))
     .returning();
-  if (!row) throw new DomainError('INVALID_STATE', 'Verified details can only be changed by support.');
+  if (!row) {
+    const [now] = await ctx.db.select({ kycStatus: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, user.id));
+    throw detailsLocked(now?.kycStatus ?? 'verified');
+  }
   return row;
 }
 
@@ -103,7 +117,10 @@ export function addressLine(a: AddressRow): string {
   return [a.line1, a.line2, a.city, `${a.region} ${a.postalCode}`].filter(Boolean).join(', ');
 }
 
-/** Save the home address. Refuses addresses in blocked states. Editing clears any verification. */
+/**
+ * Save the home address. Refuses addresses in blocked states, and moving while an ID check is under
+ * way (it was started with this address). Editing clears any verification.
+ */
 export async function updateAddress(ctx: CoreContext, user: UserRow, input: AddressInput) {
   const region = input.region.trim().toUpperCase();
   if (!(US_STATES as readonly string[]).includes(region)) {
@@ -133,12 +150,63 @@ export async function updateAddress(ctx: CoreContext, user: UserRow, input: Addr
     verifiedAt: null,
     updatedAt: ctx.now(),
   };
-  const [row] = await ctx.db
-    .insert(schema.addresses)
-    .values({ userId: user.id, ...values, ...(recipientName ? {} : { recipientName: legalName }) })
-    .onConflictDoUpdate({ target: schema.addresses.userId, set: values })
-    .returning();
-  return row!;
+  return inTransaction(ctx.db, async (tx) => {
+    // The user row's lock orders this with an ID check being recorded (setKycStatus takes it too).
+    const [locked] = await tx.select({ kycStatus: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, user.id)).for('update');
+    if (locked?.kycStatus === 'pending' && movesAddress(await addressFor(tx, user.id), { ...input, region, postalCode })) {
+      throw detailsLocked('pending');
+    }
+    const [row] = await tx
+      .insert(schema.addresses)
+      .values({ userId: user.id, ...values, ...(recipientName ? {} : { recipientName: legalName }) })
+      .onConflictDoUpdate({ target: schema.addresses.userId, set: values })
+      .returning();
+    return row!;
+  });
+}
+
+/** What an ID check was started with: the legal name, birthday and the address's fields it sends. */
+export interface IdentitySnapshot {
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  address: { line1: string; city: string; region: string; postalCode: string; country: string };
+}
+
+/**
+ * After an ID check started: if the player's details changed while it was being started (a profile
+ * or address save landing before the check was recorded as pending), the check describes someone
+ * else. It is dropped: back to no check, and its reference forgotten, so its result (a webhook, the
+ * player coming back) can't verify the account. Returns whether it was dropped.
+ */
+export async function dropStaleIdentityCheck(ctx: CoreContext, userId: string, sent: IdentitySnapshot): Promise<boolean> {
+  return inTransaction(ctx.db, async (tx) => {
+    const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
+    if (!u) return false;
+    const a = await addressFor(tx, userId);
+    const same =
+      u.legalFirstName === sent.firstName &&
+      u.legalLastName === sent.lastName &&
+      u.claimedDateOfBirth === sent.dateOfBirth &&
+      a !== null &&
+      a.line1 === sent.address.line1 &&
+      a.city === sent.address.city &&
+      a.region === sent.address.region &&
+      a.postalCode === sent.address.postalCode &&
+      a.country === sent.address.country;
+    if (same || u.kycStatus === 'rejected') return false;
+    await tx.update(schema.users).set({ kycStatus: 'none', kycVerifiedAt: null, kycReference: null }).where(eq(schema.users.id, userId));
+    await writeAudit(tx, {
+      actor: { type: 'system', name: 'identity:stale' },
+      action: 'kyc.status',
+      entityType: 'user',
+      entityId: userId,
+      reason: 'details changed while the ID check started',
+      before: { kycStatus: u.kycStatus, kycReference: u.kycReference },
+      after: { kycStatus: 'none', kycReference: null },
+    });
+    return true;
+  });
 }
 
 export interface EligibilityInput {

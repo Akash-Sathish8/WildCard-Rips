@@ -97,7 +97,7 @@ const call = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) =>
 async function signIn() {
   const start = await call('POST', '/auth/email/start', { email: PERSON.email, password: PERSON.password });
   secrets.code = start.json().devCode;
-  const verify = await call('POST', '/auth/email/verify', { email: PERSON.email, code: secrets.code });
+  const verify = await call('POST', '/auth/email/verify', { email: PERSON.email, code: secrets.code, password: PERSON.password });
   expect(verify.statusCode).toBe(200);
   token = secrets.session = verify.json().token;
 }

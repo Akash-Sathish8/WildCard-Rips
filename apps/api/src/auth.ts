@@ -35,15 +35,26 @@ const MAX_ATTEMPTS = 5;
 /**
  * Wrong guesses for one email across every code (sign-in and reset) in a rolling day that tell the
  * team someone may be guessing. Nothing is locked (decided 2026-12-17): anyone who knows an email
- * could lock its player out. What bounds guessing is five tries a code, five codes per 15 minutes.
+ * could lock its player out.
  */
 export const CODE_FAILURES_ALERT = 20;
+/**
+ * Wrong sign-in code guesses for one email in a rolling day past which its sign-in codes stop working while the
+ * email has no password (an Apple or Google account, or no account yet). Anyone can have those
+ * codes sent, and one guessed signs in, so five tries a code at five or ten codes per 15 minutes
+ * was about a 1% chance a day. This is not a lockout: the player's ways in that a guesser can't use
+ * stay open (their password, Apple, Google), and so does Forgot password, whose codes are 8 digits.
+ * A start past this emails the player that instead of a code (`codes_paused`).
+ */
+export const OPEN_CODE_FAILURES_PER_DAY = 10;
 const FAILURE_WINDOW_MS = 24 * 60 * 60_000;
 /**
  * Kept in a login code's pendingPasswordHash when the password typed with it was wrong. Never an
  * argon2 hash (those start with `$argon2`), so it can't be mistaken for one.
  */
 const WRONG_PASSWORD = '!wrong-password';
+/** The pending password of a start answered with the `codes_paused` email instead of a code. */
+const CODES_PAUSED = '!codes-paused';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 /** A session in use is pushed out to a full SESSION_TTL_MS again, at most once in this long (one write a day, not one a request). */
 export const SESSION_RENEW_AFTER_MS = 24 * 60 * 60_000;
@@ -252,15 +263,18 @@ function budgetSpent(kind: Array<{ attempts: number; consumedAt: Date | null; ex
 
 /**
  * Wrong code guesses for this email in the last day, across all its codes and purposes. Every
- * guess spends an attempt; a used code's last attempt was the right one.
+ * guess spends an attempt, and each right one ends its sign-in's (or reset's) codes at one moment:
+ * one right guess per purpose and end time. (Counting every ended code instead let the codes an
+ * entry ended without a guess hand back tries.)
  */
-async function recentCodeFailures(db: DbOrTx, email: string, now: Date): Promise<number> {
+async function recentCodeFailures(db: DbOrTx, email: string, now: Date, purpose?: 'login'): Promise<number> {
+  const c = schema.emailLoginCodes;
   const [row] = await db
     .select({
-      failures: sql<number>`(coalesce(sum(${schema.emailLoginCodes.attempts}), 0) - count(${schema.emailLoginCodes.consumedAt}))::int`,
+      failures: sql<number>`greatest(coalesce(sum(${c.attempts}), 0) - count(distinct (${c.purpose}, ${c.consumedAt})) filter (where ${c.consumedAt} is not null), 0)::int`,
     })
     .from(schema.emailLoginCodes)
-    .where(and(eq(schema.emailLoginCodes.email, email), gt(schema.emailLoginCodes.createdAt, new Date(now.getTime() - FAILURE_WINDOW_MS))));
+    .where(and(eq(c.email, email), gt(c.createdAt, new Date(now.getTime() - FAILURE_WINDOW_MS)), purpose ? eq(c.purpose, purpose) : undefined));
   return row?.failures ?? 0;
 }
 
@@ -269,10 +283,11 @@ const newCode = (digits = 6) => randomInt(0, 10 ** digits).toString().padStart(d
 const RESET_CODE_DIGITS = 8;
 
 /**
- * What the email to this address says: the code, or "invite-only for now" (no account and no
- * invite). The API answers the same either way.
+ * What the email to this address says: the code, "invite-only for now" (no account and no
+ * invite), or that its codes are paused for now (`OPEN_CODE_FAILURES_PER_DAY`). The API answers
+ * the same every way.
  */
-export type EmailLoginOutcome = 'code' | 'invite_only';
+export type EmailLoginOutcome = 'code' | 'invite_only' | 'codes_paused';
 
 export interface EmailLoginStart {
   email: string;
@@ -290,14 +305,17 @@ export interface EmailLoginStart {
  * Email sign-in, step 1. Answers the same way whatever the email and password, so the reply never
  * says whether the email has an account, needs an invite, or the password was right. The
  * password is checked here (argon2 runs in every case) but a wrong one is reported only at
- * verify, after the code proves the inbox. A new account (or one that only used Apple or
- * Google) chooses its password here; it's saved only once the code is right.
+ * verify, after the code proves the inbox. A new account chooses its password here; it's saved
+ * only once the code is right. An account that exists without a password (Apple or Google) never
+ * gets one from here: anyone can ask for its codes, so the code signs it in and the password typed
+ * is dropped. It adds one with Forgot password.
  *
  * An email gets five codes per 15 minutes for starts with the right password and, separately,
  * five for starts with a wrong one. Anyone can spend the wrong-password five knowing only the
  * address; only someone with the password can spend the others, so a stranger can't use up the
  * owner's (`budgetSpent`). (An address without a password has just the one budget: nothing tells
- * its owner from a stranger before the code.) Past a budget the start is dropped without a word:
+ * its owner from a stranger before the code, so its codes also stop for the day after
+ * `OPEN_CODE_FAILURES_PER_DAY` wrong guesses.) Past a budget the start is dropped without a word:
  * refusing it would say which kind it was.
  */
 export async function startEmailLogin(
@@ -323,7 +341,9 @@ export async function startEmailLogin(
   if (user?.passwordHash) {
     pendingPasswordHash = (await verifyPassword(user.passwordHash, password)) ? null : WRONG_PASSWORD;
   } else {
-    pendingPasswordHash = await hashPassword(password);
+    // Hashed in every case, so the answer takes as long whether or not the email has an account.
+    const hashed = await hashPassword(password);
+    pendingPasswordHash = user ? null : hashed;
     // No account and no invite: the email says how to get one. The code row is still written
     // (and never sent), so the per-email budget counts this email like any other.
     if (!user && (opts.policy ?? OPEN_SIGNUP).inviteOnly && !(await hasInvite(db, email))) outcome = 'invite_only';
@@ -331,7 +351,7 @@ export async function startEmailLogin(
 
   const code = opts.fixedCode ?? newCode();
   const judgedHash = user?.passwordHash ?? null;
-  const { row, quiet } = await inTransaction(db, async (tx) => {
+  const { row, quiet, paused } = await inTransaction(db, async (tx) => {
     await lockCodeBudget(tx, email);
     // The password was judged against the hash read above. Hold the account's row while the code
     // is written: a reset that landed in between makes this a wrong password, and one that lands
@@ -339,25 +359,31 @@ export async function startEmailLogin(
     const [current] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email)).for('share');
     const pending = (current?.passwordHash ?? null) !== judgedHash ? WRONG_PASSWORD : pendingPasswordHash;
     const recent = await recentCodes(tx, email, 'login', now);
-    const wrong = pending === WRONG_PASSWORD;
-    const sameKind = recent.filter((r) => (r.pendingPasswordHash === WRONG_PASSWORD) === wrong);
+    // An email without a password past its day's wrong guesses: a code would not be accepted
+    // (`checkCode`), so the email says why and what still works. Written, never sent, like invite-only,
+    // already expired so it can't be entered, and its own kind so it never holds back a real code.
+    const paused = outcome === 'code' && !current?.passwordHash && (await recentCodeFailures(tx, email, now, 'login')) >= OPEN_CODE_FAILURES_PER_DAY;
+    const kindOf = (p: string | null) => (p === CODES_PAUSED || p === WRONG_PASSWORD ? p : null);
+    const kind = paused ? CODES_PAUSED : kindOf(pending);
+    const sameKind = recent.filter((r) => kindOf(r.pendingPasswordHash) === kind);
     const quiet = recent.length >= MAX_CODES_PER_WINDOW;
-    // A wrong password gets a flat five: more would only be more mail a stranger can cause.
-    if (wrong ? sameKind.length >= MAX_CODES_PER_WINDOW : budgetSpent(sameKind, now)) return { row: null, quiet };
+    // A wrong password, or a pause, gets a flat five: more would only be more mail a stranger can cause.
+    if (kind ? sameKind.length >= MAX_CODES_PER_WINDOW : budgetSpent(sameKind, now)) return { row: null, quiet, paused: false };
     const [inserted] = await tx
       .insert(schema.emailLoginCodes)
       .values({
         email,
         codeHash: hashCode(secret, email, code),
-        pendingPasswordHash: pending,
+        pendingPasswordHash: paused ? CODES_PAUSED : pending,
         purpose: 'login',
-        expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+        expiresAt: paused ? now : new Date(now.getTime() + CODE_TTL_MS),
         createdAt: now,
       })
       .returning({ id: schema.emailLoginCodes.id });
-    return { row: inserted!, quiet };
+    return { row: inserted!, quiet, paused };
   });
   if (!row) return { email, issued: null, quiet };
+  if (paused) outcome = 'codes_paused';
   if (outcome === 'invite_only') await recordInviteRequest(db, email, 'email');
   return { email, issued: { code, codeId: row.id, outcome }, quiet };
 }
@@ -377,6 +403,10 @@ const isWrongPasswordCode = (r: Pick<CodeRow, 'pendingPasswordHash'>) => r.pendi
  * Sign-in codes asked for with a wrong password are their own pair with their own tries: anyone
  * can have those sent, and they must neither push the owner's code out of the newest two nor
  * hand out fresh tries at it.
+ *
+ * Sign-in codes for an email without a password sign in whoever asked, so past
+ * `OPEN_CODE_FAILURES_PER_DAY` wrong guesses in a day they are refused without spending a try.
+ * Counted and spent under the email's lock, so guesses at once can't step past the bound.
  */
 async function checkCode(ctx: CoreContext, secret: string, email: string, code: string, purpose: CodeRow['purpose']): Promise<CodeRow> {
   const now = ctx.now();
@@ -394,21 +424,31 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
     )
     .orderBy(desc(schema.emailLoginCodes.createdAt), desc(schema.emailLoginCodes.id))
     .limit(MAX_CODES_HARD + MAX_CODES_PER_WINDOW);
-  const pairs = [live.filter((r) => !isWrongPasswordCode(r)).slice(0, 2), live.filter(isWrongPasswordCode).slice(0, 2)].filter((p) => p.length > 0);
-  if (pairs.length === 0) throw invalid;
-  const candidates: CodeRow[] = [];
-  let spentNow = 0;
-  for (const pair of pairs) {
-    const spent = await ctx.db
-      .update(schema.emailLoginCodes)
-      .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
-      .where(and(eq(schema.emailLoginCodes.id, pair[0]!.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
-      .returning({ id: schema.emailLoginCodes.id });
-    if (spent.length > 0) {
-      spentNow += 1;
-      candidates.push(...pair);
+  const own = live.filter((r) => !isWrongPasswordCode(r)).slice(0, 2);
+  const wrongPassword = live.filter(isWrongPasswordCode).slice(0, 2);
+  if (own.length === 0 && wrongPassword.length === 0) throw invalid;
+  const { candidates, spentNow } = await inTransaction(ctx.db, async (tx) => {
+    await lockCodeBudget(tx, email);
+    let pairs = [own, wrongPassword];
+    if (purpose === 'login' && own.length > 0) {
+      const [account] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email));
+      if (!account?.passwordHash && (await recentCodeFailures(tx, email, now, 'login')) >= OPEN_CODE_FAILURES_PER_DAY) pairs = [wrongPassword];
     }
-  }
+    const found: CodeRow[] = [];
+    let spentCount = 0;
+    for (const pair of pairs.filter((p) => p.length > 0)) {
+      const spent = await tx
+        .update(schema.emailLoginCodes)
+        .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
+        .where(and(eq(schema.emailLoginCodes.id, pair[0]!.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
+        .returning({ id: schema.emailLoginCodes.id });
+      if (spent.length > 0) {
+        spentCount += 1;
+        found.push(...pair);
+      }
+    }
+    return { candidates: found, spentNow: spentCount };
+  });
   if (candidates.length === 0) throw invalid;
   const b = Buffer.from(hashCode(secret, email, code), 'hex');
   const row = candidates.find((r) => {
@@ -425,7 +465,7 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
       await ctx.alerts.send({
         severity: 'warning',
         code: 'AUTH_CODE_GUESSING',
-        message: `${CODE_FAILURES_ALERT} wrong codes for one email in a day: someone may be guessing. Its codes still work.`,
+        message: `${CODE_FAILURES_ALERT} wrong codes for one email in a day: someone may be guessing. Nothing is locked; an address without a password gets no working sign-in codes until the day's guesses drop below ${OPEN_CODE_FAILURES_PER_DAY}.`,
         // No account has it: the email, which the alert cuts short.
         data: { ...(owner ? { userId: owner.id } : { email }), purpose },
       });
@@ -480,7 +520,7 @@ export async function verifyEmailLogin(
     throw new DomainError('WRONG_PASSWORD', 'Wrong password. Try again.', { field: 'password' });
   }
 
-  // A code for an email with no password yet carries the password its asker typed, and anyone
+  // A code for an email with no account yet carries the password its asker typed, and anyone
   // can ask. It is saved only when the person entering the code types the same one: the inbox's
   // owner may be entering a code a stranger asked for. `null`: no password came with the code (an
   // app from before this), so the code signs in and no password is saved.
@@ -495,16 +535,12 @@ export async function verifyEmailLogin(
     let [user] = await tx.select().from(schema.users).where(eq(schema.users.email, email)).for('no key update');
     await consumeCode(tx, row, now);
 
-    // The code would set this account's password, and it was asked for with another one. Its
-    // codes are ended (committed), so typing the password again is sent a new code.
-    if (!user?.passwordHash && typed === false) return null;
-    const passwordHash = typed ? row.pendingPasswordHash : null;
-    if (!user) {
-      user = await createUser(tx, { email, passwordHash, creator: input.creator }, region, policy);
-    } else if (!user.passwordHash && passwordHash) {
-      // An Apple/Google account adding a password: the code just proved the inbox.
-      [user] = await tx.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, user.id)).returning();
-    }
+    // The code would create this account with its asker's password, and it was entered with another
+    // one. Its codes are ended (committed), so typing the password again is sent a new code.
+    if (!user && typed === false) return null;
+    // An account that exists never gets a password from a sign-in code, whoever asked for it:
+    // that is Forgot password's to do.
+    if (!user) user = await createUser(tx, { email, passwordHash: typed ? row.pendingPasswordHash : null, creator: input.creator }, region, policy);
     const token = await openSession(tx, user!.id, now, input);
     return { token, user: user! };
   });

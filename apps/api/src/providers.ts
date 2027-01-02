@@ -68,6 +68,8 @@ export function cloudflareClientIp(req: FastifyRequest): string {
 export type AccountNotice =
   /** Email sign-in for an address with no account and no invite. */
   | { kind: 'invite_only' }
+  /** Email sign-in for an address without a password whose codes are paused for too many wrong guesses today. */
+  | { kind: 'codes_paused' }
   /** A saved shipping address was replaced; `address` is the new one, on one line. */
   | { kind: 'address_changed'; address: string }
   /** Where withdrawals go was changed; `destination` says where, on one line. */
@@ -121,6 +123,11 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
       return {
         subject: 'Wildcard is invite-only for now',
         text: `${INVITE_ONLY_MESSAGE}\n\nIf you didn't try to sign up, you can ignore this email.`,
+      };
+    case 'codes_paused':
+      return {
+        subject: 'Sign-in codes paused for today',
+        text: `Someone entered too many wrong sign-in codes for this email today, so codes are paused for it. Nobody got in.\n\nTo sign in now, use Apple or Google, or Forgot password on the sign-in screen. Codes work again within a day.`,
       };
     case 'address_changed':
       return {

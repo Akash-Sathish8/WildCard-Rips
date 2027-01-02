@@ -191,6 +191,9 @@ describe('https', () => {
       await handle(new Request('https://data-job.ripwildcard.com/health'), env, stand({ now: () => NOW })),
       await handle(new Request('https://data-job.ripwildcard.com/'), env, stand({ now: () => NOW })),
       await handle(new Request('https://data.ripwildcard.com/api/summary'), env, stand({ now: () => NOW })),
+      await visit(env, '/api/status'),
+      await visit(env, '/api/overview'),
+      await visit(env, '/'),
     ];
     for (const res of answers) expect(res.headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains');
   });

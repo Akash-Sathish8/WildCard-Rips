@@ -102,12 +102,18 @@ export interface Stand {
 
 export async function handle(request: Request, env: Env, stand: Stand = {}): Promise<Response> {
   const url = new URL(request.url);
-  const now = stand.now ?? Date.now;
   // Nothing is answered over plain http, not even /health: it goes to https first.
   if (url.protocol === 'http:') {
     url.protocol = 'https:';
     return Response.redirect(url.toString(), 308);
   }
+  const res = await answer(request, url, env, stand);
+  res.headers.set('strict-transport-security', HSTS);
+  return res;
+}
+
+async function answer(request: Request, url: URL, env: Env, stand: Stand): Promise<Response> {
+  const now = stand.now ?? Date.now;
   try {
     if (url.pathname === '/health') {
       const s = await status(serving(env.DATA));

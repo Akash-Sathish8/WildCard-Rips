@@ -34,6 +34,8 @@ test('a tab for each kind of item; one not open yet', async ({ page, context }) 
   await expect(page.locator('.pk-kind')).toHaveText('Golf');
   await page.getByRole('button', { name: 'Back to packs' }).click();
   await expect(tabs.getByRole('radio', { name: 'Golf' })).toBeChecked();
+  // The row itself is scrolled to it. (Playwright scrolls the page down to click View pack, and Back returns there.)
+  await page.evaluate(() => window.scrollTo(0, 0));
   await expect(tabs.getByRole('radio', { name: 'Golf' })).toBeInViewport({ ratio: 1 });
 
   // A bags pack: its odds and pool are there, but it doesn't open yet.

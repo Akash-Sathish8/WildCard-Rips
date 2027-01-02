@@ -40,7 +40,7 @@ test('a new player, from a creator’s link to money out', async ({ page }) => {
   // An account.
   const email = uniqueEmail('walk');
   ops('invite:add', email);
-  await expect(gate(page).getByRole('heading', { name: 'Sign up or sign in' })).toBeVisible();
+  await expect(gate(page).getByRole('heading', { name: 'Create your account' })).toBeVisible();
   await shot('sign-up');
   const made = page.waitForRequest((r) => r.url().endsWith('/auth/email/verify'));
   await enterCode(page, email, await submitEmailAndPassword(page, email, 'a long password'));

@@ -10,11 +10,12 @@ import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
 import { EarlyPage, earlyKind } from './EarlyPage';
 import { useIntro } from './intro';
+import { SiteFooter } from './SiteFooter';
 import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
 import { Alert } from '../features/wallet/ui';
-import { AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
+import { AccountButtons, AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
 import { useScrollMemory } from './scrollMemory';
 import { useNavFocus } from './navFocus';
 import { sectionTitle } from '../lib/title';
@@ -175,6 +176,7 @@ function useOnline(): boolean {
 
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */
 function MainTabs() {
+  const signedOut = useApp().phase === 'signedOut';
   useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView, SignedOutCollection, SignedOutProfile]), []);
   // The pack screen is the likeliest next tap: its code comes as soon as the page has loaded, not
   // after the idle wait, so an early View pack doesn't slide over a copy of the shelf (speed-02).
@@ -298,6 +300,7 @@ function MainTabs() {
             <span>{label}</span>
           </NavLink>
         ))}
+        {signedOut && <AccountButtons place="nav" />}
       </nav>
       {/* While there's no connection: a small pill under the top edge (the app's matches). */}
       <div className="offline-pill" role="status" hidden={online}>
@@ -314,7 +317,7 @@ function MainTabs() {
           <Route
             path="/wallet"
             element={
-              <Personal title="Wallet" line="Sign in to see your balance.">
+              <Personal title="Wallet" line="Your balance and every payment.">
                 <WalletView />
               </Personal>
             }
@@ -326,6 +329,7 @@ function MainTabs() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Lazy>
+      <SiteFooter />
       {/* The bar edges on a phone (shell.css): real elements, so iPhone Safari carries them under its bars. */}
       <div className="edge-top" aria-hidden="true" />
       <div className="edge-bottom" aria-hidden="true" />

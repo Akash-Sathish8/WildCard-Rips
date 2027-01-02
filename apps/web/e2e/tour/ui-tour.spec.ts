@@ -81,7 +81,7 @@ async function ripToDecision(c: Ctx, slug: string): Promise<void> {
 /** Signed out on a page, then Sign in: the account gate's sheet. */
 async function openGate(c: Ctx, path: string, ready: (p: Page) => Promise<unknown>): Promise<void> {
   await go(c, path, heading('Packs'));
-  await c.page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await c.page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
   await ready(c.page);
   await settle(c.page);
 }
@@ -90,14 +90,14 @@ const STATES: State[] = [
   // Signed out: the app to browse, and the account gate's sheet
   { name: 'packs-signed-out', open: (c) => go(c, '/packs', heading('Packs')) },
   { name: 'pack-signed-out', open: (c) => go(c, '/packs/designer-edit', (p) => expect(p.getByRole('button', { name: 'Rip pack' })).toBeVisible()) },
-  { name: 'collection-signed-out', open: (c) => go(c, '/collection', (p) => expect(p.getByText('Sign in to see your collection.')).toBeVisible()) },
-  { name: 'profile-signed-out', open: (c) => go(c, '/profile', (p) => expect(p.getByText('Sign in to see your account.')).toBeVisible()) },
+  { name: 'collection-signed-out', open: (c) => go(c, '/collection', (p) => expect(p.getByText('Everything you pull lands here.')).toBeVisible()) },
+  { name: 'profile-signed-out', open: (c) => go(c, '/profile', (p) => expect(p.getByText('Your account, shipments and past pulls.')).toBeVisible()) },
   {
     name: 'signin',
     open: async (c) => {
       await go(c, '/packs/designer-edit', (p) => expect(p.getByRole('button', { name: 'Rip pack' })).toBeVisible());
       await c.page.getByRole('button', { name: 'Rip pack' }).click();
-      await dialog('Sign in')(c.page);
+      await dialog('Create account')(c.page);
       await settle(c.page);
     },
   },

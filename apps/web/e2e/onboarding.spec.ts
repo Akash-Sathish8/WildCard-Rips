@@ -53,9 +53,9 @@ test('signed out: browse packs and odds, personal tabs ask to sign in', async ({
   // The personal tabs: one line and Sign in, nothing loaded.
   await page.goto('/packs');
   for (const [tab, line] of [
-    ['Collection', 'Sign in to see your collection.'],
-    ['Wallet', 'Sign in to see your balance.'],
-    ['Profile', 'Sign in to see your account.'],
+    ['Collection', 'Everything you pull lands here.'],
+    ['Wallet', 'Your balance and every payment.'],
+    ['Profile', 'Your account, shipments and past pulls.'],
   ] as const) {
     await openTab(page, tab);
     await expect(page.getByText(line)).toBeVisible();
@@ -68,7 +68,7 @@ test('signed out, Collection shows its empty shelves, and Sign in there opens th
   await page.goto('/collection');
   await expect(page.getByRole('heading', { level: 1, name: 'Collection' })).toBeVisible();
   await expect(page.locator('.shelf-row').first()).toBeVisible();
-  await expect(page.getByText('Sign in to see your collection.')).toBeInViewport();
+  await expect(page.getByText('Everything you pull lands here.')).toBeInViewport();
   await page.locator('.shelves-empty').getByRole('button', { name: 'Sign in' }).click();
   await expect(gate(page)).toBeVisible();
 });
@@ -80,7 +80,7 @@ test('invite gate, then sign-up at Rip and back on the pack with the payment ope
 
   await page.getByRole('button', { name: 'Rip pack' }).click();
   const sheet = gate(page);
-  await expect(sheet.getByRole('heading', { name: 'Sign up or sign in' })).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'Create your account' })).toBeVisible();
   // The pack stays in sight, with how many steps there are.
   await expect(sheet.getByText('$250.00')).toBeVisible();
   await expect(sheet.getByRole('list', { name: 'Step 1 of 3' })).toBeVisible();

@@ -279,6 +279,10 @@
   .collection {
     padding: calc(var(--desk-toolbar-top) + 56px) 24px 64px;
   }
+  /* No toolbar row above it: the title stands where every other tab's does. */
+  .collection.signed-out {
+    padding-top: calc(var(--desk-toolbar-top) + 22px - var(--lh-large-title) / 2);
+  }
   .collection-title,
   .collection-header {
     margin-left: 0;

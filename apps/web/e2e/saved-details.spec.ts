@@ -194,7 +194,7 @@ test('signed out here, then someone else signs in: what they save is theirs', as
   await signIn(context, a);
   await page.goto('/profile');
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('Sign in to see your account.')).toBeVisible();
+  await expect(page.getByText('Your account, shipments and past pulls.')).toBeVisible();
   await signIn(context, b);
   await hear(page);
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();

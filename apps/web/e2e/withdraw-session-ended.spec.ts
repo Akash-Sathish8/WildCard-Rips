@@ -56,7 +56,7 @@ const lose = (page: Page, until?: Promise<void>) =>
 async function ended(page: Page) {
   await page.context().clearCookies();
   await hear(page);
-  await expect(page.getByText('Sign in to see your balance.')).toBeVisible();
+  await expect(page.getByText('Your balance and every payment.')).toBeVisible();
 }
 
 const RETURNS = {

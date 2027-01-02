@@ -84,7 +84,7 @@ test.describe('with the keyboard up on a small iPhone', () => {
     await page.route('**/auth/email/start', (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()));
     const sheet = gate(page);
     await sheet.getByRole('textbox', { name: 'Email' }).fill('someone@example.com');
-    await sheet.getByLabel('Password', { exact: true }).fill('a long password');
+    await sheet.getByLabel('Create a password').fill('a long password');
     // From the sheet's top, as in Safari: Chrome had scrolled it to the password, where the line happened to fit.
     await page.waitForTimeout(600);
     await sheet.getByRole('textbox', { name: 'Email' }).evaluate((el) => el.closest('.sheet')!.scrollTo(0, 0));

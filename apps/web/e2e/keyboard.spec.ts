@@ -62,13 +62,13 @@ for (const phone of PHONES)
       const sheet = gate(page);
       const next = sheet.getByRole('button', { name: 'Continue', exact: true });
       await typing(page, '1 email', sheet.getByRole('textbox', { name: 'Email' }), next);
-      await typing(page, '2 password', sheet.getByLabel('Password', { exact: true }), next);
+      await typing(page, '2 password', sheet.getByLabel('Create a password'), next);
       await expect(sheet.getByText('$25.00')).toBeVisible();
 
       const email = uniqueEmail('kb');
       ops('invite:add', email);
       const started = await submitEmailAndPassword(page, email, 'a long password');
-      await typing(page, '3 code', sheet.getByRole('textbox', { name: '6-digit code' }), sheet.getByRole('button', { name: 'Sign in', exact: true }));
+      await typing(page, '3 code', sheet.getByRole('textbox', { name: '6-digit code' }), sheet.getByRole('button', { name: 'Create account', exact: true }));
       await enterCode(page, email, started);
       await sheet.getByRole('checkbox').check();
       await next.click();
@@ -90,7 +90,7 @@ for (const phone of PHONES)
       await expect(field).toBeFocused();
       const visible = phone.viewport.height - phone.keyboard;
       await expect(async () => {
-        const [title, code, next] = await Promise.all([sheet.getByRole('heading', { name: 'Check your email' }), field, sheet.getByRole('button', { name: 'Sign in', exact: true })].map(async (l) => (await l.boundingBox())!));
+        const [title, code, next] = await Promise.all([sheet.getByRole('heading', { name: 'Check your email' }), field, sheet.getByRole('button', { name: 'Create account', exact: true })].map(async (l) => (await l.boundingBox())!));
         expect(title!.y).toBeGreaterThanOrEqual(12);
         expect(code!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
         expect(next!.y + next!.height).toBeLessThanOrEqual(visible);

@@ -62,7 +62,7 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   await enterCode(page, user.email, started1);
   expect((await refused).status()).toBe(401);
   // …then it's back to the password, with the email kept.
-  await expect(page.getByRole('heading', { name: 'Sign up or sign in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveText('Wrong password. Try again.');
   await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue(user.email);
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');

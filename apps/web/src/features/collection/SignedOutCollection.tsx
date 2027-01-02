@@ -1,6 +1,6 @@
-/** Collection while signed out: the empty shelves, lit, with Sign in where the first item will stand. */
+/** Collection while signed out: the empty shelves, lit, with both ways in where the first item will stand. */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { SignInPill } from '../auth/AccountGate';
+import { AccountButtons } from '../auth/AccountGate';
 import { SHELF_DARK, ShelfWall } from './ShelfArt';
 import { CollectionShelves } from './ShelfScene';
 import { perShelfFor, ShelfMetrics } from './shelfLayout';
@@ -23,7 +23,7 @@ export default function SignedOutCollection() {
   return (
     <>
       <ShelfWall />
-      <main className="collection">
+      <main className="collection signed-out">
         <h1 className="page-title collection-title">Collection</h1>
         <div ref={ref} className="collection-shelves">
           {metrics && (
@@ -34,8 +34,8 @@ export default function SignedOutCollection() {
               palette={SHELF_DARK}
               empty={
                 <div className="shelves-empty">
-                  <p className="t-subheadline">Sign in to see your collection.</p>
-                  <SignInPill />
+                  <p className="t-subheadline">Everything you pull lands here.</p>
+                  <AccountButtons place="panel" />
                 </div>
               }
             />

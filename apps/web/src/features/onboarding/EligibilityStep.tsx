@@ -3,7 +3,7 @@
  * state you live in (availability varies by state) and one checkbox for 18+ and the Terms. Name,
  * birthday and street address wait until they're needed.
  */
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
@@ -13,7 +13,7 @@ import { ExclamationCircleFill } from '../auth/icons';
 import { LINKS } from '../auth/links';
 import { UpDownChevron } from './icons';
 
-export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) {
+export function EligibilityStep({ onSaved, notice }: { onSaved: (user: User) => void; /** Above the form: whose account this is, when that may surprise. */ notice?: ReactNode }) {
   const { user } = useApp();
   // Resume with what's saved: the declared state, else the address's, else where they are now.
   const [region, setRegion] = useState(() => user?.homeRegion ?? user?.address?.region ?? likelyState() ?? '');
@@ -45,6 +45,7 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
       {/* Not a <main>: this is a sheet over a page that has one. */}
       <div className="ob-form">
         <h1 className="ob-large-title">Before you rip</h1>
+        {notice}
 
         <section className="ob-form-section">
           <h2 className="eyebrow ob-form-header" id={`${stateId}-h`}>

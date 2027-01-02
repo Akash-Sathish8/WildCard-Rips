@@ -122,7 +122,7 @@ export async function check({ name, type, context, login }, via) {
     await leaving.leave(() => page.goto(`${SITE}/`, { waitUntil: 'load' }));
     await signInButton.click();
     const sheet = page.getByRole('dialog', { name: /^(Sign in|Before you rip)$/ });
-    await sheet.getByRole('button', { name: 'Continue with email' }).click();
+    await sheet.getByRole('button', { name: /^(Continue|Sign in) with email$/ }).click();
     await sheet.getByRole('textbox', { name: 'Email' }).fill(login);
     await sheet.getByLabel('Password', { exact: true }).fill(creds.password);
     const started = page.waitForResponse((r) => r.url().endsWith('/auth/email/start') && r.request().method() === 'POST');

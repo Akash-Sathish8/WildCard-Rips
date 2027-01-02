@@ -132,7 +132,7 @@ test('the odds: no volatility choice, no 0% tier, and what a tier means', async 
     await expect(odds.getByRole('list', { name: 'Odds by tier' })).toBeVisible();
     await expect(odds).toContainText('Tiers compare a bottle’s value to the pack price.');
     await expect(page.getByRole('button', { name: /^Volatility/ })).toHaveCount(0);
-    await expect(page.getByText(/Steady|Wild/)).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(/Steady|Wild/)).toHaveCount(0);
     for (const pct of await odds.locator('.vb-pct').allInnerTexts()) expect(pct, slug).not.toBe('0%');
   }
   // An old link to the volatility sheet just shows the page.

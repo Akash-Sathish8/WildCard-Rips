@@ -89,11 +89,14 @@ export function solveLevel(
   const chasePart = members.reduce((a, m) => a + (m.idx.reduce((s, i) => s + Number(values[i]!), 0) / m.idx.length) * (p / m.oneIn), 0);
   const restShare = members.reduce((a, m) => a - p / m.oneIn, p);
   const restTargetBps = Math.round(((band.targetEvBps / 10_000) * price * p - chasePart) / (restShare * price) * 10_000);
-  if (!(restShare > 0 && restTargetBps > 0 && restTargetBps < MAX_EV_BPS)) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check: null };
+  if (!(restShare > 0 && restTargetBps > 0)) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check: null };
+  // Beside a chase worth less than the price, the everyday items may have to average over it. That is no
+  // offer of its own: the whole one is held under 100% below.
+  const over = restTargetBps >= MAX_EV_BPS;
   // solveVolatility applies the level's offset itself: hand it the pack-level band that lands there.
   const d = EV_OFFSET_BPS[level];
-  const restBand: EvBand = { priceCents: band.priceCents, targetEvBps: restTargetBps - d, evBandLowBps: Math.max(0, restTargetBps - 500) - d, evBandHighBps: Math.min(MAX_EV_BPS - 1, restTargetBps + 500) - d };
-  const rest = solveVolatility(restIdx.map((i) => values[i]!), restBand, level, classicShape);
+  const restBand: EvBand = { priceCents: band.priceCents, targetEvBps: restTargetBps - d, evBandLowBps: Math.max(0, restTargetBps - 500) - d, evBandHighBps: (over ? restTargetBps + 500 : Math.min(MAX_EV_BPS - 1, restTargetBps + 500)) - d };
+  const rest = solveVolatility(restIdx.map((i) => values[i]!), restBand, level, classicShape, over ? Number.POSITIVE_INFINITY : undefined);
   if (!rest.ok) return rest;
 
   // The total weight is k * L, L = lcm(N_g * n_g): each group's share (k * L / N_g) splits evenly

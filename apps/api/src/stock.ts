@@ -468,11 +468,9 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
           });
         }
         if (!adding.length) return null;
-        await addToPool(within, actor, pack.id, entries);
+        await addToPool(within, actor, pack.id, entries, { beforeSolve: true });
         const { packReport, packAlerts } = await rebalanceWithin(tx, within, actor, pack.id);
         if (now.status === 'active' && packReport.statusAfter !== 'active') throw new Error(`${spec.slug}: its odds can't be solved with these products (${packReport.note ?? packReport.statusAfter}). Nothing was added.`);
-        // The pause while its odds were being solved was never seen by anyone.
-        if (packReport.statusAfter === 'active') alerts.length = 0;
         alerts.push(...packAlerts);
         return { adding, packReport };
       }).catch((err: unknown) => {

@@ -113,6 +113,19 @@ it('a restock takes the price the feed saved while it was being prepared', async
   await expectSettled(pack.id);
 });
 
+it('a restock leaves only what the pack really offered in its odds history', async () => {
+  const { pack, keys } = await missingTwo();
+  const history = () => db.select().from(schema.packOddsRevisions).where(eq(schema.packOddsRevisions.packId, pack.id)).orderBy(schema.packOddsRevisions.revision);
+  const before = await history();
+  await restockCatalogPacks(ctx, system, { ...opts, slugs: [pack.slug] });
+  const added = (await history()).slice(before.length);
+  expect(added.map((r) => [r.cause, r.status])).toEqual([['pack.rebalanced', 'active']]);
+  const weights = new Map((await loadActivePool(db, pack.id)).map((p) => [p.itemId, p.weight]));
+  expect(new Map(added[0]!.entries.map((e) => [e.itemId, e.weight]))).toEqual(weights);
+  for (const key of keys) expect(await pooled(pack.id, key)).toHaveLength(1);
+  expect(await db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, pack.id), eq(schema.auditLog.action, 'pack.auto_paused')))).toEqual([]);
+});
+
 it('a restock the feed keeps overtaking gives up after three tries with nothing saved', async () => {
   const { pack, keys } = await missingTwo();
   let step = 0;

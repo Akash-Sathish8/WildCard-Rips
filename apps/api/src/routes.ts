@@ -90,6 +90,7 @@ import {
   addressRegionFor,
   completeOnboarding,
   detailsNeededToDeposit,
+  dropStaleIdentityCheck,
   missingIdentityDetails,
   movesAddress,
   requireProfile,
@@ -1196,16 +1197,19 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     if (!address || !user.legalFirstName || !user.legalLastName || !user.claimedDateOfBirth) {
       throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
     }
-    const result = await kyc.start({
-      userId: user.id,
-      email: user.email,
+    const sent = {
       firstName: user.legalFirstName,
       lastName: user.legalLastName,
       dateOfBirth: user.claimedDateOfBirth,
       address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
-      client: clientKind(req),
-    });
+    };
+    const result = await kyc.start({ userId: user.id, email: user.email, ...sent, client: clientKind(req) });
     await recordKycResult(ctx, kyc, user.id, result);
+    // Once pending, the details can't change (updateProfile, updateAddress); a change that landed
+    // while the check was being started means it was started with old ones.
+    if (await dropStaleIdentityCheck(ctx, user.id, sent, result.reference)) {
+      throw new DomainError('INVALID_STATE', 'Your details changed while the ID check started. Try again.');
+    }
     return { status: result.status, verificationUrl: result.url };
   });
 

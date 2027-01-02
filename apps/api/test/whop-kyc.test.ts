@@ -76,7 +76,7 @@ describe('Whop ID check', () => {
     const store = memoryStore();
     const kyc = whopKyc(cfg(doFetch), store, { alerts: { send() {} } });
 
-    expect(await kyc.start(ADA)).toEqual({ status: 'pending', url: 'https://in.sumsub.com/websdk/p/x' });
+    expect(await kyc.start(ADA)).toEqual({ status: 'pending', url: 'https://in.sumsub.com/websdk/p/x', reference: 'idpf_1' });
     expect(requests.map(path)).toEqual(['POST /accounts', 'POST /verifications?account_id=biz_ada']);
     expect(requests[0]!.headers).toMatchObject({ authorization: 'Bearer whop_test_key', 'idempotency-key': 'kyc-account:user-1', 'api-version-date': WHOP_API_VERSION });
     expect(requests[0]!.body).toEqual({ email: 'ada@test.local', title: 'Ada Lovelace', external_id: 'wildcard:user-1' });
@@ -112,8 +112,8 @@ describe('Whop ID check', () => {
     await kyc.start(ADA);
     status = 'approved';
     requests.length = 0;
-    expect(await kyc.refresh!('user-1')).toEqual({ status: 'verified', url: null });
-    expect(await kyc.start(ADA)).toEqual({ status: 'verified', url: null });
+    expect(await kyc.refresh!('user-1')).toEqual({ status: 'verified', url: null, reference: 'idpf_1' });
+    expect(await kyc.start(ADA)).toEqual({ status: 'verified', url: null, reference: 'idpf_1' });
     expect(requests.map(path)).toEqual(['GET /verifications/idpf_1', 'GET /verifications/idpf_1']);
   });
 
@@ -126,7 +126,7 @@ describe('Whop ID check', () => {
     });
     const store = memoryStore();
     const kyc = whopKyc(cfg(doFetch), store, { alerts: { send() {} } });
-    expect(await kyc.start(ADA)).toEqual({ status: 'pending', url: 'https://in.sumsub.com/y' });
+    expect(await kyc.start(ADA)).toEqual({ status: 'pending', url: 'https://in.sumsub.com/y', reference: 'idpf_2' });
     expect(requests.map(path)).toEqual(['POST /accounts', 'GET /accounts?external_id=wildcard%3Auser-1', 'POST /verifications?account_id=biz_old']);
     expect(store.rows.get('user-1')?.accountId).toBe('biz_old');
   });
@@ -161,21 +161,21 @@ describe('Whop ID check', () => {
     const store = memoryStore(() => t);
     await store.setReference('user-1', 'idpf_1');
     const kyc = whopKyc(cfg(doFetch), store, { alerts: { send: (a) => void alerts.push(a) } });
-    expect(await kyc.refresh!('user-1')).toEqual({ status: 'pending', url: 'https://verify.whop.com/session/idpf_1' });
+    expect(await kyc.refresh!('user-1')).toEqual({ status: 'pending', url: 'https://verify.whop.com/session/idpf_1', reference: 'idpf_1' });
     await kyc.refresh!('user-1');
     expect(alerts.map((a) => a.code)).toEqual(['KYC_ACTION_REQUIRED']);
     expect(alerts[0]).toMatchObject({ severity: 'warning', data: { userId: 'user-1', verificationId: 'idpf_1', requested: ['identity_document'] } });
     expect(alerts[0]!.message).toContain('idpf_1');
     t += 3_600_001;
-    expect(await kyc.start(ADA)).toEqual({ status: 'pending', url: 'https://verify.whop.com/session/idpf_1' });
+    expect(await kyc.start(ADA)).toEqual({ status: 'pending', url: 'https://verify.whop.com/session/idpf_1', reference: 'idpf_1' });
     expect(alerts).toHaveLength(1);
     t += 24 * 3_600_000;
     await kyc.refresh!('user-1');
     expect(alerts).toHaveLength(2);
 
     status = 'rejected';
-    expect(await kyc.refresh!('user-1')).toEqual({ status: 'rejected', url: null });
-    expect(await kyc.start(ADA)).toEqual({ status: 'rejected', url: null });
+    expect(await kyc.refresh!('user-1')).toEqual({ status: 'rejected', url: null, reference: 'idpf_1' });
+    expect(await kyc.start(ADA)).toEqual({ status: 'rejected', url: null, reference: 'idpf_1' });
     t += 30 * 24 * 3_600_000;
     await kyc.refresh!('user-1');
     expect(alerts.map((a) => a.code)).toEqual(['KYC_ACTION_REQUIRED', 'KYC_ACTION_REQUIRED', 'KYC_REJECTED']);

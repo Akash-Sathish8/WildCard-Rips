@@ -177,15 +177,16 @@ export interface IdentitySnapshot {
  * After an ID check started: if the player's details changed while it was being started (a profile
  * or address save landing before the check was recorded as pending), the check describes someone
  * else. It is dropped: back to no check, and its reference forgotten, so its result (a webhook, the
- * player coming back) can't verify the account. Returns whether it was dropped.
+ * player coming back) can't verify the account. Returns whether the check is no longer the account's
+ * (dropped here, or already replaced or dropped).
  */
 export async function dropStaleIdentityCheck(ctx: CoreContext, userId: string, sent: IdentitySnapshot, reference?: string): Promise<boolean> {
   return inTransaction(ctx.db, async (tx) => {
     const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
     if (!u) return false;
-    // Another check has replaced this one since: that one is the account's, and this one's result
-    // is no longer recorded (setKycStatus).
-    if (reference !== undefined && u.kycReference !== reference) return false;
+    // Another check has replaced or dropped this one since: it is no longer the account's (its result
+    // isn't recorded, setKycStatus), so it isn't offered, and the account's current check is left alone.
+    if (reference !== undefined && u.kycReference !== reference) return true;
     const a = await addressFor(tx, userId);
     const same =
       u.legalFirstName === sent.firstName &&

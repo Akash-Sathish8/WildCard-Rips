@@ -347,7 +347,7 @@ describe('Identity details while an ID check is under way', () => {
     // The same place written differently is not a change; an older check's cleanup leaves this one alone.
     const shouted = { ...sent, address: { ...sent.address, line1: ' 1 FRANKLIN  st', city: 'chapel hill' } };
     expect(await dropStaleIdentityCheck(ctx, userId, shouted, 'idpf_r1')).toBe(false);
-    expect(await dropStaleIdentityCheck(ctx, userId, { ...sent, firstName: 'Adda' }, 'idpf_r0')).toBe(false);
+    expect(await dropStaleIdentityCheck(ctx, userId, { ...sent, firstName: 'Adda' }, 'idpf_r0')).toBe(true);
     expect(await kycOf(userId)).toBe('pending');
     expect(await kyc.userForReference!('idpf_r1')).toBe(userId);
 

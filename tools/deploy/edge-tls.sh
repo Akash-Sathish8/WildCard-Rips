@@ -4,8 +4,8 @@
 # own. Worker configs can't set these. Then waits until every host refuses TLS 1.0, 1.1 and RSA key
 # transport and still answers TLS 1.2 and 1.3. Undo: the same calls with the old values (docs/runbook.md 3.8).
 #
-# Needs CLOUDFLARE_ZONE_TLS_TOKEN in ~/.config/wildcard/prod.env: Zone Settings Edit on ripwildcard.com
-# and Workers R2 Storage Edit on the production account. Not the release token.
+# Needs CLOUDFLARE_ZONE_TLS_TOKEN in ~/.config/wildcard/prod.env: Zone Read and Zone Settings Edit on
+# ripwildcard.com, and Workers R2 Storage Edit on the production account. Not the release token.
 #
 #   tools/deploy/edge-tls.sh
 set -euo pipefail

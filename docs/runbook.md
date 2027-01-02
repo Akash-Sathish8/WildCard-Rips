@@ -287,8 +287,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - **See:** the Edge TLS live workflow failed (`node apps/web/paycheck/live-tls.mjs` names the host and what it took).
 - **Why:** these are Cloudflare zone settings (SSL/TLS → Edge Certificates: Minimum TLS Version, and the
   cipher list), plus img's R2 custom domain, which keeps its own. No Worker config or deploy sets them.
-- **Fix:** `tools/deploy/edge-tls.sh` from main (needs `CLOUDFLARE_ZONE_TLS_TOKEN`: Zone Settings Edit on
-  ripwildcard.com, Workers R2 Storage Edit). By hand: Minimum TLS Version 1.2, and the ciphers in `EDGE_TLS`
+- **Fix:** `tools/deploy/edge-tls.sh` from main (needs `CLOUDFLARE_ZONE_TLS_TOKEN`: Zone Read and Zone Settings
+  Edit on ripwildcard.com, Workers R2 Storage Edit). By hand: Minimum TLS Version 1.2, and the ciphers in `EDGE_TLS`
   (`live-tls.mjs --policy`). Good when the script's own check passes.
 
 ---

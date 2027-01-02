@@ -20,6 +20,7 @@ import { rateLimitIp } from '../deploy/src/network';
 import { publishedKeys } from '../src/identity';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';
+import { OPEN_CODE_FAILURES_PER_DAY } from '../src/auth';
 import { testIdentity } from './identity-keys';
 
 const handle = createTestDb();
@@ -113,6 +114,28 @@ async function passwordAccount(): Promise<string> {
   const email = `${randomUUID()}@test.local`;
   await handle.db.insert(schema.users).values({ email, passwordHash: await hashPassword(PASSWORD) });
   return email;
+}
+
+/** An account made with Apple: it has no password. */
+async function appleAccount(sub = `apple-${randomUUID()}`): Promise<string> {
+  const email = `${randomUUID()}@test.local`;
+  const apple = await app.inject({ method: 'POST', url: '/auth/apple', headers: REGION, payload: await ids.apple({ sub, email, email_verified: 'true' }) });
+  expect(apple.statusCode).toBe(200);
+  return email;
+}
+
+/** Forgot password, start to finish: sets `newPassword` and signs in. */
+async function resetPassword(email: string, newPassword: string): Promise<void> {
+  const before = mail.filter((m) => m.to === email && m.kind === 'reset').length;
+  expect((await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } })).statusCode).toBe(200);
+  await expect.poll(() => mail.filter((m) => m.to === email && m.kind === 'reset').length).toBe(before + 1);
+  const res = await app.inject({
+    method: 'POST',
+    url: '/auth/password/reset/finish',
+    payload: { email, code: lastCode(email, 'reset')!, newPassword },
+    headers: { ...REGION, 'x-test-ip': ip() },
+  });
+  expect(res.statusCode, res.body).toBe(200);
 }
 
 async function signIn(email: string, password = PASSWORD): Promise<string> {
@@ -319,6 +342,101 @@ describe('Wrong codes', () => {
     clock.now = new Date(START.getTime() + 16 * 60_000);
     await signIn(email);
     expect(alerts.length - before).toBe(1);
+  });
+});
+
+describe('A day of guessing at an account without a password', () => {
+  const MALLORY = 'mallory chose this password';
+  const OWN = 'the owner chose this one';
+  const at = (ms: number) => new Date(START.getTime() + ms);
+  /** Every try the server spent on this email's sign-in codes: each is a guess it compared. */
+  const triesSpent = async (email: string) =>
+    (await handle.runtime.sql`SELECT coalesce(sum(attempts), 0)::int AS n FROM email_login_codes WHERE email = ${email} AND purpose = 'login'`)[0]!.n as number;
+  const sessions = async (email: string) =>
+    (await handle.runtime.sql`SELECT count(*)::int AS n FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ${email}`)[0]!.n as number;
+  const savedHash = async (email: string) =>
+    (await handle.db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email)))[0]?.passwordHash ?? null;
+  const sentTo = (email: string, kind: 'login' | 'codes_paused') => mail.filter((m) => m.to === email && m.kind === kind).length;
+  beforeEach(() => {
+    signup.inviteOnly = false;
+  });
+  afterEach(() => {
+    signup.inviteOnly = true;
+  });
+
+  it(`a start and wrong-code loop all day from many IPs never gets in or saves a password, and the owner still signs in`, async () => {
+    const sub = `apple-${randomUUID()}`;
+    const email = await appleAccount(sub);
+    const ownSessions = await sessions(email);
+
+    // The first minutes: three codes, ten wrong guesses. The third code still has tries left, and
+    // even typed right (a lucky guess) it is refused now.
+    await start(email, MALLORY);
+    for (let n = 0; n < 5; n++) expect((await verify(email, wrongCode(lastCode(email, 'login')!), MALLORY)).statusCode).toBe(401);
+    await start(email, MALLORY);
+    for (let n = 0; n < 4; n++) expect((await verify(email, wrongCode(lastCode(email, 'login')!), MALLORY)).statusCode).toBe(401);
+    await start(email, MALLORY);
+    const lucky = lastCode(email, 'login')!;
+    expect((await verify(email, wrongCode(lucky), MALLORY)).statusCode).toBe(401);
+    expect(await triesSpent(email)).toBe(OPEN_CODE_FAILURES_PER_DAY);
+    // Answered like any wrong code.
+    const refused = await verify(email, lucky, MALLORY);
+    expect([refused.statusCode, refused.json()]).toEqual([401, (await verify(email, wrongCode(lucky), MALLORY)).json()]);
+
+    // Then all day: every 15 minutes, as many starts as answer, five wrong guesses after each.
+    for (let t = 15 * 60_000; t < 24 * 60 * 60_000 - 15 * 60_000; t += 15 * 60_000) {
+      clock.now = at(t);
+      for (let s = 0; s < 10; s++) {
+        expect((await start(email, MALLORY)).json()).toEqual({ ok: true });
+        for (let n = 0; n < 5; n++) expect((await verify(email, wrongCode(lastCode(email, 'login')!), MALLORY)).statusCode).toBe(401);
+      }
+    }
+    // A day's guessing was compared ten times, and got nothing: no session, no password.
+    expect(await triesSpent(email)).toBe(OPEN_CODE_FAILURES_PER_DAY);
+    expect(await sessions(email)).toBe(ownSessions);
+    expect(await savedHash(email)).toBeNull();
+    // After the first three, the inbox heard why there are no codes, not a code a minute.
+    expect(sentTo(email, 'login')).toBe(3);
+    expect(sentTo(email, 'codes_paused')).toBeGreaterThan(0);
+
+    // The owner: Apple signs in as ever.
+    const apple = await app.inject({ method: 'POST', url: '/auth/apple', headers: REGION, payload: await ids.apple({ sub, email, email_verified: 'true' }) });
+    expect(apple.statusCode).toBe(200);
+    expect(apple.json().user.email).toBe(email);
+    // And Forgot password, whose codes are 8 digits and the owner's inbox's alone, adds a password
+    // that signs in with an email code at once.
+    await resetPassword(email, OWN);
+    await signIn(email, OWN);
+    // Mallory's password never became the account's.
+    expect((await start(email, MALLORY)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!, MALLORY)).json().error.code).toBe('WRONG_PASSWORD');
+  }, 300_000);
+
+  it("past the bound the owner's start emails why instead of a code, and a day later codes sign in again", async () => {
+    const email = await appleAccount();
+    for (let c = 0; c < 2; c++) {
+      await start(email, MALLORY);
+      for (let n = 0; n < 5; n++) await verify(email, wrongCode(lastCode(email, 'login')!), MALLORY);
+    }
+    expect((await start(email, OWN)).json()).toEqual({ ok: true });
+    expect(sentTo(email, 'login')).toBe(2);
+    await expect.poll(() => sentTo(email, 'codes_paused')).toBe(1);
+
+    clock.now = at(24 * 60 * 60_000 + 60_000);
+    expect((await start(email, OWN)).statusCode).toBe(200);
+    expect(sentTo(email, 'login')).toBe(3);
+    expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+    expect(await savedHash(email)).toBeNull();
+  });
+
+  it('an account with a password is never paused: its owner signs in through the same day of guessing', async () => {
+    const email = await passwordAccount();
+    for (let c = 0; c < 4; c++) {
+      await start(email, MALLORY);
+      for (let n = 0; n < 5; n++) await verify(email, wrongCode(lastCode(email, 'login')!), MALLORY);
+    }
+    clock.now = at(16 * 60_000);
+    await signIn(email);
   });
 });
 
@@ -595,7 +713,7 @@ describe("A stranger can't use up an email's codes", () => {
   });
 });
 
-describe('A first password is saved only when the person entering the code typed it', () => {
+describe('A first password is saved only when the person entering the code typed it, and only at sign-up', () => {
   const OWN = 'the owner chose this one';
   const THEIRS = 'the stranger chose this one';
   const sentTo = (email: string) => mail.filter((m) => m.to === email && m.kind === 'login').length;
@@ -610,20 +728,9 @@ describe('A first password is saved only when the person entering the code typed
     signup.inviteOnly = true;
   });
 
-  /** An email with no password yet: nobody's (a new sign-up), or an account made with Apple. */
+  /** An email with no account yet. */
   const kinds = {
     'a new sign-up': async () => `${randomUUID()}@test.local`,
-    'an Apple account': async () => {
-      const email = `${randomUUID()}@test.local`;
-      const apple = await app.inject({
-        method: 'POST',
-        url: '/auth/apple',
-        headers: REGION,
-        payload: await ids.apple({ sub: `apple-${randomUUID()}`, email, email_verified: 'true' }),
-      });
-      expect(apple.statusCode).toBe(200);
-      return email;
-    },
   };
 
   /** The owner's password, and only it, is the account's from here on. */
@@ -686,12 +793,29 @@ describe('A first password is saved only when the person entering the code typed
       expect(res.statusCode).toBe(200);
       expect(res.json().user.email).toBe(email);
       expect(await savedHash(email)).toBeNull();
-      // Signing in again from an app that does send it sets the password.
+      // The account exists now: a code never saves a password for it, even from an app that sends one.
       expect((await start(email, OWN)).statusCode).toBe(200);
       expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+      expect(await savedHash(email)).toBeNull();
+      await resetPassword(email, OWN);
       await expectOwnPassword(email);
     });
   }
+
+  it("an Apple account: a code signs in, whoever asked for it, and never saves the password typed", async () => {
+    const email = await appleAccount();
+    // A stranger asks with their password and enters the code with it: the code proves the inbox, not the password.
+    expect((await start(email, THEIRS)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!, THEIRS)).statusCode).toBe(200);
+    expect(await savedHash(email)).toBeNull();
+    // The owner's own password isn't saved by a code either.
+    expect((await start(email, OWN)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+    expect(await savedHash(email)).toBeNull();
+    // Forgot password is how it gets one.
+    await resetPassword(email, OWN);
+    await expectOwnPassword(email);
+  });
 
   it('an account that has a password signs in with or without it sent again', async () => {
     const email = await passwordAccount();

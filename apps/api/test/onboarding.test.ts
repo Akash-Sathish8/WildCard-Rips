@@ -106,14 +106,15 @@ describe('Email and password', () => {
     expect((await startAndVerify(email)).statusCode).toBe(200);
   });
 
-  it('lets an Apple account add a password once the code proves the inbox', async () => {
+  it('signs an Apple account in with a code, but never saves the password typed with it', async () => {
     const email = `${randomUUID()}@test.local`;
     const apple = await appleSignIn({ sub: `apple-${randomUUID()}`, email, email_verified: 'true' });
     const viaEmail = await emailSignIn(email, 'a brand new password');
     expect(viaEmail.user.id).toBe(apple.json().user.id);
-    // The new password is now the password.
-    expect((await startAndVerify(email, PASSWORD)).json().error.code).toBe('WRONG_PASSWORD');
-    expect((await startAndVerify(email, 'a brand new password')).statusCode).toBe(200);
+    // Anyone can ask for its codes, so a code adds no password (Forgot password does): any password still gets one.
+    const [row] = await handle.db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email));
+    expect(row!.passwordHash).toBeNull();
+    expect((await startAndVerify(email, 'some other password')).statusCode).toBe(200);
   });
 
   it('counts every code guess, even when they arrive at once', async () => {

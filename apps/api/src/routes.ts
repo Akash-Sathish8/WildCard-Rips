@@ -492,7 +492,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         // A code that never went is taken back (it reached nobody); the other email has no code.
         const send = (maxWaitMs?: number, onRefused?: (err: unknown) => void) => {
           const theEmail = async () => {
-            const sent = outcome === 'code' ? deps.email.sendLoginCode(email, code, maxWaitMs) : deps.email.sendNotice?.(email, { kind: 'invite_only' }, maxWaitMs);
+            const sent = outcome === 'code' ? deps.email.sendLoginCode(email, code, maxWaitMs) : deps.email.sendNotice?.(email, { kind: outcome }, maxWaitMs);
             await (onRefused ? sent?.catch(onRefused) : sent);
           };
           return outcome === 'code' ? sendOrWithdrawCode(ctx.db, codeId, theEmail) : theEmail();

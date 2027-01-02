@@ -283,7 +283,7 @@ export const api = {
     send<{ ok: true; devCode?: string; user?: User }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
   /**
    * `password`: the one the code was asked for with; a new account's password is saved only when
-   * it matches. Empty after a reload on the code step (it is never stored): the code still signs in.
+   * it matches, and an existing account never gets one from a code (Forgot password adds it). Empty after a reload on the code step (it is never stored): the code still signs in.
    * `creator`, here and with Apple and Google (the calls that can create an account): whose link they came by.
    */
   verifyEmailAuth: (email: string, code: string, password: string) =>

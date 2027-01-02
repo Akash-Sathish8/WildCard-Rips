@@ -592,7 +592,7 @@ items in the audit log before making any further changes. A dry run will count u
 - `APPLE_TOKEN_NOT_SAVED`: the same, but Apple took the code and our database didn't save the token: 3.4.
 - `WEB_SIGNIN_NOT_KEPT`: a browser dropped the session. If more follow from one browser, sign in on it and
   look at the cookie. In Instagram or TikTok: "Open in Safari".
-- `AUTH_CODE_GUESSING`: repeated wrong codes on one email (its account's id, or the email cut short when it has no account). Look for a pattern; block an IP with a WAF rule (3.5).
+- `AUTH_CODE_GUESSING`: repeated wrong codes on one email (its account's id, or the email cut short when it has no account). Look for a pattern; block an IP with a WAF rule (3.5). An address with no password already gets no working sign-in codes after 10 wrong guesses in a day (its inbox is told to use Apple, Google or Forgot password); nothing else is locked.
 - `SIGNIN_NETWORK_LIMITED`: sign-ins were refused for many different emails on one network (its address is in the
   alert). Usually a real crowd on shared wifi or a phone carrier: they are told when to try again; Apple, Google
   and mobile data are worth trying meanwhile. Don't block a network on this alert alone. Look

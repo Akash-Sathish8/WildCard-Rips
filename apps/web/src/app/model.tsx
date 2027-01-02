@@ -9,6 +9,7 @@ import { ApiError, api, setAccountChangedHandler, setCatalogShared, setPageUser,
 import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
 import { forgetCreator } from '../lib/creator';
 import { confirmSignOut } from '../lib/signOut';
+import { announceSignOut, onSignOutElsewhere } from '../lib/signedOutElsewhere';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
 import { WATCH_DELAYS_MS, depositStands, watchCredit } from '../lib/creditWait';
@@ -209,6 +210,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [askMe, clearSession, applyMe]);
 
+  // Signed out in another tab: this one too, at once, not at its next /me. Whoever signed out
+  // meant it, so the screens aren't kept for them either, and the layout effect above drops
+  // everything personal before the next paint.
+  useEffect(
+    () =>
+      onSignOutElsewhere(() => {
+        owner.current = null;
+        forgetAsked();
+        clearSession();
+      }),
+    [clearSession],
+  );
+
   useEffect(() => {
     // A signed-in request came back 401 partway through: the session expired or was revoked.
     // The user goes too: with it kept, Sign in found an "account" and closed again at once
@@ -351,6 +365,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           forgetAsked();
           clearSession();
         }
+        if (ok) announceSignOut();
         return ok;
       },
       async deleteAccount(expected) {
@@ -359,6 +374,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         owner.current = null;
         forgetAsked();
         clearSession();
+        announceSignOut();
       },
       setBalance,
       applyBalance(b) {

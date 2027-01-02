@@ -290,6 +290,9 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - **Fix:** `tools/deploy/edge-tls.sh` from main (needs `CLOUDFLARE_ZONE_TLS_TOKEN`: Zone Read and Zone Settings
   Edit on ripwildcard.com, Workers R2 Storage Edit). By hand: Minimum TLS Version 1.2, TLS 1.3 on, and the ciphers in `EDGE_TLS`
   (`live-tls.mjs --policy`). Good when the script's own check passes.
+- **Known gap:** every host still takes RSA key transport. The zone's cipher list needs Cloudflare's Advanced
+  Certificate Manager ($10 a month), left for now on 2027-01-02, so the workflow reports it without failing
+  (`docs/gaps.md`). The rest was set by hand that day. Without the add-on the script stops at the ciphers.
 
 ### 3.9 Edge HTTPS: a host answers plain http, or sends no HSTS
 - **See:** the Edge TLS live workflow failed at `node apps/web/paycheck/live-https.mjs` (it names the host and what it did).

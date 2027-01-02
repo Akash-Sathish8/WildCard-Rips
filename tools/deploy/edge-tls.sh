@@ -8,6 +8,7 @@
 #
 # Needs CLOUDFLARE_ZONE_TLS_TOKEN in ~/.config/wildcard/prod.env: Zone Read and Zone Settings Edit on
 # ripwildcard.com, and Workers R2 Storage Edit on the production account. Not the release token.
+# The zone's ciphers also need Cloudflare's paid Advanced Certificate Manager; without it this stops there (docs/gaps.md).
 #
 #   tools/deploy/edge-tls.sh
 set -euo pipefail
@@ -49,7 +50,7 @@ echo "Set. Waiting for every edge to pick it up."
 
 # A zone setting takes a minute or two to reach every edge.
 for _ in $(seq 1 20); do
-  if node "$CHECK" 2>/dev/null && node "$HTTPS_CHECK" 2>/dev/null; then exit 0; fi
+  if node "$CHECK" --strict 2>/dev/null && node "$HTTPS_CHECK" 2>/dev/null; then exit 0; fi
   sleep 15
 done
-node "$CHECK" && node "$HTTPS_CHECK"
+node "$CHECK" --strict && node "$HTTPS_CHECK"

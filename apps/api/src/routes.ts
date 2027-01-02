@@ -772,12 +772,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     },
     async (req) => {
       const user = requireUser(req);
-      // Replacing a saved address with another place needs a recent sign-in, and the account's
-      // inbox hears about it. The first address (sign-up, shipping, withdraw details) doesn't.
-      const moving = movesAddress(await addressFor(ctx.db, user.id), req.body);
-      if (moving) assertRecentSignIn(req, ctx.now(), 'For your security, sign in again, then change your address.');
+      // Choosing where parcels go (the first address, or moving a saved one to another place)
+      // needs a recent sign-in, and the account's inbox hears about it. A stolen session alone
+      // can't pick where a shipment goes. Re-saving the same place or renaming the recipient doesn't.
+      const current = await addressFor(ctx.db, user.id);
+      const choosesPlace = !current || movesAddress(current, req.body);
+      if (choosesPlace) {
+        assertRecentSignIn(req, ctx.now(), `For your security, sign in again, then ${current ? 'change' : 'save'} your address.`);
+      }
       const saved = await updateAddress(ctx, user, req.body);
-      if (moving) {
+      if (choosesPlace) {
         try {
           await deps.email.sendNotice?.(user.email, { kind: 'address_changed', address: addressLine(saved) });
         } catch (err) {

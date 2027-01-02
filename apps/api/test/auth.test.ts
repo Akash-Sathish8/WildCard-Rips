@@ -477,27 +477,43 @@ describe('Moving the shipping address', () => {
       payload: { line1, city, region: 'NC', postalCode: '27514', recipientName: 'Jordan Lee' },
     });
 
-  it('sets the first address on any session, but a new place needs a recent sign-in and emails the account', async () => {
+  it('the first address and a new place both need a recent sign-in and email the account', async () => {
     const email = await passwordAccount();
     const token = await signIn(email);
-    const stale = new Date(START.getTime() + REAUTH_WINDOW_MS + 60_000);
-    clock.now = stale;
+    const sent = () => mail.filter((m) => m.to === email && m.kind === 'address_changed');
+    const stale = () => {
+      clock.now = new Date(clock.now.getTime() + REAUTH_WINDOW_MS + 60_000);
+    };
+    stale();
 
-    // First address and re-saving the same one: no sign-in needed, no email.
-    expect((await put(token, '1 Franklin St')).statusCode).toBe(200);
-    expect((await put(token, ' 1 franklin st ')).statusCode).toBe(200);
-    expect(mail.filter((m) => m.to === email && m.kind === 'address_changed')).toHaveLength(0);
+    // First address on an old session: refused, nothing saved, so a shipment can't pick it up.
+    const first = await put(token, '1 Franklin St');
+    expect(first.statusCode).toBe(403);
+    expect(first.json().error).toMatchObject({ code: 'REAUTH_REQUIRED', message: 'For your security, sign in again, then save your address.' });
+    const none = await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${token}`, ...REGION } });
+    expect(none.json().user.address).toBeNull();
+    expect(sent()).toHaveLength(0);
 
-    const moved = await put(token, '9 Main St', 'Durham');
+    // A fresh sign-in sets it, and the account's inbox hears.
+    const fresh = await signIn(email);
+    expect((await put(fresh, '1 Franklin St')).statusCode).toBe(200);
+    expect(sent()).toEqual([expect.objectContaining({ notice: { kind: 'address_changed', address: '1 Franklin St, Chapel Hill, NC 27514' } })]);
+
+    // Re-saving the same place on an old session: no sign-in needed, no email.
+    stale();
+    expect((await put(fresh, ' 1 franklin st ')).statusCode).toBe(200);
+    expect(sent()).toHaveLength(1);
+
+    const moved = await put(fresh, '9 Main St', 'Durham');
     expect(moved.statusCode).toBe(403);
     expect(moved.json().error).toMatchObject({ code: 'REAUTH_REQUIRED', message: 'For your security, sign in again, then change your address.' });
-    const me = await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${token}`, ...REGION } });
+    const me = await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${fresh}`, ...REGION } });
     expect(me.json().user.address.line1).toBe('1 franklin st'); // as last saved
 
-    const fresh = await signIn(email);
-    expect((await put(fresh, '9 Main St', 'Durham')).statusCode).toBe(200);
-    const notice = mail.filter((m) => m.to === email && m.kind === 'address_changed');
-    expect(notice).toEqual([expect.objectContaining({ notice: { kind: 'address_changed', address: '9 Main St, Durham, NC 27514' } })]);
+    const again = await signIn(email);
+    expect((await put(again, '9 Main St', 'Durham')).statusCode).toBe(200);
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(expect.objectContaining({ notice: { kind: 'address_changed', address: '9 Main St, Durham, NC 27514' } }));
   });
 
   it("an address-change email that doesn't send: the change stands, and ops hear", async () => {

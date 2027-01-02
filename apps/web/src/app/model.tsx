@@ -211,14 +211,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [askMe, clearSession, applyMe]);
 
   // Signed out in another tab: this one too, at once, not at its next /me. Whoever signed out
-  // meant it, so the screens aren't kept for them either, and the layout effect above drops
-  // everything personal before the next paint.
+  // meant it, so their screens start again (an open rip's ship sheet shows their address), and
+  // the layout effect above drops everything personal before the next paint.
   useEffect(
     () =>
       onSignOutElsewhere(() => {
         owner.current = null;
         forgetAsked();
         clearSession();
+        setTakeovers((n) => n + 1);
       }),
     [clearSession],
   );

@@ -137,6 +137,8 @@
       "triggers": { "crons": [] },
       "containers": [
         {
+          // Named: an old container already has the name Wrangler would give it.
+          "name": "wildcard-staging-api",
           "class_name": "ApiContainer",
           "scheduling_policy": "durable_object",
           "images": { "base": { "dockerfile": "../../../Dockerfile" } }
@@ -156,7 +158,7 @@
         "NODE_ENV": "development",
         "INSTANCE_TYPE": "standard-1",
         // The staging branch's host, and the only one the API will connect to. Fill in (STAGING.md, 1).
-        "STAGING_DATABASE_HOST": "REPLACE_ME",
+        "STAGING_DATABASE_HOST": "ep-spring-rice-blej6gnn-pooler.c-17.us-east-1.aws.neon.tech",
         // An account's right password signs in without the emailed code. Ignored outside staging.
         "DISABLE_NEW_DEVICE_EMAIL_CODE": "true",
         // Emails are only logged; "info" is what shows them in Workers Logs.
@@ -169,7 +171,7 @@
         "PAYMENTS_PROVIDER": "whop",
         "WHOP_ENV": "sandbox",
         // The business at sandbox.whop.com. Fill in (STAGING.md, 2).
-        "WHOP_ACCOUNT_ID": "REPLACE_ME",
+        "WHOP_ACCOUNT_ID": "biz_BkV5ZK9VfLQzip",
         "WHOP_RETURN_URL": "https://staging.ripwildcard.com/wallet/return",
         "WHOP_RETURN_URL_WEB": "https://staging.ripwildcard.com/wallet/return",
         "PAYOUTS_PROVIDER": "fake",

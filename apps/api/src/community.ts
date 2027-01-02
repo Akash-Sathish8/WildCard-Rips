@@ -7,7 +7,7 @@ import type { UserRow } from './auth';
 /** 3 to 20 of a-z, 0-9, "_" and ".", with no dot at either end and no two dots in a row. */
 export const USERNAME_RE = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9_.]{3,20}$/;
 
-/** Names that could pass for staff or the app itself. Matched after dots and underscores are removed. */
+/** Names that could pass for staff or the app itself. Matched after dots and underscores are removed, with and without digits read as letters. */
 const RESERVED = [
   'admin', 'administrator', 'root', 'support', 'help', 'staff', 'mod', 'moderator', 'official', 'team',
   'wildcard', 'wildcardrips', 'rip', 'rips', 'system', 'security', 'billing', 'payments', 'apple', 'google',
@@ -30,7 +30,7 @@ export function normalizeUsername(raw: string): string {
   }
   const squashed = name.replace(/[._]/g, '');
   const leet = squashed.replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't');
-  if (RESERVED.includes(squashed) || BLOCKED_EXACT.includes(leet) || BLOCKED_ANYWHERE.some((w) => squashed.includes(w) || leet.includes(w))) {
+  if (RESERVED.includes(squashed) || RESERVED.includes(leet) || BLOCKED_EXACT.includes(leet) || BLOCKED_ANYWHERE.some((w) => squashed.includes(w) || leet.includes(w))) {
     throw new DomainError('USERNAME_NOT_ALLOWED', 'That username isn’t available.', { field: 'username' });
   }
   return name;

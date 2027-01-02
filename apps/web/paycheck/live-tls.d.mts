@@ -6,4 +6,4 @@ export function handshake(
   offer: { min: string; max: string; ciphers?: string },
   timeoutMs?: number,
 ): Promise<{ protocol: string | null; cipher: string | undefined } | null>;
-export function checkHost(host: string, options?: { port?: number; timeoutMs?: number }): Promise<string[]>;
+export function checkHost(host: string, options?: { port?: number; timeoutMs?: number; gaps?: string[] }): Promise<string[]>;

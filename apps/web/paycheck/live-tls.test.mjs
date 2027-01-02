@@ -49,6 +49,14 @@ describe('edge TLS check', () => {
     ]);
   });
 
+  it('sets only RSA key transport apart as a known gap: TLS 1.0 and 1.1 still fail', async () => {
+    const port = await serve({ minVersion: 'TLSv1', ciphers: 'ALL:@SECLEVEL=0' });
+    const gaps = [];
+    const problems = await checkHost('127.0.0.1', { port, timeoutMs: 3000, gaps });
+    expect(problems).toEqual([expect.stringContaining('accepts TLS 1.0'), expect.stringContaining('accepts TLS 1.1')]);
+    expect(gaps).toEqual([expect.stringContaining('accepts TLS 1.2 with RSA key transport')]);
+  });
+
   it('passes an edge set to EDGE_TLS', async () => {
     const port = await serve({ minVersion: `TLSv${EDGE_TLS.minTlsVersion}`, ciphers: EDGE_TLS.ciphers.join(':') });
     expect(await checkHost('127.0.0.1', { port, timeoutMs: 3000 })).toEqual([]);

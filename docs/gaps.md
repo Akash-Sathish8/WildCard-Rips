@@ -65,3 +65,8 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [ ] `ship:credit`: the balance, the two wallet rows, the email and `ops db:verify`; then a withdrawal of that money
 - [ ] `user:close` and `user:move-email` on a real account
 - [ ] Favorites, signed in
+
+## Site security
+
+- [ ] RSA key transport refused on every host. It needs Cloudflare's Advanced Certificate Manager ($10 a month), left
+  for now on 2027-01-02. Then `tools/deploy/edge-tls.sh`, and take `knownGap` out of `apps/web/paycheck/live-tls.mjs`

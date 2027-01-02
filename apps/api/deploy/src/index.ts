@@ -22,6 +22,7 @@ import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, s
 import { EdgeCounts } from './edge-counts';
 import { tick } from './tick';
 import { type LimitKind, limitKey, limitKindFor, refusal, routedPath } from './limits';
+import { mayHaveCharged, UNCONFIRMED } from './maybe-charged';
 import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
 import { answersHealth, hungStep } from './hung';
 import { instanceType, PASSTHROUGH } from './passthrough';
@@ -295,10 +296,12 @@ export default {
     if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
     try {
       const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf, trustsRegionHeader(env));
-      if (edgeKey && env.WORKER_PREVIEW !== 'true') return await cachedCatalog(request, env, edgeKey, ctx);
+      // Staging is on production's zone, where the cache is shared and the key names no host: it must not use it.
+      if (edgeKey && env.WORKER_PREVIEW !== 'true' && env.ENVIRONMENT !== 'staging') return await cachedCatalog(request, env, edgeKey, ctx);
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);
+      if (mayHaveCharged(request.method, path)) return Response.json({ error: UNCONFIRMED }, { status: 502, headers: errorHeaders(request, env, 2) });
       return busy(request, env);
     }
   },

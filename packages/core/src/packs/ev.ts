@@ -46,8 +46,11 @@ export function expectedValue(entries: readonly EvEntry[]): { evCents: Cents; we
   return { evCents: weightedSum / totalWeight, weightedSum, totalWeight };
 }
 
-/** Compare a pool's EV/price ratio against the pack's configured band (inclusive). */
-export function checkEvBand(band: EvBand, entries: readonly EvEntry[]): EvCheck {
+/**
+ * Compare a pool's EV/price ratio against the pack's configured band (inclusive). `ceilingBps` is for
+ * solving part of an offer (solveLevel's everyday items) only: a whole offer is always held to MAX_EV_BPS.
+ */
+export function checkEvBand(band: EvBand, entries: readonly EvEntry[], ceilingBps: number = MAX_EV_BPS): EvCheck {
   const totalWeight = entries.reduce((s, e) => s + BigInt(e.weight), 0n);
   if (entries.length === 0) return { ok: false, reason: 'empty_pool', ratioBps: null, evCents: null, totalWeight };
   const ev = expectedValue(entries);
@@ -55,7 +58,7 @@ export function checkEvBand(band: EvBand, entries: readonly EvEntry[]): EvCheck 
   // ratio = (weightedSum / totalWeight) / price, computed exactly before flooring.
   const bps = ratioBps(ev.weightedSum, ev.totalWeight * band.priceCents);
   if (bps < band.evBandLowBps) return { ok: false, reason: 'below_band', ratioBps: bps, evCents: ev.evCents, totalWeight };
-  if (bps > band.evBandHighBps || bps >= MAX_EV_BPS) return { ok: false, reason: 'above_band', ratioBps: bps, evCents: ev.evCents, totalWeight };
+  if (bps > band.evBandHighBps || bps >= ceilingBps) return { ok: false, reason: 'above_band', ratioBps: bps, evCents: ev.evCents, totalWeight };
   return { ok: true, ratioBps: bps, evCents: ev.evCents, totalWeight };
 }
 

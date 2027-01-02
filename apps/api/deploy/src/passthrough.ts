@@ -2,6 +2,10 @@
 export const PASSTHROUGH = [
   'NODE_ENV',
   'WORKER_PREVIEW',
+  'ENVIRONMENT',
+  // Staging only (env.ts): ignored, or refused, anywhere else.
+  'STAGING_DATABASE_HOST',
+  'DISABLE_NEW_DEVICE_EMAIL_CODE',
   'DATABASE_URL',
   'DB_POOL_MAX',
   'OPS_SECRET',

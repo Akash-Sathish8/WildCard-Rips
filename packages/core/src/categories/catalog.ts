@@ -61,7 +61,8 @@ export interface CatalogProduct<TAttrs = unknown> {
  */
 function chaseProblems(spec: CatalogPackSpec, pool: readonly CatalogProduct[]): string[] {
   const problems: string[] = [];
-  const published = new Set<ChaseGroup>();
+  const levels = spec.offerWild === false ? (['steady', 'classic'] as const) : (['steady', 'classic', 'wild'] as const);
+  const published = new Map<(typeof levels)[number], Set<ChaseGroup>>(levels.map((l) => [l, new Set()]));
   for (const [name, odds] of Object.entries(spec.chaseOneIn ?? {})) {
     const group = CHASE_GROUPS.find((g) => g === name);
     if (!group) {
@@ -70,11 +71,13 @@ function chaseProblems(spec: CatalogPackSpec, pool: readonly CatalogProduct[]): 
     }
     // A level left out is a mistake: "no fixed chase here" is written null.
     problems.push(...chaseOddsProblems({ steady: odds.steady, classic: odds.classic, wild: odds.wild }).map((m) => `${group} ${m}`));
-    if (odds.steady === null && odds.classic === null && (odds.wild === null || spec.offerWild === false)) continue;
-    published.add(group);
+    const on = levels.filter((l) => odds[l] !== null);
+    if (!on.length) continue;
+    for (const l of on) published.get(l)!.add(group);
     if (!pool.some((c) => c.chase === group)) problems.push(`it publishes "${group}" chase odds but its pool has no "${group}" product`);
   }
-  if (published.size && pool.every((c) => c.chase && published.has(c.chase))) problems.push('fixed chase odds need at least one everyday product in the pool');
+  // Level by level, as solveLevel does: where a group's odds aren't fixed, its products are everyday ones.
+  if ([...published.values()].some((groups) => groups.size && pool.every((c) => c.chase && groups.has(c.chase)))) problems.push('fixed chase odds need at least one everyday product in the pool');
   return problems;
 }
 

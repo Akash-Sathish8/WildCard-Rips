@@ -313,6 +313,8 @@ export async function applyPayoutState(
     // written the money waits too, and the webhook or the next tick does both.
     const withMoney = async (tx: Tx, to: ReturnedTo) => {
       await tx.insert(schema.alertReminders).values({ key: returnedRetryKey(w.id, to), toldAt: now }).onConflictDoNothing();
+      // With it, so an alert told later says what Whop says now and not what it said before.
+      await tx.update(schema.withdrawals).set(seen).where(eq(schema.withdrawals.id, w.id));
     };
     const sameReference = (row: WithdrawalRow) => {
       if (row.reference !== w.reference) throw new Error(`withdrawal ${w.id} has another payout on record now: nothing returned`);
@@ -508,7 +510,8 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
       report.failed++;
       log.error({ err, withdrawalId: w.id, reference: w.reference }, 'could not read the payout from the provider; asked again soon, after the others waiting');
       // Marked (everyMs 0: always): left out until UNREAD_RETRY_MS has passed, so the ones behind it are asked.
-      await reminderDue(ctx.db, unreadKey(w.id), now, 0, (e) => log.error({ err: e, withdrawalId: w.id }, 'could not mark the payout as unread'));
+      // From when it failed, not when the run began: a run of slow ones outlasts that wait, and would only ever ask the same ones.
+      await reminderDue(ctx.db, unreadKey(w.id), ctx.now(), 0, (e) => log.error({ err: e, withdrawalId: w.id }, 'could not mark the payout as unread'));
     }
   }
   report.late = late.length;
@@ -657,6 +660,7 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
     .select({ key: schema.alertReminders.key })
     .from(schema.alertReminders)
     .where(like(schema.alertReminders.key, `${RETURNED_RETRY_PREFIX}%`))
+    .orderBy(asc(schema.alertReminders.toldAt), asc(schema.alertReminders.key))
     .limit(10);
   for (const row of pending) {
     const withdrawalId = row.key.slice(RETURNED_RETRY_PREFIX.length).split(':')[0]!;
@@ -673,8 +677,12 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
       log,
       SENDING_MS,
     );
-    // Stop on the first delivery failure so an email outage does not stall the tick with serial timeouts.
-    if (res === 'failed') break;
+    // Stop on the first delivery failure so an email outage does not stall the tick with serial timeouts. It goes
+    // to the back of the line: one that is refused every time must not keep the others from being told.
+    if (res === 'failed') {
+      await ctx.db.update(schema.alertReminders).set({ toldAt: ctx.now() }).where(eq(schema.alertReminders.key, row.key)).catch((err: unknown) => log.error({ err, withdrawalId }, 'could not move a return alert back in line'));
+      break;
+    }
   }
 }
 

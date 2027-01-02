@@ -63,28 +63,28 @@ export type SolveResult =
  * halved, quartered, then dropped (the level still pays its own target, with less shaping).
  * Floating point is fine for weights (they aren't money); the result is re-checked exactly with
  * checkEvBand, and anything outside the band or more than SOLVE_TOLERANCE_BPS off the target comes
- * back as `infeasible`. Deterministic.
+ * back as `infeasible`. Deterministic. `ceilingBps`: see checkEvBand.
  */
-export function solveVolatility(values: readonly Cents[], packBand: EvBand, level: Volatility, classicShape: ClassicShape = 'standard'): SolveResult {
+export function solveVolatility(values: readonly Cents[], packBand: EvBand, level: Volatility, classicShape: ClassicShape = 'standard', ceilingBps?: number): SolveResult {
   if (values.length === 0) return { ok: false, reason: 'empty_pool', weights: null, alpha: null, kappa: null, check: null };
   if (values.some((v) => v <= 0n)) return { ok: false, reason: 'invalid_value', weights: null, alpha: null, kappa: null, check: null };
   const band = bandFor(packBand, level);
   // Stocking and repricing both use the same public pack configuration. Do not silently
   // substitute the standard distribution when a centered pack cannot reach its target.
   if (classicShape === 'centered' && level !== 'wild') {
-    return solveShape(values, band, level === 'steady' ? 6 : 0, true);
+    return solveShape(values, band, level === 'steady' ? 6 : 0, true, ceilingBps);
   }
   const base = SHAPE_KAPPA[level];
   const kappas = base === 0 ? [0] : [base, base / 2, base / 4, 0];
   let last: SolveResult | null = null;
   for (const kappa of kappas) {
-    last = solveShape(values, band, kappa);
+    last = solveShape(values, band, kappa, false, ceilingBps);
     if (last.ok) return last;
   }
   return last!;
 }
 
-function solveShape(values: readonly Cents[], band: EvBand, kappa: number, centered = false): SolveResult {
+function solveShape(values: readonly Cents[], band: EvBand, kappa: number, centered = false, ceilingBps?: number): SolveResult {
   const min = Number(values.reduce((m, v) => (v < m ? v : m)));
   const price = Number(band.priceCents);
   // A bounded bump (1–8× before normalization) brings ordinary pulls closer to the ticket.
@@ -121,7 +121,7 @@ function solveShape(values: readonly Cents[], band: EvBand, kappa: number, cente
   }
   const alpha = (lo + hi) / 2;
   const weights = weightsFor(alpha);
-  const check = checkEvBand(band, weights.map((weight, i) => ({ itemId: String(i), weight, fmvCents: values[i]! })));
+  const check = checkEvBand(band, weights.map((weight, i) => ({ itemId: String(i), weight, fmvCents: values[i]! })), ceilingBps);
   if (!check.ok || Math.abs(check.ratioBps - band.targetEvBps) > SOLVE_TOLERANCE_BPS) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check };
   return { ok: true, weights, alpha, kappa, check };
 }

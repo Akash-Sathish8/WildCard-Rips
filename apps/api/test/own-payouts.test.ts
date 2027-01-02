@@ -1461,6 +1461,59 @@ describe('Payout retries are bounded per tick', () => {
     await ledgerOk();
   });
 
+  it.each([
+    ['a few minutes a send', 3],
+    ['one send as long as the whole run', 4],
+  ])('older withdrawals we can\'t cover don\'t keep a smaller one we can from being paid (%s)', async (_, minutes) => {
+    await forgetReminders(handle.db, ['payouts_short_of_funds']);
+    const players = [];
+    for (let i = 0; i < 3; i++) {
+      const p = await verifiedPlayer();
+      await linkPlaid(p.token, p.sub);
+      players.push(p);
+    }
+    whop.balances.set(OURS, 0);
+    try {
+      const ids: string[] = [];
+      for (const [i, p] of players.entries()) {
+        const res = await withdraw(p.token, i < 2 ? '2000' : '1000');
+        expect(res.statusCode, res.body).toBe(200);
+        const id: string = res.json().withdrawal.id;
+        await handle.db.update(schema.withdrawals).set({ createdAt: new Date(Date.now() - (3 - i) * MIN), payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
+        ids.push(id);
+      }
+      // $10 to pay with, and it stays that way: enough for the youngest only.
+      whop.balances.set(OURS, 1000);
+      const { provider, limits } = slow(ids, minutes);
+      let paid = 0;
+      let ticks = 0;
+      for (; ticks < 6 && !paid; ticks++) {
+        for (const id of ids) await unclaim(id);
+        paid = await retryWithdrawalPayouts(at(5), provider, quiet, limits);
+      }
+      expect(paid).toBe(1);
+      expect(ticks).toBeLessThanOrEqual(5);
+      expect((await Promise.all(ids.map(rowOf))).map((w) => w.status)).toEqual(['requested', 'requested', 'paid']);
+      expect(transfersOf(ids[2]!)).toHaveLength(1);
+      expect(payoutsOf(ids[2]!)).toHaveLength(1);
+
+      // The money comes in: the older two go out, each once.
+      whop.balances.set(OURS, 4000);
+      for (let i = 0; i < 4; i++) {
+        for (const id of ids) await unclaim(id);
+        await retryWithdrawalPayouts(at(5), provider, quiet, limits);
+      }
+      for (const id of ids) {
+        expect(await rowOf(id)).toMatchObject({ status: 'paid' });
+        expect(payoutsOf(id)).toHaveLength(1);
+      }
+      expect(bal(OURS)).toBe(0);
+      await ledgerOk();
+    } finally {
+      whop.balances.set(OURS, 1_000_000);
+    }
+  });
+
   it('our balance short and Whop slow: money that comes in still pays the oldest first', async () => {
     await forgetReminders(handle.db, ['payouts_short_of_funds']);
     const ids = await backlog(3, () => whop.balances.set(OURS, 0));

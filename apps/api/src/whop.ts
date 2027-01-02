@@ -696,10 +696,16 @@ export function whopPayments(cfg: WhopConfig): WhopPaymentsProvider {
       const since = dateOrNull(payment.created_at) ?? dateOrNull(payment.paid_at);
       if (!since) throw new Error(`Whop gave no date for payment ${paymentId}: its refunds can't be listed`);
       const out: PaymentRefund[] = [];
-      for (const r of await listAll<RefundRow>(cfg, call, '/refunds', isRefund, { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
-        // The same reading as `reversals` below, so each refund is known by one id everywhere.
-        if (!r.id || r.payment_id !== paymentId || r.status !== 'succeeded' || (r.account_id && r.account_id !== cfg.accountId)) continue;
-        out.push({ id: r.id, amountCents: centsFromDecimal(r.amount?.amount) });
+      // What the payment itself says was refunded. Once the ones found add up to exactly that, none is missing: the other
+      // payments' refunds behind them don't matter, however many there are.
+      const refunded = centsFromDecimal(payment.refunded_amount?.amount);
+      for await (const rows of listPages<RefundRow>(cfg, call, '/refunds', isRefund, { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' }, PAYMENT_REFUND_PAGES)) {
+        for (const r of rows) {
+          // The same reading as `reversals` below, so each refund is known by one id everywhere.
+          if (!r.id || r.payment_id !== paymentId || r.status !== 'succeeded' || (r.account_id && r.account_id !== cfg.accountId)) continue;
+          out.push({ id: r.id, amountCents: centsFromDecimal(r.amount?.amount) });
+        }
+        if (refunded !== null && refunded > 0n && out.every((r) => r.amountCents !== null) && out.reduce((a, r) => a + r.amountCents!, 0n) === refunded) break;
       }
       return out;
     },
@@ -781,6 +787,8 @@ const PAID_PAGES = 20;
 
 /** Pages of a hundred looked through by listAll before it gives up (throws: "none" must mean none). */
 const LIST_PAGES = 20;
+/** The same for one payment's refunds, looked for among everyone's: read until they add up to what Whop says it refunded, so a longer list is rarely read to its end. */
+const PAYMENT_REFUND_PAGES = 100;
 
 type Row = Record<string, unknown>;
 /** One page of a list: its rows, and the cursor of the next (null: that was the last). */

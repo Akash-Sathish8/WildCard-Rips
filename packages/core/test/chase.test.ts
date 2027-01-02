@@ -60,6 +60,21 @@ describe('fixed chase odds', () => {
     expect(r).toMatchObject({ ok: false, reason: 'infeasible' });
   });
 
+  it('a chase worth less than the price: the everyday items may average over it, the whole offer never pays 100%', () => {
+    const band = { priceCents: 10_000n, targetEvBps: 9400, evBandLowBps: 8900, evBandHighBps: 9900 };
+    for (const shape of ['standard', 'centered'] as const) {
+      const r = solveLevel([3_100n, 10_000n, 10_200n], [true, false, false], band, 'classic', shape, 10);
+      expect(r.ok, shape).toBe(true);
+      if (!r.ok) continue;
+      const { num, den } = chaseChance(r.weights, [true, false, false]);
+      expect(den).toBe(num * 10n);
+      expect(Math.abs(r.check.ratioBps - 9400)).toBeLessThanOrEqual(10);
+    }
+    // Everyday items that can't reach what is left, and a target that would pay 100%: still refused.
+    expect(solveLevel([3_100n, 9_000n, 10_000n], [true, false, false], band, 'classic', 'standard', 10)).toMatchObject({ ok: false, reason: 'infeasible' });
+    expect(solveLevel([3_100n, 10_000n, 12_000n], [true, false, false], { ...band, targetEvBps: 10_000, evBandHighBps: 10_500 }, 'classic', 'standard', 10)).toMatchObject({ ok: false, reason: 'infeasible' });
+  });
+
   it('rounds exactly for awkward odds and pool sizes', () => {
     for (const n of [2, 3, 7, 499, 501, 997, 1009, 4999]) {
       const r = solveLevel(VALUES, CHASE, { ...BAND, priceCents: 7500n }, 'classic', 'centered', n);
@@ -196,6 +211,14 @@ describe('a catalog\u2019s chase settings', () => {
     expect(problems({})).toEqual([]);
     expect(problems({ chaseOneIn: { new: odds(500) } })).toEqual([]);
     expect(problems({ offerWild: false, chaseOneIn: { new: { steady: 1000, classic: 500, wild: 250 } } })).toEqual([]);
+  });
+  it('looks for an everyday product level by level', () => {
+    const on = (level: string) => ({ steady: null, classic: null, wild: null, [level]: 500 });
+    // Each level has one group fixed, and the other's products as everyday ones.
+    expect(problems({ chaseOneIn: { new: on('classic'), retro: on('steady') } }, ['new', 'retro'])).toEqual([]);
+    expect(problems({ chaseOneIn: { new: on('classic'), retro: on('classic') } }, ['new', 'retro'])).toEqual([expect.stringContaining('everyday')]);
+    // Wild isn't on sale, so what it would publish doesn't matter.
+    expect(problems({ offerWild: false, chaseOneIn: { new: odds(500), retro: on('wild') } }, ['new', 'retro'])).toEqual([]);
   });
   it('refuses odds out of range or not whole', () => {
     for (const n of [1_000_001, 1, 0, -5, 2.5, NaN]) expect(problems({ chaseOneIn: { new: odds(n) } }).length, String(n)).toBeGreaterThan(0);

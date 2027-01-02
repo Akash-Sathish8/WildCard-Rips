@@ -98,7 +98,12 @@ beforeEach(() => {
   clock.now = START;
 });
 
-const ip = () => `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
+let ipsGiven = 0;
+/** A new network every time. Drawn at random from 250, a long test could give one email more than its ten starts from one of them. */
+const ip = () => {
+  const n = ipsGiven++;
+  return `198.18.${Math.floor(n / 250) % 256}.${(n % 250) + 1}`;
+};
 /** Each start a second after the last, so "the newest code" is well defined under the frozen clock. */
 const start = (email: string, password = PASSWORD, from = ip()) => {
   clock.now = new Date(clock.now.getTime() + 1000);

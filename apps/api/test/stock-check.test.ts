@@ -130,6 +130,10 @@ describe('page readers', () => {
     const two = [nordOffer('SOLD_OUT', false, '48.00', '48.00'), nordOffer('SOLD_OUT', false, '70.00', '70.00')].join(',');
     expect(readNordstrom([], two)).toMatchObject({ status: 'error' });
     expect(readNordstrom([], [nordOffer('SOLD_OUT', false, '70.00', '70.00'), nordOffer('SELLABLE', true, '48.00', '48.00')].join(','))).toMatchObject({ status: 'error' });
+    // The price we hold says which: its own stock, whatever the other colour's is. No colour at it is still no reading.
+    expect(readNordstrom([], two, 7000)).toEqual({ status: 'ok', regularCents: 7000, currentCents: 7000, inStock: false });
+    expect(readNordstrom([], [nordOffer('SOLD_OUT', false, '70.00', '70.00'), nordOffer('SELLABLE', true, '48.00', '48.00')].join(','), 7000)).toMatchObject({ status: 'ok', regularCents: 7000, inStock: false });
+    expect(readNordstrom([], two, 6000)).toMatchObject({ status: 'error' });
     // The same regular price on sale in one colour only: the regular price is not in doubt.
     expect(readNordstrom([], [nordOffer('SOLD_OUT', false, '49.00', '70.00'), nordOffer('SOLD_OUT', false, '70.00', '70.00')].join(','))).toMatchObject({ status: 'ok', regularCents: 7000, inStock: false });
   });

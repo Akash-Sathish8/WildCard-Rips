@@ -10,6 +10,7 @@
     "gaming:preview": "pnpm three:stills --gaming && tsx e2e/gaming-preview.ts",
     "gaming:test": "pnpm three:stills --gaming && GAMING_PREVIEW=1 E2E_DATABASE_URL=postgres://localhost:5432/rip_test_gaming E2E_API_PORT=4276 E2E_WEB_PORT=5276 E2E_OUT=gaming E2E_WORKERS=8 pnpm e2e e2e/gaming.spec.ts --project=chromium-phone --project=chromium-desktop",
     "build": "pnpm typecheck && vite build",
+    "build:staging": "pnpm typecheck && vite build --mode staging --outDir dist-staging && node scripts/staging-site.mjs dist-staging",
     "preview": "vite preview",
     "typecheck": "WRANGLER_LOG=warn pnpm exec wrangler types --cwd deploy .wrangler/worker-configuration.d.ts && WRANGLER_LOG=warn pnpm exec wrangler types --cwd deploy/redirect .wrangler/worker-configuration.d.ts && tsc -b tsconfig.json deploy/redirect",
     "test": "vitest run --testTimeout=30000 --hookTimeout=60000 --exclude \"e2e/**\"",

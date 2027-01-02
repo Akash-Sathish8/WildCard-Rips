@@ -160,7 +160,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   sign-ups, first-time and repeat depositors, parcels, each on the day it happened, for the same players.
   - A player whose first two deposits fall in the period is in both first-time and repeat.
   - Withdrawals sent and payouts arrived keep one the bank sent back later: it was sent, and it arrived.
-    Payouts arrived is Whop's word; one paid by hand never shows. Delivered needs `ops ship:delivered <id>`.
+    Payouts arrived is Whop's word; one paid by hand never shows. It adds up what was withdrawn: the bank gets that less Whop's payout fee. Delivered needs `ops ship:delivered <id>`.
   - Refunds and disputes are one line, as taken back; a dispute won later isn't subtracted. Whop's dashboard has each kind.
   - "House kept" is exact for all time only: a short period mixes sell-backs of older pulls.
   - Not counted anywhere: visits before sign-up, and distinct players who shipped or withdrew.
@@ -415,7 +415,7 @@ for manual ID checks. Keep the webhook and keys for payments already in flight.
   `WITHDRAWAL_PAYOUT_ERROR` (critical after 20 minutes of failures), `ops wd:list`.
 - **Whop balance too low** (the most likely one; `PAYOUTS_SHORT_OF_FUNDS`, once per shortfall, then daily):
   add money to Whop's balance. Payouts retry every tick by themselves, oldest first; players see
-  "Waiting to send" meanwhile. Card money takes about 2 days to settle at Whop.
+  "Waiting to send" meanwhile. When older ones we can't cover use up a whole tick, the next starts with those not tried yet. Card money takes about 2 days to settle at Whop.
 - **Account on hold:** `ops user:identity <email>` lists why; once each is settled, `ops user:release <email> <code>`, or `ops wd:reject <id> <reason>` (the money goes back to
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice. The alert names it while Whop keeps failing.

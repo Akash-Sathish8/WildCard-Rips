@@ -126,9 +126,10 @@ export function readPga(blocks, html) {
  * whether it ships, what it sells for ("sellingRetail") and Nordstrom's own regular price
  * ("ownershipRetail": a sale doesn't lower it, a clearance does, for good). The JSON-LD price, when
  * there is one, picks the colour on show; it's in stock when any colour ships. Without it, colours
- * at different regular prices are unreadable: the last good reading is carried instead.
+ * at different regular prices are ours only where one is priced like ours (`knownCents`, as readTarget);
+ * otherwise unreadable: the last good reading is carried instead.
  */
-export function readNordstrom(blocks, html) {
+export function readNordstrom(blocks, html, knownCents) {
   const offers = [...html.matchAll(/"salability":\{"status":"(\w+)"[\s\S]{0,4000}?"isShipAvailable":(true|false)[\s\S]{0,4000}?"pricings":\[\{[\s\S]{0,300}?"sellingRetail":\{[^}]*?"price":"([\d.]+)"[^}]*\},"ownershipRetail":\{[^}]*?"price":"([\d.]+)"/g)].map((m) => ({
     ships: m[1] === 'SELLABLE' && m[2] === 'true',
     selling: dollarsToCents(m[3]),
@@ -138,7 +139,11 @@ export function readNordstrom(blocks, html) {
   if (!offers.length) return ld ? readLd(blocks) : failed('no product data on the page');
   const shown = dollarsToCents(ld?.price);
   // Nothing says which colour is ours (a sold-out page): never take another colour's price.
-  if (!ld && new Set(offers.map((o) => o.regular ?? o.selling)).size > 1) return failed('several colours at different prices and nothing says which is ours');
+  if (!ld && new Set(offers.map((o) => o.regular ?? o.selling)).size > 1) {
+    const ours = knownCents ? offers.filter((o) => Math.abs((o.regular ?? o.selling) - knownCents) <= 100) : [];
+    if (ours.length && new Set(ours.map((o) => o.regular ?? o.selling)).size === 1) return ok(ours[0].regular ?? ours[0].selling, ours[0].selling, ours.some((o) => o.ships));
+    return failed('several colours at different prices and nothing says which is ours');
+  }
   const pick = offers.find((o) => o.selling === shown) ?? offers[0];
   return ok(pick.regular ?? pick.selling, pick.selling, offers.some((o) => o.ships));
 }

@@ -397,6 +397,37 @@ describe('alerts still to tell once the money has moved', () => {
     expect(box.delivered.map((a) => a.data?.withdrawalId)).toEqual([id]);
   });
 
+  it('a return alert that is refused every time does not keep the others from being told', async () => {
+    const refused = await returned();
+    const other = await returned();
+    await handle.db.update(schema.alertReminders).set({ toldAt: at(0.5) }).where(eq(schema.alertReminders.key, `withdrawal_returned_retry:${other}`));
+    const told: unknown[] = [];
+    const sink = { send: async () => undefined, sendDelivered: async (a: { data?: Record<string, unknown> }) => a.data?.withdrawalId !== refused && !!told.push(a.data?.withdrawalId) };
+    for (const h of [1, 1.1, 1.2]) await watchSentPayouts(contextAt(sink as never, h), payouts, quiet);
+    expect(told).toEqual([other]);
+    expect(await handle.db.select().from(schema.alertReminders).where(eq(schema.alertReminders.key, `withdrawal_returned_retry:${refused}`))).toHaveLength(1);
+  });
+
+  it('payouts Whop is slow to fail on are left out from when they failed, so the ones behind them are asked', async () => {
+    await ensureSystemAccounts(handle.db);
+    const refs: string[] = [];
+    for (let i = 0; i < 55; i++) {
+      const userId = randomUUID();
+      await handle.db.insert(schema.users).values({ id: userId, email: `${userId}@example.com` });
+      const reference = `po_slow_${i}`;
+      refs.push(reference);
+      await handle.db.insert(schema.withdrawals).values({ id: randomUUID(), userId, amountCents: 5000n, status: 'paid', payoutMethod: 'whop_bank', idempotencyKey: randomUUID(), reference, createdAt: at(0), decidedAt: at(0), payoutCheckedAt: new Date(at(0).getTime() + i) });
+    }
+    let clock = at(3).getTime();
+    const asked = new Set<string>();
+    const slow: PayoutsProvider = { ...payouts, payoutState: async (reference) => { asked.add(reference); clock += 20_000; throw new Error('timeout'); } };
+    const box = mailbox();
+    box.up = true;
+    const moving = { ...contextAt(box.sink, 3), now: () => new Date(clock) };
+    for (let tick = 0; tick < 2; tick++) await watchSentPayouts(moving, slow, quiet);
+    expect(refs.filter((r) => !asked.has(r))).toEqual([]);
+  });
+
   /** A $50 withdrawal the bank is about to send back, and Whop's word that it did. */
   const bouncing = async (status: 'paid' | 'requested' = 'paid') => {
     await ensureSystemAccounts(handle.db);

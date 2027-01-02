@@ -1,6 +1,6 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { buildApp } from './app';
-import { devCodes, googleAudiences, list, loadEnv } from './env';
+import { devCodes, googleAudiences, list, loadEnv, skipsEmailCode } from './env';
 import { appleTokensFromEnv, jwtIdentityVerifier } from './identity';
 import {
   cloudflareClientIp,
@@ -91,7 +91,7 @@ const app = await buildApp({
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
   clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,
   reviewAccount: env.REVIEW_ACCOUNT_EMAIL && env.REVIEW_ACCOUNT_CODE ? { email: env.REVIEW_ACCOUNT_EMAIL, code: env.REVIEW_ACCOUNT_CODE } : null,
-  web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' || env.WORKER_PREVIEW === 'true' },
+  web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' || env.WORKER_PREVIEW === 'true' || env.ENVIRONMENT === 'staging' },
   signup: { inviteOnly: env.INVITE_ONLY },
   devRegionHeader: env.GEOIP_PROVIDER === 'header',
   payments: activePayments,
@@ -105,6 +105,7 @@ const app = await buildApp({
   appleWebClientId: env.APPLE_WEB_CLIENT_ID,
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: devCodes(env),
+  skipEmailCode: skipsEmailCode(env),
   whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRET),
   whopAccountId: whop?.accountId,
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,

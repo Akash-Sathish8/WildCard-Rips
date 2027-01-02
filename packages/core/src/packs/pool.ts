@@ -413,6 +413,7 @@ async function mutatePool(
   packId: string,
   action: string,
   mutate: (tx: Tx, pack: PackRow) => Promise<void>,
+  { beforeSolve = false }: { beforeSolve?: boolean } = {},
 ): Promise<EvCheck> {
   const { check, alert } = await joinTransaction(ctx.db, async (tx) => {
     const pack = await lockPack(tx, packId);
@@ -428,6 +429,7 @@ async function mutatePool(
       before: poolSummary(before),
       after: poolSummary(after),
     });
+    if (beforeSolve) return { check: firstLevelFailure(pack, after)?.check ?? checkEvBand(pack, after), alert: null };
     return applyEvGuard(tx, pack, after, action, ctx.now());
   });
   if (alert) await ctx.alerts.send(alert);
@@ -453,7 +455,12 @@ function assertWeights(e: PoolEntryWeights): void {
 /** Items added per statement. */
 const ADD_CHUNK = 1000;
 
-export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entries: PoolEntryWeights[]): Promise<EvCheck> {
+/**
+ * `beforeSolve`: the weights are placeholders, and the caller's own transaction solves the real ones next
+ * (rebalanceWithin, which pauses a pack it can't solve and records what it offers). Nobody is ever offered
+ * these, so they pause nothing and leave no odds revision.
+ */
+export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entries: PoolEntryWeights[], opts: { beforeSolve?: boolean } = {}): Promise<EvCheck> {
   return mutatePool(ctx, actor, packId, 'pool.items_added', async (tx, pack) => {
     // A few statements for any number of items: nobody can buy from the pack while they run.
     for (let at = 0; at < entries.length; at += ADD_CHUNK) {
@@ -478,7 +485,7 @@ export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entrie
       }
       await tx.insert(schema.poolEntries).values(chunk.map((e) => ({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null, chaseGroup: e.chaseGroup ?? null })));
     }
-  });
+  }, opts);
 }
 
 export function setPoolWeights(

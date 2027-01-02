@@ -33,8 +33,9 @@ const DEMO_PASSWORD = process.env.REVIEW_ACCOUNT_PASSWORD || 'wildcard-demo';
  * SEED_DEMO=0 seeds the catalog and packs only (the production web launch). The demo account's
  * $1,000 goes through the fake payments provider: real-money databases must never get it, since
  * sell-backs of it would be withdrawable.
+ * Staging never gets it either: its password is in this file (seed-staging.ts makes the accounts there).
  */
-const SEED_DEMO = process.env.SEED_DEMO !== '0';
+const SEED_DEMO = process.env.SEED_DEMO !== '0' && process.env.ENVIRONMENT !== 'staging';
 if (SEED_DEMO && process.env.NODE_ENV === 'production' && (!process.env.REVIEW_ACCOUNT_EMAIL || !process.env.REVIEW_ACCOUNT_PASSWORD)) {
   throw new Error('Seeding production needs REVIEW_ACCOUNT_EMAIL and REVIEW_ACCOUNT_PASSWORD (the demo account must not use the dev defaults), or SEED_DEMO=0');
 }
@@ -83,7 +84,7 @@ async function main() {
     } else if (strict.length) console.log(`Off sale until a store check (or seed with NODE_ENV=development): ${strict.join(', ')}.`);
 
     if (!SEED_DEMO) {
-      console.log('Users: admin@rip.local (admin). No demo account (SEED_DEMO=0).');
+      console.log('Users: admin@rip.local (admin). No demo account.');
       return;
     }
     const [hasDemo] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, DEMO_EMAIL));

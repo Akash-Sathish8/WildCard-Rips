@@ -231,7 +231,7 @@ const BROWSER = {
     url: (p) => `https://www.nordstrom.com/s/${p.sku}`,
     landed: (url) => url.includes('/s/'),
     ready: () => document.querySelector('script[type="application/ld+json"]') || document.documentElement.innerHTML.includes('"salability"'),
-    read: (page) => readNordstrom(page.ld, page.html),
+    read: (page, p) => readNordstrom(page.ld, page.html, p.valueCents),
   },
   lego: {
     url: (p) => `https://www.lego.com/en-us/search?q=${p.sku}`,

@@ -20,7 +20,7 @@ const APPLE_FILES: Record<string, string> = {
   '/.well-known/apple-developer-merchantid-domain-association': 'application/octet-stream',
 };
 
-/** Where the app's API is (apps/web/.env.production VITE_API_BASE_URL). */
+/** Where the app's API is (apps/web/.env.production VITE_API_BASE_URL). Staging's is its API_ORIGIN. */
 const API = 'https://api.ripwildcard.com';
 
 /*
@@ -82,9 +82,9 @@ const APP_PAGE = /^\/(packs(\/[^/]+)?|collection|u\/[^/]+|wallet(\/return)?|prof
 export const PREVIEW_BOT = /facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|WhatsApp|TelegramBot|LinkedInBot|Applebot|redditbot|SkypeUriPreview|Pinterest|Embedly|vkShare|Google-InspectionTool|Googlebot|bingbot/i;
 
 /** The shelf list, from the API through the edge cache (five minutes): a preview may lag a rename by that much. */
-async function previewPacks(): Promise<PreviewPack[] | null> {
+async function previewPacks(api: string): Promise<PreviewPack[] | null> {
   try {
-    const res = await fetch(`${API}/packs`, { cf: { cacheTtl: 300, cacheEverything: true } });
+    const res = await fetch(`${api}/packs`, { cf: { cacheTtl: 300, cacheEverything: true } });
     if (!res.ok) return null;
     return ((await res.json()) as { packs: PreviewPack[] }).packs;
   } catch {
@@ -109,9 +109,9 @@ async function pageTag(file: string | null, facts: unknown): Promise<string | nu
 const names = (asked: string | null, tag: string): boolean => !!asked && asked.split(',').some((t) => t.trim().replace(/^W\//, '') === tag.replace(/^W\//, ''));
 
 /** The page's title, canonical address and preview lines, written into index.html's head. Any failure: the page as it was. */
-async function withPreview(res: Response, path: string, bot: boolean, state: string | null, away: boolean, asked: string | null): Promise<Response> {
+async function withPreview(api: string, res: Response, path: string, bot: boolean, state: string | null, away: boolean, asked: string | null): Promise<Response> {
   try {
-    const packs = bot && /^\/packs\/[^/]+\/?$/.test(path) ? await previewPacks() : null;
+    const packs = bot && /^\/packs\/[^/]+\/?$/.test(path) ? await previewPacks(api) : null;
     const p = previewFor(path, packs);
     const shelf = /^\/(packs\/?)?$/.test(path);
     const tag = await pageTag(res.headers.get('etag'), [p, state, away, shelf]);
@@ -210,7 +210,7 @@ export interface Visit {
 }
 
 /** What this worker is given. VISITS is missing in previews and tests: then nothing is counted. */
-type SiteEnv = Omit<Env, 'VISITS'> & { VISITS?: { count(v: Visit): Promise<void> } };
+type SiteEnv = Omit<Env, 'VISITS' | 'API_ORIGIN'> & { API_ORIGIN?: string; VISITS?: { count(v: Visit): Promise<void> } };
 
 /** Under this many bytes: a visit is a path, a site and a name. */
 const VISIT_BYTES = 1024;
@@ -330,7 +330,7 @@ export default {
       if (request.method === 'HEAD') return known ? res : missing(res);
       if (known && !APP_PAGE.test(url.pathname)) return res;
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
-      const page = await withPreview(res, url.pathname, bot, stateOf(request), abroad(request), known ? request.headers.get('if-none-match') : null);
+      const page = await withPreview(env.API_ORIGIN ?? API, res, url.pathname, bot, stateOf(request), abroad(request), known ? request.headers.get('if-none-match') : null);
       return known ? page : missing(page);
     }
     const type = res.headers.get('content-type') ?? '';

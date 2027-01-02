@@ -10,6 +10,16 @@ const optional = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   WORKER_PREVIEW: z.literal('true').optional(),
+  /** Which deployment this is (apps/api/deploy/wrangler.jsonc). Unset: a local, soak or preview copy. */
+  ENVIRONMENT: optional(z.enum(['production', 'staging'])),
+  /** Staging only, and required there: the host DATABASE_URL must name (assertStaging). */
+  STAGING_DATABASE_HOST: optional(z.string()),
+  /**
+   * `true` on staging: an account's right password signs it in without the emailed 6-digit code.
+   * Anywhere else it does nothing (skipsEmailCode). Any text is accepted, so a stray one in
+   * production is ignored instead of stopping the API.
+   */
+  DISABLE_NEW_DEVICE_EMAIL_CODE: z.string().optional(),
   PREVIEW_BUILD: z.string().optional(),
   /** Postgres. Production: the provider's pooled connection string (sslmode=require). */
   DATABASE_URL: z.string().url().default('postgres://localhost:5432/rip_dev'),
@@ -162,12 +172,42 @@ const LOCAL_DATABASE = /localhost|127\.0\.0\.1/;
  * (its parseUrl and hosts): `?host=` wins, else what follows the last @ before the path.
  */
 export function connectsLocally(databaseUrl: string): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(databaseHost(databaseUrl) ?? '');
+}
+
+/** The one host the driver connects to, or null when `?host=` names it. */
+function databaseHost(databaseUrl: string): string | null {
   const rest = databaseUrl.slice(databaseUrl.indexOf('://') + 3);
   const end = rest.search(/[/?]/);
   const authority = end === -1 ? rest : rest.slice(0, end);
-  if (end !== -1 && new URL(`postgres://x${rest.slice(end)}`).searchParams.has('host')) return false;
-  const host = authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d+$/, '');
-  return ['localhost', '127.0.0.1', '[::1]'].includes(host);
+  if (end !== -1 && new URL(`postgres://x${rest.slice(end)}`).searchParams.has('host')) return null;
+  return authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d+$/, '');
+}
+
+/** Production's Whop business (apps/api/deploy/wrangler.jsonc). Staging never runs on it. */
+const PRODUCTION_WHOP_ACCOUNT = 'biz_nBo93Zj6DK3APi';
+
+/** Staging runs on its own database, with test payments and no real email, or it doesn't start. */
+function assertStaging(env: Env): void {
+  const refuse = (why: string): never => {
+    throw new Error(`ENVIRONMENT=staging ${why}`);
+  };
+  if (env.NODE_ENV === 'production') refuse('cannot run with NODE_ENV=production');
+  if (env.WHOP_ENV !== 'sandbox') refuse('needs WHOP_ENV=sandbox');
+  if (env.WHOP_ACCOUNT_ID === PRODUCTION_WHOP_ACCOUNT) refuse("cannot use production's WHOP_ACCOUNT_ID");
+  if (env.EMAIL_PROVIDER !== 'console' || env.RESEND_API_KEY || env.ALERT_EMAIL || env.ALERT_SMS_EMAIL) {
+    refuse('sends no email: EMAIL_PROVIDER=console, without RESEND_API_KEY, ALERT_EMAIL or ALERT_SMS_EMAIL');
+  }
+  if (!env.STAGING_DATABASE_HOST) refuse('needs STAGING_DATABASE_HOST (the staging branch\'s host)');
+  if (databaseHost(env.DATABASE_URL) !== env.STAGING_DATABASE_HOST) refuse('needs a DATABASE_URL on STAGING_DATABASE_HOST');
+}
+
+/**
+ * Whether an account's right password signs it in without the emailed code. Staging only: the flag
+ * is ignored unless ENVIRONMENT says staging, NODE_ENV isn't production and no real email is sent.
+ */
+export function skipsEmailCode(env: Pick<Env, 'ENVIRONMENT' | 'NODE_ENV' | 'EMAIL_PROVIDER' | 'DISABLE_NEW_DEVICE_EMAIL_CODE'>): boolean {
+  return env.DISABLE_NEW_DEVICE_EMAIL_CODE === 'true' && env.ENVIRONMENT === 'staging' && env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console';
 }
 
 /**
@@ -189,6 +229,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment:\n${lines}`);
   }
   const env: Env = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? (parsed.data.PAYOUTS_PROVIDER === 'fake' ? 'fake' : 'manual') };
+  if (env.ENVIRONMENT === 'staging') assertStaging(env);
   // The web app's dev server (apps/web) unless told otherwise; production must name its origins.
   if (env.NODE_ENV !== 'production') {
     if (env.WHOP_ENV === 'production') throw new Error('Use WHOP_ENV=sandbox outside production');

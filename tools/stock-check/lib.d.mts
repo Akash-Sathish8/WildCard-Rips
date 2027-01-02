@@ -16,7 +16,7 @@ export function readApple(blocks: string[], sku: string): Read;
 export function readEkster(blocks: string[], sku: string): Read;
 export function readUlta(blocks: string[], html: string, sku: string): Read;
 export function readPga(blocks: string[], html: string): Read;
-export function readNordstrom(blocks: string[], html: string): Read;
+export function readNordstrom(blocks: string[], html: string, knownCents?: number): Read;
 export function readSephora(linkStore: unknown, skuId: string): Read;
 export function readTarget(json: unknown, tcin: string, knownCents: number): Read;
 

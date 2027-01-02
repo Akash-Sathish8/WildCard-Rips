@@ -1044,4 +1044,31 @@ describe('createJobStepRunner & LEDGER_DRIFT retry on failed alert delivery', ()
     expect(delivered.filter((a) => a.code === 'LEDGER_DRIFT')).toHaveLength(1);
     expect(verifyCalls).toBe(1);
   });
+
+  it('a process that dies while telling LEDGER_DRIFT leaves it to a later tick, which tells it once', async () => {
+    const delivered: Alert[] = [];
+    let dies = true;
+    let started!: () => void;
+    const sending = new Promise<void>((resolve) => (started = resolve));
+    const sink: DeliverableAlertSink = {
+      send: async () => undefined,
+      sendDelivered: (a) => {
+        if (dies) {
+          started();
+          return new Promise<boolean>(() => undefined);
+        }
+        delivered.push(a);
+        return Promise.resolve(true);
+      },
+    };
+    const at = (minutes: number): CoreContext => ({ ...ctx, alerts: sink, now: () => new Date(Date.parse('2026-11-21T10:00:00.000Z') + minutes * 60_000) });
+    const drift = async () => ({ ok: false, problems: ['unbalanced tx'], ms: 1 });
+    void runDbVerifyTick(at(0), drift);
+    await sending;
+    dies = false;
+    await runDbVerifyTick(at(5), drift); // it may still be sending
+    expect(delivered).toEqual([]);
+    for (const m of [15, 20, 60, 600]) await runDbVerifyTick(at(m), drift);
+    expect(delivered.map((a) => a.code)).toEqual(['LEDGER_DRIFT']);
+  });
 });

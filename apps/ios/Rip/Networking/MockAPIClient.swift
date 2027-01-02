@@ -39,7 +39,7 @@ final class MockAPIClient: APIClient {
     var hasDeposited = true
     /// How Whop answers an Apple Pay charge. Set: deposits wait for Whop (pending, with a checkout) as in
     /// production. Nil: they settle at once.
-    enum ApplePayAnswer { case status(String), error(any Error) }
+    enum ApplePayAnswer { case status(String), needsStep(secret: String), error(any Error) }
     var applePayAnswer: ApplePayAnswer?
     enum PayStep { case deposit, quote, charge }
     /// Runs once, while the next request of that kind is with the server and not answered yet.
@@ -625,6 +625,7 @@ final class MockAPIClient: APIClient {
             await pauseDuring(.charge)
             switch applePayAnswer {
             case let .status(status): return ApplePayCharge(status: status, clientSecret: nil)
+            case let .needsStep(secret): return ApplePayCharge(status: "requires_action", clientSecret: secret)
             case let .error(error): throw error
             }
         }

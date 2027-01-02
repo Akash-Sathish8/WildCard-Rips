@@ -55,6 +55,7 @@
     "INSTANCE_TYPE": "standard-3",
     // The daily reprice at 08:00 UTC (3am ET), away from the busy hours (default 13:00 UTC = 8am ET).
     "REPRICE_HOUR_UTC": "8",
+    "ENVIRONMENT": "production",
     "NODE_ENV": "production",
     // Failures and slow requests only (plus a [metrics] line a minute): a line per request is noise under load.
     "LOG_LEVEL": "warn",
@@ -123,6 +124,58 @@
         "PAYOUTS_PROVIDER": "fake",
         "KYC_PROVIDER": "fake",
         "WITHDRAWALS_ENABLED": "true"
+      }
+    },
+    // For security testing, at api-staging.ripwildcard.com. Its own Worker, container, secrets and
+    // database; sandbox payments; no email. Deploy with tools/deploy/staging.sh (STAGING.md), never
+    // by hand. Left out on purpose: production's MODE switch, ALERT_MAIL and the cron (no scheduled jobs).
+    "staging": {
+      "name": "wildcard-api-staging",
+      "routes": [{ "pattern": "api-staging.ripwildcard.com", "custom_domain": true }],
+      "workers_dev": false,
+      "preview_urls": false,
+      "triggers": { "crons": [] },
+      "containers": [
+        {
+          "class_name": "ApiContainer",
+          "scheduling_policy": "durable_object",
+          "images": { "base": { "dockerfile": "../../../Dockerfile" } }
+        }
+      ],
+      "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+      // Production's limits, counted apart (a namespace_id is shared by the whole account).
+      "ratelimits": [
+        { "name": "CATALOG_LIMIT", "namespace_id": "4201", "simple": { "limit": 1500, "period": 60 } },
+        { "name": "EMAIL_LIMIT", "namespace_id": "4202", "simple": { "limit": 300, "period": 60 } },
+        { "name": "GENERAL_LIMIT", "namespace_id": "4203", "simple": { "limit": 5000, "period": 60 } }
+      ],
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "vars": {
+        "ENVIRONMENT": "staging",
+        // Not production: that mode refuses sandbox payments and unsent email (src/env.ts).
+        "NODE_ENV": "development",
+        "INSTANCE_TYPE": "standard-1",
+        // The staging branch's host, and the only one the API will connect to. Fill in (STAGING.md, 1).
+        "STAGING_DATABASE_HOST": "REPLACE_ME",
+        // An account's right password signs in without the emailed code. Ignored outside staging.
+        "DISABLE_NEW_DEVICE_EMAIL_CODE": "true",
+        // Emails are only logged; "info" is what shows them in Workers Logs.
+        "EMAIL_PROVIDER": "console",
+        "LOG_LEVEL": "info",
+        "SUPPORT_EMAIL": "support@ripwildcard.com",
+        "GEOIP_PROVIDER": "cloudflare",
+        "WEB_ORIGINS": "https://staging.ripwildcard.com",
+        "INVITE_ONLY": "true",
+        "PAYMENTS_PROVIDER": "whop",
+        "WHOP_ENV": "sandbox",
+        // The business at sandbox.whop.com. Fill in (STAGING.md, 2).
+        "WHOP_ACCOUNT_ID": "REPLACE_ME",
+        "WHOP_RETURN_URL": "https://staging.ripwildcard.com/wallet/return",
+        "WHOP_RETURN_URL_WEB": "https://staging.ripwildcard.com/wallet/return",
+        "PAYOUTS_PROVIDER": "fake",
+        "KYC_PROVIDER": "fake",
+        "WITHDRAWALS_ENABLED": "true",
+        "SPOT_PRICES": "off"
       }
     }
   }

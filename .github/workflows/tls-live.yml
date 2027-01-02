@@ -1,0 +1,26 @@
+name: Edge TLS live
+
+# Every ripwildcard.com host refuses TLS 1.0, TLS 1.1 and RSA key transport, and answers TLS 1.2 (ECDHE)
+# and TLS 1.3 (apps/web/paycheck/live-tls.mjs). These are Cloudflare zone settings that can change
+# without a deploy, so this looks by itself; a failed run emails the owner. What to do: docs/runbook.md 3.8.
+on:
+  schedule:
+    - cron: '50 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: node apps/web/paycheck/live-tls.mjs

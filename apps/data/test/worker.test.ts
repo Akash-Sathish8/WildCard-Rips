@@ -171,3 +171,30 @@ describe('/health', () => {
     expect((await health(env, NOW + 36 * 60_000)).status).toBe(503);
   });
 });
+
+describe('https', () => {
+  it('sends every plain http request to https before answering it', async () => {
+    const env = newEnv();
+    await tick(env, stand());
+    for (const [method, path] of [['GET', '/health'], ['HEAD', '/health'], ['POST', '/health'], ['GET', '/'], ['GET', '/api/summary?x=1']] as const) {
+      for (const host of ['data-job.ripwildcard.com', 'data.ripwildcard.com']) {
+        const res = await handle(new Request(`http://${host}${path}`, { method }), env, stand({ now: () => NOW }));
+        expect([method, host, path, res.status, res.headers.get('location')]).toEqual([method, host, path, 308, `https://${host}${path}`]);
+      }
+    }
+  });
+
+  it('tells browsers to keep using https on every answer', async () => {
+    const env = newEnv();
+    await tick(env, stand());
+    const answers = [
+      await handle(new Request('https://data-job.ripwildcard.com/health'), env, stand({ now: () => NOW })),
+      await handle(new Request('https://data-job.ripwildcard.com/'), env, stand({ now: () => NOW })),
+      await handle(new Request('https://data.ripwildcard.com/api/summary'), env, stand({ now: () => NOW })),
+      await visit(env, '/api/status'),
+      await visit(env, '/api/overview'),
+      await visit(env, '/'),
+    ];
+    for (const res of answers) expect(res.headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains');
+  });
+});

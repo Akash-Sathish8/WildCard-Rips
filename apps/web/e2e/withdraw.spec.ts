@@ -605,3 +605,32 @@ test('account type radio group supports roving tabindex and arrow keys', async (
   await expect(checking).toHaveAttribute('aria-checked', 'true');
   await expect(checking).toBeFocused();
 });
+
+/**
+ * Profile's "Verify your ID" links to /wallet?sheet=verify, and so can any other site: the link only
+ * asks, and the ID check starts on the player's tap (security finding, 2027-01-02).
+ */
+test('the verify link asks first: no ID check starts until the player taps Verify', async ({ page, context }) => {
+  const user = createUser({ tag: 'verifylink' });
+  await signIn(context, user);
+  await whopWallet(page, user, { kycStatus: 'none' });
+  let asked = 0;
+  await page.route('**/me/identity/session', (route) => {
+    asked++;
+    return route.fulfill({ json: { status: 'verified', verificationUrl: null } });
+  });
+  await page.goto('/wallet?sheet=verify');
+  const confirm = page.getByRole('alertdialog', { name: 'Verify your ID', description: 'You need to verify your ID before your first withdrawal.' });
+  await expect(confirm).toBeVisible();
+  await expect(page).toHaveURL(/\/wallet$/);
+  expect(asked).toBe(0);
+
+  await confirm.getByRole('button', { name: 'Not now' }).click();
+  await expect(confirm).toBeHidden();
+  expect(asked).toBe(0);
+
+  await page.goto('/wallet?sheet=verify');
+  await confirm.getByRole('button', { name: 'Verify' }).click();
+  await expect(page.getByRole('alertdialog', { name: 'Verify your ID', description: 'You’re verified. Tap Withdraw to add your bank.' })).toBeVisible();
+  expect(asked).toBe(1);
+});

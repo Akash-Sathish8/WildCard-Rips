@@ -1,8 +1,8 @@
 /**
  * Port of WalletView (apps/ios/Rip/Features/Wallet/WalletView.swift): the balance card with Add
  * funds and Withdraw side by side (why Withdraw isn't open yet, under them), then the activity list.
- * `?sheet=deposit` opens Add funds, as iOS's DEMO_SHEET does; `?sheet=verify` starts the ID check
- * (Profile's identity row).
+ * `?sheet=deposit` opens Add funds, as iOS's DEMO_SHEET does; `?sheet=verify` (Profile's identity row)
+ * asks whether to start the ID check: a link alone never starts it, since any site can link here.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
 import { useSearchParams } from 'react-router';
@@ -105,8 +105,9 @@ export default function WalletView() {
     depositLink.current = false;
     requireAccount(() => setDepositing(true), 'funds');
   }, [requireAccount]);
-  // `?sheet=verify` (Profile's identity row): start the ID check once the wallet is in.
+  // `?sheet=verify` (Profile's identity row): once the wallet is in, ask before starting the ID check.
   const verifyLink = useRef(linkedSheet() === 'verify');
+  const [confirmVerify, setConfirmVerify] = useState(false);
   // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.
   useLayoutEffect(() => {
     if (!params.has('sheet')) return;
@@ -278,7 +279,7 @@ export default function WalletView() {
   useEffect(() => {
     if (!verifyLink.current || !wallet) return;
     verifyLink.current = false;
-    if (wallet.withdrawalsEnabled && wallet.kycStatus !== 'verified') void verifyId();
+    if (wallet.withdrawalsEnabled && wallet.kycStatus !== 'verified') setConfirmVerify(true);
     // Once, when the wallet first arrives.
   }, [wallet]);
 
@@ -409,6 +410,26 @@ export default function WalletView() {
         }
       />
       <Alert title={notice?.title ?? ''} message={notice?.message ?? null} onDismiss={() => setNotice(null)} />
+      <SystemAlert
+        open={confirmVerify}
+        title="Verify your ID"
+        message="You need to verify your ID before your first withdrawal."
+        onEscape={() => setConfirmVerify(false)}
+      >
+        <button type="button" className="alert-button" onClick={() => setConfirmVerify(false)}>
+          Not now
+        </button>
+        <button
+          type="button"
+          className="alert-button bold"
+          onClick={() => {
+            setConfirmVerify(false);
+            void verifyId();
+          }}
+        >
+          Verify
+        </button>
+      </SystemAlert>
       <SystemAlert
         open={idPage !== null}
         title="Verify your ID"

@@ -25,7 +25,7 @@
     "@rip/core": "workspace:*",
     "@rip/db": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "fastify-type-provider-zod": "^7.0.0",
     "jose": "^6.2.16",
     "zod": "^4.6.7"

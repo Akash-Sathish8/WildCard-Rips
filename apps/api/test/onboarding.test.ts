@@ -450,8 +450,12 @@ describe('Usernames', () => {
     for (const bad of ['admin', 'Wild.Card', 'support_', 'fuckboy', 'sh1tlord', 'n1gga', 'sex', 'c.u.m']) {
       expect(() => normalizeUsername(bad)).toThrow(expect.objectContaining({ code: 'USERNAME_NOT_ALLOWED' }));
     }
+    // Digits read as letters can't dodge the reserved names either.
+    for (const bad of ['supp0rt', 'adm1n', '4dm1n', 'm0d', 'w1ld.c4rd', '5ecur17y']) {
+      expect(() => normalizeUsername(bad)).toThrow(expect.objectContaining({ code: 'USERNAME_NOT_ALLOWED' }));
+    }
     // Ordinary words that contain a short blocked word are fine.
-    for (const ok of ['grapefruit', 'spicy_oud', 'analyst', 'essex.boy', 'cucumber', 'dickens_fan']) {
+    for (const ok of ['support99', 'admin_fan', 'grapefruit', 'spicy_oud', 'analyst', 'essex.boy', 'cucumber', 'dickens_fan']) {
       expect(normalizeUsername(ok)).toBe(ok);
     }
   });
@@ -468,6 +472,9 @@ describe('Usernames', () => {
     expect(taken.json().error.code).toBe('USERNAME_TAKEN');
     expect((await put(a.token, name)).statusCode).toBe(200); // same name again is a no-op
     expect((await put(b.token, 'admin')).statusCode).toBe(422);
+    const lookalike = await put(b.token, 'supp0rt');
+    expect(lookalike.statusCode).toBe(422);
+    expect(lookalike.json().error.code).toBe('USERNAME_NOT_ALLOWED');
 
     // Public needs a username first.
     const early = await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(b.token), payload: { public: true } });

@@ -48,7 +48,9 @@ export interface Env {
 /** Two missed refreshes and a slow one. */
 const STALE_MS = 35 * 60_000;
 
-const text = (body: string, code: number): Response => new Response(body, { status: code, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+const HSTS = 'max-age=31536000; includeSubDomains';
+
+const text = (body: string, code: number): Response => new Response(body, { status: code, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'strict-transport-security': HSTS } });
 
 const keySets = new Map<string, JWTVerifyGetKey>();
 
@@ -88,7 +90,7 @@ const PAGE_HEADERS: Record<string, string> = {
   'x-frame-options': 'DENY',
   'referrer-policy': 'no-referrer',
   'x-robots-tag': 'noindex, nofollow',
-  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'strict-transport-security': HSTS,
 };
 
 /** For tests: Access's signing keys and the main database, without the network. */
@@ -100,6 +102,17 @@ export interface Stand {
 
 export async function handle(request: Request, env: Env, stand: Stand = {}): Promise<Response> {
   const url = new URL(request.url);
+  // Nothing is answered over plain http, not even /health: it goes to https first.
+  if (url.protocol === 'http:') {
+    url.protocol = 'https:';
+    return Response.redirect(url.toString(), 308);
+  }
+  const res = await answer(request, url, env, stand);
+  res.headers.set('strict-transport-security', HSTS);
+  return res;
+}
+
+async function answer(request: Request, url: URL, env: Env, stand: Stand): Promise<Response> {
   const now = stand.now ?? Date.now;
   try {
     if (url.pathname === '/health') {

@@ -1203,7 +1203,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     await recordKycResult(ctx, kyc, user.id, result);
     // Once pending, the details can't change (updateProfile, updateAddress); a change that landed
     // while the check was being started means it was started with old ones.
-    if (await dropStaleIdentityCheck(ctx, user.id, sent)) {
+    if (await dropStaleIdentityCheck(ctx, user.id, sent, result.reference)) {
       throw new DomainError('INVALID_STATE', 'Your details changed while the ID check started. Try again.');
     }
     return { status: result.status, verificationUrl: result.url };

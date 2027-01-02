@@ -179,21 +179,21 @@ export interface IdentitySnapshot {
  * else. It is dropped: back to no check, and its reference forgotten, so its result (a webhook, the
  * player coming back) can't verify the account. Returns whether it was dropped.
  */
-export async function dropStaleIdentityCheck(ctx: CoreContext, userId: string, sent: IdentitySnapshot): Promise<boolean> {
+export async function dropStaleIdentityCheck(ctx: CoreContext, userId: string, sent: IdentitySnapshot, reference?: string): Promise<boolean> {
   return inTransaction(ctx.db, async (tx) => {
     const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
     if (!u) return false;
+    // Another check has replaced this one since: that one is the account's, and this one's result
+    // is no longer recorded (setKycStatus).
+    if (reference !== undefined && u.kycReference !== reference) return false;
     const a = await addressFor(tx, userId);
     const same =
       u.legalFirstName === sent.firstName &&
       u.legalLastName === sent.lastName &&
       u.claimedDateOfBirth === sent.dateOfBirth &&
       a !== null &&
-      a.line1 === sent.address.line1 &&
-      a.city === sent.address.city &&
-      a.region === sent.address.region &&
-      a.postalCode === sent.address.postalCode &&
-      a.country === sent.address.country;
+      a.country === sent.address.country &&
+      !movesAddress(a, { line1: sent.address.line1, line2: a.line2, city: sent.address.city, region: sent.address.region, postalCode: sent.address.postalCode });
     if (same || u.kycStatus === 'rejected') return false;
     await tx.update(schema.users).set({ kycStatus: 'none', kycVerifiedAt: null, kycReference: null }).where(eq(schema.users.id, userId));
     await writeAudit(tx, {

@@ -23,7 +23,12 @@ import { WhopError, whopClient, type WhopConfig } from './whop';
 
 export type { KycProviderName } from './env';
 
-export type KycResult = { status: 'verified' | 'pending' | 'rejected'; url: string | null };
+export type KycResult = {
+  status: 'verified' | 'pending' | 'rejected';
+  url: string | null;
+  /** The provider's check this is the result of (Whop: `idpf_…`); recorded only while it is still the user's. */
+  reference?: string;
+};
 
 export interface IdentityInfo {
   userId: string;
@@ -229,7 +234,7 @@ export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: Al
         const v = await read(reference);
         if (v.status === 'approved' || v.status === 'rejected' || v.status === 'action_required') {
           await tellOps(info.userId, v);
-          return whopKycResult(v);
+          return { ...whopKycResult(v), reference: v.id };
         }
       }
       const accountId = await accountFor(info);
@@ -252,14 +257,14 @@ export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: Al
       });
       if (v.id !== reference) await store.setReference(info.userId, v.id);
       await tellOps(info.userId, v);
-      return whopKycResult(v);
+      return { ...whopKycResult(v), reference: v.id };
     },
     async refresh(userId) {
       const { reference } = await store.get(userId);
       if (!reference) return null;
       const v = await read(reference);
       await tellOps(userId, v);
-      return whopKycResult(v);
+      return { ...whopKycResult(v), reference: v.id };
     },
     userForReference: (reference) => store.userForReference(reference),
   };
@@ -281,7 +286,7 @@ export async function recordKycResult(
   result: KycResult,
   notify?: EmailSender,
 ): Promise<boolean> {
-  const changed = await setKycStatus(ctx, userId, result.status, `identity:${kyc.name}`);
+  const changed = await setKycStatus(ctx, userId, result.status, `identity:${kyc.name}`, { reference: result.reference });
   if (changed && notify?.sendNotice && (result.status === 'verified' || result.status === 'rejected')) {
     const [u] = await ctx.db.select({ email: schema.users.email, deletedAt: schema.users.deletedAt, blockedAt: schema.users.blockedAt }).from(schema.users).where(eq(schema.users.id, userId));
     if (u && !u.deletedAt && !u.blockedAt) await notify.sendNotice(u.email, { kind: result.status === 'verified' ? 'identity_verified' : 'identity_rejected' });

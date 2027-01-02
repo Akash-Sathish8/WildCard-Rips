@@ -490,10 +490,19 @@ export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: 
  * `opts.manual` is an operator's decision (ops user:kyc), which may also send a verified user back
  * to pending.
  */
-export async function setKycStatus(ctx: CoreContext, userId: string, status: KycStatus, source: string, opts: { manual?: boolean } = {}): Promise<boolean> {
+export async function setKycStatus(
+  ctx: CoreContext,
+  userId: string,
+  status: KycStatus,
+  source: string,
+  opts: { manual?: boolean; reference?: string } = {},
+): Promise<boolean> {
   return inTransaction(ctx.db, async (tx) => {
-    const [u] = await tx.select({ kyc: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId)).for('update');
+    const [u] = await tx.select({ kyc: schema.users.kycStatus, reference: schema.users.kycReference }).from(schema.users).where(eq(schema.users.id, userId)).for('update');
     if (!u) throw new DomainError('NOT_FOUND', 'User not found');
+    // The result of a provider's check counts only while that check is still the user's (a dropped
+    // or replaced one's doesn't).
+    if (opts.reference !== undefined && u.reference !== opts.reference) return false;
     // A verified user stays verified unless the provider explicitly rejects later (or ops says so).
     if (u.kyc === status || (u.kyc === 'verified' && status === 'pending' && !opts.manual)) return false;
     await tx

@@ -16,6 +16,8 @@ const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 const MONEY_EVENT = /^(payment|refund|dispute)\./;
 /** The money events handled below: each can credit, decline or take back a deposit. */
 const ACTED_ON = new Set(['payment.succeeded', 'payment.failed', 'refund.created', 'refund.updated', 'dispute.created', 'dispute.updated']);
+/** Those of them that credit or take back balance (a decline or a won dispute changes none). */
+const MOVES_BALANCE = new Set(['payment.succeeded', 'refund.created', 'refund.updated', 'dispute.created']);
 
 type Money = { amount?: string | number | null; currency?: string | null } | number | string | null | undefined;
 const centsOf = (m: Money): bigint | null => (m !== null && typeof m === 'object' ? centsFromDecimal(m.amount) : centsFromDecimal(m));
@@ -75,7 +77,7 @@ export async function handleWhopEvent(
       }
       const depositId = uuidOrNull(confirmed?.depositId ?? d.metadata?.deposit_id);
       const data = { type, objectId: d.id ?? null, depositId, confirmed: confirmed !== null };
-      if (!confirmed) {
+      if (!confirmed && MOVES_BALANCE.has(type)) {
         log.warn(data, 'whop money event naming no account; nothing changed');
         await ctx.alerts.send({
           severity: type === 'payment.succeeded' && depositId ? 'critical' : 'warning',
@@ -88,11 +90,11 @@ export async function handleWhopEvent(
         });
         return;
       }
-      log.warn(data, "whop payment naming no account, confirmed on our business by Whop's API");
+      log.warn(data, confirmed ? "whop payment naming no account, confirmed on our business by Whop's API" : 'whop money event naming no account; it changes no balance, handled');
       await ctx.alerts.send({
         severity: 'warning',
         code: 'WHOP_EVENT_NO_ACCOUNT',
-        message: `Whop sent ${type} (${d.id}) naming no account. Whop's API shows the payment paid on our business, so it was handled as ours. Whop's webhooks should name the account: check the webhook's settings in the Whop dashboard.`,
+        message: `Whop sent ${type} (${d.id ?? 'no id'}) naming no account. ${confirmed ? "Whop's API shows the payment paid on our business, so it was handled as ours." : 'It changes no balance, so it was handled as usual.'} Whop's webhooks should name the account: check the webhook's settings in the Whop dashboard.`,
         data,
       });
     }

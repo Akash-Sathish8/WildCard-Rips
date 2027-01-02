@@ -1092,6 +1092,21 @@ describe('Whop money events on another account (a player\'s sub-account)', () =>
     expect(codes()).toEqual(['WHOP_EVENT_NO_ACCOUNT', 'WHOP_EVENT_NO_ACCOUNT']);
   });
 
+  it('a decline or a won dispute naming no account changes no balance, so it is still handled, and ops hear', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    alerts.length = 0;
+    await unowned('payment.failed', { id: 'pay_fail_none', status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
+    expect(await depositRow(id)).toMatchObject({ status: 'pending', failureReason: 'Your card was declined.' });
+    const v = await newUser();
+    await credited(v, 'pay_WON_NONE');
+    await whopWebhook('dispute.created', { id: 'dspt_won_none', payment: { id: 'pay_WON_NONE' }, amount: 25, status: 'needs_response' });
+    await unowned('dispute.updated', { id: 'dspt_won_none', payment: { id: 'pay_WON_NONE' }, amount: 25, status: 'won' });
+    expect(await balance(v)).toBe(0n);
+    expect(alerts.filter((a) => a.code === 'WHOP_EVENT_NO_ACCOUNT')).toEqual([expect.objectContaining({ severity: 'warning' }), expect.objectContaining({ severity: 'warning' })]);
+    expect(codes()).toContain('CHARGEBACK_WON');
+  });
+
   it('a dispute that names its payment as payment_id is still matched and reversed', async () => {
     const u = await newUser();
     await credited(u, 'pay_FLAT');

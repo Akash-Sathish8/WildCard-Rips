@@ -283,6 +283,14 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - Meanwhile the catalog is served from the edge for up to an hour; payments wait at Whop and are credited
   once it starts (the webhook retries, then `ops deposit:check`).
 
+### 3.8 Edge TLS: a host takes TLS 1.0/1.1 or RSA key transport
+- **See:** the Edge TLS live workflow failed (`node apps/web/paycheck/live-tls.mjs` names the host and what it took).
+- **Why:** these are Cloudflare zone settings (SSL/TLS → Edge Certificates: Minimum TLS Version, and the
+  cipher list), plus img's R2 custom domain, which keeps its own. No Worker config or deploy sets them.
+- **Fix:** `tools/deploy/edge-tls.sh` from main (needs `CLOUDFLARE_ZONE_TLS_TOKEN`: Zone Settings Edit on
+  ripwildcard.com, Workers R2 Storage Edit). By hand: Minimum TLS Version 1.2, and the ciphers in `EDGE_TLS`
+  (`live-tls.mjs --policy`). Good when the script's own check passes.
+
 ---
 
 ## 4. Money

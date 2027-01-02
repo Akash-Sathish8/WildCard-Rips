@@ -16,6 +16,8 @@ Add a line when a new money path ships. A tick says it worked once: after a chan
 - [ ] An Apple Pay or Google Pay charge across a reload: declined, and paid
 - [ ] A wallet charge settled by Whop's `payment.failed` and `payment.succeeded` webhooks (`charge_id`)
 - [ ] A deposit credited by the deposit watch, without its webhook
+- [ ] A wallet charge whose connection to our API was lost: the app says "couldn't confirm", and offers no second payment
+- [ ] A wallet charge the bank wants another step for, in the iOS app (Whop's own checkout opens for the same deposit)
 - [ ] Clearing dates
 - [x] The recorded deposit cost, against Whop’s payment record (2026-12-31: every credited deposit matched)
 

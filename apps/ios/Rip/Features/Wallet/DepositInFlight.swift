@@ -38,6 +38,12 @@ enum ApplePayOutcome {
 
     static func isDecline(_ status: String) -> Bool { declined.contains(status.lowercased()) }
 
+    /// The bank wants a step of the player (3-D Secure) before anything is charged, and Whop gave the secret
+    /// that opens it (web: mayNeedStep). The app can't open it, so the payment would never finish by itself.
+    static func needsStep(_ charge: ApplePayCharge) -> Bool {
+        charge.status.lowercased() == "requires_action" && charge.clientSecret != nil
+    }
+
     /// After the charge request went out, only a clear refusal means nothing was charged: a 4xx, or the
     /// API's own "busy" and "maintenance", both sent before any charge. Not a request that timed out on the
     /// way (408), nor "already settled", which may be this very payment credited before the answer came.

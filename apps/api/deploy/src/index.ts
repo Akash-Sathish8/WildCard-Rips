@@ -22,6 +22,7 @@ import { type EdgeAnswer, InFlight, RefreshGate, edgeCatalogKey, serveCatalog, s
 import { EdgeCounts } from './edge-counts';
 import { tick } from './tick';
 import { type LimitKind, limitKey, limitKindFor, refusal, routedPath } from './limits';
+import { mayHaveCharged, UNCONFIRMED } from './maybe-charged';
 import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
 import { answersHealth, hungStep } from './hung';
 import { instanceType, PASSTHROUGH } from './passthrough';
@@ -299,6 +300,7 @@ export default {
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);
+      if (mayHaveCharged(request.method, path)) return Response.json({ error: UNCONFIRMED }, { status: 502, headers: errorHeaders(request, env, 2) });
       return busy(request, env);
     }
   },

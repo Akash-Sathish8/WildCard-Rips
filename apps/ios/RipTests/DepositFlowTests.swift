@@ -93,6 +93,18 @@ import Foundation
         await phone.expectNoSecondPayment(app, phone.openSheet())
     }
 
+    @Test func aChargeTheBankWantsAStepForOpensWhopsPageForTheSameDeposit() async {
+        let phone = Phone(.needsStep(secret: "pi_1_secret"))
+        let app = await phone.launch()
+        let flow = phone.openSheet()
+        await phone.applePay(flow, app)
+        // Not "done": nothing is charged yet, and the step is on Whop's page.
+        #expect(phone.closedWith == [false])
+        #expect(flow.checkout?.depositId == phone.api.applePayCharges.first)
+        #expect(app.depositInFlight == nil && !flow.working)
+        #expect(phone.api.depositCount == 1)
+    }
+
     @Test func anUnconfirmedChargeSurvivesResumeAndRelaunchThenCreditsOnce() async {
         let phone = Phone(.error(Self.unconfirmed))
         var app = await phone.launch()

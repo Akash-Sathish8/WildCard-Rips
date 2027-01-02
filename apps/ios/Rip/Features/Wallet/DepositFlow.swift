@@ -176,6 +176,16 @@ final class DepositFlow {
                     fail("That payment didn't go through. Try again or pay by card.")
                     return
                 }
+                // Nothing is charged until the bank's step is done. Whop's own page can show one: pay this same
+                // deposit there. Were both ever paid, the server credits one and refunds the other.
+                if ApplePayOutcome.needsStep(charge), let link = res.checkoutUrl, let url = URL(string: link) {
+                    approval.complete(false)
+                    app.releaseDeposit(depositId)
+                    openedCheckouts.insert(depositId)
+                    checkout = Checkout(url: url, depositId: depositId)
+                    working = false
+                    return
+                }
             } catch {
                 guard ApplePayOutcome.mayHaveCharged(error) else {
                     approval.complete(false)

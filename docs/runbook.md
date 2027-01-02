@@ -160,7 +160,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
   sign-ups, first-time and repeat depositors, parcels, each on the day it happened, for the same players.
   - A player whose first two deposits fall in the period is in both first-time and repeat.
   - Withdrawals sent and payouts arrived keep one the bank sent back later: it was sent, and it arrived.
-    Payouts arrived is Whop's word; one paid by hand never shows. Delivered needs `ops ship:delivered <id>`.
+    Payouts arrived is Whop's word; one paid by hand never shows. It adds up what was withdrawn: the bank gets that less Whop's payout fee. Delivered needs `ops ship:delivered <id>`.
   - Refunds and disputes are one line, as taken back; a dispute won later isn't subtracted. Whop's dashboard has each kind.
   - "House kept" is exact for all time only: a short period mixes sell-backs of older pulls.
   - Not counted anywhere: visits before sign-up, and distinct players who shipped or withdrew.

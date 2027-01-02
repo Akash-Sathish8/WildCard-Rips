@@ -173,6 +173,27 @@ describe('Whop checkout', () => {
     expect(requests.map(path)).toEqual(['/payments/pay_1', '/refunds?account_id=biz_ours&created_after=2026-12-12T04%3A06%3A00.000Z&order=created_at&direction=desc&first=100']);
   });
 
+  /** An account with `pages` full pages of refunds, newest first; this payment's two on page `at`. */
+  const busyAccount = (pages: number, at: number) => {
+    const row = (id: string, payment_id: string, amount: string) => ({ id, account_id: 'biz_ours', payment_id, status: 'succeeded', amount: { amount, currency: 'usd' }, created_at: '2026-12-12T05:00:00.000Z' });
+    return fakeFetch((r) => {
+      if (!r.url.includes('/refunds?')) return { id: 'pay_1', status: 'paid', created_at: '2026-12-12T04:06:00.000Z', refunded_amount: { amount: '25.00', currency: 'usd' } };
+      const page = Number(new URL(r.url).searchParams.get('after') ?? 1);
+      const others = Array.from({ length: page === at ? 98 : 100 }, (_, i) => row(`rf_${page}_${i}`, `pay_other_${page}_${i}`, '10.00'));
+      return { data: [...others, ...(page === at ? [row('rf_a', 'pay_1', '20.00'), row('rf_b', 'pay_1', '5.00')] : [])], page_info: { has_next_page: page < pages, end_cursor: page < pages ? String(page + 1) : null } };
+    });
+  };
+
+  it("other payments' refunds, however many, don't keep a payment's own from being found", async () => {
+    for (const [at, reads] of [[1, 1], [30, 30]] as const) {
+      const { requests, doFetch } = busyAccount(150, at);
+      expect(await whopPayments(cfg(doFetch)).paymentRefunds!('pay_1')).toEqual([{ id: 'rf_a', amountCents: 2000n }, { id: 'rf_b', amountCents: 500n }]);
+      expect(requests.filter((r) => r.url.includes('/refunds?'))).toHaveLength(reads);
+    }
+    // Further back than it looks: never "these are all of them".
+    await expect(whopPayments(cfg(busyAccount(150, 120).doFetch)).paymentRefunds!('pay_1')).rejects.toThrow(/can't be ruled out/);
+  });
+
   it('reads Whop decimal strings as exact cents', () => {
     expect(centsFromDecimal('25.00')).toBe(2500n);
     expect(centsFromDecimal('25.5')).toBe(2550n);

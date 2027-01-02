@@ -42,7 +42,7 @@ import {
 } from '@rip/core';
 import { sendOwedAlerts, STORE_CHECK_CATEGORIES } from './stock-check';
 import { UNAVAILABLE_ITEM } from './shipment-watch';
-import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertDelivered, sendAlertSafely, sendReminderAlert } from './reminders';
+import { forgetReminders, ONCE_MS, reminderDue, remindersDue, sendAlertDelivered, sendAlertSafely, SENDING_MS, sendReminderAlert } from './reminders';
 
 /**
  * One part of the jobs tick. Its failure doesn't stop the rest, and is logged; failing three ticks
@@ -585,11 +585,17 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
 }
 
 const ledgerDriftToldKey = (runDate: string) => `ledger_drift_told:${runDate}`;
+/** Written once the alert is out. The key above only says someone is sending it, and they may have died on the way. */
+const ledgerDriftDeliveredKey = (runDate: string) => `ledger_drift_delivered:${runDate}`;
 
 async function sendLedgerDriftAlert(ctx: CoreContext, runDate: string, now: Date, problems: string[]): Promise<void> {
   const key = ledgerDriftToldKey(runDate);
-  if (!(await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined))) return;
-  await sendReminderAlert(
+  const delivered = ledgerDriftDeliveredKey(runDate);
+  // If the database can't say, it is told again: twice beats never.
+  const told = await ctx.db.select({ key: schema.alertReminders.key }).from(schema.alertReminders).where(eq(schema.alertReminders.key, delivered)).catch(() => []);
+  if (told.length) return;
+  if (!(await reminderDue(ctx.db, key, now, SENDING_MS, () => undefined))) return;
+  const sent = await sendReminderAlert(
     ctx.db,
     ctx.alerts,
     [key],
@@ -597,6 +603,7 @@ async function sendLedgerDriftAlert(ctx: CoreContext, runDate: string, now: Date
     { severity: 'critical', code: 'LEDGER_DRIFT', message: `The ledger check failed: ${problems.join('; ')}. Look before anything else.`, data: { problems } },
     () => undefined,
   );
+  if (sent) await reminderDue(ctx.db, delivered, now, ONCE_MS, () => undefined);
 }
 
 /**

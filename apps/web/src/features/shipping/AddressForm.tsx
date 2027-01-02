@@ -48,7 +48,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
   const [postalCode, setPostalCode] = useState(saved?.postalCode ?? '');
   const [regionError, setRegionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** Moving a saved address needs a recent sign-in (REAUTH_REQUIRED), as deleting the account does. */
+  /** Setting or moving the address needs a recent sign-in (REAUTH_REQUIRED), as deleting the account does. */
   const [reauth, setReauth] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -343,7 +343,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
 
       {/* On top of the sheet this form may sit in. */}
       {createPortal(
-        <Alert open={reauth !== null} title="Couldn't change your address" message={reauth ?? ''} onEscape={() => setReauth(null)}>
+        <Alert open={reauth !== null} title="Couldn't save your address" message={reauth ?? ''} onEscape={() => setReauth(null)}>
           <button type="button" className="alert-button" onClick={() => setReauth(null)}>
             Cancel
           </button>

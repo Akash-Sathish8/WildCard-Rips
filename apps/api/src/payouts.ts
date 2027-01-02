@@ -1102,6 +1102,12 @@ export interface RetryLimits {
  * the next starts from the oldest again. Empty whenever a run finishes the list, the usual case.
  */
 const triedThisPass = new Set<string>();
+/**
+ * The last run was cut short, paid nothing and reached nobody new: it spent its time asking again for
+ * withdrawals our balance can't cover. The next starts with the ones not tried yet, so those at the
+ * head can't keep a smaller one we can pay waiting for as long as the shortfall lasts.
+ */
+let newOnesFirst = false;
 let retryRunning = false;
 
 const STILL_SENDING = Symbol('still sending');
@@ -1199,10 +1205,14 @@ async function retryRun(ctx: CoreContext, payouts: PayoutsProvider, log: Fastify
   if (rows.every((r) => triedThisPass.has(r.id))) triedThisPass.clear();
   // Still oldest first; the ones a cut-short run already tried wait for the next pass. Except those
   // waiting for our balance: they keep their place ahead of the younger ones not tried yet, so
-  // money that comes in is offered in the order asked, as in a run that was never cut.
-  const turn = rows.filter((r) => !triedThisPass.has(r.id) || r.waitingFor === 'funds');
+  // money that comes in is offered in the order asked, as in a run that was never cut. Only after
+  // a run that got nowhere that way (newOnesFirst) do they go behind the ones not tried yet.
+  const fresh = new Set(rows.filter((r) => !triedThisPass.has(r.id)).map((r) => r.id));
+  const inOrder = rows.filter((r) => fresh.has(r.id) || r.waitingFor === 'funds');
+  const turn = newOnesFirst ? [...inOrder.filter((r) => fresh.has(r.id)), ...inOrder.filter((r) => !fresh.has(r.id))] : inOrder;
   let paid = 0;
   let cut: string | null = null;
+  let reachedNew = false;
   const unpaid: typeof rows = rows.filter((r) => !turn.includes(r));
   for (const [i, r] of turn.entries()) {
     if (i > 0 && clock() - startedAt >= budgetMs) cut = `payouts ahead of it took this tick's ${Math.round(budgetMs / 60_000)} minutes`;
@@ -1213,6 +1223,7 @@ async function retryRun(ctx: CoreContext, payouts: PayoutsProvider, log: Fastify
       continue;
     }
     triedThisPass.add(r.id);
+    if (fresh.has(r.id)) reachedNew = true;
     const sending = payWithdrawal(ctx, payouts, r.id, log);
     const result = await within(sendDeadlineMs, sending);
     if (result === STILL_SENDING) {
@@ -1229,6 +1240,7 @@ async function retryRun(ctx: CoreContext, payouts: PayoutsProvider, log: Fastify
     if (result === 'paid' || result === 'rejected') lastWhy.delete(r.id);
     else unpaid.push(r);
   }
+  newOnesFirst = cut !== null && paid === 0 && !reachedNew;
   if (!cut) triedThisPass.clear();
   else log.warn({ open: rows.length, notTriedYet: rows.filter((r) => !triedThisPass.has(r.id)).length, reason: cut }, 'payout retries cut short; the rest go on the next tick');
   await shortfallOver(ctx, log);

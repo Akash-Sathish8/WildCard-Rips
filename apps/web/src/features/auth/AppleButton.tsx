@@ -35,11 +35,14 @@ function AppleLogo() {
 }
 
 export function AppleButton({
+  label,
   loading,
   disabled,
   onCredential,
   onError,
 }: {
+  /** What it does here: "Sign up with Apple", "Sign in with Apple". */
+  label: string;
   loading: boolean;
   disabled: boolean;
   onCredential: (c: AppleCredential) => void;
@@ -110,7 +113,7 @@ export function AppleButton({
     >
       <span className="apple-btn-label">
         <AppleLogo />
-        Continue with Apple
+        {label}
       </span>
       {(loading || waiting) && <span className="spinner" role="status" aria-label="Loading" />}
     </button>

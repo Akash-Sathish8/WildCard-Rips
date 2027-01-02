@@ -1,5 +1,6 @@
 /**
- * Port of apps/ios/Rip/Features/Onboarding/AccountStep.swift: create an account or sign in.
+ * Port of apps/ios/Rip/Features/Onboarding/AccountStep.swift: create an account or sign in. Each is its
+ * own screen (`way`): its title, its buttons and its password field say which, and one line leads to the other.
  * On the web it's Apple (when VITE_APPLE_SERVICES_ID is set), Google and email; email is a password, then a
  * 6-digit code. A wrong password is only reported after the code (the API never says up front
  * whether an email has an account), and sends the user back to the password. "Forgot?" (email →
@@ -11,7 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
-import { PrimaryButton } from '../../design/components';
+import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { isAbroad } from '../../lib/rules';
 import { waapiEasing } from '../../design/motion';
 import { Motion } from '../vault/curves';
@@ -25,6 +26,7 @@ import { APPLE_SERVICES_ID } from './apple';
 import { GOOGLE_CLIENT_ID } from './google';
 import { ExclamationCircleFill } from './icons';
 import { LINKS } from './links';
+import type { AccountWay } from './way';
 import './auth.css';
 
 
@@ -78,14 +80,25 @@ const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
 const messageOf = (e: unknown) => refusedInApp(e, IN_APP) ?? (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
-/** Sheet titles by what the visitor was doing when it asked. */
+/** Sign in's titles by what the visitor was doing when it asked. A new account's is always the same. */
 const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', verify: 'Sign in to verify', account: 'Sign in' } as const;
 
 /**
  * `variant="sheet"`: inside the account gate (AccountGate.tsx) over the page the visitor was on,
  * without the full-screen hero.
  */
-export function AccountStep({ variant = 'page', reason = 'account' }: { variant?: 'page' | 'sheet'; reason?: keyof typeof SHEET_TITLE } = {}) {
+export function AccountStep({
+  variant = 'page',
+  reason = 'account',
+  way,
+  onWay,
+}: {
+  variant?: 'page' | 'sheet';
+  reason?: keyof typeof SHEET_TITLE;
+  way: AccountWay;
+  onWay: (way: AccountWay) => void;
+}) {
+  const signup = way === 'signup';
   const sheet = variant === 'sheet';
   const { didSignIn } = useApp();
   // Email is the only way in here (no Apple or Google, or a creator's link opened inside Instagram or
@@ -227,6 +240,12 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
       if (mode === 'email') passwordField.current?.focus({ preventScroll: true });
       else focusPassword.current = true;
       switchTo('email');
+      if (signup) {
+        // Creating one with an email that has one already: the same form, as Sign in, with its own password.
+        onWay('signin');
+        setError('You may already have an account with this email. Sign in with its password, or tap Forgot?');
+        return;
+      }
     }
     setError(messageOf(e));
   };
@@ -376,9 +395,28 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
 
   // MARK: View
 
+  const ways = signup ? 'Create your account' : SHEET_TITLE[reason];
+  /** The other way in, in the line under the title: where someone on the wrong one looks first. */
+  const other = (
+    <>
+      {signup ? 'Already have an account?' : 'New to Wildcard?'}{' '}
+      <button
+        type="button"
+        className="acct-link"
+        disabled={working !== null}
+        onClick={() => {
+          setError(null);
+          onWay(signup ? 'signin' : 'signup');
+        }}
+      >
+        {signup ? 'Sign in' : 'Create an account'}
+      </button>
+    </>
+  );
+
   const title = {
     providers: sheet ? (
-      SHEET_TITLE[reason]
+      ways
     ) : (
       <>
         Pull your next
@@ -386,7 +424,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         signature scent.
       </>
     ),
-    email: emailFirst ? (reason === 'verify' ? SHEET_TITLE.verify : 'Sign up or sign in') : 'Sign in with email',
+    email: ways,
     code: 'Check your email',
     forgot: 'Reset your password',
     reset: 'Check your email',
@@ -394,8 +432,8 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
   }[mode];
 
   const subtitle = {
-    providers: sheet ? 'New here? This creates your account.' : 'Keep, sell back, or ship.',
-    email: emailFirst ? "We'll email you a code." : 'Sign in or create an account.',
+    providers: sheet ? other : 'Keep, sell back, or ship.',
+    email: other,
     code: `Check ${normalizedEmail} for a 6-digit code.`,
     forgot: "We'll email you a code to set a new password.",
     reset: `If ${normalizedEmail} has an account, we sent it a code. Enter it and choose a new password.`,
@@ -427,10 +465,10 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
       )}
 
       <div ref={columnRef} className="acct-column">
-        <h1 key={`t-${mode}`} className="acct-title enter" style={stagger(1)}>
+        <h1 key={`t-${mode}-${way}`} className="acct-title enter" style={stagger(1)}>
           {title}
         </h1>
-        <p key={`s-${mode}`} className="acct-subtitle enter" style={stagger(2)}>
+        <p key={`s-${mode}-${way}`} className="acct-subtitle enter" style={stagger(2)}>
           {subtitle}
         </p>
         {/* Before they sign up, not at "Where do you live?" after it. */}
@@ -451,21 +489,23 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
           {mode === 'providers' && !IN_APP && (
             <div className="acct-stack">
               <AppleButton
+                label={signup ? 'Sign up with Apple' : 'Sign in with Apple'}
                 loading={working === 'apple'}
                 disabled={working !== null}
                 onCredential={(c) => void apple(c)}
                 onError={(m) => setError(m)}
               />
               <GoogleButton
+                label={signup ? 'Sign up with Google' : 'Sign in with Google'}
                 loading={working === 'google'}
                 disabled={working !== null}
                 onCredential={(token, nonce) => void google(token, nonce)}
                 onError={(m) => setError(m)}
               />
               {GOOGLE_CLIENT_ID || APPLE_SERVICES_ID ? (
-                <button type="button" className="acct-text-btn strong" disabled={working !== null} onClick={() => switchTo('email')}>
-                  Continue with email
-                </button>
+                <SecondaryButton type="button" disabled={working !== null} onClick={() => switchTo('email')}>
+                  {signup ? 'Sign up with email' : 'Sign in with email'}
+                </SecondaryButton>
               ) : (
                 // Email is the only way in (no Apple or Google client here): it is the main action, not a link.
                 <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
@@ -477,7 +517,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
 
           {mode === 'email' && (
             <form className="acct-stack" onSubmit={submit(async () => void (await sendCode()))} noValidate>
-              {/* username + current-password let the browser offer saved logins. */}
+              {/* username + current-password let the browser offer saved logins; new-password, a strong new one. */}
               <input
                 ref={emailField}
                 className="input"
@@ -505,9 +545,9 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                   className="input"
                   type={showPassword ? 'text' : 'password'}
                   name="password"
-                  placeholder="Password"
-                  aria-label="Password"
-                  autoComplete="current-password"
+                  placeholder={signup ? 'Create a password' : 'Password'}
+                  aria-label={signup ? 'Create a password' : 'Password'}
+                  autoComplete={signup ? 'new-password' : 'current-password'}
                   enterKeyHint="go"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -522,13 +562,15 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                   >
                     <EyeIcon open={!showPassword} />
                   </button>
-                  <button type="button" className="acct-forgot" aria-label="Forgot password?" onClick={() => switchTo('forgot')}>
-                    Forgot?
-                  </button>
+                  {!signup && (
+                    <button type="button" className="acct-forgot" aria-label="Forgot password?" onClick={() => switchTo('forgot')}>
+                      Forgot?
+                    </button>
+                  )}
                 </div>
               </div>
               <p className={`acct-hint${password.length > 0 && password.length < PASSWORD_MIN ? ' short' : ''}`} aria-live="polite">
-                {password.length > 0 && password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : `New here? Pick a password with ${PASSWORD_MIN}+ characters.`}
+                {signup ? `At least ${PASSWORD_MIN} characters. We’ll email you a code next.` : password.length > 0 && password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : 'We’ll email you a 6-digit code.'}
               </p>
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canSendCode}>
                 Continue
@@ -559,7 +601,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                 onChange={(e) => onCodeInput(e.target.value)}
               />
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || code.length < 6}>
-                Sign in
+                {signup ? 'Create account' : 'Sign in'}
               </PrimaryButton>
               {errorLine}
               {/* The password is still here unless the tab was reloaded on this step: then Change email. */}

@@ -1,0 +1,55 @@
+.site-footer {
+  display: none;
+}
+@media (min-width: 768px) and (min-height: 521px) {
+  /* At the bottom of the window on a short page, under the content on a long one. */
+  .app {
+    display: flex;
+    flex-direction: column;
+  }
+  .app > .page,
+  .app > main {
+    width: 100%;
+  }
+  .site-footer {
+    display: block;
+    position: relative;
+    z-index: 1;
+    margin-top: auto;
+    border-top: 1px solid var(--hairline);
+    font-size: var(--text-footnote);
+    line-height: var(--lh-footnote);
+    color: var(--text-secondary);
+  }
+  .site-footer-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 24px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 24px;
+  }
+  .site-footer p {
+    margin: 0;
+  }
+  .site-footer nav {
+    display: flex;
+    margin-right: -12px;
+  }
+  .site-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    color: var(--text-primary);
+  }
+  .site-footer a:hover {
+    text-decoration: underline;
+  }
+  /* Not before the page it is the foot of. */
+  :root[data-early] .site-footer {
+    visibility: hidden;
+  }
+}

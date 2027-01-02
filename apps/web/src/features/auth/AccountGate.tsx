@@ -2,7 +2,8 @@
  * Browse first, sign up only when it matters. Anyone can look at every shelf, pack, odds board and
  * Provable Odds without an account; ripping a pack, adding funds and the personal tabs ask for
  * one. `useRequireAccount()(intent)` runs the intent now for a ready account, otherwise opens one
- * sheet over the current page: sign in or create an account, then the state + 18+ step if it
+ * sheet over the current page: create an account or sign in (two ways in that say which they are and
+ * lead to each other, way.ts), then the state + 18+ step if it
  * isn't done, then back where the visitor was, and the intent runs once.
  *
  * The intent should only open UI (a sheet, a confirm), never charge: the person signing in may
@@ -16,11 +17,12 @@ import { frontOf } from '../../art/items3d';
 import { cents, formatMoney } from '../../lib/money';
 import { useApp } from '../../app/model';
 import { lazyRetry, preloadWhenIdle } from '../../app/recovery';
-import { BalancePill, GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
+import { BalancePill, GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { XMark } from '../rip/icons';
 import { hasOutcome } from './google';
 import { readCodeStep } from './codeStep';
 import { clearGate, readReturn, saveGate, type GateReturn } from './gateReturn';
+import { readWay, rememberKnown, saveWay, usualWay, type AccountWay } from './way';
 import './auth.css';
 import '../onboarding/onboarding.css';
 
@@ -30,7 +32,8 @@ export type GateReason = 'rip' | 'funds' | 'verify' | 'account';
 /** The pack they tapped Rip on: kept in sight through sign-up. */
 export type GatePack = Pick<PackSummary, 'name' | 'tier' | 'palette' | 'slug' | 'priceCents' | 'topItems'>;
 
-type Require = (intent?: () => void, reason?: GateReason, pack?: GatePack) => void;
+/** `way`: the button said which (Sign in, Create account). Left out, the likelier one for this browser. */
+type Require = (intent?: () => void, reason?: GateReason, pack?: GatePack, way?: AccountWay) => void;
 
 const Ctx = createContext<Require | null>(null);
 /** What a sign-in that took the page away was for, until the page has gone on with it. */
@@ -98,6 +101,11 @@ export function AccountGate({ children }: { children: ReactNode }) {
   const returning = useRef(back);
   const [reason, setReason] = useState<GateReason>(back?.reason ?? 'account');
   const [pack, setPack] = useState<GatePack | null>(null);
+  const [way, setWay] = useState<AccountWay>(() => readWay() ?? usualWay());
+  const choose = useCallback((next: AccountWay) => {
+    setWay(next);
+    saveWay(next);
+  }, []);
   const intent = useRef<(() => void) | null>(null);
   useEffect(() => preloadWhenIdle([AccountStep, EligibilityStep]), []);
   /** Finished (not cancelled): the intent runs once the sheet has gone. */
@@ -106,7 +114,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const require = useCallback<Require>(
-    (next, why = 'account', forPack) => {
+    (next, why = 'account', forPack, asked) => {
       const store = session();
       if (ready) {
         if (store) clearGate(store);
@@ -119,10 +127,17 @@ export function AccountGate({ children }: { children: ReactNode }) {
       setError(null);
       setReason(why);
       setPack(forPack ?? null);
+      // Signed in already (only the state step left): how they came in stays as it was.
+      // Past pulls are an account's own: whoever wants to check them has one.
+      if (app.phase !== 'signedIn') choose(asked ?? (why === 'verify' ? 'signin' : usualWay()));
       setOpen(true);
     },
-    [ready],
+    [ready, app.phase, choose],
   );
+
+  useEffect(() => {
+    if (app.phase === 'signedIn') rememberKnown();
+  }, [app.phase]);
 
   // A Google sign-in that went the long way (popup blocked) and failed left word for the account
   // step, or this tab was waiting on an emailed code before a reload: open the sheet on it.
@@ -163,6 +178,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
 
   const forget = () => {
     returning.current = null;
+    saveWay(null);
     const store = session();
     if (store) clearGate(store);
   };
@@ -185,7 +201,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={require}>
       <Returning.Provider value={returning}>{children}</Returning.Provider>
-      <Sheet open={open} onClose={close} onExited={exited} label={step === 'eligibility' ? 'Before you rip' : 'Sign in'} className="gate-sheet">
+      <Sheet open={open} onClose={close} onExited={exited} label={step === 'eligibility' ? 'Before you rip' : way === 'signup' ? 'Create account' : 'Sign in'} className="gate-sheet">
         <SheetBar
           className="gate-bar"
           trailing={
@@ -200,13 +216,13 @@ export function AccountGate({ children }: { children: ReactNode }) {
             <div className="sheet-step" key="account">
               {/* As tall as the step: the sheet doesn't jump under a finger when it arrives. */}
               <Suspense fallback={wait('for-account')}>
-                <AccountStep variant="sheet" reason={reason} />
+                <AccountStep variant="sheet" reason={reason} way={way} onWay={choose} />
               </Suspense>
             </div>
           ) : step === 'eligibility' ? (
             <div className="gate-eligibility step-fade" key="eligibility">
               <Suspense fallback={wait()}>
-                <EligibilityStep onSaved={(user) => app.updateUser(user)} />
+                <EligibilityStep onSaved={(user) => app.updateUser(user)} notice={readWay() === 'signin' ? <NewAccountNotice onOther={() => choose('signin')} /> : null} />
               </Suspense>
             </div>
           ) : (
@@ -228,6 +244,31 @@ export function AccountGate({ children }: { children: ReactNode }) {
         </div>
       </Sheet>
     </Ctx.Provider>
+  );
+}
+
+/**
+ * They came to sign in, and there was no finished account behind it (another Google account, another
+ * email): said here, with the way back, rather than leaving them wondering where their items went.
+ */
+function NewAccountNotice({ onOther }: { onOther: () => void }) {
+  const app = useApp();
+  const [failed, setFailed] = useState(false);
+  const other = async () => {
+    setFailed(false);
+    if (await app.signOut()) onOther();
+    else setFailed(true);
+  };
+  return (
+    <div className="gate-new">
+      <p>
+        <strong>{app.user?.email}</strong> isn’t set up yet.
+      </p>
+      <button type="button" className="acct-link" onClick={() => void other()}>
+        Use a different account
+      </button>
+      {failed && <p role="alert">Couldn’t sign out. Check your connection and try again.</p>}
+    </div>
   );
 }
 
@@ -257,28 +298,36 @@ function GatePackBar({ pack, step }: { pack: GatePack; step: 0 | 1 | 2 }) {
   );
 }
 
-/** The header's Sign in pill (where the balance shows once signed in). */
-export function SignInPill() {
+/**
+ * Sign in and Create account, side by side (where the balance shows once signed in). On a wide screen
+ * they are in the top bar, on every page (`nav`); on a phone, in the page's own corner.
+ */
+export function AccountButtons({ place }: { place: 'nav' | 'page' | 'panel' }) {
   const require = useRequireAccount();
   return (
-    <button type="button" className="sign-in-pill pressable" onClick={() => require()}>
-      Sign in
-    </button>
+    <div className={`auth-pair in-${place}`}>
+      <button type="button" className="sign-in-link pressable" onClick={() => require(undefined, 'account', undefined, 'signin')}>
+        Sign in
+      </button>
+      <button type="button" className="sign-in-pill pressable" onClick={() => require(undefined, 'account', undefined, 'signup')}>
+        Create account
+      </button>
+    </div>
   );
 }
 
 /**
- * The header pill: the balance (tap to add funds) once signed in, Sign in before. Adding funds
+ * The header pill: the balance (tap to add funds) once signed in, Sign in and Create account before. Adding funds
  * goes through the gate too, so an account that still owes its state + 18+ step does that first.
  */
 export function AccountPill({ onAddFunds }: { onAddFunds: () => void }) {
   const app = useApp();
   const require = useRequireAccount();
-  if (app.phase === 'signedOut') return <SignInPill />;
+  if (app.phase === 'signedOut') return <AccountButtons place="page" />;
   return <BalancePill balance={app.balance} onClick={() => require(onAddFunds, 'funds')} />;
 }
 
-/** A personal tab (Collection, Wallet, Profile) while signed out: one line and Sign in. */
+/** A personal tab (Collection, Wallet, Profile) while signed out: what it's for, and both ways in. */
 export function SignedOutPanel({ title, line, children }: { title: string; line: string; children?: ReactNode }) {
   const require = useRequireAccount();
   return (
@@ -286,7 +335,10 @@ export function SignedOutPanel({ title, line, children }: { title: string; line:
       <h1 className="page-title">{title}</h1>
       <div className="signed-out-panel">
         <p className="signed-out-line">{line}</p>
-        <PrimaryButton type="button" onClick={() => require()}>Sign in</PrimaryButton>
+        <div className="signed-out-actions">
+          <PrimaryButton type="button" onClick={() => require(undefined, 'account', undefined, 'signup')}>Create account</PrimaryButton>
+          <SecondaryButton type="button" onClick={() => require(undefined, 'account', undefined, 'signin')}>Sign in</SecondaryButton>
+        </div>
       </div>
       {children}
     </main>

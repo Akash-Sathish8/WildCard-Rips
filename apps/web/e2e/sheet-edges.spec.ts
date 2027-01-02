@@ -11,10 +11,10 @@ async function expectEdge(sheet: Locator): Promise<void> {
   await expect.poll(() => sheet.evaluate((el) => getComputedStyle(el).boxShadow)).toMatch(/0px 0px 0px 1px(?! inset)/);
 }
 
-test('the sign-in sheet has an edge', async ({ page }) => {
+test('the sheet for an account has an edge', async ({ page }) => {
   await page.goto('/packs/designer-edit');
   await page.getByRole('button', { name: 'Rip pack' }).click();
-  await expectEdge(page.getByRole('dialog', { name: 'Sign in' }));
+  await expectEdge(page.getByRole('dialog', { name: 'Create account' }));
 });
 
 test('a medium and a large sheet have an edge', async ({ page }) => {

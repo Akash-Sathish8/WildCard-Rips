@@ -242,7 +242,7 @@ test.describe(DESK, () => {
     await page.goto('/packs');
     await expect(page.locator('.pk-box-btn[tabindex="0"]')).toBeVisible();
     const look = (sel: string) => page.locator(sel).first().evaluate((el) => `${getComputedStyle(el).backgroundColor}|${getComputedStyle(el).color}|${getComputedStyle(el).filter}`);
-    for (const sel of ['.tab:not([aria-current="page"])', '.pk-tabs button[aria-checked="false"]', '.pk-carousel-arrow.next', '.sign-in-pill']) {
+    for (const sel of ['.tab:not([aria-current="page"])', '.pk-tabs button[aria-checked="false"]', '.pk-carousel-arrow.next', '.sign-in-pill:visible']) {
       await page.mouse.move(0, 0);
       await page.waitForTimeout(250);
       const before = await look(sel);

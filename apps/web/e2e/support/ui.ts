@@ -13,14 +13,14 @@ export async function expectSignedOut(page: Page): Promise<void> {
 
 /** The account gate's sheet (AccountGate.tsx): sign in or sign up, then the state + 18+ step. */
 export function gate(page: Page) {
-  return page.getByRole('dialog', { name: /^(Sign in|Before you rip)$/ });
+  return page.getByRole('dialog', { name: /^(Sign in|Create account|Before you rip)$/ });
 }
 
 /** Signed out: Sign in (the pill or a panel), then the email step in the sheet. */
 export async function openEmailSignIn(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
   // No Apple or Google here: the sheet opens on the email step.
-  await expect(gate(page).getByRole('heading', { name: 'Sign up or sign in' })).toBeVisible();
+  await expect(gate(page).getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
 }
 
 /** A tab in the main navigation (the floating tab bar on phones, the top bar on desktop). */
@@ -43,7 +43,7 @@ export async function openTab(page: Page, name: 'Packs' | 'Collection' | 'Wallet
 export async function submitEmailAndPassword(page: Page, email: string, password: string): Promise<Response> {
   const sheet = gate(page);
   await sheet.getByRole('textbox', { name: 'Email' }).fill(email);
-  await sheet.getByLabel('Password', { exact: true }).fill(password);
+  await sheet.getByLabel(/^(Password|Create a password)$/).fill(password);
   const started = page.waitForResponse((r) => r.url().endsWith('/auth/email/start') && r.request().method() === 'POST');
   await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
   return started;
@@ -65,7 +65,7 @@ export async function enterCode(page: Page, email: string, started: Response): P
     await field.fill(devCode!);
   } else {
     await expect(field).toHaveValue(devCode!);
-    await sheet.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await sheet.getByRole('button', { name: /^(Sign in|Create account)$/ }).click();
   }
 }
 

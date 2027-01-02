@@ -6,7 +6,7 @@
  *  - desktop-11: 600 to 767 wide stretched the phone's tab bar across the window.
  *  - desktop-01: the tab bar's capsule stayed where it was when the window was resized.
  *  - desktop-02, sizes-07: signed-out Collection, Wallet and Profile were a phone panel on the left.
- *  - desktop-12, sizes-10: the logo sat 16px left of the page title; Sign in sat above the title's line.
+ *  - desktop-12, sizes-10: the logo sat 16px left of the page title; the balance sat above the title's line.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
@@ -151,14 +151,24 @@ test.describe('desktop', () => {
   });
 
   for (const width of [1440, 1920, 1024]) {
-    test(`${width}: the logo on the title's edge, Sign in on the title's line`, async ({ page }) => {
+    test(`${width}: the logo on the title's edge, Sign in and Create account in the top bar, the balance on the title's line`, async ({ page, context }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/packs');
       await expect(page.getByRole('button', { name: /^View pack/ })).toBeVisible();
       const logo = (await page.locator('.tabbar-brand').boundingBox())!;
       const title = (await page.locator('.page-title').boundingBox())!;
-      const pill = (await page.locator('.page-toolbar').boundingBox())!;
       expect(Math.abs(logo.x - title.x), 'logo and title share a left edge').toBeLessThanOrEqual(1);
+      const bar = page.getByRole('navigation', { name: 'Main' });
+      const tab = (await bar.getByRole('link', { name: 'Profile' }).boundingBox())!;
+      const [signInAt, createAt] = [(await bar.getByRole('button', { name: 'Sign in' }).boundingBox())!, (await bar.getByRole('button', { name: 'Create account' }).boundingBox())!];
+      expect(signInAt.x, 'after the tabs').toBeGreaterThanOrEqual(tab.x + tab.width);
+      expect(createAt.x).toBeGreaterThanOrEqual(signInAt.x + signInAt.width);
+      expect(createAt.x + createAt.width, 'on the page').toBeLessThanOrEqual(width);
+      await signIn(context, createUser({ tag: 'title-line' }));
+      await page.reload();
+      await expect(page.getByRole('button', { name: /^Balance / })).toBeVisible();
+      await expect(bar.getByRole('button')).toHaveCount(0);
+      const pill = (await page.locator('.page-toolbar').boundingBox())!;
       expect(Math.abs(title.y + title.height / 2 - (pill.y + pill.height / 2)), 'one centre line').toBeLessThanOrEqual(2);
     });
   }

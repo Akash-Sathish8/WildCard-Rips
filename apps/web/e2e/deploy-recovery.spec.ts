@@ -114,7 +114,7 @@ test('a boot reload leaves a lazy chunk its own retry, and a successful retry st
   const chunk = /\/assets\/SignedOutProfile-[\w-]+\.js$/;
   await page.route(chunk, (route) => loads() === 2 ? route.fulfill(missing) : route.continue());
   await page.goto(site.url + '/profile');
-  await expect(page.getByText('Sign in to see your account.')).toBeVisible();
+  await expect(page.getByText('Your account, shipments and past pulls.')).toBeVisible();
   await page.waitForTimeout(6800);
   expect(loads()).toBe(3);
 });
@@ -130,7 +130,7 @@ test('a lazy screen that recovers on its own stays open', async ({ page }) => {
   await page.goto(site.url + '/profile');
   await page.waitForEvent('load', () => loads() === 2);
   await expect(page.locator('html')).toHaveAttribute('data-preload-failed', 'yes');
-  await expect(page.getByText('Sign in to see your account.')).toBeVisible();
+  await expect(page.getByText('Your account, shipments and past pulls.')).toBeVisible();
   await page.waitForTimeout(6800);
   expect(loads()).toBe(2);
 });

@@ -121,6 +121,7 @@ in the catalogs. Pool sizes run from 16 products (Tech Ace) to 257 (Perfumes Kin
   `/packs/:id` are public). The account gate (web `features/auth/AccountGate.tsx`, iOS
   `App/AccountGate.swift`) asks only at Rip, Add funds and the Collection, Wallet and Profile tabs:
   account, then state and 18+, then back to the same page.
+  Create account and Sign in are separate buttons and screens on the web (`features/auth/way.ts`); the API takes both the same way.
 - **Identity details:** legal name, birthday and home address are asked at the first deposit
   (`409 IDENTITY_DETAILS_REQUIRED`) and confirmed by the ID check before the first withdrawal.
 - **Terms:** `TERMS_VERSION = '2026-12-31'` (`apps/api/src/terms.ts`); a bump asks everyone again.

@@ -120,7 +120,7 @@
   margin: 0;
 }
 
-/* Plain text buttons under the main one: "Continue with email", "Other options". */
+/* Plain text buttons under the main one: "Other options", "Change email". */
 .acct-text-btn {
   align-self: center;
   min-height: 44px;
@@ -130,11 +130,26 @@
   color: var(--text-secondary);
   border-radius: var(--radius-small);
 }
-.acct-text-btn.strong {
-  align-self: stretch;
-  font-weight: 600;
-}
 .acct-text-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A link in a sentence: the other way in, under the title. Its tap area is 44px tall. */
+.acct-link {
+  position: relative;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.acct-link::after {
+  content: '';
+  position: absolute;
+  inset: -12px -8px;
+}
+.acct-link:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -502,7 +517,62 @@
   }
 }
 
-/* Signed out: where the balance pill sits once signed in. */
+/*
+ * Signed out: Sign in and Create account. In the top bar on a wide screen (every page has it), in the
+ * page's corner on a phone (where the balance pill sits once signed in).
+ */
+.auth-pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.auth-pair.in-nav {
+  margin-left: 12px;
+}
+.auth-pair.in-panel {
+  justify-content: center;
+}
+@media (max-width: 767px) {
+  .auth-pair.in-nav {
+    display: none;
+  }
+  /*
+   * One of the two where there's no room for both; its sheet leads to the other. A pack's page: its name
+   * comes in between, and Rip pack is the way to a new account. A short phone: the title shares the row,
+   * and both would lie over How it works.
+   */
+  .pk-navbar .auth-pair .sign-in-pill,
+  .pk-shelf-page[data-short] .auth-pair .sign-in-pill {
+    display: none;
+  }
+  .pk-navbar .auth-pair .sign-in-link,
+  .pk-shelf-page[data-short] .auth-pair .sign-in-link {
+    padding: 0 18px;
+    border-radius: 999px;
+    background: var(--surface-raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+}
+@media (min-width: 768px) {
+  .auth-pair.in-page {
+    display: none;
+  }
+}
+/* A narrow top bar: the tabs' words, without their pictures, leave room for both. */
+@media (min-width: 768px) and (max-width: 959px) {
+  .tabbar:has(> .auth-pair) .tab svg {
+    display: none;
+  }
+}
+.sign-in-link {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
 .sign-in-pill {
   display: inline-flex;
   align-items: center;
@@ -529,7 +599,7 @@
   gap: 16px;
   max-width: 440px;
   margin: 24px 0 0;
-  padding: 20px 16px;
+  padding: 24px 20px 20px;
   border-radius: var(--radius-large);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -538,6 +608,10 @@
   margin: 0;
   font-size: var(--text-body);
   color: var(--text-secondary);
+}
+.signed-out-actions {
+  display: grid;
+  gap: 10px;
 }
 .signed-out-links {
   max-width: 440px;
@@ -628,7 +702,36 @@
   }
 }
 
+/* Came to sign in, and this is a new account: whose, and the way back. */
+.gate-new {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 8px 0 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
+.gate-new p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.gate-new strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.gate-new [role='alert'] {
+  color: var(--negative);
+}
+
 @media (hover: hover) and (pointer: fine) {
+  .sign-in-link:hover {
+    background: rgb(255 255 255 / 0.07);
+  }
   .sign-in-pill:hover {
     background: var(--surface-pressed);
   }

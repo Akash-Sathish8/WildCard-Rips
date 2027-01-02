@@ -74,7 +74,7 @@ for (const signedIn of [false, true]) {
     await expect(sheet.getByRole('button', { name: 'Got it' })).toBeVisible();
     await sheet.getByRole('button', { name: 'Got it' }).click();
     await expect(sheet).toBeHidden();
-    await expect(page.getByRole('link', { name: 'Help', exact: true })).toHaveAttribute('href', 'https://ripwildcard.com/support');
+    await expect(page.getByRole('main').getByRole('link', { name: 'Help', exact: true })).toHaveAttribute('href', 'https://ripwildcard.com/support');
   });
 }
 

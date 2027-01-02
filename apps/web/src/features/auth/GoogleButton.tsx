@@ -41,11 +41,14 @@ const session = (): Storage | null => {
 };
 
 export function GoogleButton({
+  label,
   loading,
   disabled,
   onCredential,
   onError,
 }: {
+  /** What it does here: "Sign up with Google", "Sign in with Google". */
+  label: string;
   loading: boolean;
   disabled: boolean;
   onCredential: (idToken: string, rawNonce: string) => void;
@@ -158,7 +161,7 @@ export function GoogleButton({
     <SecondaryButton type="button" loading={loading || waiting} disabled={disabled} onClick={start}>
       <span className="google-btn-label">
         <img src={googleG} width={18} height={18} alt="" />
-        Continue with Google
+        {label}
       </span>
     </SecondaryButton>
   );

@@ -3,7 +3,9 @@
 Until rehearsal and cutover, keep using the [local release instructions](../CLAUDE.md).
 Only one publisher may run. Pause local deploys for a coordinated cutover and confirm
 who controls the three Workers, their domains and backup access. The local
-`freeze.sh` does not stop Actions. Refuse approval during a release freeze.
+`freeze.sh` does not stop Actions. For a freeze, also set the repository variable
+`DEPLOY_FREEZE_UNTIL` to when it ends, in UTC (`gh variable set DEPLOY_FREEZE_UNTIL --body 2026-12-21T19:00:00Z`):
+Release refuses to start until then. Refuse approval of a run that had already started.
 
 ## Setup
 

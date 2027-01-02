@@ -33,6 +33,17 @@ jobs:
       WRANGLER_SEND_METRICS: 'false'
       IMAGE: wc-api:${{ github.sha }}
     steps:
+      - name: Refuse during a deploy freeze
+        env:
+          UNTIL: ${{ vars.DEPLOY_FREEZE_UNTIL }}
+        run: |
+          if [[ -z $UNTIL ]]; then exit 0; fi
+          # Like tools/deploy/freeze.sh: one that doesn't hold a UTC time counts as frozen.
+          if ! [[ $UNTIL =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || [[ $UNTIL > $(date -u +%Y-%m-%dT%H:%M:%SZ) ]]; then
+            echo "::error::Deploys are frozen until $UNTIL (the DEPLOY_FREEZE_UNTIL variable)"
+            exit 1
+          fi
+
       - name: Require production settings
         env:
           PRODUCTION_CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN != '' }}

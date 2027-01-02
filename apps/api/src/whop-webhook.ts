@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { recordPaymentDecline, reverseDeposit, settleCharge, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { recordPaymentDecline, reverseDeposit, settleCharge, type CoreContext, type DepositReversal, type DepositRow, type PaidPayment, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment, depositShares, isOwnRefund, shareRoundingSlackCents } from './deposit-credit';
 import { centsFromDecimal, payoutWithdrawalId, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
 import { applyPayoutState } from './payout-watch';
@@ -13,6 +13,9 @@ const WHOP_ACTOR = { type: 'system', name: 'whop' } as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuidOrNull = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null);
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
+const MONEY_EVENT = /^(payment|refund|dispute)\./;
+/** The money events handled below: each can credit, decline or take back a deposit. */
+const ACTED_ON = new Set(['payment.succeeded', 'payment.failed', 'refund.created', 'refund.updated', 'dispute.created', 'dispute.updated']);
 
 type Money = { amount?: string | number | null; currency?: string | null } | number | string | null | undefined;
 const centsOf = (m: Money): bigint | null => (m !== null && typeof m === 'object' ? centsFromDecimal(m.amount) : centsFromDecimal(m));
@@ -60,8 +63,39 @@ export async function handleWhopEvent(
   // A payment, refund or dispute there is never ours: crediting one would let a player pay
   // themselves on their own sub-account (with a deposit's id in its metadata) and be credited here.
   // The object's own account first (payments and disputes carry it); refunds only have the envelope's.
-  if (extra.accountId && /^(payment|refund|dispute)\./.test(type)) {
+  // An event that names no account at all can't be told from a sub-account's: it moves nothing
+  // unless Whop's own API shows the payment paid on our business (paidPayment checks the account).
+  let confirmed: PaidPayment | null = null;
+  if (extra.accountId && MONEY_EVENT.test(type)) {
     const owner = d.account_id ?? event.account_id ?? event.company_id ?? null;
+    if (!owner && ACTED_ON.has(type)) {
+      if (type === 'payment.succeeded' && d.id && payments.paidPayment) {
+        const found = await payments.paidPayment(d.id);
+        if (found?.paymentId === d.id) confirmed = found;
+      }
+      const depositId = uuidOrNull(confirmed?.depositId ?? d.metadata?.deposit_id);
+      const data = { type, objectId: d.id ?? null, depositId, confirmed: confirmed !== null };
+      if (!confirmed) {
+        log.warn(data, 'whop money event naming no account; nothing changed');
+        await ctx.alerts.send({
+          severity: type === 'payment.succeeded' && depositId ? 'critical' : 'warning',
+          code: 'WHOP_EVENT_NO_ACCOUNT',
+          message:
+            type === 'payment.succeeded'
+              ? `Whop sent ${type} (${d.id ?? 'no id'}) naming no account${depositId ? `, for deposit ${depositId}` : ''}, and Whop's API doesn't show it paid on our business. Nobody was credited. If it is ours, the deposit watch credits it from Whop's own list within about 15 minutes; if not, someone may be paying a sub-account to get credited: look at it in the Whop dashboard now.`
+              : `Whop sent ${type} (${d.id ?? 'no id'}) naming no account, so it can't be told from a player's sub-account's. No balance changed. If it is ours, the refund and dispute watch applies it from Whop's own list within about 15 minutes. Check it in the Whop dashboard.`,
+          data,
+        });
+        return;
+      }
+      log.warn(data, "whop payment naming no account, confirmed on our business by Whop's API");
+      await ctx.alerts.send({
+        severity: 'warning',
+        code: 'WHOP_EVENT_NO_ACCOUNT',
+        message: `Whop sent ${type} (${d.id}) naming no account. Whop's API shows the payment paid on our business, so it was handled as ours. Whop's webhooks should name the account: check the webhook's settings in the Whop dashboard.`,
+        data,
+      });
+    }
     if (owner && owner !== extra.accountId) {
       const depositId = uuidOrNull(d.metadata?.deposit_id);
       log.warn({ type, owner, objectId: d.id ?? null, depositId }, 'whop money event on another account; nothing changed');
@@ -78,28 +112,39 @@ export async function handleWhopEvent(
   }
 
   if (type === 'payment.succeeded') {
-    const depositId = uuidOrNull(d.metadata?.deposit_id);
-    if (!depositId || !d.id) {
+    // The payment as Whop's API read it back, when the event named no account; else as the event says.
+    const pay = confirmed
+      ? { id: confirmed.paymentId, depositId: uuidOrNull(confirmed.depositId), chargeId: uuidOrNull(confirmed.chargeId), amountCents: confirmed.amountCents, currency: confirmed.currency, settlesAt: confirmed.settlesAt ?? null }
+      : {
+          id: d.id ?? null,
+          depositId: uuidOrNull(d.metadata?.deposit_id),
+          chargeId: uuidOrNull(d.metadata?.charge_id),
+          // The deposit is the subtotal: the price, before the sales tax the player paid on top (the tax
+          // was never balance). Checkouts from the inclusive days (12/10) have the price as subtotal too.
+          amountCents: centsOf(d.subtotal),
+          currency: (typeof d.subtotal === 'object' && d.subtotal?.currency) || d.currency || '',
+          settlesAt: typeof d.settlement_time_at === 'string' ? new Date(d.settlement_time_at) : null,
+        };
+    const { depositId } = pay;
+    if (!depositId || !pay.id) {
       // Every payment on this business is a deposit: one that isn't was taken from someone for
       // nothing we can credit. (deposit-watch only sees payments that name a deposit.)
-      log.warn({ type, paymentId: d.id }, 'whop payment for no deposit');
+      log.warn({ type, paymentId: pay.id }, 'whop payment for no deposit');
       await ctx.alerts.send({
         severity: 'warning',
         code: 'DEPOSIT_PAYMENT_UNMATCHED',
-        message: `Whop took a payment (${d.id ?? 'no id'}) that names no deposit, so nobody was credited. Check it in the Whop dashboard and refund it or credit the player by hand.`,
-        data: { paymentId: d.id ?? null },
+        message: `Whop took a payment (${pay.id ?? 'no id'}) that names no deposit, so nobody was credited. Check it in the Whop dashboard and refund it or credit the player by hand.`,
+        data: { paymentId: pay.id ?? null },
       });
       return;
     }
-    // The deposit is the subtotal: the price, before the sales tax the player paid on top (the tax
-    // was never balance). Checkouts from the inclusive days (12/10) have the price as subtotal too.
     const dep = await creditDepositPayment(ctx, payments, log, {
       depositId,
-      chargeId: uuidOrNull(d.metadata?.charge_id),
-      paymentId: d.id,
-      amountCents: centsOf(d.subtotal),
-      currency: (typeof d.subtotal === 'object' && d.subtotal?.currency) || d.currency || '',
-      settlesAt: typeof d.settlement_time_at === 'string' ? new Date(d.settlement_time_at) : null,
+      chargeId: pay.chargeId,
+      paymentId: pay.id,
+      amountCents: pay.amountCents,
+      currency: pay.currency,
+      settlesAt: pay.settlesAt,
     });
     // Null is also a deposit made with another processor (creditDepositPayment told ops about that).
     if (!dep && !(await depositById(ctx, depositId))) {
@@ -107,8 +152,8 @@ export async function handleWhopEvent(
       await ctx.alerts.send({
         severity: 'warning',
         code: 'DEPOSIT_PAYMENT_UNMATCHED',
-        message: `Whop took a payment (${d.id}) for deposit ${depositId}, which this database doesn't have, so nobody was credited. Check it in the Whop dashboard.`,
-        data: { paymentId: d.id, depositId },
+        message: `Whop took a payment (${pay.id}) for deposit ${depositId}, which this database doesn't have, so nobody was credited. Check it in the Whop dashboard.`,
+        data: { paymentId: pay.id, depositId },
       });
     }
     return;

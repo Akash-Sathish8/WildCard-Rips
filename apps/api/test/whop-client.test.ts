@@ -509,6 +509,17 @@ describe('reading a refusal', () => {
   });
 });
 
+describe("Whop's one payment, read back", () => {
+  const one = (over: Record<string, unknown>) => ({ id: 'pay_1', status: 'paid', currency: 'usd', paid_at: '2026-12-12T04:07:00.000Z', metadata: { deposit_id: 'dep-1' }, subtotal: { amount: '20.00', currency: 'usd' }, refunded_amount: { amount: '0.00', currency: 'usd' }, ...over });
+  it('is ours only when Whop shows it on our business: none naming no account, or another, counts as paid to us', async () => {
+    const read = (over: Record<string, unknown>) => whopPayments(cfg(fakeFetch(() => one(over)).doFetch)).paidPayment!('pay_1');
+    expect(await read({ account_id: 'biz_ours' })).toMatchObject({ paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n });
+    expect(await read({})).toBeNull();
+    expect(await read({ account_id: null })).toBeNull();
+    expect(await read({ account_id: 'biz_sub' })).toBeNull();
+  });
+});
+
 describe("Whop's list of paid payments", () => {
   it('reads every page, newest first, with what the webhook would have said', async () => {
     // As a real payment lists (seen live): settlement_time_at is when Whop settles it.

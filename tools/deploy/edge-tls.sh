@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set the ripwildcard.com Cloudflare zone's TLS from main: minimum TLS 1.2 and forward-secret ciphers only
-# (EDGE_TLS in apps/web/paycheck/live-tls.mjs), on the zone and on img's R2 custom domain, which keeps its
+# (EDGE_TLS in apps/web/paycheck/live-tls.mjs) with TLS 1.3 on, on the zone and on img's R2 custom domain, which keeps its
 # own. Worker configs can't set these. Then waits until every host refuses TLS 1.0, 1.1 and RSA key
 # transport and still answers TLS 1.2 and 1.3. Undo: the same calls with the old values (docs/runbook.md 3.8).
 #
@@ -31,9 +31,10 @@ cf() {
 }
 
 zone="$(cf GET '/zones?name=ripwildcard.com' | node -e 'const z = JSON.parse(require("fs").readFileSync(0, "utf8")); if (z.length !== 1) process.exit(1); process.stdout.write(z[0].id)')"
-echo "Before: $(cf GET "/zones/$zone/settings/min_tls_version") $(cf GET "/zones/$zone/settings/ciphers")"
+echo "Before: $(cf GET "/zones/$zone/settings/min_tls_version") $(cf GET "/zones/$zone/settings/ciphers") $(cf GET "/zones/$zone/settings/tls_1_3")"
 cf PATCH "/zones/$zone/settings/min_tls_version" "{\"value\":$(field .minTlsVersion)}" >/dev/null
 cf PATCH "/zones/$zone/settings/ciphers" "{\"value\":$(field .ciphers)}" >/dev/null
+cf PATCH "/zones/$zone/settings/tls_1_3" '{"value":"on"}' >/dev/null
 cf PUT "/accounts/$ACCOUNT/r2/buckets/$BUCKET/domains/custom/img.ripwildcard.com" \
   "{\"domain\":\"img.ripwildcard.com\",\"minTLS\":$(field .minTlsVersion),\"ciphers\":$(field .ciphers)}" >/dev/null
 echo "Set. Waiting for every edge to pick it up."

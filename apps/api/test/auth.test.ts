@@ -422,11 +422,34 @@ describe('A day of guessing at an account without a password', () => {
     expect(sentTo(email, 'login')).toBe(2);
     await expect.poll(() => sentTo(email, 'codes_paused')).toBe(1);
 
+    // A stranger keeps asking as the day ends: five more "paused" emails in the last 15 minutes...
+    clock.now = at(24 * 60 * 60_000 - 5 * 60_000);
+    for (let s = 0; s < 5; s++) expect((await start(email, MALLORY)).statusCode).toBe(200);
+    await expect.poll(() => sentTo(email, 'codes_paused')).toBe(6);
+    // ...and they don't hold back the owner's code once the day's guesses have aged out.
     clock.now = at(24 * 60 * 60_000 + 60_000);
     expect((await start(email, OWN)).statusCode).toBe(200);
     expect(sentTo(email, 'login')).toBe(3);
     expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
     expect(await savedHash(email)).toBeNull();
+  });
+
+  it('wrong Forgot password codes are not sign-in guesses: they never pause sign-in codes', async () => {
+    const email = await appleAccount();
+    const resetStart = () => app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
+    const resets = () => mail.filter((m) => m.to === email && m.kind === 'reset').length;
+    for (let c = 0; c < 2; c++) {
+      clock.now = new Date(clock.now.getTime() + 1000);
+      expect((await resetStart()).statusCode).toBe(200);
+      await expect.poll(resets).toBe(c + 1);
+      const code = lastCode(email, 'reset')!;
+      for (let n = 0; n < 5; n++) {
+        const res = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', payload: { email, code: wrongCode(code, 8), newPassword: OWN }, headers: { ...REGION, 'x-test-ip': ip() } });
+        expect(res.statusCode).toBe(401);
+      }
+    }
+    expect((await start(email, OWN)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
   });
 
   it('an account with a password is never paused: its owner signs in through the same day of guessing', async () => {

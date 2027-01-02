@@ -39,7 +39,7 @@ const MAX_ATTEMPTS = 5;
  */
 export const CODE_FAILURES_ALERT = 20;
 /**
- * Wrong guesses for one email in a rolling day past which its sign-in codes stop working while the
+ * Wrong sign-in code guesses for one email in a rolling day past which its sign-in codes stop working while the
  * email has no password (an Apple or Google account, or no account yet). Anyone can have those
  * codes sent, and one guessed signs in, so five tries a code at five or ten codes per 15 minutes
  * was about a 1% chance a day. This is not a lockout: the player's ways in that a guesser can't use
@@ -53,6 +53,8 @@ const FAILURE_WINDOW_MS = 24 * 60 * 60_000;
  * argon2 hash (those start with `$argon2`), so it can't be mistaken for one.
  */
 const WRONG_PASSWORD = '!wrong-password';
+/** The pending password of a start answered with the `codes_paused` email instead of a code. */
+const CODES_PAUSED = '!codes-paused';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 /** A session in use is pushed out to a full SESSION_TTL_MS again, at most once in this long (one write a day, not one a request). */
 export const SESSION_RENEW_AFTER_MS = 24 * 60 * 60_000;
@@ -265,14 +267,14 @@ function budgetSpent(kind: Array<{ attempts: number; consumedAt: Date | null; ex
  * one right guess per purpose and end time. (Counting every ended code instead let the codes an
  * entry ended without a guess hand back tries.)
  */
-async function recentCodeFailures(db: DbOrTx, email: string, now: Date): Promise<number> {
+async function recentCodeFailures(db: DbOrTx, email: string, now: Date, purpose?: 'login'): Promise<number> {
   const c = schema.emailLoginCodes;
   const [row] = await db
     .select({
       failures: sql<number>`greatest(coalesce(sum(${c.attempts}), 0) - count(distinct (${c.purpose}, ${c.consumedAt})) filter (where ${c.consumedAt} is not null), 0)::int`,
     })
     .from(schema.emailLoginCodes)
-    .where(and(eq(schema.emailLoginCodes.email, email), gt(schema.emailLoginCodes.createdAt, new Date(now.getTime() - FAILURE_WINDOW_MS))));
+    .where(and(eq(c.email, email), gt(c.createdAt, new Date(now.getTime() - FAILURE_WINDOW_MS)), purpose ? eq(c.purpose, purpose) : undefined));
   return row?.failures ?? 0;
 }
 
@@ -357,22 +359,24 @@ export async function startEmailLogin(
     const [current] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email)).for('share');
     const pending = (current?.passwordHash ?? null) !== judgedHash ? WRONG_PASSWORD : pendingPasswordHash;
     const recent = await recentCodes(tx, email, 'login', now);
-    const wrong = pending === WRONG_PASSWORD;
-    const sameKind = recent.filter((r) => (r.pendingPasswordHash === WRONG_PASSWORD) === wrong);
+    // An email without a password past its day's wrong guesses: a code would not be accepted
+    // (`checkCode`), so the email says why and what still works. Written, never sent, like invite-only,
+    // already expired so it can't be entered, and its own kind so it never holds back a real code.
+    const paused = outcome === 'code' && !current?.passwordHash && (await recentCodeFailures(tx, email, now, 'login')) >= OPEN_CODE_FAILURES_PER_DAY;
+    const kindOf = (p: string | null) => (p === CODES_PAUSED || p === WRONG_PASSWORD ? p : null);
+    const kind = paused ? CODES_PAUSED : kindOf(pending);
+    const sameKind = recent.filter((r) => kindOf(r.pendingPasswordHash) === kind);
     const quiet = recent.length >= MAX_CODES_PER_WINDOW;
-    // A wrong password gets a flat five: more would only be more mail a stranger can cause.
-    if (wrong ? sameKind.length >= MAX_CODES_PER_WINDOW : budgetSpent(sameKind, now)) return { row: null, quiet, paused: false };
-    // An email without a password past its day's wrong guesses: this code would not be accepted
-    // (`checkCode`), so the email says why and what still works. Written, never sent, like invite-only.
-    const paused = outcome === 'code' && !current?.passwordHash && (await recentCodeFailures(tx, email, now)) >= OPEN_CODE_FAILURES_PER_DAY;
+    // A wrong password, or a pause, gets a flat five: more would only be more mail a stranger can cause.
+    if (kind ? sameKind.length >= MAX_CODES_PER_WINDOW : budgetSpent(sameKind, now)) return { row: null, quiet, paused: false };
     const [inserted] = await tx
       .insert(schema.emailLoginCodes)
       .values({
         email,
         codeHash: hashCode(secret, email, code),
-        pendingPasswordHash: pending,
+        pendingPasswordHash: paused ? CODES_PAUSED : pending,
         purpose: 'login',
-        expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+        expiresAt: paused ? now : new Date(now.getTime() + CODE_TTL_MS),
         createdAt: now,
       })
       .returning({ id: schema.emailLoginCodes.id });
@@ -428,7 +432,7 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
     let pairs = [own, wrongPassword];
     if (purpose === 'login' && own.length > 0) {
       const [account] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email));
-      if (!account?.passwordHash && (await recentCodeFailures(tx, email, now)) >= OPEN_CODE_FAILURES_PER_DAY) pairs = [wrongPassword];
+      if (!account?.passwordHash && (await recentCodeFailures(tx, email, now, 'login')) >= OPEN_CODE_FAILURES_PER_DAY) pairs = [wrongPassword];
     }
     const found: CodeRow[] = [];
     let spentCount = 0;

@@ -15,13 +15,14 @@ import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2'
 import { buildApp } from '../src/app';
 import { devCodes, type Env } from '../src/env';
 import { makeOps } from '../src/ops/commands';
-import { headerGeoProvider, fakePayments, type AccountNotice } from '../src/providers';
+import { headerGeoProvider, fakePayments, resendEmailSender, type AccountNotice } from '../src/providers';
 import { rateLimitIp } from '../deploy/src/network';
 import { publishedKeys } from '../src/identity';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';
 import { OPEN_CODE_FAILURES_PER_DAY } from '../src/auth';
 import { testIdentity } from './identity-keys';
+import { fakeResend } from './resend-fake';
 
 const handle = createTestDb();
 const START = new Date('2026-11-06T15:00:00.000Z');
@@ -514,6 +515,46 @@ describe('Moving the shipping address', () => {
     expect((await put(again, '9 Main St', 'Durham')).statusCode).toBe(200);
     expect(sent()).toHaveLength(2);
     expect(sent()[1]).toEqual(expect.objectContaining({ notice: { kind: 'address_changed', address: '9 Main St, Durham, NC 27514' } }));
+  });
+
+  it('two changes in the same minute: Resend takes both emails, each with its own address', async () => {
+    const email = await passwordAccount();
+    const token = await signIn(email);
+    expect((await put(token, '1 Franklin St')).statusCode).toBe(200);
+    const resend = fakeResend();
+    const real = await buildApp({
+      ctx,
+      geo: headerGeoProvider,
+      payments: fakePayments,
+      email: resendEmailSender('re_key', 'x@y.z', resend.fetch, 0),
+      identity: ids.verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: false,
+      logger: false,
+    });
+    const before = alerts.length;
+    // The key's minute is the machine's clock: hold it, so both are in one minute.
+    const minute = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      for (const line1 of ['9 Main St', '10 Main St']) {
+        const res = await real.inject({
+          method: 'PUT',
+          url: '/me/address',
+          headers: { authorization: `Bearer ${token}`, ...REGION },
+          payload: { line1, city: 'Durham', region: 'NC', postalCode: '27514', recipientName: 'Jordan Lee' },
+        });
+        expect(res.statusCode, res.body).toBe(200);
+      }
+    } finally {
+      minute.mockRestore();
+      await real.close();
+    }
+    expect(resend.requests.map((r) => r.status)).toEqual([200, 200]);
+    expect(resend.sent.map((m) => [m.to, /^\d+ Main St.*$/m.exec(m.text)?.[0]])).toEqual([
+      [[email], '9 Main St, Durham, NC 27514'],
+      [[email], '10 Main St, Durham, NC 27514'],
+    ]);
+    expect(alerts.slice(before)).toEqual([]);
   });
 
   it("an address-change email that doesn't send: the change stands, and ops hear", async () => {

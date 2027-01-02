@@ -222,11 +222,13 @@ export class EmailUnavailable extends Error {
  */
 /**
  * Resend's Idempotency-Key: the same email to the same address within a minute is sent once.
- * Resend refuses keys over 256 characters; an address can be 254, so the address and subject go in
- * as a SHA-256 (a long key would refuse every email to that address, as Whop's did on 2026-12-11).
+ * The text counts too: most notices have a fixed subject, and Resend answers 409 to a used key with
+ * another body (2027-01-02: the second of two address changes in a minute was never emailed).
+ * Resend refuses keys over 256 characters; an address can be 254, so the email goes in as a
+ * SHA-256 (a long key would refuse every email to that address, as Whop's did on 2026-12-11).
  */
-export function resendKey(to: string, subject: string, nowMs: number): string {
-  return `email:${createHash('sha256').update(`${to}\n${subject}`).digest('hex')}:${Math.floor(nowMs / 60_000)}`;
+export function resendKey(to: string, subject: string, text: string, nowMs: number): string {
+  return `email:${createHash('sha256').update(`${to}\n${subject}\n${text}`).digest('hex')}:${Math.floor(nowMs / 60_000)}`;
 }
 
 /**
@@ -375,7 +377,7 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
     try {
       const res = await doFetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'idempotency-key': resendKey(to, subject, Date.now()) },
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'idempotency-key': resendKey(to, subject, text, Date.now()) },
         body: JSON.stringify({ from, to: [to], subject, text }),
         signal: AbortSignal.timeout(8_000),
       });

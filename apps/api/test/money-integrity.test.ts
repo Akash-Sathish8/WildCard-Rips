@@ -29,6 +29,7 @@ import {
   setKycStatus,
   type Alert,
   type CoreContext,
+  type PaidPayment,
   type PaymentsProvider,
 } from '@rip/core';
 import { buildApp } from '../src/app';
@@ -87,7 +88,12 @@ const whopLike: PaymentsProvider = {
     const [dep] = await handle.db.select({ amountCents: schema.deposits.amountCents }).from(schema.deposits).where(eq(schema.deposits.providerRef, id));
     return dep?.amountCents ?? null;
   },
+  // One payment as Whop's API shows it paid on our business (none unless a test says so).
+  async paidPayment(id) {
+    return paidShown.get(id) ?? null;
+  },
 };
+const paidShown = new Map<string, PaidPayment>();
 const chargesShown = new Map<string, bigint | 'down'>();
 const refundsShown = new Map<string, { refundedCents: bigint | null; refunds: Array<{ id: string; amountCents: bigint | null }>; down?: boolean }>();
 
@@ -1041,6 +1047,64 @@ describe('Whop money events on another account (a player\'s sub-account)', () =>
     await whopWebhook('dispute.created', { id: 'dspt_sub', account_id: 'biz_player_sub', payment: { id: 'pay_KEEP' }, amount: 25, status: 'needs_response' });
     expect(await balance(u)).toBe(2500n);
     expect(codes()).toEqual(['WHOP_EVENT_OTHER_ACCOUNT', 'WHOP_EVENT_OTHER_ACCOUNT']);
+  });
+
+  const unowned = (type: string, data: Record<string, unknown>) => {
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, api_version: 'v1', timestamp: clock.now.toISOString(), data });
+    return app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, WHOP_SECRET), payload: body });
+  };
+  const noAccount = (depositId: string, paymentId: string) => {
+    const { account_id: _, ...data } = paid(depositId, paymentId);
+    return data;
+  };
+
+  it('a payment naming no account credits nobody, and ops hear at once, unless Whop shows it paid on our business', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    alerts.length = 0;
+    const res = await unowned('payment.succeeded', noAccount(id, 'pay_no_account'));
+    expect(res.statusCode).toBe(200);
+    expect(await depositRow(id)).toMatchObject({ status: 'pending', providerRef: null });
+    expect(await balance(u)).toBe(0n);
+    expect(alerts).toEqual([expect.objectContaining({ code: 'WHOP_EVENT_NO_ACCOUNT', severity: 'critical', data: expect.objectContaining({ depositId: id, confirmed: false }) })]);
+    await expectBalancedBooks();
+  });
+
+  it('a payment naming no account that Whop shows paid on our business is credited, from what Whop shows', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    paidShown.set('pay_no_account_ours', { paymentId: 'pay_no_account_ours', depositId: id, chargeId: null, amountCents: 2500n, currency: 'usd', paidAt: clock.now, settlesAt: null, refunded: false, refundedCents: 0n });
+    alerts.length = 0;
+    expect((await unowned('payment.succeeded', noAccount(id, 'pay_no_account_ours'))).statusCode).toBe(200);
+    expect(await depositRow(id)).toMatchObject({ status: 'succeeded', providerRef: 'pay_no_account_ours' });
+    expect(await balance(u)).toBe(2500n);
+    expect(alerts).toEqual([expect.objectContaining({ code: 'WHOP_EVENT_NO_ACCOUNT', severity: 'warning', data: expect.objectContaining({ confirmed: true }) })]);
+    await expectBalancedBooks();
+  });
+
+  it('a refund or dispute naming no account takes nothing back, and ops hear', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_KEEP2');
+    alerts.length = 0;
+    await unowned('refund.created', { id: 'rf_none', payment_id: 'pay_KEEP2', status: 'succeeded', amount: '25.00' });
+    await unowned('dispute.created', { id: 'dspt_none', payment: { id: 'pay_KEEP2' }, amount: 25, status: 'needs_response' });
+    expect(await balance(u)).toBe(2500n);
+    expect(codes()).toEqual(['WHOP_EVENT_NO_ACCOUNT', 'WHOP_EVENT_NO_ACCOUNT']);
+  });
+
+  it('a decline or a won dispute naming no account changes no balance, so it is still handled, and ops hear', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    alerts.length = 0;
+    await unowned('payment.failed', { id: 'pay_fail_none', status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
+    expect(await depositRow(id)).toMatchObject({ status: 'pending', failureReason: 'Your card was declined.' });
+    const v = await newUser();
+    await credited(v, 'pay_WON_NONE');
+    await whopWebhook('dispute.created', { id: 'dspt_won_none', payment: { id: 'pay_WON_NONE' }, amount: 25, status: 'needs_response' });
+    await unowned('dispute.updated', { id: 'dspt_won_none', payment: { id: 'pay_WON_NONE' }, amount: 25, status: 'won' });
+    expect(await balance(v)).toBe(0n);
+    expect(alerts.filter((a) => a.code === 'WHOP_EVENT_NO_ACCOUNT')).toEqual([expect.objectContaining({ severity: 'warning' }), expect.objectContaining({ severity: 'warning' })]);
+    expect(codes()).toContain('CHARGEBACK_WON');
   });
 
   it('a dispute that names its payment as payment_id is still matched and reversed', async () => {

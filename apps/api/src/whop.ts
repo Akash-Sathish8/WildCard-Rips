@@ -708,7 +708,9 @@ export function whopPayments(cfg: WhopConfig): WhopPaymentsProvider {
       return payment.status === 'paid' && (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) === 0n;
     },
     async paidPayment(paymentId) {
-      return paidFrom(await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`), cfg.accountId);
+      const r = await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`);
+      // Only one Whop shows on our business: one naming no account can't be told from a sub-account's.
+      return r.account_id === cfg.accountId ? paidFrom(r, cfg.accountId) : null;
     },
     async paidPayments(since) {
       const out = new Map<string, PaidPayment>();

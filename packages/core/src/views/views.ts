@@ -487,7 +487,7 @@ async function computePackSummaries(ctx: CoreContext): Promise<CatalogEntry[]> {
  */
 export function forgetCatalog(ctx: Pick<CoreContext, 'db'>, packId: string): void {
   catalogCache.delete(ctx.db);
-  detailCache.get(ctx.db)?.delete(packId);
+  detailCache.get(ctx.db)?.delete(packId.toLowerCase());
 }
 
 type PackDetailBase = { categoryId: string; detail: Omit<PackDetailDto, 'fairness'>; first: Omit<PackDetailDto, 'fairness'> } | null;
@@ -498,7 +498,9 @@ const detailCache = new WeakMap<object, Map<string, { expires: number; value: Pr
  * one build serves every viewer for catalogCacheMs. A pool can be 400+ products; building its cards
  * and odds on every view was the API's most expensive read. Single-flight per pack.
  */
-async function packDetailBase(ctx: CoreContext, packId: string): Promise<PackDetailBase> {
+async function packDetailBase(ctx: CoreContext, id: string): Promise<PackDetailBase> {
+  // One copy per pack, however its id is spelled (Postgres reads an upper-case uuid as the same pack).
+  const packId = id.toLowerCase();
   const ttl = ctx.catalogCacheMs ?? 0;
   if (ttl <= 0) return computePackDetailBase(ctx, packId);
   let byPack = detailCache.get(ctx.db);
